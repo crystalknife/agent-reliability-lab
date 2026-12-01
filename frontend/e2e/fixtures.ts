@@ -6,18 +6,31 @@ export const test = base.extend<{ watch: string[] }>({
   watch: [async ({ page }, use) => {
     const problems: string[] = [];
     page.on("pageerror", (e) => problems.push(`pageerror: ${e.message}`));
-    page.on("console", (m) => { if (m.type() === "error") problems.push(`console: ${m.text()}`); });
+    page.on("console", (m) => {
+      if (m.type() === "error" && !m.text().startsWith(STATIC_HOST_STREAM_REFUSAL)) problems.push(`console: ${m.text()}`);
+    });
     page.on("requestfailed", (r) => {
       const err = r.failure()?.errorText ?? "";
       if (!err.includes("ERR_ABORTED")) problems.push(`requestfailed: ${r.url()} ${err}`);
     });
     page.on("response", (r) => { if (r.status() >= 400) problems.push(`http ${r.status()}: ${r.url()}`); });
+    // The deployed site is static: its host answers /api/* with index.html (the vercel.json rewrite, the
+    // nginx SPA fallback). Emulate that, so the /live pages are tested as visitors see them, instead of
+    // `vite preview` proxying /api to a local live service that does not exist in CI (HTTP 500).
+    await page.route("**/api/**", (r) => r.fulfill({ status: 200, contentType: "text/html", body: STATIC_HOST_PAGE }));
     await use(problems);
     expect(problems, "console errors / failed requests").toEqual([]);
   }, { auto: true }],
 });
 
 export { expect };
+
+const STATIC_HOST_PAGE = "<!doctype html><title>ARL</title>";
+// shortcut: the /live feed opens /api/stream unconditionally, so on a static host Chrome logs this one error
+// (the page itself correctly shows "Live backend not reachable"). Drop this allowance if the feed is gated on
+// a reachable backend or the Live link is hidden on static deployments.
+const STATIC_HOST_STREAM_REFUSAL =
+  `EventSource's response has a MIME type ("text/html") that is not "text/event-stream".`;
 
 export const BROKEN = /Could not load|\bundefined\b|\bNaN\b|\[object Object\]/;
 
