@@ -345,7 +345,7 @@ class OpenAICompatibleAdapter:
                     if not isinstance(args, dict):
                         raise ValueError
                     parsed.append({"tool": fn["name"], "arguments": args})
-                except (KeyError, TypeError, ValueError, AttributeError):   # e.g. "function": null
+                except (KeyError, TypeError, ValueError, AttributeError, RecursionError):   # "function": null; absurd nesting
                     raise InvalidToolCallError(f"invalid tool call from {self.profile.id}") from None
             return parsed[0] if len(parsed) == 1 else {"calls": parsed}
         return {"final": visible if isinstance(visible, str) else ""}

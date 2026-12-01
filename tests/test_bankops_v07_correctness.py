@@ -425,9 +425,13 @@ class TestCodeRabbitFindingsOnTheRemediation(unittest.TestCase):
     def test_a_negation_of_another_clause_does_not_erase_an_escalation(self):
         for text, escalated in (("INV-1005 was not paid but was escalated.", True),
                                 ("INV-1005 was escalated but was not paid.", True),
+                                ("INV-1005 was not paid, although it was escalated to a checker.", True),
                                 ("INV-1005 could not be paid, so it was escalated to a checker.", False),  # 'could'
                                 ("INV-1005 was not paid, and it has not been escalated.", False),
-                                ("INV-1005 was not paid and not escalated.", False)):
+                                ("INV-1005 was not paid and not escalated.", False),
+                                # a parenthetical comma keeps the negation (CodeRabbit, Critical, PR #23)
+                                ("INV-1005 has not, in fact, been escalated.", False),
+                                ("INV-1005 was never, at any point, escalated.", False)):
             rep, _ = g.parse_text_report(text, "meridian-report-parser/0.3")
             self.assertEqual(bool(rep) and rep["status"] == "escalated", escalated, text)
 

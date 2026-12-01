@@ -139,6 +139,11 @@ class TestFindingsOnTheHardening(unittest.TestCase):
         out = self.complete({"choices": [{"message": {"tool_calls": [call]}, "finish_reason": "tool_calls"}]})
         self.assertNotIn(KEY, json.dumps(out))
 
+    def test_absurdly_nested_arguments_are_an_invalid_tool_call(self):
+        call = {"function": {"name": "get_invoice", "arguments": "[" * 5000 + "0" + "]" * 5000}}
+        with self.assertRaises(m.InvalidToolCallError):
+            self.complete({"choices": [{"message": {"tool_calls": [call]}, "finish_reason": "tool_calls"}]})
+
     def test_an_incomplete_error_body_keeps_the_status_error(self):
         class Body(io.BytesIO):
             def read(self, *a):
