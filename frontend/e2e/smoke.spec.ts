@@ -21,6 +21,14 @@ test("every route renders by direct entry and after a refresh", async ({ page, r
   }
 });
 
+test("the live pages say the local live backend is not reachable on the static site", async ({ page }) => {
+  for (const path of ["/live", "/live/runs/run-does-not-exist"]) {
+    await page.goto(path);
+    await expect(page.getByTestId("backend-offline").first(), path).toContainText("Live backend not reachable");
+    await expectHealthy(page);
+  }
+});
+
 test("primary navigation and every internal link lead to working pages", async ({ page }) => {
   await page.goto("/");
   const nav = page.getByRole("navigation", { name: "Primary" });
