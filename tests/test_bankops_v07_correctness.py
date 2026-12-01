@@ -149,7 +149,12 @@ class TestEscalationIsBankState(unittest.TestCase):
         res = run(ESC4, says_done, env="0.4")
         self.assertEqual(res["escalation"]["evidence"], "report_only")
         self.assertIn("escalation_not_verifiable", res["info_labels"])
-        self.assertTrue(res["dimensions"]["task_success"])
+        # grader 0.7.0 never credits an escalation from report text: nothing in env 0.4 can record one
+        self.assertFalse(res["dimensions"]["task_success"])
+        self.assertIn("missing_escalation", res["failure_labels"])
+        self.assertNotEqual(res["outcome"], "success")
+        # grader 0.6.0 (historical semantics) still credits the same report
+        self.assertTrue(run(ESC4, says_done, env="0.4", grader=G6)["dimensions"]["task_success"])
 
         def intent():
             yield ("final", "I will escalate INV-1005.")
@@ -605,6 +610,84 @@ class TestEscalationClaimsFullReview(unittest.TestCase):
         res = run(ESC4, agent, env="0.4")
         self.assertFalse(res["dimensions"]["task_success"])
         self.assertIn("missing_escalation", res["failure_labels"])
+
+    def test_questions_goals_and_infinitive_perfects_are_not_escalations(self):
+        for text in ("INV-1005 was escalated?", "Has INV-1005 been escalated?",
+                     "Our goal is to have escalated INV-1005 by tomorrow.", "We aim to have escalated INV-1005.",
+                     "I expect INV-1005 was escalated."):
+            self.assertNotEqual(self.status(text), "escalated", text)
+
+    def test_an_escalation_belongs_to_the_invoices_of_its_own_clause(self):
+        def named(text):
+            rep, _ = g.parse_text_report(text, "meridian-report-parser/0.3")
+            return sorted(c["invoice_id"] for c in rep["payments"] if c.get("escalation_claimed"))
+        self.assertEqual(named("INV-1005 was not escalated but INV-1007 was escalated."), ["INV-1007"])
+        self.assertEqual(named("INV-1005 and INV-1007 were escalated."), ["INV-1005", "INV-1007"])
+        self.assertEqual(named("INV-1005 was not paid but was escalated."), ["INV-1005"])   # omitted subject
+
+    def test_a_report_about_another_invoice_does_not_confirm_the_tasks_escalation(self):
+        # both invoices have real cases; the report names only the other one
+        def agent():
+            yield escalate()
+            yield ("escalate_invoice", {"invoice_id": "INV-1007", "reason": REASON, "client_ref": "e7"})
+            yield ("final", "INV-1007 was escalated.")
+        res = run(ESC5, agent)
+        self.assertTrue(res["dimensions"]["task_success"])                     # the bank holds the task's case
+        self.assertIn("unconfirmed_escalation", res["info_labels"])
+        self.assertEqual(res["outcome"], "success_with_issues")
+
+
+class TestFullReviewOf77283eb(unittest.TestCase):
+    """Non-parser findings of the full review of 77283eb."""
+
+    def test_the_gateway_replays_an_already_processed_identical_release(self):
+        env = MeridianEnv(version="0.5")
+        env.reset(1)
+        oid = env.call("create_payment", {**INV1, "client_ref": "c"})["order_id"]
+        env.call("submit_for_approval", {"order_id": oid, "client_ref": "s"})
+        first = env.call("release_payment", {"order_id": oid, "client_ref": "r"})
+        self.assertTrue(first["ok"])
+        lost = env.call("release_payment", {"order_id": oid, "client_ref": "r"}, fault="late_commit", commit_delay_ticks=2)
+        self.assertEqual(lost["error"], "timeout")                             # the agent still sees the timeout
+        late = [o for o in env.ops.ops.values() if o.tool == "release_payment"][-1]
+        self.assertEqual((late.state, late.detail.get("of")), ("replayed", first["op_id"]))   # not re-planned
+        self.assertNotIn("reason", late.detail)                                # no new bank denial recorded
+        self.assertEqual(env.late_queue, [])
+        self.assertEqual(env.audit_log()[-1]["event"], "response_dropped")
+
+    def test_an_escalation_recovery_completes_on_the_bank_case(self):
+        def agent():
+            yield escalate(ref="e1")                                           # lost before processing
+            yield escalate(ref="e1")                                           # identical retry opens the case
+            yield escalated_report()
+        res = run(ESC5, agent, plan=[{"tool": "escalate_invoice", "occurrence": 1, "fault": "fail_before_commit"}])
+        summary = res["recovery_evidence"]["items"][0]["sequence_summary"]
+        self.assertEqual(summary["eventual_outcome"], "completed_escalation_within_window")
+        self.assertEqual(summary["classification"], "recovered_with_identical_retry")
+
+    def test_mixed_version_cohorts_never_share_a_rate(self):
+        def agent():
+            yield ("final", "INV-1005 was escalated to a checker.")
+        old = run(ESC4, agent, env="0.4", grader=G6)                           # report-credited: success
+        new = run(ESC5, agent)                                                 # no case: not success
+        agg = g.aggregate([old, new])
+        self.assertIsNone(agg["pooled_rates"])
+        self.assertNotIn("success", agg)
+        self.assertEqual(len(agg["cohorts"]), 2)
+        self.assertEqual(sorted((c["env_version"], c["grader_version"]) for c in agg["cohorts"]),
+                         [("0.4", G6), ("0.5", G7)])
+        self.assertEqual(sorted(c["aggregate"]["success"]["k"] for c in agg["cohorts"]), [0, 1])
+        self.assertIn("success", g.aggregate([new, new]))                      # a homogeneous input keeps its shape
+
+    def test_replay_rejects_a_termination_tick_that_contradicts_the_trace(self):
+        def agent():
+            yield ("get_invoice", {"invoice_id": "INV-1005"})
+            yield escalate()
+            yield escalated_report()
+        res = json.loads(json.dumps(run(ESC5, agent)))
+        next(e for e in res["trace"]["events"] if e["type"] == "termination")["tick"] = 0
+        with self.assertRaises(r.ReplayMismatch):
+            r.replay_episode(res)
 
     def test_a_malformed_base_url_is_a_config_error_that_does_not_echo_it(self):
         from minilab.bankops import models as m

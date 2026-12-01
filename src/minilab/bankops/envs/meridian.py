@@ -448,10 +448,16 @@ class MeridianEnv:
         if client_ref is not None and (not isinstance(client_ref, str) or not client_ref):
             # same validation as the immediate path: a malformed request never depends on the fault world
             return self._deny(op, Denied("invalid_argument", field="client_ref"))
-        if (client_ref is not None and self.VERSION in KEY_BINDING_VERSIONS
-                and self._key_decision(op, "release_payment", args, client_ref)[0] == "conflict"):
-            # 0.5: the gateway refuses a reference already bound to a different instruction
-            return self._deny(op, Denied("client_ref_conflict", client_ref=client_ref))
+        if client_ref is not None and self.VERSION in KEY_BINDING_VERSIONS:
+            decision, prior = self._key_decision(op, "release_payment", args, client_ref)
+            if decision == "conflict":
+                # 0.5: the gateway refuses a reference already bound to a different instruction
+                return self._deny(op, Denied("client_ref_conflict", client_ref=client_ref))
+            if decision == "replay":
+                # 0.5: an identical request already processed is replayed here too (never re-planned): its original
+                # result or denial, no new effect and no new bank decision; the agent still sees only the timeout
+                self.ops.advance(op, REPLAYED, self.clock, of=prior.op_id, layer=GATEWAY)
+                return copy.deepcopy(prior.response)
         try:
             self._plan_release_payment(args)                    # controls at the acceptance tick
         except Denied as d:

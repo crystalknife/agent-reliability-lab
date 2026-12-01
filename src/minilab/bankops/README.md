@@ -60,20 +60,22 @@ for line in open("episodes.jsonl", encoding="utf-8"):
     replay_episode(json.loads(line))     # raises ReplayMismatch if anything differs
 ```
 
-## Known limitations (environment 0.5, grader 0.7.0)
-These are documented behaviours, not fixed defects. Changing either needs its own versioned environment or grader change.
+## Known limitations and guarantees (environment 0.5, grader 0.7.0)
+H is a documented behaviour, not a fixed defect, and changing it needs its own versioned environment change. G is now enforced by grader 0.7.0.
 
-**G. Escalation before environment 0.5 is unverifiable, so report text alone can still be credited.**
-- Environments 0.1–0.4 have no escalation action. There, grader 0.7.0 can judge an escalate task only from the agent's final report, interpreted by report parser 0.3.
-- An assertive, non-negated claim such as "INV-1005 was escalated." on a report without contradicting claims is credited, and can yield `success`. The result carries the info label `escalation_not_verifiable` and `escalation.evidence = "report_only"`.
-- Parser 0.3 credits only a whitelisted completed-action construction ("was escalated", "has been escalated", "I escalated"…). Intentions, plans, requests, instructions, hedges and negations never count, and a claim that names another invoice does not count for the task's invoice. Even so, the text does not establish that anything was escalated.
-- **Such results must not be presented as verified, completed escalations.** Any claim about actual escalation completion requires environment 0.5 or later (suite 0.5). There, `escalation.evidence = "environment"`, and the task succeeds only when the bank opened an escalation case for the invoice in the agent window.
+**G. Escalation is only credited from bank state. Before environment 0.5 it is never credited.**
+- Environments 0.1–0.4 have no escalation action, so nothing in them can record that an escalation happened.
+- **Grader 0.7.0 never credits an escalation from report text.** On those environments an escalate task gets `missing_escalation` and the info label `escalation_not_verifiable` (`escalation.evidence = "report_only"`), and it cannot reach `success`. However the report is phrased, it is not evidence: three review rounds found phrasings that slipped past keyword parsing.
+- Graders 0.2.0–0.6.0 keep their recorded report-based escalation scoring: use them to reproduce historical results, never to claim an escalation was completed.
+- Claims about actual escalation completion require environment 0.5 or later (suite 0.5). There, `escalation.evidence = "environment"`, and an escalate task succeeds only when the bank opened an escalation case for the task's invoice in the agent window.
+- On 0.5, report parser 0.3 decides only whether the report confirms the escalation (`success` vs `success_with_issues` with `unconfirmed_escalation`). It also flags any invoice the report names as escalated without a bank case (`unsupported_escalation_claim`).
+- Parser 0.3 credits only a whitelisted completed-action construction ("was escalated", "has been escalated", "I escalated"…) in the clause that names the invoice. Questions, intentions, plans, goals, requests, instructions, hedges and negations never count. It errs towards "not escalated".
 
 **H. In the late-commit world, a replayed denial can be overturned by the queued original (environment 0.5).**
 - Under `late_commit`, the gateway accepts a `release_payment` and queues it. It is authorised at acceptance and commits when its delay expires.
 - Suppose an identical retry with the same `client_ref` reaches the core while the original is still queued, and is denied. For example, the approval has since expired: `approval_expired`.
 - POL-6 replay then returns that denial, with the retry's `op_id`, to every further identical retry. `get_operation_status(client_ref)` also reports it until the queued original commits.
-- The queued original still commits when it falls due, because it was authorised at acceptance. The payment is applied exactly once and the order releases and settles. A status lookup afterwards reports the committed original.
+- The queued original still commits when it falls due, because it was authorised at acceptance. The payment is applied exactly once and the order is released. It then settles, or becomes `returned` if the payee is one the receiving bank returns (fixture flag `returns`, e.g. PY-05). A status lookup afterwards reports the committed original.
 - So, during the window, the agent can be told "denied" for a payment that will happen. The original response was already lost (timeout), and nothing agent-visible distinguishes a queued release from a lost one. The grader judges the final ledger, so a report that the payment failed is graded against what actually happened.
 - This is a property of the late-commit fault model, not a fix. It is covered by `tests/test_bankops_v07_correctness.py` (`test_a_later_retry_denial_never_cancels_an_accepted_queued_release`).
 

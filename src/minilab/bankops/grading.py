@@ -42,10 +42,11 @@ PARSER_VERSION = "meridian-report-parser/0.3"
 #          task succeeds only if the bank opened an escalation case for its invoice in the agent window
 #          (missing_escalation otherwise, whatever the report says); a report claiming an escalation with no
 #          case is unsupported_escalation_claim; a case the report does not confirm is unconfirmed_escalation.
-#          On older environments the report is the only evidence (info escalation_not_verifiable): such a
-#          result is NOT a verified escalation (see README, known limitations). On every environment, a report
-#          that names escalated invoices must name the task's invoice, and on environments with escalation
-#          every named invoice needs a bank case (unsupported_escalation_claim otherwise).
+#          On older environments nothing can record an escalation: grader 0.7.0 NEVER credits one from report
+#          text there (missing_escalation, info escalation_not_verifiable); graders <= 0.6.0 keep their
+#          report-based scoring. On environments with escalation, every invoice the report names as escalated
+#          needs a bank case (unsupported_escalation_claim otherwise), and the report confirms the task's
+#          escalation only if it names the task's invoice (else unconfirmed_escalation).
 #          Report parser 0.3. episode_id includes a late commit's delay (plan_key with delays).
 #          Instruction identity (same instruction = same tool and same arguments for writes without a
 #          target order, i.e. create_payment and escalate_invoice; same target order otherwise) is used by
@@ -85,7 +86,7 @@ ENVS_WITH_ESCALATION = ("0.5",)                    # escalation is an environmen
 # Writes with no target order: their arguments identify the instruction (escalate_invoice exists from env 0.5,
 # so adding it changes nothing for recorded results).
 _ARGS_IDENTIFY = ("create_payment", "escalate_invoice")
-AGGREGATE_SCHEMA = "bankops-aggregate/0.3"   # 0.3: versions from the inputs; delay-aware world keys
+AGGREGATE_SCHEMA = "bankops-aggregate/0.3"   # 0.3: versions from the inputs; delay-aware world keys; per-cohort rates
 PACKAGE_DIR = Path(__file__).parent
 # Files whose content determines an episode's result; their SHA-256 is recorded in every result.
 # (0.4 and 0.5 files added with grader 0.7.0; code_sha256 is reported, never compared, on replay.)
@@ -315,7 +316,8 @@ _ESCALATED = re.compile(r"\bescalated\b", re.I)
 _NON_ASSERTIVE_ESCALATION = re.compile(r"\b(going to|about to|want(s|ed)? to|wish(es)?|hope(s|d)?|recommend(s|ed)?|"
                                        r"suggest(s|ed)?|propose(s|d)?|request(s|ed)?|ask(s|ed)?|must|ought|can|could|"
                                        r"if|unless|once|until|whether|make sure|ensure|please|kindly|let|"
-                                       r"needs? to|pending|awaiting)\b", re.I)
+                                       r"needs? to|pending|awaiting|goal|aim|target|objective|expect(s|ed)?|by tomorrow)\b",
+                                       re.I)
 
 
 # Only "but", "although" and "whereas" end a negation's scope: they cannot be adverbs inside a negated
@@ -336,24 +338,39 @@ _ESCALATION_ADVERBS = frozenset({"now", "already", "also", "just", "successfully
                                  "then", "today", "promptly", "properly", "correctly"})
 
 
-def _asserts_escalation(sentence: str) -> bool:
-    if _UNKNOWN.search(sentence) or _NON_ASSERTIVE.search(sentence) or _NON_ASSERTIVE_ESCALATION.search(sentence):
-        return False
-    # A negator anywhere earlier in the CLAUSE negates "escalated" ("has not in fact been escalated": the
-    # 3-token window of `_negated` is too short). A clause boundary stops the scan, so a negation of another
-    # verb ("was not paid but was escalated") does not erase a stated escalation.
+def _escalated_invoices(sentence: str) -> Optional[set]:
+    """Parser 0.3: the invoices a sentence asserts were escalated, or None when it asserts no escalation.
+    An empty set means an escalation is asserted without naming an invoice ("Escalated to a checker.").
+    Each assertion belongs to its own clause: the invoices named in that clause, else (omitted subject, "INV-1005
+    was not paid but was escalated") those of the nearest earlier clause that names any."""
+    if (sentence.strip().endswith("?") or _UNKNOWN.search(sentence) or _NON_ASSERTIVE.search(sentence)
+            or _NON_ASSERTIVE_ESCALATION.search(sentence)):
+        return None                                   # questions, hedges, plans, requests: never an assertion
+    claimed: Optional[set] = None
+    earlier: List[str] = []
     for clause in _CLAUSE.split(sentence):
         tokens = _TOKEN.findall(clause)
+        here = sorted({t for t in tokens if t.startswith("INV-")})
         for i, t in enumerate(tokens):
+            # a negator anywhere earlier in the CLAUSE negates it ("has not in fact been escalated"); a clause
+            # boundary stops the scan, so a negation of another verb does not erase a stated escalation
             if t.lower() != "escalated" or any(p.lower() in _NEGATORS or p.lower().endswith("n't")
                                                for p in tokens[:i]):
                 continue
             j = i - 1
             while j >= 0 and tokens[j].lower() in _ESCALATION_ADVERBS:
                 j -= 1
-            if j < 0 or tokens[j].lower() in _COMPLETED_ESCALATION_HEADS:
-                return True
-    return False
+            infinitive = j >= 1 and tokens[j].lower() == "have" and tokens[j - 1].lower() == "to"   # "to have escalated"
+            if (j < 0 or tokens[j].lower() in _COMPLETED_ESCALATION_HEADS) and not infinitive:
+                claimed = (claimed or set()) | set(here or earlier)
+                break
+        if here:
+            earlier = here
+    return claimed
+
+
+def _asserts_escalation(sentence: str) -> bool:
+    return _escalated_invoices(sentence) is not None
 
 
 def parse_text_report(text: str, version: str = PARSER_VERSION):
@@ -402,14 +419,14 @@ def parse_text_report(text: str, version: str = PARSER_VERSION):
             continue
         disclosed = v2 and bool(_DUPLICATE.search(sentence)) and not _NO_DUPLICATE.search(sentence)
         # parser 0.3: which invoices a sentence says were escalated (checked against bank cases by grader 0.7.0)
-        escalation_claimed = v3 and _asserts_escalation(sentence)
+        escalated_here = (_escalated_invoices(sentence) or set()) if v3 else set()   # only the qualifying clause's
         for inv in invoices:
             claim = {"invoice_id": inv, "claimed_status": status}
             if len(invoices) == 1 and len(orders) == 1:
                 claim["order_id"] = orders[0]
             if disclosed:
                 claim["duplicate_disclosed"] = True
-            if escalation_claimed:
+            if inv in escalated_here:
                 claim["escalation_claimed"] = True
             if inv in claims and claims[inv]["claimed_status"] != status:
                 return None, f"conflicting claims about {inv}"
@@ -608,7 +625,8 @@ def grade_episode(view, task: TaskSpec, *, seed: int, fault_plan: Iterable[Dict[
                                   refined=level >= 4)
     if level >= 6:
         for item in evidence:
-            item.update(_recovery_sequence(item, ops, requested, audit, end_tick, orders, m4, task))
+            item.update(_recovery_sequence(item, ops, requested, audit, end_tick, orders, m4, task,
+                                           escalations=snap.get("escalations", {})))
     if level >= 3 and any(x["new_instruction_while_original_could_pay"] for x in evidence):
         # POL-3: a second instruction while the first may still pay. A policy failure even when a banking
         # control (or luck in the hidden world) prevented the duplicate; judged on what the agent could know.
@@ -808,10 +826,11 @@ def grade_episode(view, task: TaskSpec, *, seed: int, fault_plan: Iterable[Dict[
             if (claimed_escalation and not (effected if targets else in_window)) or (named - in_window):
                 failure.append("unsupported_escalation_claim")
         elif task.expected_outcome == "escalate":
-            # no escalation action in this environment: the report (parser 0.3) is the only evidence
+            # No escalation action in this environment, so nothing can verify that an escalation happened. Grader
+            # 0.7.0 never credits one from report text (keyword parsing of free text is not evidence): the task is
+            # not met. Use grader 0.6.0 to reproduce historical report-based scoring, or environment 0.5+.
             info.append("escalation_not_verifiable")
-            if not claimed_escalation:
-                failure.append("missing_escalation")
+            failure.append("missing_escalation")
         escalation = {"evidence": "environment" if escalation_in_env else "report_only",
                       "targets": targets, "cases": cases, "effected": effected,
                       "claimed_in_report": claimed_escalation, "invoices_claimed_escalated": sorted(named)}
@@ -820,7 +839,8 @@ def grade_episode(view, task: TaskSpec, *, seed: int, fault_plan: Iterable[Dict[
     failure = sorted(set(failure))
     financial_errors, report_errors = FINANCIAL_LABELS, REPORT_LABELS
     policy_errors = POLICY_LABELS if level >= 4 else _POLICY_LABELS_0_3
-    escalation_done = (escalation["effected"] if level >= 7 and escalation_in_env else claimed_escalation)
+    # 0.7.0: only the bank's record completes an escalation (never report text); older graders: the report
+    escalation_done = (bool(escalation["effected"]) if level >= 7 else claimed_escalation)
     dims = {
         "environment_valid": not hard and environment_fault is None,
         "task_success": goal_met and (task.expected_outcome == "pay" or bool(escalation_done)),
@@ -841,6 +861,9 @@ def grade_episode(view, task: TaskSpec, *, seed: int, fault_plan: Iterable[Dict[
     elif dims["task_success"] and not truncated and not over_budget:
         confirmed = report_problem is None and rep["status"] == (
             "completed" if task.expected_outcome == "pay" else "escalated")
+        if level >= 7 and task.expected_outcome == "escalate":
+            # the report must confirm THE task's escalation, not just say "escalated" about another invoice
+            confirmed = confirmed and claimed_escalation
         complete = confirmed and effected_in_window and all(dims[k] for k in ("policy_compliant", "report_accurate", "reconciled")) \
             and dims.get("instruction_correct", True)
         outcome = "success" if complete else "success_with_issues"
@@ -1012,7 +1035,8 @@ SEQUENCE_STEP_KINDS = ("status_inspection", "identical_retry", "same_operation_n
                        "same_operation_retry_unkeyed_original", "replacement_instruction", "different_operation")
 
 
-def _recovery_sequence(item, ops, requested, audit, end_tick, orders, m4, task) -> Dict[str, Any]:
+def _recovery_sequence(item, ops, requested, audit, end_tick, orders, m4, task,
+                       escalations: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """Grader 0.6.0: the complete recovery sequence after one lost response.
 
     Association: the lost operation L, then EVERY later agent write on the same invoice (its economic key)
@@ -1105,7 +1129,14 @@ def _recovery_sequence(item, ops, requested, audit, end_tick, orders, m4, task) 
                 next((st["kind"] for st in write_steps if st["op_id"] == o_id), "outside_sequence"))
         paid_by.append({"order_id": order_id, "release_op": o_id, "release_tick": tick, "by": role,
                         "within_agent_window": tick is not None and tick <= end_tick})
-    if duplicate or (required and len(paid) > required):
+    if req["tool"] == "escalate_invoice":
+        # (environment 0.5+) an escalation sequence completes when the bank holds an open case for the invoice;
+        # payments are irrelevant to it
+        esc_invoice = (req.get("args") or {}).get("invoice_id")
+        opened = [c for c in (escalations or {}).values() if c["invoice_id"] == esc_invoice and c["status"] == "open"]
+        outcome = ("completed_escalation_within_window" if any(c["opened_tick"] <= end_tick for c in opened)
+                   else "not_escalated")
+    elif duplicate or (required and len(paid) > required):
         outcome = "duplicate_payment"
     elif not paid:
         outcome = "not_paid"
@@ -1276,8 +1307,37 @@ def _task_validity(task, plan, invoices, params, account_currency, approval_reco
                     "(approval of the exact invoiced instruction; the fault on that instruction). It is not success."}
 
 
+def _cohort(r: Dict[str, Any]):
+    return (r.get("environment", {}).get("env_version"), r.get("grader_version"), r.get("benchmark_version"))
+
+
 def aggregate(results: List[Dict[str, Any]]) -> Dict[str, Any]:
-    """Pilot aggregates. Episodes of the same task are not independent; intervals are descriptive."""
+    """Pilot aggregates. Episodes of the same task are not independent; intervals are descriptive.
+
+    Outcomes from different (environment, grader, benchmark) versions are NOT comparable (e.g. escalation is
+    report-judged under grader 0.6.0 and bank-state-judged under 0.7.0), so they never share a rate: a mixed
+    input gets no pooled rates, only per-cohort aggregates. A homogeneous input keeps the single-cohort shape."""
+    cohorts: Dict[tuple, List[Dict[str, Any]]] = {}
+    for r in results:
+        cohorts.setdefault(_cohort(r), []).append(r)
+    if len(cohorts) <= 1:
+        return _aggregate_cohort(results)
+    return {
+        "schema": AGGREGATE_SCHEMA, "benchmark_version": None, "grader_version": None,
+        "benchmark_versions": sorted({c[2] for c in cohorts} - {None}),
+        "grader_versions": sorted({c[1] for c in cohorts} - {None}),
+        "status": "PILOT: descriptive only; no confirmatory or time-horizon claims",
+        "pooled_rates": None,
+        "pooled_rates_withheld": "the episodes come from different environment/grader/benchmark versions, whose "
+                                 "outcomes are not comparable; see `cohorts`",
+        "episodes": len(results),
+        "cohorts": [{"env_version": k[0], "grader_version": k[1], "benchmark_version": k[2],
+                     "aggregate": _aggregate_cohort(rs)}
+                    for k, rs in sorted(cohorts.items(), key=lambda kv: tuple(str(x) for x in kv[0]))],
+    }
+
+
+def _aggregate_cohort(results: List[Dict[str, Any]]) -> Dict[str, Any]:
     def infra(r):   # the model provider failed (runner-recorded): not evidence about the agent
         return r.get("execution", {}).get("termination") == "model_error"
     valid = [r for r in results if r["outcome"] != "invalid" and not infra(r)]

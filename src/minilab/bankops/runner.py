@@ -360,6 +360,11 @@ def _check_terminal_events(result: Dict[str, Any]) -> None:
 def _regrade(result: Dict[str, Any], grader_version: str) -> Dict[str, Any]:
     _check_terminal_events(result)
     env, task, env_fault = _reexecute(result)
+    # the termination is recorded at the environment's clock when the agent stopped; a trace whose termination
+    # tick contradicts the re-executed clock (e.g. ending "before" its own last tool call) does not reproduce
+    term_tick = next(e for e in result["trace"]["events"] if e["type"] == "termination").get("tick")
+    if term_tick != env.clock:
+        raise ReplayMismatch(f"termination tick {term_tick} contradicts the re-executed clock {env.clock}")
     return _grade(env, task, seed=result["seed"], plan=result["fault_plan"], model=result["model"],
                   report=result["report"]["submitted"], termination=result["execution"]["termination"],
                   env_fault=env_fault, repeat=result.get("repeat", 0),
