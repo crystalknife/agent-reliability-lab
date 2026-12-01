@@ -529,10 +529,13 @@ class MeridianEnv:
 
     def _key_decision(self, op, tool, args, client_ref):
         """-> (decision, prior). 'conflict': the reference is bound to a different instruction (tool and
-        canonical arguments). 'replay': an identical instruction was already processed by the core, so its
-        original result (a committed result, else the first denial) is returned with no effect. 'proceed':
-        the reference is unbound, or bound only by an identical request still queued at the gateway (the
-        core then applies the instruction at most once: the queued request replays when it falls due)."""
+        canonical arguments). 'replay': an identical instruction was already processed, so its original result
+        is returned with no effect: a committed result (whenever it was made: the instruction is applied at
+        most once), else the first denial (core or gateway) of a request made BEFORE this one. 'proceed': the
+        reference is unbound, or bound only by an identical request still queued at the gateway (the core
+        applies the instruction at most once: the queued request replays when it falls due).
+        A queued request deciding at commit time is never cancelled by a LATER identical retry's denial: it
+        was accepted (and authorised) first, so only a committed identical request supersedes it."""
         bound = self._bound_ops(client_ref, exclude=op)
         if not bound:
             return "proceed", None
@@ -541,7 +544,9 @@ class MeridianEnv:
         committed = [o for o in bound if o.state == COMMITTED]
         if committed:
             return "replay", committed[0]
-        denied = [o for o in bound if o.state == DENIED and o.detail.get("layer") != GATEWAY]
+        order = list(self.ops.ops)
+        before = order.index(op.op_id) if op.op_id in order else len(order)
+        denied = [o for o in bound if o.state == DENIED and order.index(o.op_id) < before]
         if denied:
             return "replay", denied[0]
         return "proceed", None
@@ -552,6 +557,8 @@ class MeridianEnv:
         if tool in ("release_payment", "submit_for_approval", "cancel_payment"):
             order = self.orders.get(args.get("order_id")) if isinstance(args.get("order_id"), str) else None
             return order["invoice_id"] if order else None
+        if tool == ESCALATION_TOOL:      # (0.5+) escalations relate to escalations of the same invoice only
+            return f"escalation:{args['invoice_id']}" if isinstance(args.get("invoice_id"), str) else None
         return None
 
     # -- order transitions -----------------------------------------------------------

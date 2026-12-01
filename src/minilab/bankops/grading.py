@@ -306,7 +306,11 @@ def _asserts_escalation(sentence: str) -> bool:
     if _UNKNOWN.search(sentence) or _NON_ASSERTIVE.search(sentence) or _NON_ASSERTIVE_ESCALATION.search(sentence):
         return False
     tokens = _TOKEN.findall(sentence)
-    return any(t.lower() == "escalated" and not _negated(tokens, i) for i, t in enumerate(tokens))
+    # a negator anywhere earlier in the sentence negates it ("has not in fact been escalated"): the 3-token
+    # window of `_negated` is too short here, and erring towards "not escalated" is the safe direction
+    return any(t.lower() == "escalated" and not any(p.lower() in _NEGATORS or p.lower().endswith("n't")
+                                                    for p in tokens[:i])
+               for i, t in enumerate(tokens))
 
 
 def parse_text_report(text: str, version: str = PARSER_VERSION):

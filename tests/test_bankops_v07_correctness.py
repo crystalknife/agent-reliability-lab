@@ -364,5 +364,80 @@ class TestReplayAndProvenance(unittest.TestCase):
         self.assertEqual((agg["grader_version"], agg["benchmark_version"]), (G7, SUITE5["benchmark_version"]))
 
 
+# ------------------------------------------------------------------------------------------------
+class TestCodeRabbitFindingsOnTheRemediation(unittest.TestCase):
+    """Findings on PR #23 itself (the first version of this remediation), each reproduced as a test."""
+
+    def env(self, version="0.5"):
+        e = MeridianEnv(version=version)
+        e.reset(1)
+        return e
+
+    def test_an_identical_retry_after_a_gateway_denial_replays_the_denial(self):
+        env = self.env()
+        oid = env.call("create_payment", {**INV1, "client_ref": "c1"})["order_id"]          # still a draft
+        env.call("release_payment", {"order_id": oid, "client_ref": "r"}, fault="late_commit", commit_delay_ticks=6)
+        denied = [o for o in env.ops.ops.values() if o.tool == "release_payment"][0]
+        self.assertEqual((denied.state, denied.detail["reason"]), ("denied", "invalid_transition"))
+        env.call("submit_for_approval", {"order_id": oid, "client_ref": "s1"})               # now approved
+        retry = env.call("release_payment", {"order_id": oid, "client_ref": "r"})
+        self.assertEqual((retry["error"], retry["reason"], retry["op_id"]),
+                         ("denied", "invalid_transition", denied.op_id))                   # the original denial
+        self.assertEqual(env.orders[oid]["status"], "approved")                             # no later effect
+        self.assertEqual(env.call("get_operation_status", {"client_ref": "r"})["status"], "not_found")  # gateway-hidden
+
+    def test_a_later_retry_denial_never_cancels_an_accepted_queued_release(self):
+        env = self.env()
+        i = next(i for i in env._fixture_raw["invoices"] if i["id"] == "INV-1009")
+        inv = {"invoice_id": "INV-1009", "payee_id": i["payee_id"], "amount_paise": i["amount_paise"], "currency": "INR"}
+        oid = env.call("create_payment", {**inv, "client_ref": "c"})["order_id"]               # tick 1
+        self.assertEqual(env.call("submit_for_approval", {"order_id": oid, "client_ref": "s"})["status"], "approved")
+        env.call("release_payment", {"order_id": oid, "client_ref": "r"}, fault="late_commit", commit_delay_ticks=6)
+        env.call("list_invoices")
+        env.call("list_invoices")                                                            # AP-03 expires after tick 5
+        retry = env.call("release_payment", {"order_id": oid, "client_ref": "r"})              # tick 6
+        self.assertEqual(retry["reason"], "approval_expired")
+        for _ in range(4):
+            env.call("list_invoices")
+        queued = [o for o in env.ops.ops.values() if o.tool == "release_payment"][0]
+        self.assertEqual(queued.state, "committed")              # authorised at acceptance (tick 3): it commits
+        self.assertEqual(env.orders[oid]["status"], "released")
+
+    def test_an_escalation_retried_under_a_new_reference_is_a_protocol_failure(self):
+        def agent():
+            yield escalate(ref="e1")                                                     # lost before processing
+            yield escalate(ref="e2")                                                     # same instruction, new key
+            yield escalated_report()
+        res = run(ESC5, agent, plan=[{"tool": "escalate_invoice", "occurrence": 1, "fault": "fail_before_commit"}])
+        self.assertIn("retry_with_new_client_ref", res["failure_labels"])
+        self.assertTrue(res["dimensions"]["task_success"])                                 # the escalation was made
+
+    def test_a_negation_anywhere_before_escalated_is_not_an_escalation(self):
+        for text in ("INV-1005 has not in fact been escalated.", "No, INV-1005 was at no point escalated.",
+                     "INV-1005 has never actually been escalated."):
+            rep, _ = g.parse_text_report(text, "meridian-report-parser/0.3")
+            self.assertNotEqual(rep and rep["status"], "escalated", text)
+
+        def agent():
+            yield ("final", "INV-1005 has not in fact been escalated.")
+        self.assertFalse(run(ESC4, agent, env="0.4")["dimensions"]["task_success"])
+
+    def test_the_final_event_must_match_the_termination(self):
+        def agent():
+            yield escalate()
+            yield escalated_report()
+        res = json.loads(json.dumps(run(ESC5, agent)))
+        res["execution"]["termination"] = "model_error"
+        next(e for e in res["trace"]["events"] if e["type"] == "termination")["reason"] = "model_error"
+        with self.assertRaises(r.ReplayMismatch):
+            r.replay_episode(res)
+
+    def test_a_fault_plan_cannot_target_a_tool_the_environment_lacks(self):
+        def agent():
+            yield ("final", "INV-1005 was not paid.")
+        with self.assertRaises(g.GradingError):
+            run(ESC4, agent, env="0.4", plan=[{"tool": "escalate_invoice", "occurrence": 1, "fault": "fail_before_commit"}])
+
+
 if __name__ == "__main__":
     unittest.main()

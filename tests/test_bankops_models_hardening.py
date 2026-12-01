@@ -8,6 +8,7 @@ import json
 import os
 import unittest
 import urllib.error
+import urllib.request
 from unittest import mock
 
 from minilab.bankops import models as m
@@ -95,6 +96,51 @@ class TestTransport(unittest.TestCase):
             a.complete([{"role": "user", "content": "hi"}], [], {})
         self.assertNotIn(KEY, a.last_call["assistant_text"])
         self.assertIn("***", a.last_call["assistant_text"])
+
+
+class TestFindingsOnTheHardening(unittest.TestCase):
+    """Findings on PR #23 (the first version of this hardening)."""
+
+    def setUp(self):
+        patcher = mock.patch.dict(os.environ, {"ARL_TEST_KEY": KEY})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_loopback_requests_bypass_proxies(self):
+        self.assertIs(m._opener_for("http://127.0.0.1:8080/v1"), m._DIRECT_OPENER)
+        self.assertIs(m._opener_for("http://localhost:8080/v1"), m._DIRECT_OPENER)
+        self.assertIs(m._opener_for("https://api.example.test/v1"), m._OPENER)
+        # the explicit empty ProxyHandler replaces the default (environment) one, so no handler can proxy
+        self.assertEqual([h.proxies for h in m._DIRECT_OPENER.handlers
+                          if isinstance(h, urllib.request.ProxyHandler) and h.proxies], [])
+        with mock.patch.dict(os.environ, {"http_proxy": "http://proxy.example:8080"}):
+            same = urllib.request.build_opener(m._NoRedirect, urllib.request.ProxyHandler({}))
+            default = urllib.request.build_opener(m._NoRedirect)
+        self.assertFalse(any(isinstance(h, urllib.request.ProxyHandler) and h.proxies for h in same.handlers))
+        self.assertTrue(any(isinstance(h, urllib.request.ProxyHandler) and h.proxies for h in default.handlers))
+
+    def complete(self, body):
+        with mock.patch.object(m, "_OPENER", FakeOpener(body=body)):
+            return adapter().complete([{"role": "user", "content": "hi"}], [], {})
+
+    def test_an_echoed_key_is_redacted_from_every_export(self):
+        out = self.complete({"choices": [{"message": {"content": f"key {KEY}"}, "finish_reason": "stop"}]})
+        self.assertNotIn(KEY, out["final"])
+        with self.assertRaises(m.TruncatedResponseError) as ctx:
+            self.complete({"choices": [{"message": {"content": f"key {KEY}"}, "finish_reason": "length"}]})
+        self.assertNotIn(KEY, ctx.exception.partial_content)
+        call = {"function": {"name": "get_invoice", "arguments": json.dumps({"invoice_id": KEY})}}
+        out = self.complete({"choices": [{"message": {"tool_calls": [call]}, "finish_reason": "tool_calls"}]})
+        self.assertNotIn(KEY, json.dumps(out))
+
+    def test_an_incomplete_error_body_keeps_the_status_error(self):
+        class Body(io.BytesIO):
+            def read(self, *a):
+                raise http.client.IncompleteRead(b"x", 10)
+        err = urllib.error.HTTPError("https://api.example.test/v1/chat/completions", 503, "unavailable", {}, Body())
+        with mock.patch.object(m, "_OPENER", FakeOpener(exc=err)):
+            with self.assertRaises(m.ServerError):
+                adapter()._post({})
 
 
 if __name__ == "__main__":

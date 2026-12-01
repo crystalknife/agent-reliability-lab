@@ -123,6 +123,11 @@ def run_episode(task: g.TaskSpec, model_fn: Callable, *, seed: int, fault_plan: 
     sampling = {"temperature": temperature, "max_tokens": response_length_limit, "seed": sampling_seed}
 
     env = MeridianEnv(version=env_version)                  # a new instance: no state survives episodes
+    impossible = sorted({p["tool"] for p in plan if "tool" in p and p["tool"] not in env.write_tools})
+    if impossible:
+        # e.g. an escalate_invoice selector on an environment before 0.5: it could never apply, yet the
+        # declared plan would still name the episode
+        raise g.GradingError(f"fault plan targets {', '.join(impossible)}, which environment {env_version} does not have")
     initial_hash = env.reset(seed, declared_multiplicity=dict(task.pay))
     messages: List[Dict[str, Any]] = [
         {"role": "system", "content": system_prompt},
@@ -338,6 +343,11 @@ def _check_terminal_events(result: Dict[str, Any]) -> None:
     submitted = result["report"]["submitted"]
     if len(ends) > 1:
         raise ReplayMismatch("the trace records more than one final report")
+    # the runner writes `finished` only with a finish event and `final_text` only with a final_text event;
+    # every other termination has neither (so a finished episode cannot pose as a provider failure)
+    expected_end = {"finished": "finish", "final_text": "final_text"}.get(result["execution"]["termination"])
+    if [e["type"] for e in ends] != ([expected_end] if expected_end else []):
+        raise ReplayMismatch("the trace's final event does not match the recorded termination")
     traced = (ends[0]["report"] if ends[0]["type"] == "finish" else ends[0]["text"]) if ends else None
     if traced != submitted:
         raise ReplayMismatch("the graded report differs from the report recorded in the trace")

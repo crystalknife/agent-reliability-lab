@@ -40,6 +40,13 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 
 
 _OPENER = urllib.request.build_opener(_NoRedirect)
+# Loopback requests never go through a proxy: a configured http_proxy would otherwise carry a loopback
+# request (and its Authorization header) over the network in cleartext.
+_DIRECT_OPENER = urllib.request.build_opener(_NoRedirect, urllib.request.ProxyHandler({}))
+
+
+def _opener_for(url: str):
+    return _DIRECT_OPENER if urllib.parse.urlsplit(url).hostname in LOOPBACK_HOSTS else _OPENER
 
 
 def _redact(text: str, secret: Optional[str]) -> str:
@@ -229,7 +236,7 @@ class OpenAICompatibleAdapter:
             return _redact(raw.decode("utf-8", "replace"), secret)[:MAX_BODY_SNIPPET]
 
         try:
-            with _OPENER.open(req, timeout=self.profile.timeout_s) as resp:
+            with _opener_for(self.profile.base_url).open(req, timeout=self.profile.timeout_s) as resp:
                 raw = resp.read()
         except urllib.error.HTTPError as e:
             retry_after = None
@@ -239,7 +246,7 @@ class OpenAICompatibleAdapter:
             cls = _error_for_status(e.code)
             try:
                 detail = snippet(e.read())
-            except OSError:
+            except (OSError, http.client.HTTPException):   # e.g. IncompleteRead: keep the status-based error
                 detail = ""
             raise cls(f"HTTP {e.code} from {self.profile.id}: {detail}", status=e.code,
                       retry_after=retry_after) from None
@@ -299,18 +306,19 @@ class OpenAICompatibleAdapter:
         except (KeyError, IndexError, TypeError):
             raise MalformedResponseError(f"response from {self.profile.id} has no choices[0].message") from None
         finish_reason = choice.get("finish_reason")
+        # A provider that echoes the key must not put it into any recorded export: assistant_text, the final
+        # text, partial content and tool-call arguments all come from this one redacted message.
+        secret = resolve_credential(self.profile.credential_ref)
         visible = message.get("content")
+        visible = _redact(visible, secret) if isinstance(visible, str) else visible
         # Model-visible assistant text (also the text that accompanies tool calls). A separate
         # `reasoning_content` field (hidden chain-of-thought on some servers) is never recorded; only
         # the fact that one was present and withheld.
-        # a provider that echoes the key must not put it into the recorded trace (assistant_text)
-        secret = resolve_credential(self.profile.credential_ref)
         self.last_call.update(finish_reason=finish_reason, system_fingerprint=data.get("system_fingerprint"),
-                              assistant_text=_redact(visible, secret) if isinstance(visible, str) and visible else None,
+                              assistant_text=visible if isinstance(visible, str) and visible else None,
                               reasoning_content_withheld=bool(message.get("reasoning_content")))
         if finish_reason == "length":
-            content = message.get("content")
-            partial = content if isinstance(content, str) else ""
+            partial = visible if isinstance(visible, str) else ""
             raise TruncatedResponseError(
                 f"output from {self.profile.id} stopped at the length limit ({len(partial)} characters of "
                 f"partial content; tool_calls {'present' if message.get('tool_calls') else 'absent'})",
@@ -321,15 +329,14 @@ class OpenAICompatibleAdapter:
             for call in calls:
                 try:
                     fn = call["function"]
-                    args = json.loads(fn.get("arguments") or "{}")
+                    args = json.loads(_redact(fn.get("arguments") or "{}", secret))
                     if not isinstance(args, dict):
                         raise ValueError
                     parsed.append({"tool": fn["name"], "arguments": args})
                 except (KeyError, TypeError, ValueError, AttributeError):   # e.g. "function": null
                     raise InvalidToolCallError(f"invalid tool call from {self.profile.id}") from None
             return parsed[0] if len(parsed) == 1 else {"calls": parsed}
-        content = message.get("content")
-        return {"final": content if isinstance(content, str) else ""}
+        return {"final": visible if isinstance(visible, str) else ""}
 
     def as_model_fn(self):
         """The callable `run_agent` expects: model_fn(messages, tool_schemas, config)."""
