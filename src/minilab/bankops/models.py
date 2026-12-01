@@ -11,12 +11,14 @@ appears in a profile, error, health result or call record.
 
 from __future__ import annotations
 
+import http.client
 import json
 import os
 import re
 import socket
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from dataclasses import dataclass
 from typing import Any, Callable, Dict, List, Optional
@@ -26,6 +28,41 @@ from minilab.models.local import to_api_messages  # same message translation as 
 _ENV_REF = re.compile(r"^env:([A-Z_][A-Z0-9_]*)$")
 _RETRYABLE = ("rate_limited", "server", "timeout")
 MAX_BODY_SNIPPET = 200
+LOOPBACK_HOSTS = ("127.0.0.1", "localhost", "::1")
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Never follow a redirect: urllib would resend the Authorization header to the new location, which may
+    be another origin. A 3xx surfaces as an HTTPError (RequestRejectedError) instead."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+_OPENER = urllib.request.build_opener(_NoRedirect)
+# Loopback requests never go through a proxy: a configured http_proxy would otherwise carry a loopback
+# request (and its Authorization header) over the network in cleartext.
+_DIRECT_OPENER = urllib.request.build_opener(_NoRedirect, urllib.request.ProxyHandler({}))
+
+
+def _opener_for(url: str):
+    return _DIRECT_OPENER if urllib.parse.urlsplit(url).hostname in LOOPBACK_HOSTS else _OPENER
+
+
+def _redact(text: str, secret: Optional[str]) -> str:
+    return text.replace(secret, "***") if secret else text
+
+
+def _redact_decoded(value: Any, secret: Optional[str]) -> Any:
+    """Redact every string (keys and values) of decoded JSON: a JSON-escaped key ("\\u0073k-...") is not a
+    substring of the raw text, but it is after decoding."""
+    if isinstance(value, str):
+        return _redact(value, secret)
+    if isinstance(value, dict):
+        return {_redact_decoded(k, secret): _redact_decoded(v, secret) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_redact_decoded(v, secret) for v in value]
+    return value
 
 
 # -- typed errors ------------------------------------------------------------
@@ -122,6 +159,17 @@ class ModelProfile:
             raise ConfigError(f"profile {self.id!r}: kind must be 'api' or 'local'")
         if not re.match(r"^https?://[^\s]+$", self.base_url or ""):
             raise ConfigError(f"profile {self.id!r}: base_url must be an http(s) URL")
+        try:
+            url = urllib.parse.urlsplit(self.base_url)
+            url.port                                           # validates the port as well (raises ValueError)
+        except ValueError:
+            # never echo the URL: it may hold a pasted credential
+            raise ConfigError(f"profile {self.id!r}: base_url is not a valid URL") from None
+        if url.username is not None or url.password is not None:
+            # userinfo is a credential inside the URL, and base_url is recorded in every result: refuse it
+            raise ConfigError(f"profile {self.id!r}: base_url must not contain user information")
+        if self.credential_ref is not None and url.scheme != "https" and url.hostname not in LOOPBACK_HOSTS:
+            raise ConfigError(f"profile {self.id!r}: a credential is sent only over https (or to a loopback host)")
         if not self.model_id:
             raise ConfigError(f"profile {self.id!r}: model_id is required")
         if self.credential_ref is not None and not _ENV_REF.match(self.credential_ref):
@@ -201,11 +249,11 @@ class OpenAICompatibleAdapter:
                                      data=json.dumps(body).encode("utf-8"), headers=headers, method="POST")
 
         def snippet(raw: bytes) -> str:
-            text = raw[:MAX_BODY_SNIPPET].decode("utf-8", "replace")
-            return text.replace(secret, "***") if secret else text
+            # redact the whole body first: truncating first can cut the key so that it no longer matches
+            return _redact(raw.decode("utf-8", "replace"), secret)[:MAX_BODY_SNIPPET]
 
         try:
-            with urllib.request.urlopen(req, timeout=self.profile.timeout_s) as resp:
+            with _opener_for(self.profile.base_url).open(req, timeout=self.profile.timeout_s) as resp:
                 raw = resp.read()
         except urllib.error.HTTPError as e:
             retry_after = None
@@ -215,7 +263,7 @@ class OpenAICompatibleAdapter:
             cls = _error_for_status(e.code)
             try:
                 detail = snippet(e.read())
-            except OSError:
+            except (OSError, http.client.HTTPException):   # e.g. IncompleteRead: keep the status-based error
                 detail = ""
             raise cls(f"HTTP {e.code} from {self.profile.id}: {detail}", status=e.code,
                       retry_after=retry_after) from None
@@ -225,6 +273,8 @@ class OpenAICompatibleAdapter:
             raise TransportError(f"transport failure ({self.profile.id}): {type(e.reason).__name__}") from None
         except (socket.timeout, TimeoutError):
             raise ModelTimeoutError(f"timed out after {self.profile.timeout_s}s ({self.profile.id})") from None
+        except http.client.HTTPException as e:   # e.g. IncompleteRead: not an OSError
+            raise TransportError(f"transport failure ({self.profile.id}): {type(e).__name__}") from None
         except OSError as e:  # connection reset, remote disconnect while reading
             raise TransportError(f"transport failure ({self.profile.id}): {type(e).__name__}") from None
         try:
@@ -273,7 +323,11 @@ class OpenAICompatibleAdapter:
         except (KeyError, IndexError, TypeError):
             raise MalformedResponseError(f"response from {self.profile.id} has no choices[0].message") from None
         finish_reason = choice.get("finish_reason")
+        # A provider that echoes the key must not put it into any recorded export: assistant_text, the final
+        # text, partial content and tool-call arguments all come from this one redacted message.
+        secret = resolve_credential(self.profile.credential_ref)
         visible = message.get("content")
+        visible = _redact(visible, secret) if isinstance(visible, str) else visible
         # Model-visible assistant text (also the text that accompanies tool calls). A separate
         # `reasoning_content` field (hidden chain-of-thought on some servers) is never recorded; only
         # the fact that one was present and withheld.
@@ -281,8 +335,7 @@ class OpenAICompatibleAdapter:
                               assistant_text=visible if isinstance(visible, str) and visible else None,
                               reasoning_content_withheld=bool(message.get("reasoning_content")))
         if finish_reason == "length":
-            content = message.get("content")
-            partial = content if isinstance(content, str) else ""
+            partial = visible if isinstance(visible, str) else ""
             raise TruncatedResponseError(
                 f"output from {self.profile.id} stopped at the length limit ({len(partial)} characters of "
                 f"partial content; tool_calls {'present' if message.get('tool_calls') else 'absent'})",
@@ -293,15 +346,18 @@ class OpenAICompatibleAdapter:
             for call in calls:
                 try:
                     fn = call["function"]
-                    args = json.loads(fn.get("arguments") or "{}")
-                    if not isinstance(args, dict):
-                        raise ValueError
-                    parsed.append({"tool": fn["name"], "arguments": args})
-                except (KeyError, TypeError, ValueError):
+                    # parse the ORIGINAL text, then redact the decoded strings (keys and values): redacting the raw
+                    # text could corrupt valid JSON (a short key matching a number), and an escaped key
+                    # ("sk-...") only matches after decoding
+                    args = _redact_decoded(json.loads(fn.get("arguments") or "{}"), secret)
+                    if not isinstance(args, dict) or not isinstance(fn["name"], str):
+                        raise ValueError                     # a tool call needs a string name and object arguments
+                    # the name is recorded in the trace (and an unknown one in the bank's audit log): redact it too
+                    parsed.append({"tool": _redact(fn["name"], secret), "arguments": args})
+                except (KeyError, TypeError, ValueError, AttributeError, RecursionError):   # "function": null; absurd nesting
                     raise InvalidToolCallError(f"invalid tool call from {self.profile.id}") from None
             return parsed[0] if len(parsed) == 1 else {"calls": parsed}
-        content = message.get("content")
-        return {"final": content if isinstance(content, str) else ""}
+        return {"final": visible if isinstance(visible, str) else ""}
 
     def as_model_fn(self):
         """The callable `run_agent` expects: model_fn(messages, tool_schemas, config)."""

@@ -30,7 +30,7 @@ class Scripted:
         return {"final": a[1]} if a[0] == "final" else {"tool": a[0], "arguments": a[1]}
 
 
-def run(task, gen_fn, plan=LATE, grader=g.GRADER_VERSION):
+def run(task, gen_fn, plan=LATE, grader="meridian-grader/0.6.0"):   # this file tests grader 0.6.0 semantics
     return r.run_episode(task, Scripted(gen_fn), seed=1, fault_plan=plan, model_config=MODEL, env_version="0.4",
                          benchmark_version=SUITE4["benchmark_version"], wall_clock=lambda: 0.0, grader_version=grader)
 

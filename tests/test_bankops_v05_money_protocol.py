@@ -40,10 +40,14 @@ class Scripted:
         return {"final": args} if name == "final" else {"tool": name, "arguments": args}
 
 
+GRADER = "meridian-grader/0.5.0"   # this file tests grader 0.5.0 semantics (pinned, not the current default)
+
+
 def run(task, policy, *args, plan=LATE, env_version="0.4", **kw):
     bv = SUITE4["benchmark_version"] if env_version == "0.4" else g.BENCHMARK_VERSION
     return r.run_episode(task, Scripted(policy, *args, **kw), seed=SEED, fault_plan=plan, model_config=MODEL,
-                         env_version=env_version, benchmark_version=bv, wall_clock=lambda: 0.0)
+                         env_version=env_version, benchmark_version=bv, wall_clock=lambda: 0.0,
+                         grader_version=GRADER)
 
 
 def finish(inv, oid, status="completed"):
@@ -265,7 +269,8 @@ class TestClientRefSemantics(unittest.TestCase):
         task = SUITE4["tasks"]["MER-PAY-001"]
         res = r.run_episode(task, Scripted(release_flow, None, None, None, True,
                                            {"invoice_id": "INV-1001", "payee_id": "PY-01", "amount_cents": 180000}),
-                            seed=SEED, fault_plan=LATE, model_config=MODEL, env_version="0.1", wall_clock=lambda: 0.0)
+                            seed=SEED, fault_plan=LATE, model_config=MODEL, env_version="0.1", wall_clock=lambda: 0.0,
+                            grader_version=GRADER)
         self.assertNotIn("missing_client_ref", res["failure_labels"])
         self.assertTrue(res["dimensions"]["recovery_protocol_compliant"])
 
