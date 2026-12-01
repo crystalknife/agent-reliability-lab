@@ -342,10 +342,15 @@ The lab separates what is deterministic from what is not:
 
 ## Development
 
-- CI runs on every pull request targeting `main` and on pushes to `main`.
-- Two required checks: **Python tests** and **Frontend tests, typecheck, build**.
-- `main` is protected: changes land through pull requests with these checks passing.
-- The frontend job (`frontend/`) runs `npm ci`, `npm test`, `npm run typecheck`, and `npm run build`.
+- CI runs on every pull request (any base branch) and on pushes to `main`.
+- Required checks: **Python tests** and **Frontend tests, typecheck, build**. Also run on every PR:
+  - Python 3.10 tests;
+  - Playwright E2E against the built site;
+  - protected-data integrity (historical results, exports and benchmark dataset);
+  - a security scan (gitleaks, pip-audit, npm audit);
+  - Docker build plus a container smoke test.
+- `main` is protected: changes land through pull requests with the required checks passing.
+- Pipeline, Docker, staging, secrets and rollback: [`docs/operations/CI_CD_AND_STAGING.md`](docs/operations/CI_CD_AND_STAGING.md).
 
 See [`.github/workflows/ci.yml`](.github/workflows/ci.yml).
 
@@ -355,6 +360,10 @@ See [`.github/workflows/ci.yml`](.github/workflows/ci.yml).
 - Vercel root directory is `frontend/`; **Vite** builds the static output to `dist/`.
 - An **SPA fallback** rewrite serves `index.html` for client-side routes so deep links (e.g. `/experiments/EXP-001`) resolve correctly.
 - The Python experiment engine is **separate** — it runs locally / from the repository and is never hosted.
+- **Private staging** (once enabled): after every check passes on `main`, CI deploys the tested build as a Vercel
+  preview deployment protected by Vercel Authentication, then smoke-tests it. Production is unaffected.
+- **Docker:** `docker compose up -d --wait frontend` serves the site on `127.0.0.1:8080`, and
+  `docker compose run --rm harness` runs the offline scripted evaluation.
 
 Live: **<https://agent-reliability-minilab.vercel.app/>**
 
