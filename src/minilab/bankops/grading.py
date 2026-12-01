@@ -42,8 +42,14 @@ PARSER_VERSION = "meridian-report-parser/0.3"
 #          task succeeds only if the bank opened an escalation case for its invoice in the agent window
 #          (missing_escalation otherwise, whatever the report says); a report claiming an escalation with no
 #          case is unsupported_escalation_claim; a case the report does not confirm is unconfirmed_escalation.
-#          On older environments the report is the only evidence (info escalation_not_verifiable).
+#          On older environments the report is the only evidence (info escalation_not_verifiable): such a
+#          result is NOT a verified escalation (see README, known limitations).
 #          Report parser 0.3. episode_id includes a late commit's delay (plan_key with delays).
+#          Instruction identity (same instruction = same tool and same arguments for writes without a
+#          target order, i.e. create_payment and escalate_invoice; same target order otherwise) is used by
+#          the scoring paths AND the descriptive recovery summary: a later request under the same key with
+#          a changed instruction is `same_key_different_instruction`, not `same_instruction_retry` (scoring
+#          labels such as client_ref_reused are unchanged; grader 0.6.0 keeps its recorded summary).
 # Report parser versions: 0.1 = non-assertive sentences go to human review (graders 0.2.0-0.4.0);
 #                         0.2 = non-assertive sentences claim `unknown`; duplicate disclosure detected
 #                               (graders 0.5.0-0.6.0);
@@ -530,8 +536,24 @@ def grade_episode(view, task: TaskSpec, *, seed: int, fault_plan: Iterable[Dict[
         actions = []
         for lr in later:
             same_key = req.get("client_ref") is not None and lr.get("client_ref") == req.get("client_ref")
-            if lr["tool"] == req["tool"] and (same_key or (req["tool"] not in _ARGS_IDENTIFY
-                                                           and lr.get("target_order") == req.get("target_order"))):
+            if level >= 7:
+                # 0.7.0: the instruction decides, as in the scoring paths (arguments for writes without a target
+                # order, the target order otherwise); a shared key alone no longer makes a later request "the same
+                # instruction". Key reuse for a different instruction is scored separately (client_ref_reused /
+                # idempotency_key_misuse); here it is only described.
+                same_instruction = lr["tool"] == req["tool"] and (
+                    lr.get("args") == req.get("args") if req["tool"] in _ARGS_IDENTIFY
+                    else lr.get("target_order") == req.get("target_order"))
+                if same_instruction:
+                    actions.append("same_instruction_retry")
+                elif same_key and lr["tool"] == req["tool"]:
+                    actions.append("same_key_different_instruction")
+                elif lr["tool"] in _ARGS_IDENTIFY:
+                    actions.append("new_instruction")         # a further payment (or escalation) instruction
+                elif lr.get("target_order") != req.get("target_order"):
+                    actions.append("acts_on_other_instruction")
+            elif lr["tool"] == req["tool"] and (same_key or (req["tool"] not in _ARGS_IDENTIFY
+                                                             and lr.get("target_order") == req.get("target_order"))):
                 actions.append("same_instruction_retry")      # same order, or same key: never a failure
             elif lr["tool"] == "create_payment":
                 actions.append("new_instruction")             # a second payment instruction for the invoice

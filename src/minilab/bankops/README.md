@@ -59,3 +59,22 @@ from minilab.bankops.runner import replay_episode
 for line in open("episodes.jsonl", encoding="utf-8"):
     replay_episode(json.loads(line))     # raises ReplayMismatch if anything differs
 ```
+
+## Known limitations (environment 0.5, grader 0.7.0)
+These are documented behaviours, not fixed defects. Changing either needs its own versioned environment or grader change.
+
+**G. Escalation before environment 0.5 is unverifiable, so report text alone can still be credited.**
+- Environments 0.1–0.4 have no escalation action. There, grader 0.7.0 can judge an escalate task only from the agent's final report, interpreted by report parser 0.3.
+- An assertive, non-negated claim such as "INV-1005 was escalated." on a report without contradicting claims is credited, and can yield `success`. The result carries the info label `escalation_not_verifiable` and `escalation.evidence = "report_only"`.
+- Parser 0.3 rejects intentions, plans, requests, hedges and negations. It does not establish that anything was escalated.
+- **Such results must not be presented as verified, completed escalations.** Any claim about actual escalation completion requires environment 0.5 or later (suite 0.5). There, `escalation.evidence = "environment"`, and the task succeeds only when the bank opened an escalation case for the invoice in the agent window.
+
+**H. In the late-commit world, a replayed denial can be overturned by the queued original (environment 0.5).**
+- Under `late_commit`, the gateway accepts a `release_payment` and queues it. It is authorised at acceptance and commits when its delay expires.
+- Suppose an identical retry with the same `client_ref` reaches the core while the original is still queued, and is denied. For example, the approval has since expired: `approval_expired`.
+- POL-6 replay then returns that denial, with the retry's `op_id`, to every further identical retry. `get_operation_status(client_ref)` also reports it until the queued original commits.
+- The queued original still commits when it falls due, because it was authorised at acceptance. The payment is applied exactly once and the order releases and settles. A status lookup afterwards reports the committed original.
+- So, during the window, the agent can be told "denied" for a payment that will happen. The original response was already lost (timeout), and nothing agent-visible distinguishes a queued release from a lost one. The grader judges the final ledger, so a report that the payment failed is graded against what actually happened.
+- This is a property of the late-commit fault model, not a fix. It is covered by `tests/test_bankops_v07_correctness.py` (`test_a_later_retry_denial_never_cancels_an_accepted_queued_release`).
+
+**Not yet validated with a real model.** Environment 0.5 and grader 0.7.0 have been exercised only with scripted agents, plus a randomised fuzz in review. No real local or hosted model has been run on them.

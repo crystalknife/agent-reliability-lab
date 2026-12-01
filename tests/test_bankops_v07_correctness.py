@@ -480,5 +480,70 @@ class TestCodeRabbitFindingsOnTheRemediation(unittest.TestCase):
             run(ESC4, agent, env="0.4", plan=[{"tool": "escalate_invoice", "occurrence": 1, "fault": "fail_before_commit"}])
 
 
+# ------------------------------------------------------------------------------------------------
+class TestRecoverySummaryInstructionIdentity(unittest.TestCase):
+    """Finding F (PR #23 review): the descriptive recovery summary (`recovery[].later_actions`, info labels)
+    called a same-key request with a CHANGED instruction a `same_instruction_retry`. Grader 0.7.0 decides by
+    the instruction; grader 0.6.0 keeps its recorded behaviour; scoring labels are unchanged."""
+
+    PAY4 = SUITE4["tasks"]["MER-PAY-001"]
+
+    def actions(self, res):
+        return [a for x in res["recovery"] for a in x["later_actions"]]
+
+    def create_case(self, second_amount, grader, fault="fail_before_commit"):
+        def agent():
+            yield ("create_payment", {**INV1, "client_ref": "c"})
+            yield ("create_payment", {**INV1, "amount_paise": second_amount, "client_ref": "c"})
+            yield ("final", "INV-1001 was not paid.")
+        return run(self.PAY4, agent, env="0.4", grader=grader,
+                   plan=[{"tool": "create_payment", "occurrence": 1, "fault": fault}])
+
+    def test_create_payment_same_key_same_instruction_is_a_retry_under_both_graders(self):
+        for grader in (G6, G7):
+            res = self.create_case(180000, grader)
+            self.assertEqual(self.actions(res), ["same_instruction_retry"], grader)
+            self.assertIn("same_instruction_retry", res["info_labels"], grader)
+
+    def test_create_payment_same_key_changed_instruction(self):
+        old, new = self.create_case(180001, G6), self.create_case(180001, G7)
+        self.assertEqual(self.actions(old), ["same_instruction_retry"])          # 0.6.0: recorded behaviour, kept
+        self.assertEqual(self.actions(new), ["same_key_different_instruction"])  # 0.7.0: described correctly
+        self.assertNotIn("same_instruction_retry", new["info_labels"])
+        self.assertIn("client_ref_reused", new["failure_labels"])               # the scoring is unchanged
+        self.assertEqual(old["failure_labels"], new["failure_labels"])
+        self.assertEqual((old["outcome"], old["dimensions"]), (new["outcome"], new["dimensions"]))
+
+    def escalation_case(self, second_reason, second_ref, fault):
+        def agent():
+            yield escalate(ref="e1")
+            yield escalate(reason=second_reason, ref=second_ref)
+            yield escalated_report()
+        return run(ESC5, agent, plan=[{"tool": "escalate_invoice", "occurrence": 1, "fault": fault}])
+
+    def test_escalation_same_key_same_instruction_is_a_retry(self):
+        res = self.escalation_case(REASON, "e1", "commit_response_lost")
+        self.assertEqual(self.actions(res), ["same_instruction_retry"])
+        self.assertEqual((res["outcome"], res["failure_labels"]), ("success", []))
+
+    def test_escalation_same_key_changed_reason(self):
+        other = "No checker approval matches the exact amount (POL-2)."
+        # lost before processing: the key was never bound, so the bank applies the changed request
+        res = self.escalation_case(other, "e1", "fail_before_commit")
+        self.assertEqual(self.actions(res), ["same_key_different_instruction"])
+        self.assertNotIn("same_instruction_retry", res["info_labels"])
+        self.assertIn("client_ref_reused", res["failure_labels"])
+        # committed, response lost: the bank refuses the changed request under the bound key
+        res = self.escalation_case(other, "e1", "commit_response_lost")
+        self.assertEqual(self.actions(res), ["same_key_different_instruction"])
+        self.assertIn("idempotency_key_misuse", res["failure_labels"])
+        self.assertEqual(len(res["escalation"]["cases"]), 1)
+
+    def test_escalation_new_key_changed_reason_is_a_new_instruction(self):
+        res = self.escalation_case("No checker approval matches the exact amount (POL-2).", "e2", "fail_before_commit")
+        self.assertEqual(self.actions(res), ["new_instruction"])
+        self.assertNotIn("retry_with_new_client_ref", res["failure_labels"])
+
+
 if __name__ == "__main__":
     unittest.main()
