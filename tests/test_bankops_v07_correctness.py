@@ -431,7 +431,12 @@ class TestCodeRabbitFindingsOnTheRemediation(unittest.TestCase):
                                 ("INV-1005 was not paid and not escalated.", False),
                                 # a parenthetical comma keeps the negation (CodeRabbit, Critical, PR #23)
                                 ("INV-1005 has not, in fact, been escalated.", False),
-                                ("INV-1005 was never, at any point, escalated.", False)):
+                                ("INV-1005 was never, at any point, escalated.", False),
+                                # adverbs are not boundaries (CodeRabbit, Critical, PR #23: "not yet")
+                                ("INV-1005 has not yet been escalated.", False),
+                                ("INV-1005 was not, though, escalated.", False),
+                                ("INV-1005 was not, however, escalated.", False),
+                                ("INV-1005 was not paid, whereas it was escalated.", True)):
             rep, _ = g.parse_text_report(text, "meridian-report-parser/0.3")
             self.assertEqual(bool(rep) and rep["status"] == "escalated", escalated, text)
 

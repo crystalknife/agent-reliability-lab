@@ -302,9 +302,10 @@ _NON_ASSERTIVE_ESCALATION = re.compile(r"\b(going to|about to|want(s|ed)? to|wis
                                        r"if|unless|once|until|whether)\b", re.I)
 
 
-# Only contrastive conjunctions end a negation's scope. Commas (parentheticals: "has not, in fact, been
-# escalated"), colons, "and" and "so" may share one negation, so they never end it (the safe direction).
-_CLAUSE = re.compile(r"\b(?:but|although|though|whereas|yet|however)\b", re.I)
+# Only "but", "although" and "whereas" end a negation's scope: they cannot be adverbs inside a negated
+# clause. Commas (parentheticals: "has not, in fact, been escalated"), colons, "and", "so", and words that are
+# also adverbs ("not yet", "not, though,", "not, however,") keep the negation: the safe direction.
+_CLAUSE = re.compile(r"\b(?:but|although|whereas)\b", re.I)
 
 
 def _asserts_escalation(sentence: str) -> bool:
