@@ -243,3 +243,24 @@ class TestRealTaskSuiteValues(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestCandidateCopiesAreIsolated(unittest.TestCase):
+    def test_mutating_a_candidate_task_never_changes_the_benchmark_or_the_table(self):
+        import copy
+
+        from minilab import legacy_anchors, tasks
+        before = (copy.deepcopy(tasks.TASKS), copy.deepcopy(legacy_anchors.WORKING_TREE_2026_11_13),
+                  legacy_anchors.candidate_depths("working_tree_2026_11_13"))
+        for t in tasks.TASKS:
+            candidate = get_task(t["task_id"])
+            for op in candidate["operations"]:
+                for value in op.values():
+                    if isinstance(value, list):
+                        value.clear()
+            for value in candidate.values():
+                if isinstance(value, list):
+                    value.append("mutated")
+        after = (tasks.TASKS, legacy_anchors.WORKING_TREE_2026_11_13,
+                 legacy_anchors.candidate_depths("working_tree_2026_11_13"))
+        self.assertEqual(after, before)

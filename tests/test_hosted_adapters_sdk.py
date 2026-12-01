@@ -27,7 +27,7 @@ from minilab.failures import classify_trial
 from minilab.models.groq import make_groq_model
 from minilab.models.local import to_api_messages
 from minilab.models.omniroute import make_omniroute_model
-from minilab.models.openai import make_openai_model
+from minilab.models.openai import EMPTY_RESPONSE, TRUNCATED_RESPONSE, make_openai_model
 from minilab.models.openrouter import make_openrouter_model
 from minilab.runner import _ORACLE
 from minilab.tasks import get_task
@@ -68,11 +68,13 @@ class TestResponseHandling(unittest.TestCase):
             with self.subTest(adapter=name), adapter(name, text_response("C101 qualifies.")) as (fn, _):
                 self.assertEqual(fn(MESSAGES, TOOL_SCHEMAS, CONFIG), {"final": "C101 qualifies."})
 
-    def test_3_empty_response_is_an_empty_final_answer(self):
+    def test_3_empty_response_is_a_model_fault_not_a_final_answer(self):
         for name in ADAPTERS:
-            for content in (None, ""):
+            for content in (None, "", "  \n"):
                 with self.subTest(adapter=name, content=content), adapter(name, chat_completion(content=content)) as (fn, _):
-                    self.assertEqual(fn(MESSAGES, TOOL_SCHEMAS, CONFIG), {"final": ""})
+                    with self.assertRaises(ValueError) as ctx:
+                        fn(MESSAGES, TOOL_SCHEMAS, CONFIG)
+                    self.assertEqual(str(ctx.exception), EMPTY_RESPONSE)
 
     def test_4_malformed_arguments_raise_a_structured_error(self):
         for name in ADAPTERS:
@@ -90,7 +92,19 @@ class TestResponseHandling(unittest.TestCase):
             with self.subTest(adapter=name), adapter(name, truncated) as (fn, _):
                 with self.assertRaises(ValueError) as ctx:
                     fn(MESSAGES, TOOL_SCHEMAS, CONFIG)
-                self.assertIn("Invalid JSON in tool call arguments", str(ctx.exception))
+                self.assertEqual(str(ctx.exception), TRUNCATED_RESPONSE)
+
+    def test_5b_truncation_is_rejected_even_when_the_output_parses(self):
+        # finish_reason=length is checked before parsing: cut-off text must not become a final answer,
+        # and a cut-off call whose arguments happen to be valid JSON must not be executed.
+        cases = {"text": chat_completion(content="C101 qualif", finish_reason="length"),
+                 "parsable call": tool_call_response("get_account", {"customer_id": "C1"}, finish_reason="length")}
+        for name in ADAPTERS:
+            for label, response in cases.items():
+                with self.subTest(adapter=name, case=label), adapter(name, response) as (fn, _):
+                    with self.assertRaises(ValueError) as ctx:
+                        fn(MESSAGES, TOOL_SCHEMAS, CONFIG)
+                    self.assertEqual(str(ctx.exception), TRUNCATED_RESPONSE)
 
     def test_6_multiple_tool_calls_keep_the_first_only(self):
         # Current behaviour, pinned on purpose: these adapters return the first call only
@@ -163,6 +177,19 @@ class TestSdkShapeGuard(unittest.TestCase):
 
 
 class TestEndToEnd(unittest.TestCase):
+    def test_11_cut_off_or_empty_completions_are_provider_faults_not_agent_answers(self):
+        # Through the real agent loop: model_error termination and provider_error status, so the trial
+        # leaves the agent-reliability denominator instead of counting as a wrong agent answer.
+        task = get_task("waiver-c101")
+        for label, response in {"truncated": chat_completion(content="C101 qualif", finish_reason="length"),
+                                "empty": chat_completion(content="")}.items():
+            for name in ADAPTERS:
+                with self.subTest(adapter=name, case=label), adapter(name, response) as (fn, _):
+                    traj = run_agent(task["task_id"], task["prompt"], MiniBankEnv(), fn, max_steps=task["max_steps"])
+                    self.assertEqual(traj.termination_reason, "model_error")
+                    self.assertIsNone(traj.final_answer)
+                    self.assertEqual(classify_trial(traj), "provider_error")
+
     def test_10_run_agent_completes_a_valid_trial_through_each_adapter(self):
         task = get_task("waiver-c101")
         calls, final = _ORACLE["waiver-c101"]
