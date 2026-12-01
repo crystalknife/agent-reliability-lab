@@ -159,7 +159,12 @@ class ModelProfile:
             raise ConfigError(f"profile {self.id!r}: kind must be 'api' or 'local'")
         if not re.match(r"^https?://[^\s]+$", self.base_url or ""):
             raise ConfigError(f"profile {self.id!r}: base_url must be an http(s) URL")
-        url = urllib.parse.urlsplit(self.base_url)
+        try:
+            url = urllib.parse.urlsplit(self.base_url)
+            url.port                                           # validates the port as well (raises ValueError)
+        except ValueError:
+            # never echo the URL: it may hold a pasted credential
+            raise ConfigError(f"profile {self.id!r}: base_url is not a valid URL") from None
         if url.username is not None or url.password is not None:
             # userinfo is a credential inside the URL, and base_url is recorded in every result: refuse it
             raise ConfigError(f"profile {self.id!r}: base_url must not contain user information")

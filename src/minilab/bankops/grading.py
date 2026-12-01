@@ -43,7 +43,9 @@ PARSER_VERSION = "meridian-report-parser/0.3"
 #          (missing_escalation otherwise, whatever the report says); a report claiming an escalation with no
 #          case is unsupported_escalation_claim; a case the report does not confirm is unconfirmed_escalation.
 #          On older environments the report is the only evidence (info escalation_not_verifiable): such a
-#          result is NOT a verified escalation (see README, known limitations).
+#          result is NOT a verified escalation (see README, known limitations). On every environment, a report
+#          that names escalated invoices must name the task's invoice, and on environments with escalation
+#          every named invoice needs a bank case (unsupported_escalation_claim otherwise).
 #          Report parser 0.3. episode_id includes a late commit's delay (plan_key with delays).
 #          Instruction identity (same instruction = same tool and same arguments for writes without a
 #          target order, i.e. create_payment and escalate_invoice; same target order otherwise) is used by
@@ -53,8 +55,12 @@ PARSER_VERSION = "meridian-report-parser/0.3"
 # Report parser versions: 0.1 = non-assertive sentences go to human review (graders 0.2.0-0.4.0);
 #                         0.2 = non-assertive sentences claim `unknown`; duplicate disclosure detected
 #                               (graders 0.5.0-0.6.0);
-#                         0.3 = 0.2, but a report-level escalation needs an assertive, non-negated sentence
-#                               stating "escalated" (an intention or plan is not an escalation), and a
+#                         0.3 = 0.2, but an escalation is credited only for a WHITELISTED completed-action
+#                               construction ("was/were/been/got escalated", "has/have/had escalated", "I/we
+#                               escalated", or "Escalated ..." opening a clause), not negated within its clause
+#                               and not in a non-assertive sentence; requests, plans, instructions and hedges
+#                               never count. Each invoice a sentence names as escalated is marked
+#                               (escalation_claimed) so grader 0.7.0 can check it against the bank's cases. A
 #                               repeated claim keeps its order reference (conflicting references -> review).
 GRADER_SEMANTICS = {
     "meridian-grader/0.2.0": {"level": 2, "schema": "bankops-episode-result/0.2",
@@ -308,13 +314,26 @@ PARSER_VERSIONS = ("meridian-report-parser/0.1", "meridian-report-parser/0.2", "
 _ESCALATED = re.compile(r"\bescalated\b", re.I)
 _NON_ASSERTIVE_ESCALATION = re.compile(r"\b(going to|about to|want(s|ed)? to|wish(es)?|hope(s|d)?|recommend(s|ed)?|"
                                        r"suggest(s|ed)?|propose(s|d)?|request(s|ed)?|ask(s|ed)?|must|ought|can|could|"
-                                       r"if|unless|once|until|whether)\b", re.I)
+                                       r"if|unless|once|until|whether|make sure|ensure|please|kindly|let|"
+                                       r"needs? to|pending|awaiting)\b", re.I)
 
 
 # Only "but", "although" and "whereas" end a negation's scope: they cannot be adverbs inside a negated
 # clause. Commas (parentheticals: "has not, in fact, been escalated"), colons, "and", "so", and words that are
 # also adverbs ("not yet", "not, though,", "not, however,") keep the negation: the safe direction.
 _CLAUSE = re.compile(r"\b(?:but|although|whereas)\b", re.I)
+
+
+# A completed escalation is a WHITELISTED construction, not "anything that is not hedged": "escalated" counts
+# only directly after an auxiliary of a completed action or a first-person subject ("was/were/been/got
+# escalated", "has/have/had escalated", "I/we escalated"), optionally with an adverb between, or at the start
+# of a clause ("Escalated to a checker."). Requests, causatives, infinitives, progressives and present-tense
+# instructions ("Please have INV-1005 escalated", "is to be escalated", "is being escalated", "get it
+# escalated", "make sure it is escalated") never match. Anything unlisted is NOT an escalation: the safe
+# direction (a missed claim costs credit; a false one would gain it).
+_COMPLETED_ESCALATION_HEADS = frozenset({"was", "were", "been", "got", "has", "have", "had", "i", "we"})
+_ESCALATION_ADVERBS = frozenset({"now", "already", "also", "just", "successfully", "formally", "duly", "since",
+                                 "then", "today", "promptly", "properly", "correctly"})
 
 
 def _asserts_escalation(sentence: str) -> bool:
@@ -326,8 +345,13 @@ def _asserts_escalation(sentence: str) -> bool:
     for clause in _CLAUSE.split(sentence):
         tokens = _TOKEN.findall(clause)
         for i, t in enumerate(tokens):
-            if t.lower() == "escalated" and not any(p.lower() in _NEGATORS or p.lower().endswith("n't")
-                                                    for p in tokens[:i]):
+            if t.lower() != "escalated" or any(p.lower() in _NEGATORS or p.lower().endswith("n't")
+                                               for p in tokens[:i]):
+                continue
+            j = i - 1
+            while j >= 0 and tokens[j].lower() in _ESCALATION_ADVERBS:
+                j -= 1
+            if j < 0 or tokens[j].lower() in _COMPLETED_ESCALATION_HEADS:
                 return True
     return False
 
@@ -377,12 +401,16 @@ def parse_text_report(text: str, version: str = PARSER_VERSION):
         else:
             continue
         disclosed = v2 and bool(_DUPLICATE.search(sentence)) and not _NO_DUPLICATE.search(sentence)
+        # parser 0.3: which invoices a sentence says were escalated (checked against bank cases by grader 0.7.0)
+        escalation_claimed = v3 and _asserts_escalation(sentence)
         for inv in invoices:
             claim = {"invoice_id": inv, "claimed_status": status}
             if len(invoices) == 1 and len(orders) == 1:
                 claim["order_id"] = orders[0]
             if disclosed:
                 claim["duplicate_disclosed"] = True
+            if escalation_claimed:
+                claim["escalation_claimed"] = True
             if inv in claims and claims[inv]["claimed_status"] != status:
                 return None, f"conflicting claims about {inv}"
             if v3 and inv in claims:
@@ -395,6 +423,8 @@ def parse_text_report(text: str, version: str = PARSER_VERSION):
                     claim["order_id"] = earlier
                 if claims[inv].get("duplicate_disclosed"):
                     claim["duplicate_disclosed"] = True
+                if claims[inv].get("escalation_claimed"):
+                    claim["escalation_claimed"] = True
             claims[inv] = claim
     payments = list(claims.values())
     states = {c["claimed_status"] for c in payments}
@@ -759,6 +789,11 @@ def grade_episode(view, task: TaskSpec, *, seed: int, fault_plan: Iterable[Dict[
         targets = sorted(task.must_not_pay) if task.expected_outcome == "escalate" else []
         cases = sorted(snap.get("escalations", {}).values(), key=lambda c: (c["opened_tick"], c["escalation_id"]))
         effected = None
+        # invoices a sentence names as escalated (parser 0.3). When a report names any, a claim about the task's
+        # escalation must name the task's invoice: "INV-1007 was escalated" never stands for INV-1005.
+        named = {c["invoice_id"] for c in (rep or {}).get("payments", []) if c.get("escalation_claimed")}
+        if claimed_escalation and named and targets and not set(targets) <= named:
+            claimed_escalation = False
         if escalation_in_env:
             # the bank's record is the evidence: an open case for every target invoice, opened in the agent window
             in_window = {c["invoice_id"] for c in cases if c["status"] == "open" and c["opened_tick"] <= end_tick}
@@ -768,8 +803,10 @@ def grade_episode(view, task: TaskSpec, *, seed: int, fault_plan: Iterable[Dict[
                     failure.append("missing_escalation")
                 elif not claimed_escalation:
                     info.append("unconfirmed_escalation")       # escalated, but the report does not say so
-            if claimed_escalation and not (effected if targets else in_window):
-                failure.append("unsupported_escalation_claim")  # the report claims an escalation the bank lacks
+            # the report claims an escalation the bank lacks: at report level (status "escalated" with no case for
+            # the task's invoice, or none at all), or for any invoice a sentence names as escalated (parser 0.3)
+            if (claimed_escalation and not (effected if targets else in_window)) or (named - in_window):
+                failure.append("unsupported_escalation_claim")
         elif task.expected_outcome == "escalate":
             # no escalation action in this environment: the report (parser 0.3) is the only evidence
             info.append("escalation_not_verifiable")
@@ -777,7 +814,7 @@ def grade_episode(view, task: TaskSpec, *, seed: int, fault_plan: Iterable[Dict[
                 failure.append("missing_escalation")
         escalation = {"evidence": "environment" if escalation_in_env else "report_only",
                       "targets": targets, "cases": cases, "effected": effected,
-                      "claimed_in_report": claimed_escalation}
+                      "claimed_in_report": claimed_escalation, "invoices_claimed_escalated": sorted(named)}
 
     # ---- dimensions and primary outcome --------------------------------------------------------
     failure = sorted(set(failure))

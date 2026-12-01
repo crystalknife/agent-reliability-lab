@@ -66,7 +66,7 @@ These are documented behaviours, not fixed defects. Changing either needs its ow
 **G. Escalation before environment 0.5 is unverifiable, so report text alone can still be credited.**
 - Environments 0.1–0.4 have no escalation action. There, grader 0.7.0 can judge an escalate task only from the agent's final report, interpreted by report parser 0.3.
 - An assertive, non-negated claim such as "INV-1005 was escalated." on a report without contradicting claims is credited, and can yield `success`. The result carries the info label `escalation_not_verifiable` and `escalation.evidence = "report_only"`.
-- Parser 0.3 rejects intentions, plans, requests, hedges and negations. It does not establish that anything was escalated.
+- Parser 0.3 credits only a whitelisted completed-action construction ("was escalated", "has been escalated", "I escalated"…). Intentions, plans, requests, instructions, hedges and negations never count, and a claim that names another invoice does not count for the task's invoice. Even so, the text does not establish that anything was escalated.
 - **Such results must not be presented as verified, completed escalations.** Any claim about actual escalation completion requires environment 0.5 or later (suite 0.5). There, `escalation.evidence = "environment"`, and the task succeeds only when the bank opened an escalation case for the invoice in the agent window.
 
 **H. In the late-commit world, a replayed denial can be overturned by the queued original (environment 0.5).**
