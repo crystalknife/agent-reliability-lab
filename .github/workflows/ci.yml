@@ -1,38 +1,297 @@
+# CI/CD for Agent Reliability Lab. Overview and operations: docs/operations/CI_CD_AND_STAGING.md
+#
+# Pull requests (any target branch, so stacked PRs are validated too) and pushes to main run every check.
+# On a push to main, once every check has passed, the frontend artifact built and tested in THIS run is
+# deployed to the private staging environment (Vercel deployment protected by Vercel Authentication).
+# Staging deploys only when the repository variable STAGING_DEPLOY_ENABLED is "true"; production
+# deployment stays with Vercel's existing GitHub integration and is never triggered from here.
+#
+# REQUIRED STATUS CHECKS: the `main` ruleset ("main protection") requires the job names
+#   "Python tests (204)"  and  "Frontend tests, typecheck, build".
+# Keep them byte-identical, or update the ruleset in the same change ("204" is historical).
+#
+# Actions are pinned to full commit SHAs (version in the trailing comment); Dependabot proposes updates.
+
 name: CI
 
 on:
   pull_request:
-    branches: [main]
   push:
     branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  PYTHON_VERSION: "3.13"
+  NODE_VERSION: "24"
 
 jobs:
   python:
     name: Python tests (204)
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          python-version: "3.13"
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
           cache: pip
+          cache-dependency-path: pyproject.toml
+      - name: Install package with provider extras
+        run: pip install -e ".[openai,gemini,langchain]"
+      - name: Byte-compile and import every module
+        run: |
+          python -m compileall -q src scripts tests
+          python - <<'EOF'
+          import importlib, pkgutil, minilab
+          names = [m.name for m in pkgutil.walk_packages(minilab.__path__, "minilab.")]
+          for name in names:
+              importlib.import_module(name)
+          print(f"imported {len(names) + 1} modules")
+          EOF
+      - name: Unit and integration tests
+        run: |
+          set -o pipefail
+          python -m unittest discover -s tests -v 2>&1 | tee unittest.log
+          echo "### Python $PYTHON_VERSION: $(grep -E '^Ran [0-9]+ tests' unittest.log), $(tail -n 1 unittest.log)" >> "$GITHUB_STEP_SUMMARY"
+      - name: Tests left the working tree unchanged
+        run: |
+          rm -f unittest.log
+          git status --porcelain
+          test -z "$(git status --porcelain)"
+
+  python-min:
+    name: Python tests (3.10 minimum)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.10"   # pyproject requires-python >= 3.10
+          cache: pip
+          cache-dependency-path: pyproject.toml
       - run: pip install -e ".[openai,gemini,langchain]"
-      - run: python -m unittest discover -s tests -v
+      - run: python -m unittest discover -s tests
 
   frontend:
     name: Frontend tests, typecheck, build
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     defaults:
       run:
         working-directory: frontend
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          node-version: 24
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
           cache: npm
           cache-dependency-path: frontend/package-lock.json
-      - run: npm ci
+      - run: npm ci --no-audit --no-fund
       - run: npm test
       - run: npm run typecheck
       - run: npm run build
+      - name: Stamp build with commit (served as /version.json)
+        run: |
+          printf '{"service":"arl-frontend","commit":"%s","ref":"%s","run_id":"%s","built_at":"%s"}\n' \
+            "$GITHUB_SHA" "$GITHUB_REF" "$GITHUB_RUN_ID" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > dist/version.json
+      - name: Deployment allowlist and secret check on the artifact
+        run: python3 ../scripts/ci/check_deploy_artifact.py dist
+      - name: Build left the working tree unchanged
+        run: test -z "$(git status --porcelain)" || { git status --porcelain; exit 1; }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: frontend-dist
+          path: frontend/dist
+          if-no-files-found: error
+          retention-days: 14
+
+  e2e:
+    name: Frontend E2E (Playwright)
+    needs: frontend
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - name: Install Playwright Chromium
+        run: npx playwright install --with-deps chromium
+      - name: Use the artifact built and checked by the frontend job
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: frontend-dist
+          path: frontend/dist
+      - name: E2E against the built site
+        run: npm run e2e
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: playwright-report
+          path: frontend/playwright-report
+          retention-days: 7
+
+  data-integrity:
+    name: Protected data integrity
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Historical results, exports, reports and benchmark dataset match their manifest
+        run: |
+          set -o pipefail
+          python3 scripts/check_protected_data.py | tee integrity.log
+          { echo "### Protected data integrity"; echo '```'; cat integrity.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+  security:
+    name: Security scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0              # gitleaks scans the full history reachable from this commit
+      - name: Install gitleaks 8.30.1 (checksum-verified)
+        run: |
+          curl -sSfL -o /tmp/gitleaks.tgz https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz
+          echo "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  /tmp/gitleaks.tgz" | sha256sum -c -
+          tar -xzf /tmp/gitleaks.tgz -C /tmp gitleaks
+      - name: Secret scan (git history and working tree; findings redacted)
+        run: |
+          /tmp/gitleaks git . --no-banner --redact --log-opts=HEAD
+          /tmp/gitleaks dir . --no-banner --redact
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - name: Python dependency audit (pip-audit; blocking)
+        run: |
+          python -m venv /tmp/audit && . /tmp/audit/bin/activate
+          pip install --quiet ".[openai,gemini,langchain]" pip-audit==2.10.1
+          pip-audit --progress-spinner off --skip-editable
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: npm audit (blocks on critical production advisories; others are warnings)
+        working-directory: frontend
+        run: |
+          npm audit --omit=dev --json > /tmp/audit-prod.json || true
+          npm audit --json > /tmp/audit-all.json || true
+          python3 ../scripts/ci/npm_audit_gate.py /tmp/audit-prod.json /tmp/audit-all.json
+
+  docker:
+    name: Docker build and container smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      GIT_SHA: ${{ github.sha }}
+      FRONTEND_PORT: "8080"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build images
+        run: docker compose build frontend harness
+      - name: Start frontend container and wait for its health check
+        run: docker compose up -d --wait frontend
+      - name: Smoke test the container
+        run: SMOKE_HEALTHZ=1 bash scripts/ci/smoke_static_site.sh http://127.0.0.1:8080 "$GIT_SHA"
+      - name: Offline scripted evaluation in the harness container (no network)
+        run: |
+          docker compose run --rm harness
+          docker run --rm -v arl_harness-out:/out --entrypoint python "arl-harness:$GIT_SHA" -m minilab.metrics --results /out/results.jsonl
+      - name: Container logs
+        if: always()
+        run: docker compose logs --no-color frontend | tail -n 50
+      - if: always()
+        run: docker compose down --volumes
+
+  deploy-staging:
+    name: Deploy to private staging
+    needs: [python, python-min, frontend, e2e, data-integrity, security, docker]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.STAGING_DEPLOY_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: staging
+      url: ${{ steps.deploy.outputs.url }}
+    concurrency:
+      group: staging-deploy           # one deployment at a time, in order; never cancelled mid-flight
+      cancel-in-progress: false
+    env:
+      VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+      VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Skip if main has moved on (never deploy a stale commit; a failed lookup fails the job)
+        id: guard
+        run: bash scripts/ci/staging_head_guard.sh "https://github.com/${GITHUB_REPOSITORY}.git" main "$GITHUB_SHA"
+      - name: Required secrets are configured
+        if: steps.guard.outputs.stale != 'true'
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          BYPASS: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
+        run: |
+          missing=""
+          for v in VERCEL_TOKEN VERCEL_ORG_ID VERCEL_PROJECT_ID BYPASS; do [ -n "${!v}" ] || missing="$missing $v"; done
+          if [ -n "$missing" ]; then echo "::error::staging secrets missing:$missing (see docs/operations/CI_CD_AND_STAGING.md)"; exit 1; fi
+      - name: Download the validated artifact from this run
+        if: steps.guard.outputs.stale != 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: frontend-dist
+          path: deploy/dist
+      - name: Re-check the artifact and package it (Vercel Build Output API)
+        if: steps.guard.outputs.stale != 'true'
+        working-directory: deploy
+        run: |
+          python3 ../scripts/ci/check_deploy_artifact.py dist
+          mkdir -p .vercel/output
+          cp -r dist .vercel/output/static
+          printf '%s\n' '{"version":3,"routes":[{"handle":"filesystem"},{"src":"/(.*)","dest":"/index.html"}]}' > .vercel/output/config.json
+      - name: Deploy prebuilt artifact as a protected preview deployment (never production)
+        id: deploy
+        if: steps.guard.outputs.stale != 'true'
+        working-directory: deploy
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: |
+          url=$(npx --yes vercel@68.0.0 deploy --prebuilt --yes --token "$VERCEL_TOKEN" \
+                  --meta githubCommitSha="$GITHUB_SHA" --meta githubRunId="$GITHUB_RUN_ID")
+          case "$url" in https://*.vercel.app) ;; *) echo "::error::unexpected deploy output"; exit 1 ;; esac
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+          echo "### Staging deployment: $url (commit $GITHUB_SHA)" >> "$GITHUB_STEP_SUMMARY"
+      - name: Post-deployment smoke test (privacy, app shell, data, version, assets)
+        if: steps.guard.outputs.stale != 'true'
+        env:
+          SMOKE_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
+          SMOKE_EXPECT_PRIVATE: "1"
+        run: bash scripts/ci/smoke_static_site.sh "${{ steps.deploy.outputs.url }}" "$GITHUB_SHA"

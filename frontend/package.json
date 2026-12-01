@@ -10,6 +10,7 @@
     "preview": "vite preview --port 4173",
     "data": "python ../scripts/export_task_catalog.py public/data/tasks.json && node scripts/export-data.mjs",
     "test": "vitest run",
+    "e2e": "playwright test",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
@@ -23,6 +24,7 @@
     "react-router-dom": "^7.6.2"
   },
   "devDependencies": {
+    "@playwright/test": "1.65.1",
     "@tailwindcss/vite": "^4.1.10",
     "@testing-library/react": "^16.3.3",
     "@types/node": "^26.6.4",
