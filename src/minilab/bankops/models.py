@@ -11,12 +11,14 @@ appears in a profile, error, health result or call record.
 
 from __future__ import annotations
 
+import http.client
 import json
 import os
 import re
 import socket
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from dataclasses import dataclass
 from typing import Any, Callable, Dict, List, Optional
@@ -26,6 +28,22 @@ from minilab.models.local import to_api_messages  # same message translation as 
 _ENV_REF = re.compile(r"^env:([A-Z_][A-Z0-9_]*)$")
 _RETRYABLE = ("rate_limited", "server", "timeout")
 MAX_BODY_SNIPPET = 200
+LOOPBACK_HOSTS = ("127.0.0.1", "localhost", "::1")
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Never follow a redirect: urllib would resend the Authorization header to the new location, which may
+    be another origin. A 3xx surfaces as an HTTPError (RequestRejectedError) instead."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+_OPENER = urllib.request.build_opener(_NoRedirect)
+
+
+def _redact(text: str, secret: Optional[str]) -> str:
+    return text.replace(secret, "***") if secret else text
 
 
 # -- typed errors ------------------------------------------------------------
@@ -122,6 +140,12 @@ class ModelProfile:
             raise ConfigError(f"profile {self.id!r}: kind must be 'api' or 'local'")
         if not re.match(r"^https?://[^\s]+$", self.base_url or ""):
             raise ConfigError(f"profile {self.id!r}: base_url must be an http(s) URL")
+        url = urllib.parse.urlsplit(self.base_url)
+        if url.username is not None or url.password is not None:
+            # userinfo is a credential inside the URL, and base_url is recorded in every result: refuse it
+            raise ConfigError(f"profile {self.id!r}: base_url must not contain user information")
+        if self.credential_ref is not None and url.scheme != "https" and url.hostname not in LOOPBACK_HOSTS:
+            raise ConfigError(f"profile {self.id!r}: a credential is sent only over https (or to a loopback host)")
         if not self.model_id:
             raise ConfigError(f"profile {self.id!r}: model_id is required")
         if self.credential_ref is not None and not _ENV_REF.match(self.credential_ref):
@@ -201,11 +225,11 @@ class OpenAICompatibleAdapter:
                                      data=json.dumps(body).encode("utf-8"), headers=headers, method="POST")
 
         def snippet(raw: bytes) -> str:
-            text = raw[:MAX_BODY_SNIPPET].decode("utf-8", "replace")
-            return text.replace(secret, "***") if secret else text
+            # redact the whole body first: truncating first can cut the key so that it no longer matches
+            return _redact(raw.decode("utf-8", "replace"), secret)[:MAX_BODY_SNIPPET]
 
         try:
-            with urllib.request.urlopen(req, timeout=self.profile.timeout_s) as resp:
+            with _OPENER.open(req, timeout=self.profile.timeout_s) as resp:
                 raw = resp.read()
         except urllib.error.HTTPError as e:
             retry_after = None
@@ -225,6 +249,8 @@ class OpenAICompatibleAdapter:
             raise TransportError(f"transport failure ({self.profile.id}): {type(e.reason).__name__}") from None
         except (socket.timeout, TimeoutError):
             raise ModelTimeoutError(f"timed out after {self.profile.timeout_s}s ({self.profile.id})") from None
+        except http.client.HTTPException as e:   # e.g. IncompleteRead: not an OSError
+            raise TransportError(f"transport failure ({self.profile.id}): {type(e).__name__}") from None
         except OSError as e:  # connection reset, remote disconnect while reading
             raise TransportError(f"transport failure ({self.profile.id}): {type(e).__name__}") from None
         try:
@@ -277,8 +303,10 @@ class OpenAICompatibleAdapter:
         # Model-visible assistant text (also the text that accompanies tool calls). A separate
         # `reasoning_content` field (hidden chain-of-thought on some servers) is never recorded; only
         # the fact that one was present and withheld.
+        # a provider that echoes the key must not put it into the recorded trace (assistant_text)
+        secret = resolve_credential(self.profile.credential_ref)
         self.last_call.update(finish_reason=finish_reason, system_fingerprint=data.get("system_fingerprint"),
-                              assistant_text=visible if isinstance(visible, str) and visible else None,
+                              assistant_text=_redact(visible, secret) if isinstance(visible, str) and visible else None,
                               reasoning_content_withheld=bool(message.get("reasoning_content")))
         if finish_reason == "length":
             content = message.get("content")
@@ -297,7 +325,7 @@ class OpenAICompatibleAdapter:
                     if not isinstance(args, dict):
                         raise ValueError
                     parsed.append({"tool": fn["name"], "arguments": args})
-                except (KeyError, TypeError, ValueError):
+                except (KeyError, TypeError, ValueError, AttributeError):   # e.g. "function": null
                     raise InvalidToolCallError(f"invalid tool call from {self.profile.id}") from None
             return parsed[0] if len(parsed) == 1 else {"calls": parsed}
         content = message.get("content")
