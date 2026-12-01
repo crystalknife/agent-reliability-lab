@@ -346,7 +346,10 @@ class OpenAICompatibleAdapter:
             for call in calls:
                 try:
                     fn = call["function"]
-                    args = _redact_decoded(json.loads(_redact(fn.get("arguments") or "{}", secret)), secret)
+                    # parse the ORIGINAL text, then redact the decoded strings (keys and values): redacting the raw
+                    # text could corrupt valid JSON (a short key matching a number), and an escaped key
+                    # ("sk-...") only matches after decoding
+                    args = _redact_decoded(json.loads(fn.get("arguments") or "{}"), secret)
                     if not isinstance(args, dict) or not isinstance(fn["name"], str):
                         raise ValueError                     # a tool call needs a string name and object arguments
                     # the name is recorded in the trace (and an unknown one in the bank's audit log): redact it too

@@ -123,6 +123,16 @@ class TestFindingsOnTheHardening(unittest.TestCase):
         with mock.patch.object(m, "_OPENER", FakeOpener(body=body)):
             return adapter().complete([{"role": "user", "content": "hi"}], [], {})
 
+    def test_redaction_never_corrupts_valid_tool_arguments(self):
+        # CodeRabbit (PR #23, models.py:349): redacting the raw JSON text turned {"amount_minor":1234} into invalid
+        # JSON when the credential was "1234"; the call must still parse, with string occurrences redacted
+        call = {"function": {"name": "create_payment",
+                             "arguments": json.dumps({"amount_minor": 1234, "note": "ref 1234", "1234": "x"})}}
+        with mock.patch.dict(os.environ, {"ARL_TEST_KEY": "1234"}):
+            out = self.complete({"choices": [{"message": {"tool_calls": [call]}, "finish_reason": "tool_calls"}]})
+        self.assertEqual(out["tool"], "create_payment")
+        self.assertEqual(out["arguments"], {"amount_minor": 1234, "note": "ref ***", "***": "x"})
+
     def test_an_echoed_key_in_the_tool_name_is_redacted_and_a_non_string_name_is_invalid(self):
         # CodeRabbit (PR #23, models.py:352): the name reaches the trace and, as an unknown tool, the audit log
         one = {"function": {"name": KEY, "arguments": "{}"}}
