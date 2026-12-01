@@ -339,7 +339,11 @@ def _check_terminal_events(result: Dict[str, Any]) -> None:
     terms = [e for e in events if e["type"] == "termination"]
     if len(terms) != 1 or terms[0].get("reason") != result["execution"]["termination"]:
         raise ReplayMismatch("the trace's termination event does not match the recorded termination")
+    if not events or events[-1] is not terms[0]:
+        raise ReplayMismatch("the termination is not the trace's last event")
     ends = [e for e in events if e["type"] in ("finish", "final_text")]
+    if ends and any(e["type"] == "tool_call" for e in events[events.index(ends[0]) + 1:]):
+        raise ReplayMismatch("the trace records a tool call after the final report")
     submitted = result["report"]["submitted"]
     if len(ends) > 1:
         raise ReplayMismatch("the trace records more than one final report")

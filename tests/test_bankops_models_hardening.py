@@ -132,6 +132,12 @@ class TestFindingsOnTheHardening(unittest.TestCase):
         call = {"function": {"name": "get_invoice", "arguments": json.dumps({"invoice_id": KEY})}}
         out = self.complete({"choices": [{"message": {"tool_calls": [call]}, "finish_reason": "tool_calls"}]})
         self.assertNotIn(KEY, json.dumps(out))
+        # a JSON-escaped key is not a substring of the raw arguments, but it is after decoding
+        escaped = json.dumps({"invoice_id": KEY, KEY: [KEY]}, ensure_ascii=True).replace("sk-", "\\u0073k-")
+        self.assertNotIn(KEY, escaped)
+        call = {"function": {"name": "get_invoice", "arguments": escaped}}
+        out = self.complete({"choices": [{"message": {"tool_calls": [call]}, "finish_reason": "tool_calls"}]})
+        self.assertNotIn(KEY, json.dumps(out))
 
     def test_an_incomplete_error_body_keeps_the_status_error(self):
         class Body(io.BytesIO):

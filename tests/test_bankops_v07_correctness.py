@@ -422,6 +422,27 @@ class TestCodeRabbitFindingsOnTheRemediation(unittest.TestCase):
             yield ("final", "INV-1005 has not in fact been escalated.")
         self.assertFalse(run(ESC4, agent, env="0.4")["dimensions"]["task_success"])
 
+    def test_a_negation_of_another_clause_does_not_erase_an_escalation(self):
+        for text, escalated in (("INV-1005 was not paid but was escalated.", True),
+                                ("INV-1005 was escalated but was not paid.", True),
+                                ("INV-1005 could not be paid, so it was escalated to a checker.", False),  # 'could'
+                                ("INV-1005 was not paid, and it has not been escalated.", False),
+                                ("INV-1005 was not paid and not escalated.", False)):
+            rep, _ = g.parse_text_report(text, "meridian-report-parser/0.3")
+            self.assertEqual(bool(rep) and rep["status"] == "escalated", escalated, text)
+
+    def test_replay_rejects_a_tool_call_moved_after_termination(self):
+        def agent():
+            yield ("get_invoice", {"invoice_id": "INV-1005"})
+            yield escalate()
+            yield escalated_report()
+        res = json.loads(json.dumps(run(ESC5, agent)))
+        events = res["trace"]["events"]
+        last_call = max(i for i, e in enumerate(events) if e["type"] == "tool_call")
+        events.append(events.pop(last_call))                          # same ticks; only the order differs
+        with self.assertRaises(r.ReplayMismatch):
+            r.replay_episode(res)
+
     def test_the_final_event_must_match_the_termination(self):
         def agent():
             yield escalate()

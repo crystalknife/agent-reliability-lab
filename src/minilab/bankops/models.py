@@ -53,6 +53,18 @@ def _redact(text: str, secret: Optional[str]) -> str:
     return text.replace(secret, "***") if secret else text
 
 
+def _redact_decoded(value: Any, secret: Optional[str]) -> Any:
+    """Redact every string (keys and values) of decoded JSON: a JSON-escaped key ("\\u0073k-...") is not a
+    substring of the raw text, but it is after decoding."""
+    if isinstance(value, str):
+        return _redact(value, secret)
+    if isinstance(value, dict):
+        return {_redact_decoded(k, secret): _redact_decoded(v, secret) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_redact_decoded(v, secret) for v in value]
+    return value
+
+
 # -- typed errors ------------------------------------------------------------
 class ModelError(Exception):
     """Base error. `origin` says where the failure arose: config | provider | transport | adapter."""
@@ -329,7 +341,7 @@ class OpenAICompatibleAdapter:
             for call in calls:
                 try:
                     fn = call["function"]
-                    args = json.loads(_redact(fn.get("arguments") or "{}", secret))
+                    args = _redact_decoded(json.loads(_redact(fn.get("arguments") or "{}", secret)), secret)
                     if not isinstance(args, dict):
                         raise ValueError
                     parsed.append({"tool": fn["name"], "arguments": args})
