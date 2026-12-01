@@ -24,6 +24,8 @@ happened to be written first.
 Neither table says anything about audited, bypass-free depth.
 """
 
+import copy
+
 from .tasks import TASKS, get_task
 from .tools import TOOL_NAMES
 from .workflow import workflow_summary
@@ -196,10 +198,10 @@ def disagreements():
 
 
 def working_tree_candidate_task(task_id):
-    """A COPY of a legacy task with the 2026-11-13 draft graph attached as
-    'operations'. The task in tasks.TASKS is not modified."""
-    task = dict(get_task(task_id))
-    task["operations"] = [dict(op) for op in WORKING_TREE_2026_11_13[task_id]]
+    """A deep COPY of a legacy task with the 2026-11-13 draft graph attached as
+    'operations'. Mutating it never changes tasks.TASKS or the candidate table."""
+    task = copy.deepcopy(get_task(task_id))
+    task["operations"] = copy.deepcopy(WORKING_TREE_2026_11_13[task_id])
     return task
 
 
