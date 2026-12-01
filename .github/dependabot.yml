@@ -1,0 +1,14 @@
+# Keeps the SHA-pinned GitHub Actions and digest-pinned Docker base images current.
+# Application dependencies (npm, pip) are deliberately not auto-updated yet; the security job reports them.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+  - package-ecosystem: docker
+    directory: /docker
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 3

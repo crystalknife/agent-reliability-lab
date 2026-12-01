@@ -1,0 +1,37 @@
+import { test as base, expect } from "@playwright/test";
+import type { APIRequestContext, Page } from "@playwright/test";
+
+/** Every test fails on uncaught page errors, console errors, failed requests or HTTP >= 400. */
+export const test = base.extend<{ watch: string[] }>({
+  watch: [async ({ page }, use) => {
+    const problems: string[] = [];
+    page.on("pageerror", (e) => problems.push(`pageerror: ${e.message}`));
+    page.on("console", (m) => { if (m.type() === "error") problems.push(`console: ${m.text()}`); });
+    page.on("requestfailed", (r) => {
+      const err = r.failure()?.errorText ?? "";
+      if (!err.includes("ERR_ABORTED")) problems.push(`requestfailed: ${r.url()} ${err}`);
+    });
+    page.on("response", (r) => { if (r.status() >= 400) problems.push(`http ${r.status()}: ${r.url()}`); });
+    await use(problems);
+    expect(problems, "console errors / failed requests").toEqual([]);
+  }, { auto: true }],
+});
+
+export { expect };
+
+export const BROKEN = /Could not load|\bundefined\b|\bNaN\b|\[object Object\]/;
+
+export type Row = { run_id: string; task_id: string; difficulty: string; passed: boolean; trial_status: string };
+export type Entry = { id: string; name: string; trials: number; files: { rows: string; trajs: string } };
+
+/** Ids and rows from the static exports the browser itself receives (never hard-coded). */
+export async function exportsOf(request: APIRequestContext) {
+  const manifest = await (await request.get("/data/manifest.json")).json() as Entry[];
+  const rows = await (await request.get(`/data/${manifest[0].files.rows}`)).json() as Row[];
+  return { manifest, rows };
+}
+
+export async function expectHealthy(page: Page) {
+  await expect(page.getByRole("navigation", { name: "Primary" })).toBeVisible();
+  await expect(page.locator("main")).not.toContainText(BROKEN);
+}
