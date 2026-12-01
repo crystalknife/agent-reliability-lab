@@ -347,9 +347,10 @@ class OpenAICompatibleAdapter:
                 try:
                     fn = call["function"]
                     args = _redact_decoded(json.loads(_redact(fn.get("arguments") or "{}", secret)), secret)
-                    if not isinstance(args, dict):
-                        raise ValueError
-                    parsed.append({"tool": fn["name"], "arguments": args})
+                    if not isinstance(args, dict) or not isinstance(fn["name"], str):
+                        raise ValueError                     # a tool call needs a string name and object arguments
+                    # the name is recorded in the trace (and an unknown one in the bank's audit log): redact it too
+                    parsed.append({"tool": _redact(fn["name"], secret), "arguments": args})
                 except (KeyError, TypeError, ValueError, AttributeError, RecursionError):   # "function": null; absurd nesting
                     raise InvalidToolCallError(f"invalid tool call from {self.profile.id}") from None
             return parsed[0] if len(parsed) == 1 else {"calls": parsed}

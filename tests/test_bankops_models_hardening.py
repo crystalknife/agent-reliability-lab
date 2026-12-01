@@ -123,6 +123,20 @@ class TestFindingsOnTheHardening(unittest.TestCase):
         with mock.patch.object(m, "_OPENER", FakeOpener(body=body)):
             return adapter().complete([{"role": "user", "content": "hi"}], [], {})
 
+    def test_an_echoed_key_in_the_tool_name_is_redacted_and_a_non_string_name_is_invalid(self):
+        # CodeRabbit (PR #23, models.py:352): the name reaches the trace and, as an unknown tool, the audit log
+        one = {"function": {"name": KEY, "arguments": "{}"}}
+        out = self.complete({"choices": [{"message": {"tool_calls": [one]}, "finish_reason": "tool_calls"}]})
+        self.assertNotIn(KEY, json.dumps(out))
+        two = [one, {"function": {"name": f"get_{KEY}", "arguments": "{}"}}]
+        out = self.complete({"choices": [{"message": {"tool_calls": two}, "finish_reason": "tool_calls"}]})
+        self.assertNotIn(KEY, json.dumps(out))
+        self.assertEqual(len(out["calls"]), 2)
+        for bad in (None, 7, ["get_invoice"]):
+            call = {"function": {"name": bad, "arguments": "{}"}}
+            with self.assertRaises(m.InvalidToolCallError):
+                self.complete({"choices": [{"message": {"tool_calls": [call]}, "finish_reason": "tool_calls"}]})
+
     def test_an_echoed_key_is_redacted_from_every_export(self):
         out = self.complete({"choices": [{"message": {"content": f"key {KEY}"}, "finish_reason": "stop"}]})
         self.assertNotIn(KEY, out["final"])
