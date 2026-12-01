@@ -19,6 +19,7 @@ import os
 from typing import Any, Dict, List, Union
 
 from .local import to_api_messages
+from .openai import EMPTY_RESPONSE, TRUNCATED_RESPONSE
 
 try:
     from openai import OpenAI
@@ -131,6 +132,8 @@ def make_groq_model(model_name: str = DEFAULT_MODEL):
         )
 
         choice = response.choices[0]
+        if choice.finish_reason == "length":
+            raise ValueError(TRUNCATED_RESPONSE)
         # Real SDK responses carry tool calls on the message; a Choice has no tool_calls field.
         tool_calls = choice.message.tool_calls
         if tool_calls:
@@ -147,8 +150,8 @@ def make_groq_model(model_name: str = DEFAULT_MODEL):
                 "arguments": args
             }
         content = choice.message.content
-        if content is None:
-            content = ""
+        if not (content or "").strip():
+            raise ValueError(EMPTY_RESPONSE)
         return {"final": content}
 
     return model_fn

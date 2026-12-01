@@ -18,6 +18,13 @@ from typing import Any, Dict, List, Union
 
 from .local import to_api_messages
 
+# Hosted OpenAI-compatible adapters (this one, OmniRoute via it, Groq, OpenRouter) raise these instead of
+# returning {"final": ...}: the agent loop records model_error, classified provider_error, so a cut-off or
+# empty completion is never scored as the agent's answer. The local and Gemini adapters are unchanged:
+# they have historical results (EXP-001..004, gemini_*), and changing them needs a versioned decision.
+TRUNCATED_RESPONSE = "Model output truncated (finish_reason=length): not a usable tool call or final answer"
+EMPTY_RESPONSE = "Empty model response: no tool call and no content"
+
 try:
     from openai import OpenAI
 except ImportError as e:
@@ -144,6 +151,9 @@ def make_openai_model(
             raise e
 
         choice = response.choices[0]
+        if choice.finish_reason == "length":
+            # Truncated: neither a cut-off tool call nor cut-off text is a usable action or answer.
+            raise ValueError(TRUNCATED_RESPONSE)
         # Real SDK responses carry tool calls on the message; a Choice has no tool_calls field.
         tool_calls = choice.message.tool_calls
         if tool_calls:
@@ -164,8 +174,8 @@ def make_openai_model(
         else:
             # No tool call: treat the message content as the final answer
             content = choice.message.content
-            if content is None:
-                content = ""
+            if not (content or "").strip():
+                raise ValueError(EMPTY_RESPONSE)
             return {
                 "final": content
             }

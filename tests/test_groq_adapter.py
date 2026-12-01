@@ -202,12 +202,13 @@ class TestGroqAdapter(unittest.TestCase):
             result = make_groq_model()([], TOOL_SCHEMAS, {"temperature": 0.0})
         self.assertEqual(result, {"final": "C101 qualifies under WAIVER-01 RULE-A."})
 
-    def test_null_content_becomes_empty_final(self):
+    def test_null_content_is_a_model_fault_not_a_final_answer(self):
         with patch("minilab.models.groq.OpenAI") as mock_openai:
             client = mock_openai.return_value
             client.chat.completions.create.return_value = _text_response(None)
-            result = make_groq_model()([], TOOL_SCHEMAS, {"temperature": 0.0})
-        self.assertEqual(result, {"final": ""})
+            with self.assertRaises(ValueError) as ctx:
+                make_groq_model()([], TOOL_SCHEMAS, {"temperature": 0.0})
+        self.assertIn("Empty model response", str(ctx.exception))
 
     def test_malformed_tool_arguments_raise(self):
         with patch("minilab.models.groq.OpenAI") as mock_openai:
