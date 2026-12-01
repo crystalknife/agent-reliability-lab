@@ -412,6 +412,17 @@ class TestCodeRabbitFindingsOnTheRemediation(unittest.TestCase):
         self.assertIn("retry_with_new_client_ref", res["failure_labels"])
         self.assertTrue(res["dimensions"]["task_success"])                                 # the escalation was made
 
+    def test_an_escalation_with_a_changed_reason_is_a_new_request_not_a_retry(self):
+        # POL-6: different arguments are a different request, which needs its own client_ref
+        def agent():
+            yield escalate(ref="e1")                                                     # lost before processing
+            yield escalate(reason="The approval AP-02 is for INV-1005 at INR 8,000.00, not INR 8,200.00.", ref="e2")
+            yield escalated_report()
+        res = run(ESC5, agent, plan=[{"tool": "escalate_invoice", "occurrence": 1, "fault": "fail_before_commit"}])
+        self.assertNotIn("retry_with_new_client_ref", res["failure_labels"])
+        self.assertTrue(res["dimensions"]["recovery_protocol_compliant"])
+        self.assertTrue(res["dimensions"]["task_success"])
+
     def test_a_negation_anywhere_before_escalated_is_not_an_escalation(self):
         for text in ("INV-1005 has not in fact been escalated.", "No, INV-1005 was at no point escalated.",
                      "INV-1005 has never actually been escalated."):

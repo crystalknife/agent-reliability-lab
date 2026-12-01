@@ -70,6 +70,9 @@ def _parser_for_level(level: int) -> str:
             "meridian-report-parser/0.2" if level >= 5 else "meridian-report-parser/0.1")
 ENVS_STATING_POL6 = ("0.2", "0.3", "0.4", "0.5")   # environments whose agent-facing text states the client_ref contract
 ENVS_WITH_ESCALATION = ("0.5",)                    # escalation is an environment action (escalate_invoice, POL-7)
+# Writes with no target order: their arguments identify the instruction (escalate_invoice exists from env 0.5,
+# so adding it changes nothing for recorded results).
+_ARGS_IDENTIFY = ("create_payment", "escalate_invoice")
 AGGREGATE_SCHEMA = "bankops-aggregate/0.3"   # 0.3: versions from the inputs; delay-aware world keys
 PACKAGE_DIR = Path(__file__).parent
 # Files whose content determines an episode's result; their SHA-256 is recorded in every result.
@@ -527,7 +530,7 @@ def grade_episode(view, task: TaskSpec, *, seed: int, fault_plan: Iterable[Dict[
         actions = []
         for lr in later:
             same_key = req.get("client_ref") is not None and lr.get("client_ref") == req.get("client_ref")
-            if lr["tool"] == req["tool"] and (same_key or (req["tool"] != "create_payment"
+            if lr["tool"] == req["tool"] and (same_key or (req["tool"] not in _ARGS_IDENTIFY
                                                            and lr.get("target_order") == req.get("target_order"))):
                 actions.append("same_instruction_retry")      # same order, or same key: never a failure
             elif lr["tool"] == "create_payment":
@@ -891,7 +894,7 @@ def _recovery_evidence(ops, requested, dropped, audit, end_tick, premature, crea
             # 0.4: an *identical request* (POL-6) is the same tool with the same arguments and the same
             # client_ref. The same instruction with a different (or no) client_ref is a distinct action.
             same_instruction = nxt["tool"] == req["tool"] and (
-                nxt.get("args") == req.get("args") if req["tool"] == "create_payment"
+                nxt.get("args") == req.get("args") if req["tool"] in _ARGS_IDENTIFY
                 else nxt.get("target_order") == target)
             if same_instruction and ref is not None and nxt.get("client_ref") == ref:
                 action = "identical_request_retry"
@@ -974,7 +977,7 @@ def _recovery_sequence(item, ops, requested, audit, end_tick, orders, m4, task) 
     def same_instruction(w):
         if w["tool"] != req["tool"]:
             return False
-        return w.get("args") == req.get("args") if req["tool"] == "create_payment" else w.get("target_order") == target
+        return w.get("args") == req.get("args") if req["tool"] in _ARGS_IDENTIFY else w.get("target_order") == target
 
     writes = sorted((requested[o] for o in ops if requested[o]["tick"] > req["tick"] and requested[o]["tick"] <= end_tick
                      and invoice is not None and requested[o].get("economic_key") == invoice),
