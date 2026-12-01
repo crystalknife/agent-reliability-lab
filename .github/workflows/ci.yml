@@ -251,15 +251,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Skip if main has moved on (never deploy a stale commit)
+      - name: Skip if main has moved on (never deploy a stale commit; a failed lookup fails the job)
         id: guard
-        run: |
-          head=$(git ls-remote "https://github.com/${GITHUB_REPOSITORY}.git" refs/heads/main | cut -f1)
-          if [ "$head" != "$GITHUB_SHA" ]; then
-            echo "::notice title=Staging deploy skipped::main is now at $head; $GITHUB_SHA is stale and will not be deployed."
-            echo "### Staging deploy skipped: $GITHUB_SHA is no longer the head of main ($head)." >> "$GITHUB_STEP_SUMMARY"
-            echo "stale=true" >> "$GITHUB_OUTPUT"
-          fi
+        run: bash scripts/ci/staging_head_guard.sh "https://github.com/${GITHUB_REPOSITORY}.git" main "$GITHUB_SHA"
       - name: Required secrets are configured
         if: steps.guard.outputs.stale != 'true'
         env:
