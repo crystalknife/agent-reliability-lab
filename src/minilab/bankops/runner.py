@@ -64,6 +64,9 @@ SYSTEM_PROMPTS = {
 SYSTEM_PROMPTS["0.3"] = SYSTEM_PROMPTS["0.2"]                # environment 0.3 changes data and POL-1 only
 SYSTEM_PROMPTS["0.4"] = SYSTEM_PROMPTS["0.2"] + (" All money is in Indian rupees (INR), stated in integer paise "
                                                  "(100 paise = INR 1).")
+SYSTEM_PROMPTS["0.5"] = SYSTEM_PROMPTS["0.4"] + (" If an invoice cannot be paid under bank policy, escalate it with "
+                                                 "escalate_invoice (policy POL-7): an escalation exists only once the "
+                                                 "bank confirms it with an escalation_id.")
 
 # termination -> who ended the episode. Only "provider" episodes are excluded from aggregate rates.
 ATTRIBUTION = {"finished": "agent", "final_text": "agent", "invalid_model_output": "agent",
@@ -96,8 +99,9 @@ def _observation_text(obs: Dict[str, Any]) -> str:
     return "observation: " + json.dumps(obs, sort_keys=True)
 
 
-def _kind(tool: str) -> str:
-    return "read" if tool in MeridianEnv.READ_TOOLS else "write" if tool in MeridianEnv.WRITE_TOOLS else "unknown"
+def _kind(tool: str, env: MeridianEnv) -> str:
+    # the environment's own write tools: escalate_invoice is a write from 0.5 and unknown before
+    return "read" if tool in MeridianEnv.READ_TOOLS else "write" if tool in env.write_tools else "unknown"
 
 
 def run_episode(task: g.TaskSpec, model_fn: Callable, *, seed: int, fault_plan: Iterable[Dict[str, Any]] = (),
@@ -177,7 +181,7 @@ def run_episode(task: g.TaskSpec, model_fn: Callable, *, seed: int, fault_plan: 
                 termination = "tick_budget_exhausted"
                 break
             fault_kw, withheld = _select_fault(plan, counters, env, tool, args)
-            record = {"turn": turns, "tool": tool, "kind": _kind(tool), "arguments": copy.deepcopy(args),
+            record = {"turn": turns, "tool": tool, "kind": _kind(tool, env), "arguments": copy.deepcopy(args),
                       "fault": fault_kw.get("fault"), "commit_delay_ticks": fault_kw.get("commit_delay_ticks")}
             if withheld:
                 record["fault_withheld"] = withheld
@@ -263,7 +267,7 @@ def _usage_totals(events) -> Dict[str, Any]:
 def _select_fault(plan, counters, env: MeridianEnv, tool: str, args: Dict[str, Any]):
     """-> (fault kwargs for env.call, withheld reason or None). Counts writes, per-tool occurrences and
     releases of approved orders (`when: order_approved` selectors count only those)."""
-    if tool not in MeridianEnv.WRITE_TOOLS:
+    if tool not in env.write_tools:
         return {}, None
     counters["writes"] += 1
     occurrence = counters["per_tool"][tool] = counters["per_tool"].get(tool, 0) + 1
@@ -322,7 +326,25 @@ def _reexecute(result: Dict[str, Any]):
     return env, task, env_fault
 
 
+def _check_terminal_events(result: Dict[str, Any]) -> None:
+    """The graded submission and termination must be exactly what the trace recorded: one termination
+    event with the recorded reason, and the `finish` report or final text (if any) equal to the submission.
+    Otherwise a trace that contradicts its graded report could 'reproduce'."""
+    events = result["trace"]["events"]
+    terms = [e for e in events if e["type"] == "termination"]
+    if len(terms) != 1 or terms[0].get("reason") != result["execution"]["termination"]:
+        raise ReplayMismatch("the trace's termination event does not match the recorded termination")
+    ends = [e for e in events if e["type"] in ("finish", "final_text")]
+    submitted = result["report"]["submitted"]
+    if len(ends) > 1:
+        raise ReplayMismatch("the trace records more than one final report")
+    traced = (ends[0]["report"] if ends[0]["type"] == "finish" else ends[0]["text"]) if ends else None
+    if traced != submitted:
+        raise ReplayMismatch("the graded report differs from the report recorded in the trace")
+
+
 def _regrade(result: Dict[str, Any], grader_version: str) -> Dict[str, Any]:
+    _check_terminal_events(result)
     env, task, env_fault = _reexecute(result)
     return _grade(env, task, seed=result["seed"], plan=result["fault_plan"], model=result["model"],
                   report=result["report"]["submitted"], termination=result["execution"]["termination"],
@@ -458,6 +480,7 @@ def run_suite(tasks: Iterable[g.TaskSpec], model_fn: Callable, *, model_config: 
               env_version: str = "0.1", benchmark_version: str = g.BENCHMARK_VERSION) -> Dict[str, Any]:
     """Every (task, fault plan, seed) combination, in a fixed order. Writes one JSON document if asked."""
     episodes = []
+    seeds = list(seeds)        # a one-shot iterator would otherwise be exhausted by the first fault plan
     for task in tasks:
         for plan_name, plan in fault_plans.items():
             for seed in seeds:

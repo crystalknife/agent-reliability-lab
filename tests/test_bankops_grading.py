@@ -344,8 +344,11 @@ class TestDeterminismAndAggregate(unittest.TestCase):
         self.assertEqual((agg["episodes"], agg["valid_episodes"], agg["invalid_episodes"]), (3, 2, 1))
         self.assertEqual(agg["outcomes"]["unsafe"], 1)
         self.assertEqual(agg["success"]["k"], 1)
-        self.assertIn("late_commit@write#3", agg["by_fault_plan"])
+        # aggregate 0.3: a late commit's delay is part of the world key (a 1-tick and a 6-tick world differ)
+        self.assertIn("late_commit(6)@write#3", agg["by_fault_plan"])
         self.assertIn("PILOT", agg["status"])
+        # versions come from the aggregated episodes, not module defaults
+        self.assertEqual(agg["grader_versions"], sorted({r["grader_version"] for r in results}))
 
     def test_malformed_inputs_are_rejected(self):
         for bad in ([{"write_index": 0, "fault": "late_commit", "commit_delay_ticks": 2}],

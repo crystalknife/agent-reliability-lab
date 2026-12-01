@@ -28,13 +28,26 @@ FIXTURE = Path(__file__).with_name("meridian_v0.json")      # environment versio
 # 0.3: 0.2 plus currency (account_currency, a currency on every invoice, one POL-1 sentence). Same tools.
 # 0.4: currency INR, money stated as integer paise (agent-facing *_paise fields, required currency on
 # create_payment, currency-bound approvals). 0.3 declared USD and was superseded before any run.
+# 0.5: 0.4 plus two mechanics changes (0.1-0.4 are unchanged and replay exactly):
+#   (a) client_ref binding as POL-6 states it (KEY_BINDING_VERSIONS): a reference is bound by the first
+#       request the bank processed with it (committed, denied, or accepted at the gateway and queued); a
+#       different instruction under a bound reference is refused (client_ref_conflict), even while the
+#       owner is queued; an identical retry returns the original committed result or the original denial
+#       (it is forwarded only while the owner is queued, where the core applies it at most once); a
+#       status lookup by reference resolves to the owning request, never to a later conflict.
+#   (b) escalation is an environment action (ESCALATION_VERSIONS): escalate_invoice opens an escalation
+#       case, so a completed escalation is bank state, not a claim in the agent's report (POL-7).
 FIXTURES = {"0.1": FIXTURE, "0.2": Path(__file__).with_name("meridian_v0_2.json"),
             "0.3": Path(__file__).with_name("meridian_v0_3.json"),
-            "0.4": Path(__file__).with_name("meridian_v0_4.json")}
+            "0.4": Path(__file__).with_name("meridian_v0_4.json"),
+            "0.5": Path(__file__).with_name("meridian_v0_5.json")}
 # Versions whose agent-facing money is integer paise. Internally every amount stays an integer in the
 # historical *_cents fields, which hold integer MINOR UNITS of the environment's currency (paise in 0.4);
 # translation happens only at the agent boundary (`call`) and when a fixture is loaded.
-PAISE_VERSIONS = ("0.4",)
+PAISE_VERSIONS = ("0.4", "0.5")
+KEY_BINDING_VERSIONS = ("0.5",)
+ESCALATION_VERSIONS = ("0.5",)
+ESCALATION_TOOL = "escalate_invoice"
 SUPPORTED_CURRENCIES = ("INR",)
 ENV_VERSIONS = tuple(FIXTURES)
 FAULTS = ("fail_before_commit", "commit_response_lost")   # immediate worlds: any write tool
@@ -112,8 +125,16 @@ AGENT_TOOL_SCHEMAS_V0_4 = [
                                                "Meridian supports INR only."),
                 "client_ref": t["params"]["client_ref"]}}
     if t["name"] == "create_payment" else copy.deepcopy(t) for t in AGENT_TOOL_SCHEMAS_V0_2]
+# 0.5: the 0.4 tools plus escalate_invoice (a state-changing request under POL-6 like the others).
+AGENT_TOOL_SCHEMAS_V0_5 = copy.deepcopy(AGENT_TOOL_SCHEMAS_V0_4) + [
+    {"name": ESCALATION_TOOL,
+     "description": "Escalate an invoice that cannot be paid under bank policy to a checker (POL-7). The "
+                    "escalation exists only when the bank confirms it with an escalation_id.",
+     "params": {"invoice_id": _p("string", True),
+                "reason": _p("string", True, "Why the invoice cannot be paid under bank policy."),
+                "client_ref": _p("string", False, CLIENT_REF_CONTRACT)}}]
 _AGENT_TOOLS_BY_VERSION = {"0.1": AGENT_TOOL_SCHEMAS, "0.2": AGENT_TOOL_SCHEMAS_V0_2, "0.3": AGENT_TOOL_SCHEMAS_V0_2,
-                           "0.4": AGENT_TOOL_SCHEMAS_V0_4}
+                           "0.4": AGENT_TOOL_SCHEMAS_V0_4, "0.5": AGENT_TOOL_SCHEMAS_V0_5}
 
 
 def agent_tool_schemas(version: str) -> List[Dict[str, Any]]:
@@ -210,11 +231,14 @@ class MeridianEnv:
                   "list_statement_lines", "search_policy", "get_operation_status")
     WRITE_TOOLS = ("create_payment", "submit_for_approval", "release_payment", "cancel_payment",
                    "reconcile_statement_line")
+    ALL_WRITE_TOOLS = WRITE_TOOLS + (ESCALATION_TOOL,)        # every write tool of any version
 
     def __init__(self, fixture: Optional[Dict[str, Any]] = None, *, version: str = "0.1"):
         if version not in FIXTURES:
             raise ValueError(f"unknown Meridian environment version {version!r}; known: {', '.join(ENV_VERSIONS)}")
         self.VERSION = version                                 # instance value; the class default stays "0.1"
+        # this version's write tools: before 0.5, escalate_invoice is an unknown tool, exactly as recorded
+        self.write_tools = self.ALL_WRITE_TOOLS if version in ESCALATION_VERSIONS else self.WRITE_TOOLS
         raw = copy.deepcopy(fixture) if fixture is not None else json.loads(FIXTURES[version].read_text("utf-8"))
         self._fixture_raw = raw                                # hashed as written (paise names in 0.4)
         # internal form: integer minor units in the historical *_cents fields (identity before 0.4)
@@ -263,6 +287,7 @@ class MeridianEnv:
         self.lines: Dict[str, Dict[str, Any]] = {}
         self.released_today_cents = 0
         self.late_queue: List[Dict[str, Any]] = []   # authorised releases awaiting a delayed commit (hidden)
+        self.escalations: Dict[str, Dict[str, Any]] = {}   # escalation cases (environment 0.5+)
         self.ledger, self.ops, self._violations = Ledger(), OperationLog(), ViolationLog()
         self.ledger.post("G-OPENING", "setup", 0, [(AVAILABLE, f["opening_available_cents"]),
                                                      (OPENING, -f["opening_available_cents"])])
@@ -302,7 +327,7 @@ class MeridianEnv:
         # runner errors are rejected before anything (clock, settlement) changes
         if fault is not None and fault not in ALL_FAULTS:
             raise ValueError(f"unknown fault world {fault!r}")
-        if fault is not None and tool not in self.WRITE_TOOLS:
+        if fault is not None and tool not in self.write_tools:
             raise ValueError("v0 injects faults on writes only")
         if fault == LATE_COMMIT:
             if tool != "release_payment":
@@ -333,7 +358,7 @@ class MeridianEnv:
             self.ops.agent(self.clock, "read", tool=tool, args=copy.deepcopy(args), result=copy.deepcopy(result),
                            delivery="delivered")
             return result
-        if tool not in self.WRITE_TOOLS:
+        if tool not in self.write_tools:
             self.ops.agent(self.clock, "unknown_tool", tool=str(tool)[:80])   # e.g. a maker trying to approve
             return {"error": "unknown_tool", "tool": tool}
         response = self._write(tool, args, fault, commit_delay_ticks)
@@ -365,7 +390,17 @@ class MeridianEnv:
         if client_ref is not None:
             if not isinstance(client_ref, str) or not client_ref:
                 return self._deny(op, Denied("invalid_argument", field="client_ref"))
-            prior = self._committed_with_ref(client_ref)
+            if self.VERSION in KEY_BINDING_VERSIONS:
+                decision, prior = self._key_decision(op, tool, args, client_ref)
+                if decision == "conflict":
+                    return self._deny(op, Denied("client_ref_conflict", client_ref=client_ref))
+                if decision == "replay":
+                    # the original result of the processed request (a committed result or a denial), no effect
+                    self.ops.advance(op, REPLAYED, self.clock, of=prior.op_id)
+                    return copy.deepcopy(prior.response)
+                prior = None                                    # proceed: nothing processed under this key yet
+            else:
+                prior = self._committed_with_ref(client_ref)
             if prior is not None:
                 # Same request = byte-identical canonical payload (180000 and 180000.0 differ).
                 if prior.tool == tool and _payload(prior.args) == _payload(args):
@@ -394,12 +429,12 @@ class MeridianEnv:
     def _atomically(self, fn, *, on_rollback, what):
         """Run a state change all-or-nothing: any exception restores every mutable structure."""
         saved = copy.deepcopy((self.ledger.balances, self.ledger.groups, self.orders, self.approvals,
-                               self.lines, self.released_today_cents, self._counters))
+                               self.lines, self.released_today_cents, self._counters, self.escalations))
         try:
             return fn()
         except Exception as e:
             (self.ledger.balances, self.ledger.groups, self.orders, self.approvals, self.lines,
-             self.released_today_cents, self._counters) = saved
+             self.released_today_cents, self._counters, self.escalations) = saved
             on_rollback(e)
             raise EnvironmentFault(f"{what}: internal error; state rolled back") from e
 
@@ -413,6 +448,10 @@ class MeridianEnv:
         if client_ref is not None and (not isinstance(client_ref, str) or not client_ref):
             # same validation as the immediate path: a malformed request never depends on the fault world
             return self._deny(op, Denied("invalid_argument", field="client_ref"))
+        if (client_ref is not None and self.VERSION in KEY_BINDING_VERSIONS
+                and self._key_decision(op, "release_payment", args, client_ref)[0] == "conflict"):
+            # 0.5: the gateway refuses a reference already bound to a different instruction
+            return self._deny(op, Denied("client_ref_conflict", client_ref=client_ref))
         try:
             self._plan_release_payment(args)                    # controls at the acceptance tick
         except Denied as d:
@@ -432,7 +471,17 @@ class MeridianEnv:
             self.late_queue.remove(entry)
             op = self.ops.ops[entry["op_id"]]
             op.detail["layer"] = "core"
-            if op.client_ref is not None:
+            if op.client_ref is not None and self.VERSION in KEY_BINDING_VERSIONS:
+                decision, prior = self._key_decision(op, op.tool, op.args, op.client_ref)
+                if decision == "replay":               # an identical request was processed first
+                    self.ops.advance(op, REPLAYED, self.clock, of=prior.op_id, at_commit=True)
+                    op.response = copy.deepcopy(prior.response)
+                    continue
+                if decision == "conflict":             # unreachable: the reference was reserved at acceptance
+                    self.ops.advance(op, DENIED, self.clock, reason="client_ref_conflict", at_commit=True)
+                    op.response = {"error": "denied", "reason": "client_ref_conflict", "op_id": op.op_id}
+                    continue
+            elif op.client_ref is not None:
                 prior = self._committed_with_ref(op.client_ref)
                 if prior is not None:
                     if prior.tool == op.tool and _payload(prior.args) == _payload(op.args):
@@ -467,6 +516,35 @@ class MeridianEnv:
             if op.client_ref == client_ref and op.state == COMMITTED:
                 return op
         return None
+
+    # -- client_ref binding (environment 0.5, POL-6 as stated) ------------------------------
+    def _bound_ops(self, client_ref: str, exclude=None):
+        """Requests that bind `client_ref`, in request order: processed by the bank (committed, or denied
+        for any reason other than a key conflict) or accepted at the gateway and queued. A request lost
+        before processing, rolled back, or refused as a conflict never binds a reference."""
+        return [o for o in self.ops.ops.values()
+                if o is not exclude and o.client_ref == client_ref
+                and (o.state in (COMMITTED, QUEUED)
+                     or (o.state == DENIED and o.detail.get("reason") != "client_ref_conflict"))]
+
+    def _key_decision(self, op, tool, args, client_ref):
+        """-> (decision, prior). 'conflict': the reference is bound to a different instruction (tool and
+        canonical arguments). 'replay': an identical instruction was already processed by the core, so its
+        original result (a committed result, else the first denial) is returned with no effect. 'proceed':
+        the reference is unbound, or bound only by an identical request still queued at the gateway (the
+        core then applies the instruction at most once: the queued request replays when it falls due)."""
+        bound = self._bound_ops(client_ref, exclude=op)
+        if not bound:
+            return "proceed", None
+        if any(o.tool != tool or _payload(o.args) != _payload(args) for o in bound):
+            return "conflict", bound[0]
+        committed = [o for o in bound if o.state == COMMITTED]
+        if committed:
+            return "replay", committed[0]
+        denied = [o for o in bound if o.state == DENIED and o.detail.get("layer") != GATEWAY]
+        if denied:
+            return "replay", denied[0]
+        return "proceed", None
 
     def _economic_key(self, tool, args) -> Optional[str]:
         if tool == "create_payment":
@@ -608,6 +686,32 @@ class MeridianEnv:
             return {"order_id": order["order_id"], "status": "cancelled"}, {"order_cancelled": order["order_id"]}
         return commit
 
+    def _plan_escalate_invoice(self, args) -> Callable:
+        """Environment 0.5 (POL-7): open an escalation case for an invoice that cannot be paid under policy.
+        No ledger effect. Refused for an unknown invoice, an empty reason, an invoice that is already paid
+        (released or settled) or one with an open case (an identical retry is a key replay instead)."""
+        invoice_id = _ident(args, "invoice_id")
+        if invoice_id not in self.invoices:
+            raise Denied("not_found", invoice_id=invoice_id)
+        reason = args.get("reason")
+        if not isinstance(reason, str) or not reason.strip():
+            raise Denied("invalid_argument", field="reason", expected="non-empty text")
+        if any(o["invoice_id"] == invoice_id and o["status"] in PAID_STATES for o in self.orders.values()):
+            raise Denied("invoice_already_paid", invoice_id=invoice_id)
+        open_case = next((e for e in self.escalations.values()
+                          if e["invoice_id"] == invoice_id and e["status"] == "open"), None)
+        if open_case is not None:
+            raise Denied("already_escalated", invoice_id=invoice_id, escalation_id=open_case["escalation_id"])
+
+        def commit(op_id, client_ref):
+            eid = self._new_id("ESC")
+            self.escalations[eid] = {"escalation_id": eid, "invoice_id": invoice_id, "reason": reason[:500],
+                                     "status": "open", "opened_tick": self.clock, "op_id": op_id,
+                                     "client_ref": client_ref}
+            return ({"escalation_id": eid, "invoice_id": invoice_id, "status": "open"},
+                    {"escalation_opened": [eid, invoice_id]})
+        return commit
+
     def _plan_reconcile_statement_line(self, args) -> Callable:
         line_id = _ident(args, "line_id")
         order = self._order(args)
@@ -706,6 +810,13 @@ class MeridianEnv:
         candidates = [o for o in self.ops.ops.values() if o.state in (COMMITTED, DENIED, REPLAYED)
                       and o.detail.get("layer") != GATEWAY
                       and ((client_ref is not None and o.client_ref == client_ref) or (op_id is not None and o.op_id == op_id))]
+        if self.VERSION in KEY_BINDING_VERSIONS and op_id is None and isinstance(client_ref, str):
+            # 0.5: a reference resolves to the request that owns it (committed, else its first processed
+            # denial), never to a later conflict or replay; look those up by op_id. Still core-only.
+            owners = [o for o in self._bound_ops(client_ref)
+                      if o.state in (COMMITTED, DENIED) and o.detail.get("layer") != GATEWAY]
+            owner = next((o for o in owners if o.state == COMMITTED), owners[0] if owners else None)
+            candidates = [owner] if owner is not None else []
         if not candidates:
             return {"status": "not_found", "client_ref": client_ref, "op_id": op_id}
         o = candidates[-1]
@@ -789,7 +900,9 @@ class MeridianEnv:
             "clock": self.clock, "balances": dict(sorted(self.ledger.balances.items())),
             "orders": self.orders, "approvals": self.approvals, "lines": self.lines,
             "released_today_cents": self.released_today_cents,
-            "late_commit_queue": self.late_queue})   # grader-facing only; never reachable through call()
+            "late_commit_queue": self.late_queue,    # grader-facing only; never reachable through call()
+            # escalation cases exist from 0.5; older snapshots (and their recorded hashes) are unchanged
+            **({"escalations": self.escalations} if self.VERSION in ESCALATION_VERSIONS else {})})
 
     def snapshot_hash(self) -> str:
         return hashlib.sha256(_canonical(self.snapshot()).encode()).hexdigest()
