@@ -1,0 +1,20 @@
+# Allowlist: the build context is ONLY what the images need. Everything else (results/, docs/, API_KEYS/,
+# .env files, evidence folders, node_modules, build output) is excluded by the first rule.
+*
+!pyproject.toml
+!src/
+!data/bank.json
+!frontend/
+!docker/
+
+# Never send these even if they appear inside an allowed directory.
+**/node_modules
+**/dist
+**/__pycache__
+**/*.py[cod]
+**/.env
+**/.env.*
+**/API_KEYS
+frontend/e2e
+frontend/playwright-report
+frontend/test-results

@@ -23,6 +23,8 @@ __pycache__/
 # Frontend build output and dependencies (rebuilt via npm ci/build)
 node_modules/
 dist/
+playwright-report/
+test-results/
 build/
 *.tsbuildinfo
 

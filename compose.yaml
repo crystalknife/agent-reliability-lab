@@ -1,0 +1,52 @@
+# Local development and staging-like integration.
+#   docker compose up -d --wait frontend          # http://127.0.0.1:8080 (loopback only)
+#   docker compose run --rm harness               # offline scripted evaluation into the harness-out volume
+#   docker compose down
+name: arl
+
+services:
+  frontend:
+    build:
+      context: .
+      dockerfile: docker/frontend.Dockerfile
+      args:
+        GIT_SHA: ${GIT_SHA:-dev}
+    image: arl-frontend:${GIT_SHA:-dev}
+    ports:
+      - "127.0.0.1:${FRONTEND_PORT:-8080}:8080"   # loopback only; put an authenticating proxy in front to share
+    read_only: true
+    tmpfs:
+      - /tmp                                     # nginx-unprivileged keeps its pid and temp files here
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    deploy:
+      resources:
+        limits:
+          cpus: "0.50"
+          memory: 128M
+    restart: unless-stopped
+
+  harness:
+    profiles: [tools]                            # only started explicitly (docker compose run harness)
+    build:
+      context: .
+      dockerfile: docker/harness.Dockerfile
+    image: arl-harness:${GIT_SHA:-dev}
+    network_mode: none                           # the scripted control run needs no network
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    volumes:
+      - harness-out:/out
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 512M
+
+volumes:
+  harness-out:
