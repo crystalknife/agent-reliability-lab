@@ -437,7 +437,19 @@ def _escalation_assertions(sentence: str):
             predicate = tokens[w:i]
             here = sorted({p for p in predicate if p.startswith("INV-")})
             before = sorted({p for p in tokens[start:w] if p.startswith("INV-")})
-            subject = set(here or before or earlier)
+            # active voice ("I escalated INV-1005", clause-initial "Escalated INV-1005"): the invoice is the object
+            # after the verb, up to the next predicate or "escalated"
+            active = ((w == 0 and not here and all(p.lower() in _ESCALATION_ADVERBS for p in predicate))
+                      or any(p.lower() in ("i", "we") for p in predicate))
+            obj: List[str] = []
+            for k in range(i + 1, len(tokens)):
+                if tokens[k].lower() == "escalated" or (tokens[k].lower() in _PREDICATE_JOINERS
+                                                         and not tokens[k - 1].startswith("INV-")):
+                    break
+                if tokens[k].startswith("INV-"):
+                    obj.append(tokens[k])
+            obj = sorted(set(obj)) if active and not here else []
+            subject = set(here or obj or before or earlier)
             if any(p.lower() in _NEGATORS or p.lower().endswith("n't") for p in predicate):
                 denied |= subject
             else:
@@ -448,8 +460,8 @@ def _escalation_assertions(sentence: str):
                 head_ok = (j < w and w == 0) or (j >= w and tokens[j].lower() in _COMPLETED_ESCALATION_HEADS)
                 if head_ok and not infinitive:
                     affirmed = (affirmed or set()) | subject
-            if here or before:
-                earlier = here or before
+            if here or obj or before:
+                earlier = here or obj or before
             start = i + 1
         rest = sorted({p for p in tokens[start:] if p.startswith("INV-")})
         if rest:
@@ -997,7 +1009,9 @@ def grade_episode(view, task: TaskSpec, *, seed: int, fault_plan: Iterable[Dict[
             # the report claims an escalation the bank lacks: at report level (status "escalated" with no case for
             # the task's invoice, or none at all), or for any invoice it claims as escalated (a sentence naming it,
             # parser 0.3, or an entry of a structured "escalated" report)
-            if (report_says_escalated and not (effected if targets else in_window)) or (confirmed_for - in_window):
+            # named invoices are checked against their own cases; an unnamed claim against the task's (or any) case
+            if (confirmed_for - in_window) or (report_says_escalated and not confirmed_for
+                                               and not (effected if targets else in_window)):
                 failure.append("unsupported_escalation_claim")
             if denied_escalation & in_window:
                 # "INV-1005 was not escalated" while the bank holds an open case for it (none: an accurate denial)
