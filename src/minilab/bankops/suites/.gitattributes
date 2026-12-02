@@ -1,0 +1,2 @@
+# Suite definitions are versioned benchmark data, some hash-pinned by tests: never convert line endings.
+*.json -text

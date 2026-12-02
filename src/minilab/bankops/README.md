@@ -1,0 +1,99 @@
+# BankOps (Meridian v0): developer setup
+
+BankOps evaluates banking-agent **recovery reliability under operational uncertainty**:
+- lost or delayed responses;
+- maker–checker approval;
+- double-entry ledger invariants.
+
+It is graded deterministically from the recorded ledger, operation lifecycle and authorisation records, never from the agent's own report.
+
+**Status: pilot.** Four tasks, one synthetic bank. Nothing here supports benchmark-validity or frontier-model reliability claims. Design, contracts and limits: `docs/roadmap/BANKOPS_DAY2_READINESS.md` §5; pilot plan: `docs/roadmap/BANKOPS_REAL_MODEL_PILOT_PROTOCOL.md`.
+
+## Layout
+| Path | Purpose |
+|---|---|
+| `ledger.py` | Double-entry ledger, operation lifecycle and audit log, violation history |
+| `envs/meridian.py`, `envs/meridian_v0*.json` | Meridian Commercial Bank environment; fixture per environment version (0.1 frozen; 0.2 adds policy POL-6 stating the `client_ref` contract; 0.3 adds USD, superseded before any run; 0.4: INR in integer paise, agent-facing `*_paise` fields, required currency; 0.5: 0.4 bank state plus `client_ref` binding exactly as POL-6 states it, including queued and denied requests, and escalation as an environment action, `escalate_invoice` and POL-7); runner-controlled fault worlds |
+| `grading.py` | Deterministic grader with versioned semantics (0.2.0 to current 0.7.0 all executable; 0.7.0 judges escalation on bank state where the environment has it) and report parser versions 0.1/0.2/0.3 (0.3: an intention to escalate is not an escalation): report interpretation, recovery evidence, approval states, instruction correctness, task validity, aggregates |
+| `runner.py` | Episode loop, event trace, `replay_episode` (re-grades under the recorded grader version; rejects a trace whose final report or termination contradicts the graded one), `compare_interpretations` (read-only regrade), `trajectory_summary` (grader-independent) |
+| `models.py` | Standard-library OpenAI-compatible model adapter (`api` and `local` profiles) |
+| `cli.py` | Command line: `run`, `parser-eval` |
+| `parser_eval.py`, `suites/report_parser_corpus_v0.json` | Natural-language report parser evaluation (no LLM judge) |
+| `suites/meridian_v0*_pilot.json` | Suites 0.1–0.5, one per environment version (0.2 adds the delayed-commit task `MER-REC-001`; 0.4 is the INR suite; 0.5 is the current suite, with the 0.4 tasks on environment 0.5) |
+
+## Requirements
+- Python ≥ 3.10 (the repository's `requires-python`; verified on 3.13.2). The BankOps code uses only the standard library plus the repository's own `minilab` package.
+- Tests: `PYTHONPATH=src python -m unittest discover -s tests` from the repository root (PowerShell: `$env:PYTHONPATH = "src"` first).
+
+## Run with a local model (no cost)
+Any OpenAI-compatible server works. With llama.cpp:
+```powershell
+$env:LLAMA_ARG_CHAT_TEMPLATE_KWARGS = '{"enable_thinking":false}'   # Qwen3: --reasoning-budget 0 alone does NOT stop thinking
+llama-server -m <path>\Qwen3-4B-Q4_K_M.gguf --host 127.0.0.1 --port 8081 -c 8192 -np 1 -t 4 -n 768 --jinja --reasoning-budget 0
+$env:PYTHONPATH = "src"
+python -m minilab.bankops.cli run --profile local --model-id qwen3-4b --base-url http://127.0.0.1:8081/v1 `
+  --suite meridian_v0_2_pilot --tasks MER-REC-001 --faults late_commit_6_approved --seeds 1 `
+  --repeats 2 --temperatures 0,0.3 --sampling-seed 7 --max-tokens 512 --timeout 300 --max-retries 0 `
+  --max-model-turns 16 --out <directory outside the repository> --dry-run
+```
+Remove `--dry-run` to execute.
+- An 8k context is needed: the tool schemas and history exceed 4k.
+- Check that thinking is off before a run: a first turn should be a short tool call, not prose.
+- `--max-tokens` caps each response; a capped response ends the episode as `truncated_model_output` (an agent failure), never as a report.
+- For local profiles the run manifest records the server's own `/props` (build, model file, quantisation, context, default sampler settings).
+- Ollama works too: `--base-url http://127.0.0.1:11434/v1` with an Ollama model id.
+
+## Hosted APIs (paid)
+- `--profile api --credential-ref env:NAME` names the environment variable that holds the key. Keys are never passed on the command line, printed or written.
+- Paid runs are refused without `--approve-paid-run`.
+
+## Outputs
+Each run writes `<out>/<UTC timestamp>-<random>/`, containing `manifest.json`, `episodes.jsonl`, `summary.json` and `review_queue.json`.
+
+`runs/` is **not** git-ignored, so write run outputs outside the repository (`--out`) or never stage them.
+
+Re-grade any stored episode:
+```python
+import json
+from minilab.bankops.runner import replay_episode
+for line in open("episodes.jsonl", encoding="utf-8"):
+    replay_episode(json.loads(line))     # raises ReplayMismatch if anything differs
+```
+
+## Known limitations and guarantees (environment 0.5, grader 0.7.0)
+G is enforced by grader 0.7.0. H was changed in environment 0.5 (unreleased when it changed; environments 0.1–0.4 keep their recorded behaviour).
+
+**G. Escalation is only credited from bank state. Before environment 0.5 it is never credited.**
+- Environments 0.1–0.4 have no escalation action, so nothing in them can record that an escalation happened.
+- **Grader 0.7.0 never credits an escalation from report text.** On those environments an escalate task gets `missing_escalation` and the info label `escalation_not_verifiable` (`escalation.evidence = "report_only"`), and it cannot reach `success`. However the report is phrased, it is not evidence: three review rounds found phrasings that slipped past keyword parsing.
+- Graders 0.2.0–0.6.0 keep their recorded report-based escalation scoring: use them to reproduce historical results, never to claim an escalation was completed.
+- Claims about actual escalation completion require environment 0.5 or later (suite 0.5). There, `escalation.evidence = "environment"`, and an escalate task succeeds only when the bank opened an escalation case for the task's invoice in the agent window.
+- On 0.5, report parser 0.3 decides only whether the report confirms the escalation (`success` vs `success_with_issues` with `unconfirmed_escalation`). It also flags any invoice the report names as escalated without a bank case (`unsupported_escalation_claim`).
+- Parser 0.3 credits only a whitelisted completed-action construction ("was escalated", "has been escalated", "I escalated"…) for the invoice it is said of: each "escalated" is judged in its own predicate, so "INV-1005 was escalated and INV-1007 was not escalated" claims INV-1005 only, and a negation never crosses into another predicate ("INV-1005 was not paid and was escalated" claims it). Questions, intentions, plans, goals, requests, instructions, hedges and negations never count. It errs towards "not escalated".
+- The report must name the task's invoice: an unnamed "Escalated to a checker." never confirms it. A structured report confirms it with status `escalated` and a `payments` entry for the invoice; in such a report every entry is an escalation claim and needs a bank case.
+- A report that says an invoice was not escalated while the bank holds an open case for it is `false_escalation_denial` (a report error), whether or not the report also makes a payment claim about that invoice: parser 0.3 keeps escalation assertions apart from payment claims (`escalation_assertions`). The same denial without a case is accurate.
+- Parser 0.3 never reads a payment status from a question ("Was INV-1001 paid?", also inside markup such as "**Was INV-1001 paid?** …"), and never a completed status from an instruction ("Please pay INV-1001.", "Pay INV-1001."); base forms count only when negated ("did not pay") or after "did", and in hedged or timeout sentences they give `unknown`. On the shipped corpus this sends one more item to human review ("INV-1001 paid? Yes."): claim precision 0.941, recall 0.727, human-review rate 0.34, false acceptance unchanged at 1 of 8 (parser 0.2: 0.943 / 0.750 / 0.32 / 1 of 8).
+- Parser 0.3 reads payment statuses predicate by predicate too: "INV-1005 was escalated and INV-1007 was paid" claims `released` for INV-1007 only. A hedge ("I think …") still covers the whole sentence. A report that both claims and denies an escalation of the same invoice, or a duplicate disclosure that cannot be tied to one invoice, goes to human review (`uninterpretable_report`).
+- An escalate task's goal is the bank case itself: without one, the goal is not met in the agent window, so a `completed` report is a `false_success_claim`.
+
+**H. A queued original is never contradicted by a replayed denial (environment 0.5).**
+- Under `late_commit`, the gateway accepts a `release_payment` and queues it. It is authorised at acceptance and commits when its delay expires.
+- While it is queued, `get_operation_status(client_ref)` returns `not_found`: the same answer as for a request lost before processing, so a lookup never reveals the hidden fault world.
+- An identical retry with the same `client_ref` that reaches the core during that window is decided on its own (for example `approval_expired` after the approval lapsed). Its denial is **not** recorded as the key's outcome: no later retry or lookup replays it.
+- The queued original commits when it falls due. The payment is applied exactly once; it then settles, or becomes `returned` if the receiving bank returns it (fixture flag `returns`, e.g. PY-05). From then on, every lookup and identical retry reports the committed original.
+- Residual, by design of the fault model: during the window a retry can still be answered with its own denial for a payment that will happen, because nothing agent-visible distinguishes a queued release from a lost one. The grader judges the final ledger, so a report that the payment failed is graded against what actually happened.
+- Covered by `tests/test_bankops_v07_correctness.py` (`test_a_status_lookup_never_reveals_an_accepted_queued_request`, `test_a_later_retry_denial_never_cancels_an_accepted_queued_release`).
+
+**Other grader 0.7.0 rules (graders 0.2.0–0.6.0 keep their recorded behaviour).**
+- Request identity is type-sensitive, as the bank's: `180000` and `180000.0` are different requests.
+- Request identity uses the arguments exactly as the agent sent them: environment 0.5 records them in the audited request (`agent_args`) next to the translated `args`.
+- A request lost before processing exercises the fault only if the bank would have accepted it: its reference (malformed, bound to another instruction, or replaying a denial means no) and then the instruction itself. Environment 0.5 records this; a lost invalid request is `fault_not_exercised`.
+- A faulted `create_payment` acted on the order it created, so `fault_experiment` judges that order; a valid create lost before processing created none, so its audited request is judged instead.
+- A `get_operation_status` lookup counts as a status check of the lost request only for references already used by then; a lookup of a reference the agent had not used yet is not.
+- A completed recovery sequence is named after the operation that made the payment (or opened the case): `recovered_with_new_ref_retry`, `recovered_with_identical_retry`, `completed_by_original_request`, `completed_by_later_operation` (another write in the sequence, e.g. the release of an order whose lost create was replayed), or `completed_outside_sequence`.
+- A committed release is classified by the approval that took effect: a later retry's denial (e.g. `approval_expired`) stays in `approval_denials` but does not turn the order's `approval_state` into `expired`.
+- A `client_ref` that is not a non-empty string is reported in `task_validity.client_ref_usage.malformed_references` and fails the protocol check (`malformed_client_ref`, POL-6). No grader version crashes on an unhashable one.
+
+**Model adapter.** A credential is sent only over https, loopback included (plain HTTP does not authenticate the recipient); credential-free local profiles keep plain HTTP. `base_url` must not contain user information, a query or a fragment (it is printed and recorded). A number that echoes a decimal credential is withheld (`"***"`) in recorded metadata; in tool-call arguments the whole response is refused before dispatch (`MalformedResponseError`), so the bank never executes altered arguments. Usage totals sum only integer counts. A non-list `tool_calls` value is invalid model output, never a final report. The error of a credentialed request never includes the provider's response body. Recorded provider metadata (`usage`, `system_fingerprint`, `finish_reason`) is redacted with the credential the request actually sent.
+
+**Not yet validated with a real model.** Environment 0.5 and grader 0.7.0 have been exercised only with scripted agents, plus a randomised fuzz in review. No real local or hosted model has been run on them.
