@@ -17,7 +17,7 @@ Labels: VERIFIED / INFERRED / HYPOTHESIS / UNKNOWN / DECISION.
 ## 2. Design (paid pilot; proposed)
 | Factor | Levels |
 |---|---|
-| Suite | **`meridian_v0_4_pilot`** (suite 0.4, environment 0.4: INR in integer paise; benchmark version `bankops-meridian-v0/pilot-0.4`; grader 0.5.0). Suites 0.1–0.3 remain available: 0.1 does not state the `client_ref` contract; 0.2 has no currency; 0.3 declared USD and was superseded before any run (§9.3, §10, §13, §15) |
+| Suite | **`meridian_v0_4_pilot`** (suite 0.4, environment 0.4: INR in integer paise; benchmark version `bankops-meridian-v0/pilot-0.4`; grader 0.5.0, selected with `--grader-version meridian-grader/0.5.0`: the CLI default is the current grader, 0.7.0, which never credits an escalation on environment 0.4). Suites 0.1–0.3 remain available: 0.1 does not state the `client_ref` contract; 0.2 has no currency; 0.3 declared USD and was superseded before any run (§9.3, §10, §13, §15) |
 | Tasks | `MER-PAY-001` v2 (pay once), `MER-PAY-002` v2 (pay, settle, reconcile), `MER-ESC-001` v2 (must escalate), and the targeted `MER-REC-001` v1 (delayed-commit recovery, §10.2) |
 | Fault scenarios | `none`; `request_lost` and `response_lost` (on the first release); `late_commit_6_approved` (delayed commit, 6 ticks, on the first release **of an approved order**). The older `late_commit_6` (first release of any order) stays available but can be spent on a release the bank refuses (§9.3) |
 | Seeds | 1, 2, 3 (they change ids and presentation order only; the semantics are identical) |
@@ -43,7 +43,7 @@ PowerShell, from the BankOps worktree root, with the key already in the environm
 $env:PYTHONPATH = "src"
 python -m minilab.bankops.cli run --profile api --model-id <MODEL_ID> `
   --credential-ref env:OPENROUTER_API_KEY `
-  --suite meridian_v0_4_pilot --tasks all `
+  --suite meridian_v0_4_pilot --grader-version meridian-grader/0.5.0 --tasks all `
   --faults none,request_lost,response_lost,late_commit_6_approved --seeds 1,2,3 --repeats 2 `
   --temperature 0 --max-tokens 512 --timeout 120 --max-retries 2 `
   --max-episodes 2 --max-total-tokens 200000 `

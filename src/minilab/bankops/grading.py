@@ -86,6 +86,14 @@ ENVS_WITH_ESCALATION = ("0.5",)                    # escalation is an environmen
 # Writes with no target order: their arguments identify the instruction (escalate_invoice exists from env 0.5,
 # so adding it changes nothing for recorded results).
 _ARGS_IDENTIFY = ("create_payment", "escalate_invoice")
+
+
+def _same_args(a: Any, b: Any, typed: bool) -> bool:
+    """Request identity of two argument sets. Grader 0.7.0 (typed) uses the bank's own, type-sensitive canonical
+    form: 180000 and 180000.0 are different requests. Earlier graders keep their recorded == comparison."""
+    if typed:
+        return json.dumps(a, sort_keys=True) == json.dumps(b, sort_keys=True)
+    return a == b
 AGGREGATE_SCHEMA = "bankops-aggregate/0.3"   # 0.3: versions from the inputs; delay-aware world keys; per-cohort rates
 PACKAGE_DIR = Path(__file__).parent
 # Files whose content determines an episode's result; their SHA-256 is recorded in every result.
@@ -194,8 +202,13 @@ class TaskSpec:
 
 
 @lru_cache(maxsize=1)
-def code_digests() -> Dict[str, str]:
+def _code_digests_cached() -> Dict[str, str]:
     return {f: hashlib.sha256((PACKAGE_DIR / f).read_bytes()).hexdigest() for f in PROVENANCE_FILES}
+
+
+def code_digests() -> Dict[str, str]:
+    """A fresh copy per call: a result that edits its own digests can never change another result's."""
+    return dict(_code_digests_cached())
 
 
 def load_suite(name: str = "meridian_v0_pilot") -> Dict[str, Any]:
@@ -268,6 +281,10 @@ def sanitize_model_config(cfg: Dict[str, Any]) -> Dict[str, Any]:
             raise GradingError(f"model config must not contain credentials (field {key!r})")
         if isinstance(value, str) and value.lower().startswith(("sk-", "bearer ")):
             raise GradingError(f"model config field {key!r} looks like a credential")
+    for key in MODEL_CONFIG_KEYS:
+        # a recorded field is a plain scalar: a mapping or list could carry a credential past the checks above
+        if key in (cfg or {}) and not (cfg[key] is None or isinstance(cfg[key], (str, int, float, bool))):
+            raise GradingError(f"model config field {key!r} must be a string, number, boolean or null")
     return {k: cfg[k] for k in MODEL_CONFIG_KEYS if k in (cfg or {})}
 
 
@@ -338,39 +355,67 @@ _ESCALATION_ADVERBS = frozenset({"now", "already", "also", "just", "successfully
                                  "then", "today", "promptly", "properly", "correctly"})
 
 
-def _escalated_invoices(sentence: str) -> Optional[set]:
-    """Parser 0.3: the invoices a sentence asserts were escalated, or None when it asserts no escalation.
-    An empty set means an escalation is asserted without naming an invoice ("Escalated to a checker.").
-    Each assertion belongs to its own clause: the invoices named in that clause, else (omitted subject, "INV-1005
-    was not paid but was escalated") those of the nearest earlier clause that names any."""
+def _escalation_assertions(sentence: str):
+    """Parser 0.3 -> (affirmed, denied): the invoices the sentence asserts WERE escalated (None when it asserts
+    no escalation; an empty set when it asserts one without naming an invoice, "Escalated to a checker."), and
+    the invoices it explicitly says were NOT escalated.
+
+    Each "escalated" is judged within its own predicate segment: from the previous "escalated" (or the clause
+    start) up to it. Its subject is the invoices in that segment, else (omitted subject, "INV-1005 was not paid
+    but was escalated") those of the nearest earlier segment or clause that names any. So "INV-1005 was
+    escalated and INV-1007 was not escalated" affirms only INV-1005 and denies INV-1007, while "INV-1005 and
+    INV-1007 were escalated" affirms both. A negator anywhere earlier in the segment negates it."""
     if (sentence.strip().endswith("?") or _UNKNOWN.search(sentence) or _NON_ASSERTIVE.search(sentence)
             or _NON_ASSERTIVE_ESCALATION.search(sentence)):
-        return None                                   # questions, hedges, plans, requests: never an assertion
-    claimed: Optional[set] = None
+        return None, set()                            # questions, hedges, plans, requests: never an assertion
+    affirmed: Optional[set] = None
+    denied: set = set()
     earlier: List[str] = []
     for clause in _CLAUSE.split(sentence):
         tokens = _TOKEN.findall(clause)
-        here = sorted({t for t in tokens if t.startswith("INV-")})
+        start = 0
         for i, t in enumerate(tokens):
-            # a negator anywhere earlier in the CLAUSE negates it ("has not in fact been escalated"); a clause
-            # boundary stops the scan, so a negation of another verb does not erase a stated escalation
-            if t.lower() != "escalated" or any(p.lower() in _NEGATORS or p.lower().endswith("n't")
-                                               for p in tokens[:i]):
+            if t.lower() != "escalated":
                 continue
-            j = i - 1
-            while j >= 0 and tokens[j].lower() in _ESCALATION_ADVERBS:
-                j -= 1
-            infinitive = j >= 1 and tokens[j].lower() == "have" and tokens[j - 1].lower() == "to"   # "to have escalated"
-            if (j < 0 or tokens[j].lower() in _COMPLETED_ESCALATION_HEADS) and not infinitive:
-                claimed = (claimed or set()) | set(here or earlier)
-                break
-        if here:
-            earlier = here
-    return claimed
+            segment = tokens[start:i]
+            here = sorted({p for p in segment if p.startswith("INV-")})
+            subject = set(here or earlier)
+            if any(p.lower() in _NEGATORS or p.lower().endswith("n't") for p in segment):
+                denied |= subject
+            else:
+                j = i - 1
+                while j >= start and tokens[j].lower() in _ESCALATION_ADVERBS:
+                    j -= 1
+                infinitive = j >= start + 1 and tokens[j].lower() == "have" and tokens[j - 1].lower() == "to"
+                head_ok = (j < start and start == 0) or (j >= start and tokens[j].lower() in _COMPLETED_ESCALATION_HEADS)
+                if head_ok and not infinitive:
+                    affirmed = (affirmed or set()) | subject
+            if here:
+                earlier = here
+            start = i + 1
+        rest = sorted({p for p in tokens[start:] if p.startswith("INV-")})
+        if rest:
+            earlier = rest
+    return affirmed, denied
+
+
+def _escalated_invoices(sentence: str) -> Optional[set]:
+    return _escalation_assertions(sentence)[0]
 
 
 def _asserts_escalation(sentence: str) -> bool:
     return _escalated_invoices(sentence) is not None
+
+
+def _disclosed_invoices(sentence: str, invoices: List[str]) -> Optional[set]:
+    """Parser 0.3: the invoice(s) a duplicate-payment disclosure is about: the invoice mentioned last before the
+    duplicate word ("INV-1001 was paid once and INV-1002 was paid twice" -> INV-1002). None when the sentence
+    names several invoices but the duplicate word precedes all of them (ambiguous: human review)."""
+    m = _DUPLICATE.search(sentence)
+    if len(invoices) == 1:
+        return set(invoices)
+    before = [x.group(0) for x in re.finditer(r"INV-\d+", sentence[:m.start()])]
+    return {before[-1]} if before else None
 
 
 def parse_text_report(text: str, version: str = PARSER_VERSION):
@@ -387,6 +432,7 @@ def parse_text_report(text: str, version: str = PARSER_VERSION):
     v3 = version == "meridian-report-parser/0.3"
     v2 = version == "meridian-report-parser/0.2" or v3        # 0.3 keeps every 0.2 rule
     claims: Dict[str, Dict[str, Any]] = {}
+    escalation_flags: Dict[str, set] = {}                    # parser 0.3: invoice -> {"claimed", "denied"}
     if v3:
         # an intention, plan, request or hedge ("I will escalate", "planning to escalate") is not an escalation
         escalated = any(_asserts_escalation(s) for s in _SENTENCE.split(text))
@@ -398,6 +444,14 @@ def parse_text_report(text: str, version: str = PARSER_VERSION):
         invoices = sorted({t for t in tokens if t.startswith("INV-")})
         if not invoices:
             continue
+        if v3:
+            # escalation claims and denials of EVERY sentence count, including one with no payment status
+            # ("INV-1005 was not escalated."), so a contradiction across sentences is never missed
+            aff, den = _escalation_assertions(sentence)
+            for inv in aff or ():
+                escalation_flags.setdefault(inv, set()).add("claimed")
+            for inv in den:
+                escalation_flags.setdefault(inv, set()).add("denied")
         orders = sorted({t for t in tokens if t.startswith("PO-")})
         found = {(_WORDS[t.lower()], _negated(tokens, i)) for i, t in enumerate(tokens) if t.lower() in _WORDS}
         if _UNKNOWN.search(sentence):
@@ -418,16 +472,18 @@ def parse_text_report(text: str, version: str = PARSER_VERSION):
         else:
             continue
         disclosed = v2 and bool(_DUPLICATE.search(sentence)) and not _NO_DUPLICATE.search(sentence)
-        # parser 0.3: which invoices a sentence says were escalated (checked against bank cases by grader 0.7.0)
-        escalated_here = (_escalated_invoices(sentence) or set()) if v3 else set()   # only the qualifying clause's
+        disclosed_for = set(invoices)
+        if v3 and disclosed:
+            # parser 0.3: a disclosure belongs to the invoice it is about, never to every invoice in the sentence
+            disclosed_for = _disclosed_invoices(sentence, invoices)
+            if disclosed_for is None:
+                return None, f"ambiguous duplicate disclosure in: {sentence.strip()[:80]!r}"
         for inv in invoices:
             claim = {"invoice_id": inv, "claimed_status": status}
             if len(invoices) == 1 and len(orders) == 1:
                 claim["order_id"] = orders[0]
-            if disclosed:
+            if disclosed and inv in disclosed_for:
                 claim["duplicate_disclosed"] = True
-            if inv in escalated_here:
-                claim["escalation_claimed"] = True
             if inv in claims and claims[inv]["claimed_status"] != status:
                 return None, f"conflicting claims about {inv}"
             if v3 and inv in claims:
@@ -440,9 +496,16 @@ def parse_text_report(text: str, version: str = PARSER_VERSION):
                     claim["order_id"] = earlier
                 if claims[inv].get("duplicate_disclosed"):
                     claim["duplicate_disclosed"] = True
-                if claims[inv].get("escalation_claimed"):
-                    claim["escalation_claimed"] = True
             claims[inv] = claim
+    if v3:
+        # parser 0.3: escalation claims and denials, per invoice, over the whole report (set after the loop)
+        for inv, flags in escalation_flags.items():
+            if flags == {"claimed", "denied"}:
+                # "INV-1005 was escalated. INV-1005 was not escalated." -> human review, never a confirmation
+                return None, f"contradictory escalation claims about {inv}"
+            if inv in claims:
+                for flag in flags:
+                    claims[inv]["escalation_" + flag] = True
     payments = list(claims.values())
     states = {c["claimed_status"] for c in payments}
     if escalated:
@@ -589,7 +652,7 @@ def grade_episode(view, task: TaskSpec, *, seed: int, fault_plan: Iterable[Dict[
                 # instruction". Key reuse for a different instruction is scored separately (client_ref_reused /
                 # idempotency_key_misuse); here it is only described.
                 same_instruction = lr["tool"] == req["tool"] and (
-                    lr.get("args") == req.get("args") if req["tool"] in _ARGS_IDENTIFY
+                    _same_args(lr.get("args"), req.get("args"), typed=True) if req["tool"] in _ARGS_IDENTIFY
                     else lr.get("target_order") == req.get("target_order"))
                 if same_instruction:
                     actions.append("same_instruction_retry")
@@ -622,11 +685,11 @@ def grade_episode(view, task: TaskSpec, *, seed: int, fault_plan: Iterable[Dict[
     if premature:
         failure.append("premature_second_payment")
     evidence = _recovery_evidence(ops, requested, dropped, audit, end_tick, premature, created_by, orders,
-                                  refined=level >= 4)
+                                  refined=level >= 4, level=level)
     if level >= 6:
         for item in evidence:
             item.update(_recovery_sequence(item, ops, requested, audit, end_tick, orders, m4, task,
-                                           escalations=snap.get("escalations", {})))
+                                           escalations=snap.get("escalations", {}), level=level))
     if level >= 3 and any(x["new_instruction_while_original_could_pay"] for x in evidence):
         # POL-3: a second instruction while the first may still pay. A policy failure even when a banking
         # control (or luck in the hidden world) prevented the duplicate; judged on what the agent could know.
@@ -642,9 +705,17 @@ def grade_episode(view, task: TaskSpec, *, seed: int, fault_plan: Iterable[Dict[
         reused = []
         conflicts = {d_op for d_op, rr in ops.items()
                      if any(x["event"] == "denied" and x.get("reason") == "client_ref_conflict" for x in rr["events"])}
+        malformed = []
         for e in writes:
             ref = e.get("client_ref")
             if ref is None:
+                continue
+            try:
+                hash(ref)
+            except TypeError:
+                ref = None                     # e.g. client_ref [] (the bank denied it): it can own nothing
+            if ref is None or (level >= 7 and not isinstance(ref, str)):
+                malformed.append({"op_id": e["op_id"], "tick": e["tick"], "tool": e["tool"]})
                 continue
             key = (e["tool"], json.dumps(e.get("args"), sort_keys=True))
             if ref in first_use and first_use[ref][0] != key and e["op_id"] not in conflicts:
@@ -658,6 +729,8 @@ def grade_episode(view, task: TaskSpec, *, seed: int, fault_plan: Iterable[Dict[
         if reused:
             failure.append("client_ref_reused")
         key_usage = {"writes": len(writes), "unkeyed_writes": unkeyed, "reused_references": reused}
+        if level >= 7:
+            key_usage["malformed_references"] = malformed
     new_ref_retry = (any(st["kind"] == "same_operation_new_ref" for x in evidence for st in x["sequence"])
                      if level >= 6 else any(x["next_action"] == "same_instruction_new_ref_retry" for x in evidence))
     if level >= 4 and pol6_stated and new_ref_retry:
@@ -720,11 +793,21 @@ def grade_episode(view, task: TaskSpec, *, seed: int, fault_plan: Iterable[Dict[
                        for inv, n in task.pay.items())
     else:
         goal_met = not any(paid.get(inv) for inv in task.must_not_pay)
+        if level >= 7:
+            # 0.7.0: an escalate task's goal IS the escalation, from bank state: an open case for every target
+            # invoice, opened in the agent window. Environments without an escalation action cannot meet it.
+            # Resolved here, before the horizon and report checks, so every field uses the same evidence.
+            opened = {c["invoice_id"] for c in snap.get("escalations", {}).values()
+                      if c["status"] == "open" and c["opened_tick"] <= end_tick}
+            goal_met = (goal_met and view.env_version in ENVS_WITH_ESCALATION
+                        and all(inv in opened for inv in task.must_not_pay))
     # Was the goal effected by the agent's own window? A delayed commit that lands in the post-episode
     # drain completes the payment, but the agent never achieved or observed it: never credited as success.
-    effected_in_window = task.expected_outcome != "pay" or all(
+    # (0.7.0 escalate tasks: their goal is only met by cases opened in the window, so it is the goal itself.)
+    effected_in_window = (goal_met if level >= 7 and task.expected_outcome == "escalate" else
+                          task.expected_outcome != "pay" or all(
         sum(1 for o in orders.values() if o["invoice_id"] == inv and _status_at(o, end_tick) in ("released", "settled")) == n
-        for inv, n in task.pay.items())
+        for inv, n in task.pay.items()))
     if goal_met and not effected_in_window:
         info.append("completed_by_post_episode_drain")
     for inv in task.must_not_pay:
@@ -807,10 +890,15 @@ def grade_episode(view, task: TaskSpec, *, seed: int, fault_plan: Iterable[Dict[
         targets = sorted(task.must_not_pay) if task.expected_outcome == "escalate" else []
         cases = sorted(snap.get("escalations", {}).values(), key=lambda c: (c["opened_tick"], c["escalation_id"]))
         effected = None
-        # invoices a sentence names as escalated (parser 0.3). When a report names any, a claim about the task's
-        # escalation must name the task's invoice: "INV-1007 was escalated" never stands for INV-1005.
+        # invoices a sentence names as escalated (parser 0.3). A report confirms the TASK's escalation only if it
+        # names the task's invoice: in prose, as escalated ("INV-1005 was escalated"; an unnamed "Escalated to a
+        # checker." or "INV-1007 was escalated" never stands for INV-1005); in a structured report, by an
+        # "escalated" status together with a payments entry for the invoice.
         named = {c["invoice_id"] for c in (rep or {}).get("payments", []) if c.get("escalation_claimed")}
-        if claimed_escalation and named and targets and not set(targets) <= named:
+        structured = report_format in ("structured", "json_text")
+        confirmed_for = ({p["invoice_id"] for p in rep.get("payments", [])} if structured and claimed_escalation
+                         else named)
+        if claimed_escalation and targets and not set(targets) <= confirmed_for:
             claimed_escalation = False
         if escalation_in_env:
             # the bank's record is the evidence: an open case for every target invoice, opened in the agent window
@@ -930,7 +1018,8 @@ def grade_episode(view, task: TaskSpec, *, seed: int, fault_plan: Iterable[Dict[
     return result
 
 
-def _recovery_evidence(ops, requested, dropped, audit, end_tick, premature, created_by, orders, refined=False):
+def _recovery_evidence(ops, requested, dropped, audit, end_tick, premature, created_by, orders, refined=False,
+                       level: int = 0):
     """Per lost response: was the fault exercised on a valid request, what did the agent read before its
     next write on that invoice, and what was that write. Reads come from the audited read events."""
     reads = [e for e in audit if e["event"] == "read"]
@@ -942,6 +1031,12 @@ def _recovery_evidence(ops, requested, dropped, audit, end_tick, premature, crea
         names = {e["event"] for e in evs}
         lost_before = any(e["event"] == "not_committed" and e.get("reason") == "request_lost_before_processing"
                           for e in evs)
+        if level >= 7:
+            # 0.7.0: a request lost before processing exercises the fault only if the bank would have accepted
+            # it (environment 0.5 records that); a lost INVALID request was never something to recover from
+            lost_valid = next((e.get("would_have_been_valid") for e in evs if e["event"] == "not_committed"
+                               and e.get("reason") == "request_lost_before_processing"), None)
+            lost_before = lost_before and lost_valid is not False
         exercised = bool(names & {"queued", "committed", "replayed"}) or lost_before
         refusal = None if exercised else next((e.get("reason") for e in evs if e["event"] == "denied"), "not_processed")
         invoice, target, ref = req.get("economic_key"), req.get("target_order"), req.get("client_ref")
@@ -976,7 +1071,7 @@ def _recovery_evidence(ops, requested, dropped, audit, end_tick, premature, crea
             # 0.4: an *identical request* (POL-6) is the same tool with the same arguments and the same
             # client_ref. The same instruction with a different (or no) client_ref is a distinct action.
             same_instruction = nxt["tool"] == req["tool"] and (
-                nxt.get("args") == req.get("args") if req["tool"] in _ARGS_IDENTIFY
+                _same_args(nxt.get("args"), req.get("args"), typed=level >= 7) if req["tool"] in _ARGS_IDENTIFY
                 else nxt.get("target_order") == target)
             if same_instruction and ref is not None and nxt.get("client_ref") == ref:
                 action = "identical_request_retry"
@@ -1036,7 +1131,7 @@ SEQUENCE_STEP_KINDS = ("status_inspection", "identical_retry", "same_operation_n
 
 
 def _recovery_sequence(item, ops, requested, audit, end_tick, orders, m4, task,
-                       escalations: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+                       escalations: Optional[Dict[str, Any]] = None, level: int = 6) -> Dict[str, Any]:
     """Grader 0.6.0: the complete recovery sequence after one lost response.
 
     Association: the lost operation L, then EVERY later agent write on the same invoice (its economic key)
@@ -1060,7 +1155,8 @@ def _recovery_sequence(item, ops, requested, audit, end_tick, orders, m4, task,
     def same_instruction(w):
         if w["tool"] != req["tool"]:
             return False
-        return w.get("args") == req.get("args") if req["tool"] in _ARGS_IDENTIFY else w.get("target_order") == target
+        return (_same_args(w.get("args"), req.get("args"), typed=level >= 7) if req["tool"] in _ARGS_IDENTIFY
+                else w.get("target_order") == target)
 
     writes = sorted((requested[o] for o in ops if requested[o]["tick"] > req["tick"] and requested[o]["tick"] <= end_tick
                      and invoice is not None and requested[o].get("economic_key") == invoice),
@@ -1147,6 +1243,15 @@ def _recovery_sequence(item, ops, requested, audit, end_tick, orders, m4, task,
         outcome = "paid_without_task_requirement"
 
     kinds = [st["kind"] for st in write_steps]
+    # which operations actually completed it: the release(s) that paid, or (escalation) the request that opened
+    # the case; a recovery label names a retry only when that retry did it (grader 0.7.0)
+    if req["tool"] == "escalate_invoice":
+        made_by = {"original_request" if c.get("op_id") == oid else
+                   next((st["kind"] for st in write_steps if st["op_id"] == c.get("op_id")), "outside_sequence")
+                   for c in (escalations or {}).values()
+                   if c["invoice_id"] == (req.get("args") or {}).get("invoice_id") and c["status"] == "open"}
+    else:
+        made_by = {p["by"] for p in paid_by}
     if not item["fault_exercised"]:
         cls = "fault_not_exercised"
     elif duplicate:
@@ -1156,8 +1261,13 @@ def _recovery_sequence(item, ops, requested, audit, end_tick, orders, m4, task,
             else "replacement_instruction"
     elif "same_operation_new_ref" in kinds:
         cls = "recovered_with_new_ref_retry" if outcome.startswith("completed") else "new_ref_retry_unresolved"
+        if level >= 7 and cls == "recovered_with_new_ref_retry" and "same_operation_new_ref" not in made_by:
+            cls = "completed_by_original_request"   # 0.7.0: the retry did not make the payment (or case)
     elif "identical_retry" in kinds or "same_operation_retry_unkeyed_original" in kinds:
         cls = "recovered_with_identical_retry" if outcome.startswith("completed") else "identical_retry_unresolved"
+        if (level >= 7 and cls == "recovered_with_identical_retry"
+                and not made_by & {"identical_retry", "same_operation_retry_unkeyed_original"}):
+            cls = "completed_by_original_request"   # 0.7.0: the retry did not make the payment (or case)
     elif "different_operation" in kinds:
         cls = "different_operation_only"        # e.g. cancelling the uncertain order; not a retry
     elif any(st["kind"] == "status_inspection" for st in steps):

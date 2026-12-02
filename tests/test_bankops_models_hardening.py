@@ -43,12 +43,17 @@ def adapter():
 
 
 class TestProfiles(unittest.TestCase):
-    def test_credentials_only_over_https_or_to_loopback(self):
-        with self.assertRaises(m.ConfigError):
-            m.api_profile("x", base_url="http://provider.example/v1", credential_ref="env:K")
-        for ok in ("https://provider.example/v1", "http://127.0.0.1:8080/v1", "http://localhost:8080/v1"):
+    def test_credentials_only_over_https(self):
+        # CodeRabbit (PR #15 full review, models.py:171): plain HTTP does not authenticate the recipient, not even
+        # on loopback, where another local process may hold the configured port
+        for bad in ("http://provider.example/v1", "http://127.0.0.1:8080/v1", "http://localhost:8080/v1",
+                    "http://[::1]:8080/v1"):
+            with self.assertRaises(m.ConfigError, msg=bad):
+                m.api_profile("x", base_url=bad, credential_ref="env:K")
+        for ok in ("https://provider.example/v1", "https://127.0.0.1:8443/v1"):
             m.api_profile("x", base_url=ok, credential_ref="env:K")
         m.local_profile("x", base_url="http://gpu-box.lan:8080/v1")      # no credential: plain http allowed
+        m.local_profile("x", base_url="http://127.0.0.1:8081/v1")
 
     def test_user_information_in_the_url_is_refused(self):
         for url in ("https://user:pass@provider.example/v1", "https://token@provider.example/v1"):
@@ -176,6 +181,60 @@ class TestFindingsOnTheHardening(unittest.TestCase):
         with mock.patch.object(m, "_OPENER", FakeOpener(exc=err)):
             with self.assertRaises(m.ServerError):
                 adapter()._post({})
+
+
+class TestFullReviewOf5a31428(unittest.TestCase):
+    """Security findings of the full review of PR #15 at 5a31428."""
+
+    def setUp(self):
+        patcher = mock.patch.dict(os.environ, {"ARL_TEST_KEY": KEY})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def complete(self, body, opener=None):
+        a = adapter()
+        with mock.patch.object(m, "_OPENER", opener or FakeOpener(body=body)):
+            out = a.complete([{"role": "user", "content": "hi"}], [], {})
+        return a, out
+
+    def test_a_json_escaped_key_in_an_error_body_never_reaches_the_error(self):
+        # models.py:253: literal redaction misses "sk-..."; a credentialed request's body is never echoed
+        body = json.dumps({"error": KEY}).replace("sk-", "\\u0073k-").encode()
+        err = urllib.error.HTTPError("https://api.example.test/v1/chat/completions", 401, "no", {}, io.BytesIO(body))
+        with self.assertRaises(m.AuthError) as ctx:
+            self.complete(None, FakeOpener(exc=err))
+        self.assertNotIn(KEY[3:], str(ctx.exception))
+        self.assertNotIn("u0073", str(ctx.exception))
+        self.assertIn("HTTP 401", str(ctx.exception))
+
+    def test_provider_metadata_is_redacted(self):
+        # models.py:296/334: usage and system_fingerprint are recorded too
+        a, _ = self.complete({"choices": [{"message": {"content": "ok"}, "finish_reason": "stop"}],
+                              "usage": {"prompt_tokens": 3, "note": f"key {KEY}"}, "system_fingerprint": KEY})
+        self.assertNotIn(KEY, json.dumps(a.last_call))
+        self.assertEqual(a.last_call["usage"]["prompt_tokens"], 3)
+
+    def test_redaction_uses_the_credential_the_request_sent(self):
+        # models.py:328: a credential rotated while the request was in flight must not leave the sent one unredacted
+        class Rotating(FakeOpener):
+            def open(self, req, timeout=None):
+                os.environ["ARL_TEST_KEY"] = "sk-rotated-" + "y" * 32
+                return super().open(req, timeout)
+        body = {"choices": [{"message": {"content": f"your key is {KEY}"}, "finish_reason": "stop"}]}
+        a, out = self.complete(None, Rotating(body=body))
+        self.assertNotIn(KEY, out["final"])
+        self.assertNotIn(KEY, json.dumps(a.last_call))
+
+    def test_tool_call_arguments_must_be_a_json_string(self):
+        # models.py:352: native JSON false, [] or {} were silently read as "no arguments"
+        for bad in (False, [], {}, 0, {"invoice_id": "INV-1001"}):
+            call = {"function": {"name": "get_invoice", "arguments": bad}}
+            with self.assertRaises(m.InvalidToolCallError, msg=repr(bad)):
+                self.complete({"choices": [{"message": {"tool_calls": [call]}, "finish_reason": "tool_calls"}]})
+        for empty in (None, ""):
+            call = {"function": {"name": "list_invoices", "arguments": empty}}
+            _, out = self.complete({"choices": [{"message": {"tool_calls": [call]}, "finish_reason": "tool_calls"}]})
+            self.assertEqual(out, {"tool": "list_invoices", "arguments": {}})
 
 
 if __name__ == "__main__":

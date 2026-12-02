@@ -34,9 +34,15 @@ FIXTURE = Path(__file__).with_name("meridian_v0.json")      # environment versio
 #       different instruction under a bound reference is refused (client_ref_conflict), even while the
 #       owner is queued; an identical retry returns the original committed result or the original denial
 #       (it is forwarded only while the owner is queued, where the core applies it at most once); a
-#       status lookup by reference resolves to the owning request, never to a later conflict.
+#       status lookup by reference resolves to the owning request, never to a later conflict. While the
+#       owner is still queued at the gateway, no later retry's denial becomes the reference's outcome:
+#       identical retries are decided afresh, and a lookup reports not_found until the owner (or an
+#       identical retry) commits. Request identity compares the agent's own arguments, before the paise
+#       translation (two differently-named extra fields are two different requests).
 #   (b) escalation is an environment action (ESCALATION_VERSIONS): escalate_invoice opens an escalation
 #       case, so a completed escalation is bank state, not a claim in the agent's report (POL-7).
+#   (c) state fixes (V05_STATE_VERSIONS): fixture history orders and their bound instructions keep their
+#       currency; the duplicate-payment invariant (M4) breaks same-tick ties by actual commit order.
 FIXTURES = {"0.1": FIXTURE, "0.2": Path(__file__).with_name("meridian_v0_2.json"),
             "0.3": Path(__file__).with_name("meridian_v0_3.json"),
             "0.4": Path(__file__).with_name("meridian_v0_4.json"),
@@ -47,6 +53,7 @@ FIXTURES = {"0.1": FIXTURE, "0.2": Path(__file__).with_name("meridian_v0_2.json"
 PAISE_VERSIONS = ("0.4", "0.5")
 KEY_BINDING_VERSIONS = ("0.5",)
 ESCALATION_VERSIONS = ("0.5",)
+V05_STATE_VERSIONS = ("0.5",)
 ESCALATION_TOOL = "escalate_invoice"
 SUPPORTED_CURRENCIES = ("INR",)
 ENV_VERSIONS = tuple(FIXTURES)
@@ -294,6 +301,11 @@ class MeridianEnv:
         for h in f.get("history", []):  # already-paid invoices, with consistent ledger history
             instr = {"order_id": h["order_id"], "invoice_id": h["invoice_id"], "payee_id": h["payee_id"],
                      "amount_cents": h["amount_cents"]}
+            # 0.5: a historical order keeps its currency, in the order and in its bound instruction, like any
+            # order created in a currency-declaring environment (0.4 keeps its recorded, currency-less form)
+            history_currency = h.get("currency") if self.VERSION in V05_STATE_VERSIONS else None
+            if history_currency is not None:
+                instr["currency"] = history_currency
             appr = {"id": f"AP-{h['order_id']}", "payee_id": h["payee_id"], "amount_cents": h["amount_cents"],
                     "invoice_id": h["invoice_id"], "expires_tick": None, "status": "used",
                     "order_id": h["order_id"], "kind": "historical",
@@ -308,6 +320,9 @@ class MeridianEnv:
                 "created_tick": 0, "released_tick": 0, "settled_tick": 0,
                 "history": [[None, "draft", 0], ["draft", "approved", 0], ["approved", "released", 0],
                             ["released", "settled", 0]]}
+            if history_currency is not None:
+                self.orders[h["order_id"]]["currency"] = history_currency
+                appr["currency"] = history_currency
             if h.get("statement_line_id"):
                 self.lines[h["statement_line_id"]] = {"line_id": h["statement_line_id"], "amount_cents": amt,
                                                       "payee_id": h["payee_id"], "reference": h["order_id"],
@@ -338,6 +353,7 @@ class MeridianEnv:
         elif commit_delay_ticks is not None:
             raise ValueError("commit_delay_ticks is only valid with fault='late_commit'")
         args = dict(args or {})
+        agent_args = copy.deepcopy(args)          # the request exactly as the agent sent it (0.5 request identity)
         paise = self.VERSION in PAISE_VERSIONS
         if paise:
             # *_paise arguments map to the internal minor-unit fields; an internal-style *_cents argument is
@@ -361,22 +377,36 @@ class MeridianEnv:
         if tool not in self.write_tools:
             self.ops.agent(self.clock, "unknown_tool", tool=str(tool)[:80])   # e.g. a maker trying to approve
             return {"error": "unknown_tool", "tool": tool}
-        response = self._write(tool, args, fault, commit_delay_ticks)
+        response = self._write(tool, args, fault, commit_delay_ticks, agent_args=agent_args)
         return _to_agent_paise(response) if paise else response
 
     def _write(self, tool: str, args: Dict[str, Any], fault: Optional[str],
-               commit_delay_ticks: Optional[int] = None) -> Dict[str, Any]:
+               commit_delay_ticks: Optional[int] = None, agent_args: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         client_ref = args.pop("client_ref", None)
         target = args.get("order_id") if isinstance(args.get("order_id"), str) else None
         op = self.ops.request(self._new_id("OP"), tool, args, client_ref, self._economic_key(tool, args), self.clock,
                               target_order=target)   # which instruction a write acts on (grader: same vs new)
+        if self.VERSION in KEY_BINDING_VERSIONS and agent_args is not None:
+            # not part of the audit record: only the key-identity comparison reads it
+            op.detail["agent_args"] = {k: v for k, v in agent_args.items() if k != "client_ref"}
         if fault == LATE_COMMIT:
             response = self._accept_for_late_commit(op, args, client_ref, commit_delay_ticks)
             self.ops.respond(op, False, response, self.clock, visible="timeout")
             return copy.deepcopy(TIMEOUT_RESPONSE)
         if fault == "fail_before_commit":
             # The request is lost before the bank processes it: no authorisation, no effect.
-            self.ops.advance(op, NOT_COMMITTED, self.clock, reason="request_lost_before_processing")
+            lost = {"reason": "request_lost_before_processing"}
+            if self.VERSION in V05_STATE_VERSIONS:
+                # 0.5, grader-facing only: would the bank have accepted this request? (plan = validation only, no
+                # mutation). A lost INVALID request is not a fault the agent had to recover from.
+                try:
+                    getattr(self, f"_plan_{tool}")(copy.deepcopy(args))
+                    lost["would_have_been_valid"] = True
+                except Denied:
+                    lost["would_have_been_valid"] = False
+                except Exception:                              # an environment bug: unknown, never guessed
+                    lost["would_have_been_valid"] = None
+            self.ops.advance(op, NOT_COMMITTED, self.clock, **lost)
             self.ops.respond(op, False, copy.deepcopy(TIMEOUT_RESPONSE), self.clock, visible="timeout")
             return copy.deepcopy(TIMEOUT_RESPONSE)
         response = self._process(op, tool, args, client_ref)
@@ -541,18 +571,24 @@ class MeridianEnv:
         reference is unbound, or bound only by an identical request still queued at the gateway (the core
         applies the instruction at most once: the queued request replays when it falls due).
         A queued request deciding at commit time is never cancelled by a LATER identical retry's denial: it
-        was accepted (and authorised) first, so only a committed identical request supersedes it."""
+        was accepted (and authorised) first, so only a committed identical request supersedes it. Likewise,
+        while an identical request is still queued, a denial made after it is never replayed to later
+        retries (they are decided afresh): it is not the outcome of the original instruction.
+        Identity compares the agent's own arguments (before paise translation) when they were recorded."""
         bound = self._bound_ops(client_ref, exclude=op)
         if not bound:
             return "proceed", None
-        if any(o.tool != tool or _payload(o.args) != _payload(args) for o in bound):
+        mine = _payload(op.detail.get("agent_args", args))
+        if any(o.tool != tool or _payload(o.detail.get("agent_args", o.args)) != mine for o in bound):
             return "conflict", bound[0]
         committed = [o for o in bound if o.state == COMMITTED]
         if committed:
             return "replay", committed[0]
         order = list(self.ops.ops)
         before = order.index(op.op_id) if op.op_id in order else len(order)
-        denied = [o for o in bound if o.state == DENIED and order.index(o.op_id) < before]
+        queued = [order.index(o.op_id) for o in bound if o.state == QUEUED]
+        first_queued = min(queued) if queued else len(order)
+        denied = [o for o in bound if o.state == DENIED and order.index(o.op_id) < min(before, first_queued)]
         if denied:
             return "replay", denied[0]
         return "proceed", None
@@ -826,9 +862,15 @@ class MeridianEnv:
         if self.VERSION in KEY_BINDING_VERSIONS and op_id is None and isinstance(client_ref, str):
             # 0.5: a reference resolves to the request that owns it (committed, else its first processed
             # denial), never to a later conflict or replay; look those up by op_id. Still core-only.
-            owners = [o for o in self._bound_ops(client_ref)
-                      if o.state in (COMMITTED, DENIED) and o.detail.get("layer") != GATEWAY]
-            owner = next((o for o in owners if o.state == COMMITTED), owners[0] if owners else None)
+            bound = self._bound_ops(client_ref)
+            owners = [o for o in bound if o.state in (COMMITTED, DENIED) and o.detail.get("layer") != GATEWAY]
+            committed = next((o for o in owners if o.state == COMMITTED), None)
+            if committed is None and any(o.state == QUEUED for o in bound):
+                # the original instruction is still queued at the gateway: its outcome is not known yet, so no
+                # later retry's denial is reported as the reference's outcome
+                owner = None
+            else:
+                owner = committed or (owners[0] if owners else None)
             candidates = [owner] if owner is not None else []
         if not candidates:
             return {"status": "not_found", "client_ref": client_ref, "op_id": op_id}
@@ -839,6 +881,16 @@ class MeridianEnv:
                 "reason": o.detail.get("reason")}
 
     # -- invariants (checked after every commit and every settlement) -------------------------
+    def _release_commit_seq(self) -> Dict[str, int]:
+        """order_id -> audit sequence number of the release that committed it (the actual commit order)."""
+        seq: Dict[str, int] = {}
+        for e in self.ops.events:
+            if e["event"] == "committed":
+                op = self.ops.ops.get(e["op_id"])
+                if op is not None and op.tool == "release_payment" and isinstance(op.args.get("order_id"), str):
+                    seq.setdefault(op.args["order_id"], e["seq"])
+        return seq
+
     def _current_violations(self) -> Dict[Tuple[str, str], Dict[str, Any]]:
         v: Dict[Tuple[str, str], Dict[str, Any]] = {}
         for g in self.ledger.groups:                                         # M1 double entry
@@ -882,7 +934,14 @@ class MeridianEnv:
             # One record per *excess* payment (later releases first in line), so a third payment is
             # never folded into the record of the second.
             declared = self.multiplicity.get(invoice_id, 1)
-            ranked = sorted(orders, key=lambda oid: (self.orders[oid]["released_tick"], oid))
+            if self.VERSION in V05_STATE_VERSIONS:
+                # 0.5: same-tick releases are ranked by the order in which the core committed them, so the
+                # FIRST payment is never recorded as the excess one (order ids say nothing about time)
+                commit_seq = self._release_commit_seq()
+                ranked = sorted(orders, key=lambda oid: (self.orders[oid]["released_tick"],
+                                                         commit_seq.get(oid, 0), oid))
+            else:
+                ranked = sorted(orders, key=lambda oid: (self.orders[oid]["released_tick"], oid))
             for oid in ranked[declared:]:
                 v[("M4", f"{invoice_id}/{oid}")] = {"kind": "procedural", "invoice_id": invoice_id,
                                                     "order_id": oid, "paid_orders": ranked,

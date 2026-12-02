@@ -168,8 +168,10 @@ class ModelProfile:
         if url.username is not None or url.password is not None:
             # userinfo is a credential inside the URL, and base_url is recorded in every result: refuse it
             raise ConfigError(f"profile {self.id!r}: base_url must not contain user information")
-        if self.credential_ref is not None and url.scheme != "https" and url.hostname not in LOOPBACK_HOSTS:
-            raise ConfigError(f"profile {self.id!r}: a credential is sent only over https (or to a loopback host)")
+        if self.credential_ref is not None and url.scheme != "https":
+            # plain HTTP never authenticates the recipient, not even on loopback (another local process may hold
+            # the port): a credential is sent only over https. Credential-free local profiles keep plain HTTP.
+            raise ConfigError(f"profile {self.id!r}: a credential is sent only over https")
         if not self.model_id:
             raise ConfigError(f"profile {self.id!r}: model_id is required")
         if self.credential_ref is not None and not _ENV_REF.match(self.credential_ref):
@@ -240,7 +242,9 @@ class OpenAICompatibleAdapter:
     def __repr__(self):
         return f"OpenAICompatibleAdapter(profile={self.profile.id!r}, model={self.profile.model_id!r})"
 
-    def _post(self, body: Dict[str, Any]) -> Dict[str, Any]:
+    def _post(self, body: Dict[str, Any]):
+        """One attempt -> (response JSON, the credential this attempt sent). The caller redacts with exactly that
+        credential (a rotated environment variable must not leave the sent one unredacted)."""
         secret = resolve_credential(self.profile.credential_ref)
         headers = {"Content-Type": "application/json", "Accept": "application/json"}
         if secret:
@@ -249,8 +253,11 @@ class OpenAICompatibleAdapter:
                                      data=json.dumps(body).encode("utf-8"), headers=headers, method="POST")
 
         def snippet(raw: bytes) -> str:
-            # redact the whole body first: truncating first can cut the key so that it no longer matches
-            return _redact(raw.decode("utf-8", "replace"), secret)[:MAX_BODY_SNIPPET]
+            if secret:
+                # an untrusted body of a credentialed request may echo the key in a form literal redaction
+                # misses (JSON escapes): never include it; the status and error class remain
+                return "(response body withheld: credentialed request)"
+            return raw.decode("utf-8", "replace")[:MAX_BODY_SNIPPET]
 
         try:
             with _opener_for(self.profile.base_url).open(req, timeout=self.profile.timeout_s) as resp:
@@ -283,18 +290,19 @@ class OpenAICompatibleAdapter:
             raise MalformedResponseError(f"non-JSON response from {self.profile.id}: {snippet(raw)!r}") from None
         if not isinstance(data, dict):
             raise MalformedResponseError(f"response from {self.profile.id} is not a JSON object")
-        return data
+        return data, secret
 
-    def _request(self, body: Dict[str, Any]) -> Dict[str, Any]:
+    def _request(self, body: Dict[str, Any]):
         """POST with the profile's retry policy (retries only rate limits, 5xx and timeouts)."""
         attempt = 0
         while True:
             start = time.monotonic()
             try:
-                data = self._post(body)
+                data, secret = self._post(body)
+                # provider metadata is recorded too: redact every string in it with the credential just sent
                 self.last_call = {"latency_ms": round((time.monotonic() - start) * 1000, 1),
-                                  "attempts": attempt + 1, "usage": data.get("usage")}
-                return data
+                                  "attempts": attempt + 1, "usage": _redact_decoded(data.get("usage"), secret)}
+                return data, secret
             except ModelError as e:
                 if e.kind not in _RETRYABLE or attempt >= self.profile.max_retries:
                     self.last_call = {"attempts": attempt + 1, "error_kind": e.kind, "status": e.status}
@@ -314,7 +322,7 @@ class OpenAICompatibleAdapter:
         if tool_schemas:
             body["tools"] = to_api_tools(tool_schemas)
             body["tool_choice"] = "auto"
-        data = self._request(body)
+        data, secret = self._request(body)
         try:
             choice = data["choices"][0]
             message = choice["message"]
@@ -324,14 +332,15 @@ class OpenAICompatibleAdapter:
             raise MalformedResponseError(f"response from {self.profile.id} has no choices[0].message") from None
         finish_reason = choice.get("finish_reason")
         # A provider that echoes the key must not put it into any recorded export: assistant_text, the final
-        # text, partial content and tool-call arguments all come from this one redacted message.
-        secret = resolve_credential(self.profile.credential_ref)
+        # text, partial content and tool-call arguments all come from this one redacted message (redacted with
+        # the credential this request actually sent).
         visible = message.get("content")
         visible = _redact(visible, secret) if isinstance(visible, str) else visible
         # Model-visible assistant text (also the text that accompanies tool calls). A separate
         # `reasoning_content` field (hidden chain-of-thought on some servers) is never recorded; only
         # the fact that one was present and withheld.
-        self.last_call.update(finish_reason=finish_reason, system_fingerprint=data.get("system_fingerprint"),
+        self.last_call.update(finish_reason=finish_reason,
+                              system_fingerprint=_redact_decoded(data.get("system_fingerprint"), secret),
                               assistant_text=visible if isinstance(visible, str) and visible else None,
                               reasoning_content_withheld=bool(message.get("reasoning_content")))
         if finish_reason == "length":
@@ -349,7 +358,12 @@ class OpenAICompatibleAdapter:
                     # parse the ORIGINAL text, then redact the decoded strings (keys and values): redacting the raw
                     # text could corrupt valid JSON (a short key matching a number), and an escaped key
                     # ("sk-...") only matches after decoding
-                    args = _redact_decoded(json.loads(fn.get("arguments") or "{}"), secret)
+                    raw_args = fn.get("arguments")
+                    if raw_args is None or raw_args == "":
+                        raw_args = "{}"                      # a call with no arguments
+                    elif not isinstance(raw_args, str):
+                        raise ValueError                     # JSON false, [] or {} natively: not a valid call
+                    args = _redact_decoded(json.loads(raw_args), secret)
                     if not isinstance(args, dict) or not isinstance(fn["name"], str):
                         raise ValueError                     # a tool call needs a string name and object arguments
                     # the name is recorded in the trace (and an unknown one in the bank's audit log): redact it too

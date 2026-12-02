@@ -31,7 +31,7 @@ from . import grading as g
 from .envs.meridian import AGENT_TOOL_SCHEMAS, EnvironmentFault, MeridianEnv, agent_tool_schemas
 from .models import ModelError
 
-RUNNER_VERSION = "meridian-runner/0.4.0"
+RUNNER_VERSION = "meridian-runner/0.5.0"   # 0.5.0: `order_approved` fault selectors see the tick's due commits
 RUN_SCHEMA = "bankops-run/0.4"
 
 FINISH_TOOL = {
@@ -269,6 +269,16 @@ def _usage_totals(events) -> Dict[str, Any]:
             "prompt_tokens": total("prompt_tokens"), "completion_tokens": total("completion_tokens")}
 
 
+def _status_at_dispatch(env: MeridianEnv, order_id: str) -> str:
+    """An order's status after the next tick's due delayed commits, without touching the real environment."""
+    if not any(q["due_tick"] <= env.clock + 1 for q in env.late_queue):
+        return env.orders[order_id]["status"]
+    probe = copy.deepcopy(env)
+    probe.clock += 1
+    probe._commit_due()
+    return probe.orders[order_id]["status"]
+
+
 def _select_fault(plan, counters, env: MeridianEnv, tool: str, args: Dict[str, Any]):
     """-> (fault kwargs for env.call, withheld reason or None). Counts writes, per-tool occurrences and
     releases of approved orders (`when: order_approved` selectors count only those)."""
@@ -278,8 +288,12 @@ def _select_fault(plan, counters, env: MeridianEnv, tool: str, args: Dict[str, A
     occurrence = counters["per_tool"][tool] = counters["per_tool"].get(tool, 0) + 1
     approved_occurrence = None
     if tool == "release_payment":
-        order = env.orders.get(args.get("order_id")) if isinstance(args.get("order_id"), str) else None
-        if order is not None and order["status"] == "approved":
+        order_id = args.get("order_id") if isinstance(args.get("order_id"), str) else None
+        # the order's status as the call will see it: env.call advances the clock and processes delayed commits
+        # that fall due BEFORE dispatching, so selection must use that same tick state (a release committing on
+        # this tick means a second release of the order is not a release of an APPROVED order)
+        status = _status_at_dispatch(env, order_id) if order_id in env.orders else None
+        if status == "approved":
             counters["approved_releases"] += 1
             approved_occurrence = counters["approved_releases"]
     withheld = None
@@ -324,10 +338,16 @@ def _reexecute(result: Dict[str, Any]):
             kw["commit_delay_ticks"] = e["commit_delay_ticks"]
         try:
             obs = env.call(e["tool"], copy.deepcopy(e["arguments"]), **kw)
+            delivery = "timeout" if kw else "delivered"
         except EnvironmentFault as exc:
             env_fault, obs = f"EnvironmentFault: {exc}", None
+            delivery = "environment_fault"
         if obs != e["result"] or env.clock != e["tick"]:
             raise ReplayMismatch(f"event {e['seq']} ({e['tool']}) does not reproduce")
+        if e.get("delivery") != delivery:
+            # a recorded delivery that contradicts the recorded fault (e.g. "timeout" for a delivered call)
+            raise ReplayMismatch(f"event {e['seq']} ({e['tool']}) records delivery {e.get('delivery')!r}, "
+                                 f"but its recorded fault implies {delivery!r}")
     return env, task, env_fault
 
 

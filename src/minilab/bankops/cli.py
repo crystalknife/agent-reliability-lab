@@ -68,6 +68,9 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--timeout", type=float, default=60.0, help="seconds per model request")
     run.add_argument("--max-retries", type=int, default=0, help="model-call retries (429/5xx/timeout); default 0")
     run.add_argument("--temperature", type=float, default=0.0)
+    run.add_argument("--grader-version", default=g.GRADER_VERSION, choices=sorted(g.GRADER_SEMANTICS),
+                     help="grader whose semantics score the run (recorded in the manifest and every result); "
+                          f"default {g.GRADER_VERSION}. A protocol that names an earlier grader must pass it here.")
     run.add_argument("--temperatures", type=_floats,
                      help="one temperature per repeat index (e.g. 0,0.3 with --repeats 2); overrides --temperature")
     run.add_argument("--max-tokens", type=int, help="per-response output cap sent with every request (max_tokens)")
@@ -234,8 +237,10 @@ def cmd_run(a) -> int:
     run_dir.mkdir(parents=True, exist_ok=False)              # unique: never overwrite an earlier run
     manifest = {
         "run_id": run_id, "cli_version": CLI_VERSION, "runner_version": r.RUNNER_VERSION,
-        "benchmark_version": benchmark_version, "contract_version": g.CONTRACT_VERSION,
-        "grader_version": g.GRADER_VERSION, "result_schema": g.RESULT_SCHEMA, "code_sha256": g.code_digests(),
+        "benchmark_version": benchmark_version,
+        "contract_version": g.GRADER_SEMANTICS[a.grader_version]["contract"],
+        "grader_version": a.grader_version, "result_schema": g.GRADER_SEMANTICS[a.grader_version]["schema"],
+        "code_sha256": g.code_digests(),
         "created_utc": run_id[:16],
         "status": "PILOT: descriptive only; no benchmark-validity or frontier-model reliability claims",
         "suite": {"suite_id": suite["suite_id"], "suite_version": suite["suite_version"], "suite_file": a.suite},
@@ -272,7 +277,7 @@ def cmd_run(a) -> int:
                                 model_config=model_config(temp), max_model_turns=a.max_model_turns,
                                 temperature=temp, repeat=rep, env_version=env_version,
                                 benchmark_version=benchmark_version, response_length_limit=a.max_tokens,
-                                sampling_seed=a.sampling_seed)
+                                sampling_seed=a.sampling_seed, grader_version=a.grader_version)
             res["run_id"], res["fault_scenario"] = run_id, fault
             results.append(res)
             with open(run_dir / "episodes.jsonl", "a", encoding="utf-8") as fh:

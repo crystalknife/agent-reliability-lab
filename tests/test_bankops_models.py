@@ -5,6 +5,7 @@ import os
 import socket
 import threading
 import unittest
+from unittest import mock
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from minilab.bankops import models as m
@@ -76,6 +77,7 @@ class FakeServer:
         self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), H)
         self.httpd.daemon_threads = True
         self.url = f"http://127.0.0.1:{self.httpd.server_address[1]}/v1"
+        self.tls_url = self.url.replace("http://", "https://", 1)   # for credentialed profiles: see tls_terminated
         self.thread = threading.Thread(target=self.httpd.serve_forever, daemon=True)
         self.thread.start()
 
@@ -86,11 +88,27 @@ class FakeServer:
         self.thread.join(5)
 
 
+class _TlsTerminatedLoopback:
+    """Test seam: a credential is sent only over https, so credentialed profiles name an https URL; this stands in
+    for the TLS hop and forwards to the plain-HTTP fake on loopback. Production code never rewrites a scheme."""
+
+    def open(self, req, timeout=None):
+        req.full_url = req.full_url.replace("https://127.0.0.1:", "http://127.0.0.1:", 1)
+        return m._DIRECT_OPENER.open(req, timeout=timeout)
+
+
+def tls_terminated(test):
+    patcher = mock.patch.object(m, "_opener_for", lambda url: _TlsTerminatedLoopback())
+    patcher.start()
+    test.addCleanup(patcher.stop)
+
+
 class AdapterCase(unittest.TestCase):
     def setUp(self):
         self.srv = FakeServer()
+        tls_terminated(self)
         os.environ[KEY_ENV] = SENTINEL
-        self.profile = m.ModelProfile(id="fake-api", kind="api", base_url=self.srv.url, model_id="fake-model",
+        self.profile = m.ModelProfile(id="fake-api", kind="api", base_url=self.srv.tls_url, model_id="fake-model",
                                       credential_ref=f"env:{KEY_ENV}", timeout_s=5)
         self.adapter = m.OpenAICompatibleAdapter(self.profile, sleep=lambda s: self.sleeps.append(s))
         self.sleeps = []
@@ -279,7 +297,10 @@ class TestNoSecretLeak(AdapterCase):  # A9
                     json.dumps(self.adapter.last_call), json.dumps(health)]
         for s in surfaces:
             self.assertNotIn(SENTINEL, s)
-        self.assertIn("***", str(ctx.exception))
+        # a credentialed request never echoes the (untrusted) error body at all: redacting it literally could miss
+        # a JSON-escaped key (CodeRabbit, PR #15 review); the status and error class remain
+        self.assertIn("response body withheld", str(ctx.exception))
+        self.assertIn("HTTP 401", str(ctx.exception))
 
 
 class TestNoNetworkOrSideEffects(unittest.TestCase):  # A10

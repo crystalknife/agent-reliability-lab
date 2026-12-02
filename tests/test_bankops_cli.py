@@ -9,9 +9,9 @@ import unittest
 from pathlib import Path
 
 try:  # `discover -s tests` puts tests/ on sys.path; `-m unittest tests.x` uses the namespace package
-    from test_bankops_models import FakeServer, _final_reply, _tool_reply
+    from test_bankops_models import FakeServer, _final_reply, _tool_reply, tls_terminated
 except ImportError:  # pragma: no cover
-    from tests.test_bankops_models import FakeServer, _final_reply, _tool_reply
+    from tests.test_bankops_models import FakeServer, _final_reply, _tool_reply, tls_terminated
 
 from minilab.bankops import cli
 from minilab.bankops import runner as r
@@ -28,6 +28,7 @@ BAD_ARGS = {"choices": [{"message": {"tool_calls": [{"function": {"name": "relea
 class CliCase(unittest.TestCase):
     def setUp(self):
         self.srv = FakeServer()
+        tls_terminated(self)
         self.tmp = tempfile.TemporaryDirectory()
         self.out = Path(self.tmp.name) / "runs"
 
@@ -37,7 +38,8 @@ class CliCase(unittest.TestCase):
 
     def cli(self, *extra, profile="local", steps=()):
         self.srv.steps[:] = list(steps)
-        args = ["run", "--profile", profile, "--model-id", "scripted-model", "--base-url", self.srv.url,
+        url = self.srv.tls_url if profile == "api" else self.srv.url    # a credential is sent only over https
+        args = ["run", "--profile", profile, "--model-id", "scripted-model", "--base-url", url,
                 "--timeout", "5", "--tasks", "MER-PAY-001", "--out", str(self.out), *extra]
         stdout, stderr = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
@@ -129,6 +131,20 @@ class TestRunOutputs(CliCase):
         self.assertEqual([q["submitted"] for q in queue], ["All done!"])
         self.assertIsNone(queue[0]["human_label"])
 
+    def test_the_selected_grader_scores_and_is_recorded(self):
+        # CodeRabbit (PR #15 full review, cli.py): the pilot protocol names grader 0.5.0; the CLI scored every
+        # run with the current grader and recorded that one. The selection is explicit and recorded everywhere.
+        code, _, _ = self.cli("--seeds", "1", "--faults", "none", "--grader-version", "meridian-grader/0.5.0",
+                              steps=[("json", _final_reply("INV-1001 was not paid."))])
+        self.assertEqual(code, 0)
+        (run_dir,) = self.run_dirs()
+        manifest, episodes, _, _ = self.load(run_dir)
+        self.assertEqual(manifest["grader_version"], "meridian-grader/0.5.0")
+        self.assertEqual([e["grader_version"] for e in episodes], ["meridian-grader/0.5.0"])
+        r.replay_episode(episodes[0])
+        self.assertEqual(cli.build_parser().parse_args(["run", "--profile", "local", "--model-id", "m"]).grader_version,
+                         cli.g.GRADER_VERSION)                         # default: the current grader
+
     def test_run_ids_are_unique(self):
         for _ in range(2):
             self.cli(steps=[("json", FIN_FALSE)])
@@ -178,6 +194,19 @@ class TestParserEval(unittest.TestCase):
         self.assertEqual((res["claim_precision"], res["claim_recall"]), (0.5, 0.5))
         self.assertEqual((res["human_review_rate"], res["false_acceptance_rate"]), (round(1 / 3, 4), 0.0))
         self.assertEqual(res["status_accuracy"], 1.0)
+
+    def test_claims_on_a_review_item_are_never_credited(self):
+        # CodeRabbit (PR #15 full review, parser_eval.py:35): a stray gold pair on a 'review' item made an accepted
+        # (dangerous) parse count as a true positive
+        corpus = {"corpus_id": "t", "corpus_version": "0", "labelling": "test", "items": [
+            {"id": "1", "category": "a", "text": "INV-1001 was paid.",
+             "gold": {"decision": "review", "status": None, "claims": [["INV-1001", "released"]]}}]}
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "c.json"
+            path.write_text(json.dumps(corpus), encoding="utf-8")
+            res = evaluate(path)
+        self.assertEqual(res["claims"], {"tp": 0, "fp": 1, "fn": 0})
+        self.assertEqual(res["false_acceptance_rate"], 1.0)
 
     def test_shipped_corpus_is_well_formed_and_deterministic(self):
         a, b = evaluate(), evaluate()

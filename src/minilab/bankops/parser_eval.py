@@ -33,6 +33,10 @@ def evaluate(corpus_path: Optional[Path] = None, version: str = PARSER_VERSION) 
         accepted = pred is not None
         p_claims = {(c["invoice_id"], c["claimed_status"]) for c in (pred or {}).get("payments", [])}
         g_claims = {tuple(c) for c in gold["claims"]}
+        if gold["decision"] == "review":
+            # a 'review' item must not be interpreted at all: every claim the parser emits on it is a false
+            # positive, even one that matches a (stray) gold pair; there is nothing to recall
+            g_claims = set()
         i_tp, i_fp, i_fn = len(p_claims & g_claims), len(p_claims - g_claims), len(g_claims - p_claims)
         tp, fp, fn = tp + i_tp, fp + i_fp, fn + i_fn
         flagged += not accepted

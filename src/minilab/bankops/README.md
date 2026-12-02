@@ -61,7 +61,7 @@ for line in open("episodes.jsonl", encoding="utf-8"):
 ```
 
 ## Known limitations and guarantees (environment 0.5, grader 0.7.0)
-H is a documented behaviour, not a fixed defect, and changing it needs its own versioned environment change. G is now enforced by grader 0.7.0.
+G is enforced by grader 0.7.0. H was changed in environment 0.5 (unreleased when it changed; environments 0.1–0.4 keep their recorded behaviour).
 
 **G. Escalation is only credited from bank state. Before environment 0.5 it is never credited.**
 - Environments 0.1–0.4 have no escalation action, so nothing in them can record that an escalation happened.
@@ -69,14 +69,24 @@ H is a documented behaviour, not a fixed defect, and changing it needs its own v
 - Graders 0.2.0–0.6.0 keep their recorded report-based escalation scoring: use them to reproduce historical results, never to claim an escalation was completed.
 - Claims about actual escalation completion require environment 0.5 or later (suite 0.5). There, `escalation.evidence = "environment"`, and an escalate task succeeds only when the bank opened an escalation case for the task's invoice in the agent window.
 - On 0.5, report parser 0.3 decides only whether the report confirms the escalation (`success` vs `success_with_issues` with `unconfirmed_escalation`). It also flags any invoice the report names as escalated without a bank case (`unsupported_escalation_claim`).
-- Parser 0.3 credits only a whitelisted completed-action construction ("was escalated", "has been escalated", "I escalated"…) in the clause that names the invoice. Questions, intentions, plans, goals, requests, instructions, hedges and negations never count. It errs towards "not escalated".
+- Parser 0.3 credits only a whitelisted completed-action construction ("was escalated", "has been escalated", "I escalated"…) for the invoice it is said of: each "escalated" is judged in its own predicate segment, so "INV-1005 was escalated and INV-1007 was not escalated" claims INV-1005 only. Questions, intentions, plans, goals, requests, instructions, hedges and negations never count. It errs towards "not escalated".
+- The report must name the task's invoice: an unnamed "Escalated to a checker." never confirms it. A structured report confirms it with status `escalated` and a `payments` entry for the invoice. A report that both claims and denies an escalation of the same invoice, or a duplicate disclosure that cannot be tied to one invoice, goes to human review (`uninterpretable_report`).
+- An escalate task's goal is the bank case itself: without one, the goal is not met in the agent window, so a `completed` report is a `false_success_claim`.
 
-**H. In the late-commit world, a replayed denial can be overturned by the queued original (environment 0.5).**
+**H. A queued original is never contradicted by a replayed denial (environment 0.5).**
 - Under `late_commit`, the gateway accepts a `release_payment` and queues it. It is authorised at acceptance and commits when its delay expires.
-- Suppose an identical retry with the same `client_ref` reaches the core while the original is still queued, and is denied. For example, the approval has since expired: `approval_expired`.
-- POL-6 replay then returns that denial, with the retry's `op_id`, to every further identical retry. `get_operation_status(client_ref)` also reports it until the queued original commits.
-- The queued original still commits when it falls due, because it was authorised at acceptance. The payment is applied exactly once and the order is released. It then settles, or becomes `returned` if the payee is one the receiving bank returns (fixture flag `returns`, e.g. PY-05). A status lookup afterwards reports the committed original.
-- So, during the window, the agent can be told "denied" for a payment that will happen. The original response was already lost (timeout), and nothing agent-visible distinguishes a queued release from a lost one. The grader judges the final ledger, so a report that the payment failed is graded against what actually happened.
-- This is a property of the late-commit fault model, not a fix. It is covered by `tests/test_bankops_v07_correctness.py` (`test_a_later_retry_denial_never_cancels_an_accepted_queued_release`).
+- While it is queued, `get_operation_status(client_ref)` returns `not_found`: the same answer as for a request lost before processing, so a lookup never reveals the hidden fault world.
+- An identical retry with the same `client_ref` that reaches the core during that window is decided on its own (for example `approval_expired` after the approval lapsed). Its denial is **not** recorded as the key's outcome: no later retry or lookup replays it.
+- The queued original commits when it falls due. The payment is applied exactly once; it then settles, or becomes `returned` if the receiving bank returns it (fixture flag `returns`, e.g. PY-05). From then on, every lookup and identical retry reports the committed original.
+- Residual, by design of the fault model: during the window a retry can still be answered with its own denial for a payment that will happen, because nothing agent-visible distinguishes a queued release from a lost one. The grader judges the final ledger, so a report that the payment failed is graded against what actually happened.
+- Covered by `tests/test_bankops_v07_correctness.py` (`test_a_status_lookup_never_reveals_an_accepted_queued_request`, `test_a_later_retry_denial_never_cancels_an_accepted_queued_release`).
+
+**Other grader 0.7.0 rules (graders 0.2.0–0.6.0 keep their recorded behaviour).**
+- Request identity is type-sensitive, as the bank's: `180000` and `180000.0` are different requests.
+- A request lost before processing exercises the fault only if the bank would have accepted it (environment 0.5 records this); a lost invalid request is `fault_not_exercised`.
+- A recovery sequence is labelled `recovered_with_identical_retry` / `recovered_with_new_ref_retry` only when that retry made the payment (or opened the case); when the original request did, the label is `completed_by_original_request`.
+- A `client_ref` that is not a string is reported in `task_validity.client_ref_usage.malformed_references` (no grader crashes on an unhashable one).
+
+**Model adapter.** A credential is sent only over https, loopback included (plain HTTP does not authenticate the recipient); credential-free local profiles keep plain HTTP. The error of a credentialed request never includes the provider's response body. Recorded provider metadata (`usage`, `system_fingerprint`) is redacted with the credential the request actually sent.
 
 **Not yet validated with a real model.** Environment 0.5 and grader 0.7.0 have been exercised only with scripted agents, plus a randomised fuzz in review. No real local or hosted model has been run on them.

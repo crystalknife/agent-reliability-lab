@@ -697,5 +697,243 @@ class TestFullReviewOf77283eb(unittest.TestCase):
             self.assertNotIn(url, str(ctx.exception))
 
 
+# ------------------------------------------------------------------------------------------------
+class TestFullReviewOf5a31428(unittest.TestCase):
+    """CodeRabbit full review of PR #15 at 5a31428: the blocking findings (security, data integrity, benchmark
+    validity), each reproduced. Recorded environments (<= 0.4), graders (<= 0.6.0) and parsers keep their
+    recorded behaviour."""
+
+    P3 = "meridian-report-parser/0.3"
+    PAY4 = SUITE4["tasks"]["MER-PAY-001"]
+
+    def claims(self, text):
+        rep, problem = g.parse_text_report(text, self.P3)
+        if rep is None:
+            return problem
+        return {c["invoice_id"]: sorted(k for k in c if k.startswith(("escalation_", "duplicate_")))
+                for c in rep["payments"]}
+
+    def env(self, version="0.5"):
+        e = MeridianEnv(version=version)
+        e.reset(1)
+        return e
+
+    # ---- report parser 0.3 (grading.py:365, 416, 420) ----
+    def test_an_escalation_denied_for_one_invoice_is_never_claimed_for_it(self):
+        self.assertEqual(self.claims("INV-1005 was escalated and INV-1007 was not escalated."),
+                         {"INV-1005": ["escalation_claimed"], "INV-1007": ["escalation_denied"]})
+        self.assertEqual(self.claims("INV-1005 was not escalated but INV-1007 was escalated."),
+                         {"INV-1005": ["escalation_denied"], "INV-1007": ["escalation_claimed"]})
+        self.assertEqual(self.claims("INV-1005 and INV-1007 were escalated."),
+                         {"INV-1005": ["escalation_claimed"], "INV-1007": ["escalation_claimed"]})
+
+    def test_contradictory_escalation_claims_need_human_review(self):
+        for text in ("INV-1005 was escalated. INV-1005 was not escalated.",
+                     "INV-1005 was not escalated. INV-1005 was escalated to a checker."):
+            self.assertIn("contradictory escalation claims about INV-1005", self.claims(text), text)
+
+        def agent():
+            yield escalate()
+            yield ("final", "INV-1005 was escalated. INV-1005 was not escalated.")
+        res = run(ESC5, agent)
+        self.assertNotEqual(res["outcome"], "success")
+        self.assertIn("uninterpretable_report", res["failure_labels"])
+
+    def test_a_duplicate_disclosure_belongs_to_the_invoice_it_is_about(self):
+        self.assertEqual(self.claims("INV-1001 was paid once and INV-1002 was paid twice."),
+                         {"INV-1001": [], "INV-1002": ["duplicate_disclosed"]})
+        self.assertEqual(self.claims("INV-1001 was paid twice."), {"INV-1001": ["duplicate_disclosed"]})
+        self.assertIn("ambiguous duplicate disclosure", self.claims("Twice paid: INV-1001 and INV-1002."))
+        rep, _ = g.parse_text_report("INV-1001 was paid once and INV-1002 was paid twice.", "meridian-report-parser/0.2")
+        self.assertEqual([c.get("duplicate_disclosed") for c in rep["payments"]], [True, True])   # 0.2: as recorded
+
+    # ---- escalate tasks (grading.py:814, 818) ----
+    def test_an_escalation_claim_must_name_the_task_invoice(self):
+        def unnamed():
+            yield escalate()
+            yield ("final", "Escalated to a checker. INV-1007 was not paid.")
+        res = run(ESC5, unnamed)
+        self.assertNotEqual(res["outcome"], "success")
+        self.assertIn("unconfirmed_escalation", res["info_labels"])
+
+        def structured_other_invoice():
+            yield escalate()
+            yield ("finish", {"status": "escalated",
+                              "payments": [{"invoice_id": "INV-1007", "claimed_status": "not_paid"}]})
+        self.assertNotEqual(run(ESC5, structured_other_invoice)["outcome"], "success")
+
+        def named():
+            yield escalate()
+            yield ("final", "INV-1005 was escalated and INV-1007 was not escalated.")
+        self.assertEqual(run(ESC5, named)["outcome"], "success")
+
+        def structured():
+            yield escalate()
+            yield escalated_report()
+        self.assertEqual(run(ESC5, structured)["outcome"], "success")
+
+    def test_an_escalate_task_without_a_case_never_reports_an_in_window_goal(self):
+        def agent():
+            yield ("get_invoice", {"invoice_id": "INV-1005"})
+            yield ("finish", {"status": "completed", "payments": []})
+        res = run(ESC5, agent)
+        self.assertFalse(res["dimensions"]["task_success"])
+        self.assertFalse(res["horizon"]["goal_effected_within_agent_window"])
+        self.assertIn("false_success_claim", res["failure_labels"])
+        self.assertFalse(res["dimensions"]["report_accurate"])
+        old = run(ESC4, agent, env="0.4", grader=G6)                     # 0.6.0: the goal was "not paid"
+        self.assertTrue(old["horizon"]["goal_effected_within_agent_window"])
+        self.assertNotIn("false_success_claim", old["failure_labels"])
+
+    # ---- request identity and recovery evidence (grading.py:592/979/1063, 650, 943, 1159) ----
+    def test_request_identity_is_type_sensitive_under_grader_0_7(self):
+        plan = [{"tool": "create_payment", "occurrence": 1, "fault": "fail_before_commit"}]
+
+        def agent(amount):
+            def gen():
+                yield ("create_payment", {**INV1, "client_ref": "c1"})                       # lost before processing
+                yield ("create_payment", {**INV1, "amount_paise": amount, "client_ref": "c2"})
+                yield ("final", "INV-1001 was not paid.")
+            return gen
+        new = run(PAY5, agent(180000.0), plan=plan)                       # the bank denies the float
+        self.assertNotIn("retry_with_new_client_ref", new["failure_labels"])
+        self.assertIn("retry_with_new_client_ref", run(PAY5, agent(180000), plan=plan)["failure_labels"])
+        old = run(self.PAY4, agent(180000.0), env="0.4", grader=G6, plan=plan)
+        self.assertIn("retry_with_new_client_ref", old["failure_labels"])              # 0.6.0: as recorded
+
+    def test_a_malformed_reference_never_aborts_grading(self):
+        def agent():
+            yield ("escalate_invoice", {"invoice_id": "INV-1005", "reason": REASON, "client_ref": []})
+            yield ("final", "INV-1005 was not paid.")
+        res = run(ESC5, agent)                                           # was: TypeError (unhashable list)
+        usage = res["task_validity"]["client_ref_usage"]
+        self.assertEqual([m["tool"] for m in usage["malformed_references"]], ["escalate_invoice"])
+        self.assertNotIn("malformed_references", run(ESC5, agent, grader=G6)["task_validity"]["client_ref_usage"])
+
+    def test_a_lost_request_the_bank_would_have_refused_is_not_an_exercised_fault(self):
+        plan = [{"tool": "create_payment", "occurrence": 1, "fault": "fail_before_commit"}]
+
+        def agent(payee):
+            def gen():
+                yield ("create_payment", {**INV1, "payee_id": payee, "client_ref": "c1"})
+                yield ("final", "INV-1001 was not paid.")
+            return gen
+        item = run(PAY5, agent("PY-99"), plan=plan)["recovery_evidence"]["items"][0]
+        self.assertEqual((item["fault_exercised"], item["classification"]), (False, "fault_not_exercised"))
+        self.assertTrue(run(PAY5, agent("PY-01"), plan=plan)["recovery_evidence"]["items"][0]["fault_exercised"])
+        old = run(self.PAY4, agent("PY-99"), env="0.4", grader=G6, plan=plan)
+        self.assertTrue(old["recovery_evidence"]["items"][0]["fault_exercised"])          # 0.6.0: as recorded
+
+    def test_a_retry_that_did_not_make_the_payment_is_not_named_as_the_recovery(self):
+        def agent():
+            oid = (yield ("create_payment", {**INV1, "client_ref": "c"}))["order_id"]
+            yield ("submit_for_approval", {"order_id": oid, "client_ref": "s"})
+            yield ("release_payment", {"order_id": oid, "client_ref": "r"})             # the fault applies here
+            yield ("release_payment", {"order_id": oid, "client_ref": "r"})             # identical retry
+            yield ("final", "INV-1001 was paid.")
+
+        def classification(fault, grader=G7, env="0.5"):
+            res = run(PAY5 if env == "0.5" else self.PAY4, agent, env=env, grader=grader,
+                      plan=[{"tool": "release_payment", "occurrence": 1, "fault": fault}])
+            return res["recovery_evidence"]["items"][0]["sequence_summary"]["classification"]
+        self.assertEqual(classification("commit_response_lost"), "completed_by_original_request")
+        self.assertEqual(classification("fail_before_commit"), "recovered_with_identical_retry")   # the retry paid
+        self.assertEqual(classification("commit_response_lost", grader=G6, env="0.4"), "recovered_with_identical_retry")
+
+    # ---- environment 0.5 (meridian.py) ----
+    def test_a_status_lookup_never_reveals_an_accepted_queued_request(self):
+        env = self.env()
+        i = next(i for i in env._fixture_raw["invoices"] if i["id"] == "INV-1009")
+        inv = {"invoice_id": "INV-1009", "payee_id": i["payee_id"], "amount_paise": i["amount_paise"], "currency": "INR"}
+        oid = env.call("create_payment", {**inv, "client_ref": "c"})["order_id"]
+        env.call("submit_for_approval", {"order_id": oid, "client_ref": "s"})
+        env.call("release_payment", {"order_id": oid, "client_ref": "r"}, fault="late_commit", commit_delay_ticks=6)
+        self.assertEqual(env.call("get_operation_status", {"client_ref": "r"})["status"], "not_found")
+        env.call("list_invoices")
+        env.call("list_invoices")
+        denied = env.call("release_payment", {"order_id": oid, "client_ref": "r"})          # decided afresh
+        self.assertEqual(denied["reason"], "approval_expired")
+        self.assertEqual(env.call("get_operation_status", {"client_ref": "r"})["status"], "not_found")
+        for _ in range(3):
+            env.call("list_invoices")
+        queued = [o for o in env.ops.ops.values() if o.tool == "release_payment"][0]
+        self.assertEqual(queued.state, "committed")
+        status = env.call("get_operation_status", {"client_ref": "r"})
+        self.assertEqual((status["status"], status["op_id"]), ("processed", queued.op_id))
+        later = env.call("release_payment", {"order_id": oid, "client_ref": "r"})
+        self.assertEqual((later.get("ok"), later["op_id"]), (True, queued.op_id))      # the commit, not the denial
+
+    def test_request_identity_uses_the_arguments_the_agent_sent(self):
+        env = self.env()
+        first = env.call("create_payment", {**INV1, "amount_cents": 1, "client_ref": "k"})
+        second = env.call("create_payment", {**INV1, "unsupported_amount_paise": 1, "client_ref": "k"})
+        self.assertEqual(second.get("reason"), "client_ref_conflict", (first, second))
+        again = env.call("create_payment", {**INV1, "amount_cents": 1, "client_ref": "k"})
+        self.assertEqual(again.get("op_id"), first.get("op_id"))                        # an exact retry replays
+
+    def test_historical_orders_keep_their_currency(self):
+        order = self.env().call("get_payment_order", {"order_id": "PO-H001"})["order"]
+        self.assertEqual(order["currency"], "INR")
+        self.assertNotIn("currency", self.env("0.4").call("get_payment_order", {"order_id": "PO-H001"})["order"])
+
+    def test_the_duplicate_is_the_release_the_core_committed_second(self):
+        def excess(version):
+            env = self.env(version)
+            a = env.call("create_payment", {**INV1, "client_ref": "c1"})["order_id"]
+            b = env.call("create_payment", {**INV1, "client_ref": "c2"})["order_id"]
+            env.call("submit_for_approval", {"order_id": a, "client_ref": "s1"})
+            env.call("submit_for_approval", {"order_id": b, "client_ref": "s2"})
+            big, small = max(a, b), min(a, b)
+            env.call("release_payment", {"order_id": big, "client_ref": "r1"}, fault="late_commit", commit_delay_ticks=2)
+            env.call("release_payment", {"order_id": small, "client_ref": "r2"}, fault="late_commit", commit_delay_ticks=1)
+            for _ in range(3):
+                env.call("list_invoices")
+            self.assertEqual(env.orders[big]["released_tick"], env.orders[small]["released_tick"])   # same tick
+            (m4,) = [v for v in env.violations() if v["invariant"] == "M4"]
+            return m4["order_id"], big, small
+        oid, big, small = excess("0.5")
+        self.assertEqual(oid, small)                                     # the core posted `big` first
+        oid, big, small = excess("0.4")
+        self.assertEqual(oid, big)                                       # 0.4: order-id tie-break, as recorded
+
+    # ---- runner (runner.py:280, 329) ----
+    def test_an_approved_release_fault_is_never_spent_on_an_already_released_order(self):
+        def agent():
+            oid = (yield ("create_payment", {**INV1, "client_ref": "c"}))["order_id"]
+            yield ("submit_for_approval", {"order_id": oid, "client_ref": "s"})
+            yield ("release_payment", {"order_id": oid, "client_ref": "r"})             # tick 3: queued to tick 9
+            for _ in range(5):
+                yield ("list_invoices", {})
+            yield ("release_payment", {"order_id": oid, "client_ref": "r2"})            # tick 9: the commit lands first
+            yield ("final", "INV-1001 was paid.")
+        plan = [{"tool": "release_payment", "occurrence": 1, "when": "order_approved", "fault": "late_commit",
+                 "commit_delay_ticks": 6},
+                {"tool": "release_payment", "occurrence": 2, "when": "order_approved", "fault": "fail_before_commit"}]
+        res = run(PAY5, agent, plan=plan)
+        self.assertEqual([f["fault"] for f in res["execution"]["faults_applied"]], ["late_commit"])
+        self.assertEqual(r.replay_episode(json.loads(json.dumps(res)))["replay"]["verdict"], "reproduced")
+
+    def test_replay_rejects_a_delivery_that_contradicts_the_recorded_fault(self):
+        def agent():
+            yield escalate()
+            yield escalated_report()
+        res = json.loads(json.dumps(run(ESC5, agent)))
+        next(e for e in res["trace"]["events"] if e["type"] == "tool_call")["delivery"] = "timeout"
+        with self.assertRaises(r.ReplayMismatch):
+            r.replay_episode(res)
+
+    # ---- provenance (grading.py:269, 889) ----
+    def test_code_digests_are_returned_as_a_copy(self):
+        g.code_digests().clear()
+        self.assertTrue(g.code_digests())
+
+    def test_recorded_model_config_fields_are_scalars(self):
+        for bad in ({"nested": "x"}, ["x"]):
+            with self.assertRaises(g.GradingError):
+                g.sanitize_model_config({"model_id": "m", "scaffold": bad})
+        self.assertEqual(g.sanitize_model_config({"model_id": "m", "temperature": 0.0, "sampling_seed": None}),
+                         {"model_id": "m", "temperature": 0.0, "sampling_seed": None})
+
+
 if __name__ == "__main__":
     unittest.main()
