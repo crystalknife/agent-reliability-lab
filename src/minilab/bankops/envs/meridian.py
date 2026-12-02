@@ -384,11 +384,15 @@ class MeridianEnv:
                commit_delay_ticks: Optional[int] = None, agent_args: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         client_ref = args.pop("client_ref", None)
         target = args.get("order_id") if isinstance(args.get("order_id"), str) else None
+        sent = ({k: v for k, v in agent_args.items() if k != "client_ref"}
+                if self.VERSION in KEY_BINDING_VERSIONS and agent_args is not None else None)
+        # (0.5) the audited request also records the arguments exactly as the agent sent them: the bank's request
+        # identity, which grader 0.7.0 uses too (the translated `args` can make two different requests equal)
         op = self.ops.request(self._new_id("OP"), tool, args, client_ref, self._economic_key(tool, args), self.clock,
-                              target_order=target)   # which instruction a write acts on (grader: same vs new)
-        if self.VERSION in KEY_BINDING_VERSIONS and agent_args is not None:
-            # not part of the audit record: only the key-identity comparison reads it
-            op.detail["agent_args"] = {k: v for k, v in agent_args.items() if k != "client_ref"}
+                              target_order=target,     # which instruction a write acts on (grader: same vs new)
+                              **({"agent_args": sent} if sent is not None else {}))
+        if sent is not None:
+            op.detail["agent_args"] = sent
         if fault == LATE_COMMIT:
             response = self._accept_for_late_commit(op, args, client_ref, commit_delay_ticks)
             self.ops.respond(op, False, response, self.clock, visible="timeout")
@@ -397,13 +401,10 @@ class MeridianEnv:
             # The request is lost before the bank processes it: no authorisation, no effect.
             lost = {"reason": "request_lost_before_processing"}
             if self.VERSION in V05_STATE_VERSIONS:
-                # 0.5, grader-facing only: would the bank have accepted this request? (plan = validation only, no
-                # mutation). A lost INVALID request is not a fault the agent had to recover from.
+                # 0.5, grader-facing only: would the bank have accepted this request? A lost INVALID request is
+                # not a fault the agent had to recover from.
                 try:
-                    getattr(self, f"_plan_{tool}")(copy.deepcopy(args))
-                    lost["would_have_been_valid"] = True
-                except Denied:
-                    lost["would_have_been_valid"] = False
+                    lost["would_have_been_valid"] = self._would_accept(op, tool, args, client_ref)
                 except Exception:                              # an environment bug: unknown, never guessed
                     lost["would_have_been_valid"] = None
             self.ops.advance(op, NOT_COMMITTED, self.clock, **lost)
@@ -415,6 +416,24 @@ class MeridianEnv:
             return copy.deepcopy(TIMEOUT_RESPONSE)
         self.ops.respond(op, True, response, self.clock)
         return copy.deepcopy(response)
+
+    def _would_accept(self, op, tool, args, client_ref) -> bool:
+        """(0.5) Would `_process` have accepted this request? The same order of checks: the reference first
+        (malformed, conflict, replay), then the plan. Validation only: nothing is bound, recorded or mutated.
+        A replay counts as accepted only when it replays a committed result."""
+        if client_ref is not None:
+            if not isinstance(client_ref, str) or not client_ref:
+                return False
+            decision, prior = self._key_decision(op, tool, args, client_ref)
+            if decision == "conflict":
+                return False
+            if decision == "replay":
+                return prior.state == COMMITTED
+        try:
+            getattr(self, f"_plan_{tool}")(copy.deepcopy(args))
+        except Denied:
+            return False
+        return True
 
     def _process(self, op, tool, args, client_ref) -> Dict[str, Any]:
         if client_ref is not None:

@@ -225,6 +225,12 @@ class TestFullReviewOf5a31428(unittest.TestCase):
         self.assertNotIn(KEY, out["final"])
         self.assertNotIn(KEY, json.dumps(a.last_call))
 
+    def test_an_echoed_key_in_finish_reason_is_redacted(self):
+        # CodeRabbit (review of 6ceb0b3, models.py:342): finish_reason is recorded and copied into the trace
+        a, out = self.complete({"choices": [{"message": {"content": "ok"}, "finish_reason": f"stop {KEY}"}]})
+        self.assertNotIn(KEY, json.dumps(a.last_call))
+        self.assertEqual(out, {"final": "ok"})
+
     def test_tool_call_arguments_must_be_a_json_string(self):
         # models.py:352: native JSON false, [] or {} were silently read as "no arguments"
         for bad in (False, [], {}, 0, {"invoice_id": "INV-1001"}):

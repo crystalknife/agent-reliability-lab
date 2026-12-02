@@ -339,7 +339,8 @@ class OpenAICompatibleAdapter:
         # Model-visible assistant text (also the text that accompanies tool calls). A separate
         # `reasoning_content` field (hidden chain-of-thought on some servers) is never recorded; only
         # the fact that one was present and withheld.
-        self.last_call.update(finish_reason=finish_reason,
+        # recorded (and copied into the trace) redacted; the raw value only drives the length check below
+        self.last_call.update(finish_reason=_redact_decoded(finish_reason, secret),
                               system_fingerprint=_redact_decoded(data.get("system_fingerprint"), secret),
                               assistant_text=visible if isinstance(visible, str) and visible else None,
                               reasoning_content_withheld=bool(message.get("reasoning_content")))

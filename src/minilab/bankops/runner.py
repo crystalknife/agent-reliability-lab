@@ -275,7 +275,12 @@ def _status_at_dispatch(env: MeridianEnv, order_id: str) -> str:
         return env.orders[order_id]["status"]
     probe = copy.deepcopy(env)
     probe.clock += 1
-    probe._commit_due()
+    try:
+        probe._commit_due()
+    except Exception:
+        # the due commit fails (e.g. EnvironmentFault): the real dispatch meets the same failure inside the
+        # runner's handler, which records it; selection here just uses the status before the tick
+        return env.orders[order_id]["status"]
     return probe.orders[order_id]["status"]
 
 
