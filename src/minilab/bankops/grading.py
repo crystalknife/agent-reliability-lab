@@ -377,6 +377,11 @@ _ESCALATION_ADVERBS = frozenset({"now", "already", "also", "just", "successfully
 _PREDICATE_JOINERS = {"and", "or", "but", "although", "whereas"}
 
 
+def _is_question(sentence: str) -> bool:
+    """Parser 0.3: a sentence ending in "?", also inside enclosing presentation markup ("**Was INV-1001 paid?**")."""
+    return sentence.strip().rstrip("*_`'\")]> \t").endswith("?")
+
+
 def _predicate_start(tokens: List[str], lo: int, hi: int) -> int:
     """Parser 0.3: where the predicate that ends at tokens[hi] starts, within tokens[lo:hi]: just after the last
     conjunction that joins PREDICATES ("INV-1005 was not paid and was escalated"). A conjunction right after an
@@ -421,7 +426,7 @@ def _escalation_assertions(sentence: str):
     the invoices in the predicate, else (omitted subject) the nearest earlier ones. So "INV-1005 was escalated
     and INV-1007 was not escalated" affirms only INV-1005 and denies INV-1007, while "INV-1005 and INV-1007
     were escalated" affirms both."""
-    if (sentence.strip().endswith("?") or _UNKNOWN.search(sentence) or _NON_ASSERTIVE.search(sentence)
+    if (_is_question(sentence) or _UNKNOWN.search(sentence) or _NON_ASSERTIVE.search(sentence)
             or _NON_ASSERTIVE_ESCALATION.search(sentence)):
         return None, set()                            # questions, hedges, plans, requests: never an assertion
     affirmed: Optional[set] = None
@@ -530,7 +535,7 @@ def parse_text_report(text: str, version: str = PARSER_VERSION):
                 escalation_flags.setdefault(inv, set()).add("claimed")
             for inv in den:
                 escalation_flags.setdefault(inv, set()).add("denied")
-            if sentence.strip().endswith("?"):
+            if _is_question(sentence):
                 continue          # parser 0.3: a question asserts no payment status ("Was INV-1001 paid?")
         # parser 0.3: a status word belongs to the predicate it is in. A sentence whose predicates each name their
         # own invoice ("INV-1005 was escalated and INV-1007 was paid") is read predicate by predicate; hedges and

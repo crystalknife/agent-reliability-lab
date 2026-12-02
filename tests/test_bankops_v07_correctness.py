@@ -1350,5 +1350,13 @@ class TestReviewOf2b90617(unittest.TestCase):
         rep, _ = g.parse_text_report("INV-1001 was paid. Was INV-1002 paid?", "meridian-report-parser/0.3")
         self.assertEqual([c["invoice_id"] for c in rep["payments"]], ["INV-1001"])
 
+    # grading.py:534 (review of d9be8cb: the same Critical, inside presentation markup)
+    def test_a_question_inside_markup_is_still_a_question(self):
+        for text in ("**Was INV-1001 paid?**", "_Was INV-1001 paid?_", '"Was INV-1001 paid?"', "**Escalated INV-1005?**"):
+            self.assertEqual(g.parse_text_report(text, "meridian-report-parser/0.3"),
+                             (None, "no invoice-level claim found"), text)
+        rep, _ = g.parse_text_report("**INV-1001 was paid.**", "meridian-report-parser/0.3")
+        self.assertEqual(rep["status"], "completed")
+
 if __name__ == "__main__":
     unittest.main()
