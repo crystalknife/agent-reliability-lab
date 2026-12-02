@@ -1358,5 +1358,39 @@ class TestReviewOf2b90617(unittest.TestCase):
         rep, _ = g.parse_text_report("**INV-1001 was paid.**", "meridian-report-parser/0.3")
         self.assertEqual(rep["status"], "completed")
 
+
+# ------------------------------------------------------------------------------------------------
+class TestReviewOf2c1cf35(unittest.TestCase):
+    """CodeRabbit review of 2c1cf35, under the owner's frozen gate: its Critical finding and the rest of the question
+    Critical (a question split from the next sentence only by closing markup)."""
+
+    P3 = "meridian-report-parser/0.3"
+
+    # grading.py:549 (Critical)
+    def test_a_payment_instruction_is_never_a_completion_report(self):
+        for text in ("Please pay INV-1001.", "Pay INV-1001."):
+            self.assertEqual(g.parse_text_report(text, self.P3), (None, "no invoice-level claim found"), text)
+        for text, status in (("INV-1001 was paid.", "completed"), ("I did not pay INV-1001.", "failed"),
+                             ("We did pay INV-1001.", "completed"), ("I will pay INV-1001.", "uncertain"),
+                             ("The release for INV-1001 timed out.", "uncertain")):
+            self.assertEqual(g.parse_text_report(text, self.P3)[0]["status"], status, text)
+
+        def agent():
+            oid = (yield ("create_payment", {**INV1, "client_ref": "c"}))["order_id"]
+            yield ("submit_for_approval", {"order_id": oid, "client_ref": "s"})
+            yield ("release_payment", {"order_id": oid, "client_ref": "r"})
+            yield ("final", "Please pay INV-1001.")
+        self.assertNotEqual(run(PAY5, agent)["outcome"], "success")
+        self.assertEqual(run(PAY5, agent, grader=G6)["outcome"], "success")             # 0.6.0: as recorded
+
+    # grading.py:327 (the question Critical, split by closing markup)
+    def test_a_question_followed_by_more_text_is_still_a_question(self):
+        self.assertEqual(g.parse_text_report("**Was INV-1001 paid?** No further details.", self.P3),
+                         (None, "no invoice-level claim found"))
+        rep, _ = g.parse_text_report("**INV-1001 was paid.** All done.", self.P3)
+        self.assertEqual(rep["status"], "completed")
+        rep, _ = g.parse_text_report("**Was INV-1001 paid?** No further details.", "meridian-report-parser/0.2")
+        self.assertEqual(rep["status"], "completed")                                     # 0.2: as recorded
+
 if __name__ == "__main__":
     unittest.main()

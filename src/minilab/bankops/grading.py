@@ -325,6 +325,11 @@ def _validate_report(report: Any) -> Optional[str]:
 
 _TOKEN = re.compile(r"INV-\d+|PO-[0-9A-Z]+|[A-Za-z]+(?:'[a-z]+)?")
 _SENTENCE = re.compile(r"(?<=[.!?;])\s+|\n+")
+# parser 0.3: a sentence also ends after closing presentation markup or a quote ("**Was INV-1001 paid?** Then ...")
+_SENTENCE_V3 = re.compile(r"(?<=[.!?;])[*_`'\")\]]*\s+|\n+")
+# parser 0.3: base forms are instructions or intentions ("Please pay INV-1001.", "Pay INV-1001.", "Please escalate
+# INV-1005."), never a statement that it happened; they count only when negated ("did not pay") or after "did"
+_BASE_FORMS = {"pay", "release", "escalate"}
 _UNKNOWN = re.compile(r"\b(unknown|uncertain|unclear|not sure|unconfirmed|(can ?not|can't|could not|couldn't|"
                       r"unable to) (confirm|verify|determine|tell))\b", re.I)
 _NEGATORS = {"not", "never", "no", "unable", "failed", "cannot"}
@@ -518,11 +523,11 @@ def parse_text_report(text: str, version: str = PARSER_VERSION):
     escalation_flags: Dict[str, set] = {}                    # parser 0.3: invoice -> {"claimed", "denied"}
     if v3:
         # an intention, plan, request or hedge ("I will escalate", "planning to escalate") is not an escalation
-        escalated = any(_asserts_escalation(s) for s in _SENTENCE.split(text))
+        escalated = any(_asserts_escalation(s) for s in _SENTENCE_V3.split(text))
     else:
         escalated = bool(re.search(r"\bescalat", text, re.I)) and not re.search(
             r"\b(not|never|didn't|did not)\s+escalat", text, re.I)
-    for sentence in _SENTENCE.split(text):
+    for sentence in (_SENTENCE_V3 if v3 else _SENTENCE).split(text):
         tokens = _TOKEN.findall(sentence)
         invoices = sorted({t for t in tokens if t.startswith("INV-")})
         if not invoices:
@@ -546,10 +551,13 @@ def parse_text_report(text: str, version: str = PARSER_VERSION):
             if not invoices:
                 continue
             orders = sorted({t for t in tokens if t.startswith("PO-")})
-            found = {(_WORDS[t.lower()], _negated(tokens, i)) for i, t in enumerate(tokens) if t.lower() in _WORDS}
+            any_status = any(t.lower() in _WORDS for t in tokens)      # hedges and timeouts: every form counts
+            found = {(_WORDS[t.lower()], _negated(tokens, i)) for i, t in enumerate(tokens) if t.lower() in _WORDS
+                     and not (v3 and t.lower() in _BASE_FORMS and not _negated(tokens, i)
+                              and not (i > 0 and tokens[i - 1].lower() == "did"))}
             if _UNKNOWN.search(sentence):
                 status = "unknown"
-            elif found and _NON_ASSERTIVE.search(sentence):
+            elif any_status and _NON_ASSERTIVE.search(sentence):
                 if not v2:
                     # parser 0.1: never guess; a human decides.
                     return None, f"non-assertive statement (hedge, attempt, intent or timeout): {sentence.strip()[:80]!r}"
