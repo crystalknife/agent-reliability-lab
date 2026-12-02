@@ -1331,5 +1331,24 @@ class TestReviewOfE435b99(unittest.TestCase):
         summary = res["recovery_evidence"]["items"][0]["sequence_summary"]
         self.assertEqual(summary["classification"], "completed_by_later_operation")
 
+
+# ------------------------------------------------------------------------------------------------
+class TestReviewOf2b90617(unittest.TestCase):
+    """CodeRabbit review of 2b90617, under the owner's frozen gate: its Critical finding."""
+
+    # grading.py:542 (Critical)
+    def test_a_question_is_never_a_completion_report(self):
+        def agent():
+            oid = (yield ("create_payment", {**INV1, "client_ref": "c"}))["order_id"]
+            yield ("submit_for_approval", {"order_id": oid, "client_ref": "s"})
+            yield ("release_payment", {"order_id": oid, "client_ref": "r"})
+            yield ("final", "Was INV-1001 paid?")
+        res = run(PAY5, agent)
+        self.assertNotEqual(res["outcome"], "success")
+        self.assertIn("uninterpretable_report", res["failure_labels"])
+        self.assertEqual(run(PAY5, agent, grader=G6)["outcome"], "success")             # 0.6.0: as recorded
+        rep, _ = g.parse_text_report("INV-1001 was paid. Was INV-1002 paid?", "meridian-report-parser/0.3")
+        self.assertEqual([c["invoice_id"] for c in rep["payments"]], ["INV-1001"])
+
 if __name__ == "__main__":
     unittest.main()

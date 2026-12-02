@@ -530,6 +530,8 @@ def parse_text_report(text: str, version: str = PARSER_VERSION):
                 escalation_flags.setdefault(inv, set()).add("claimed")
             for inv in den:
                 escalation_flags.setdefault(inv, set()).add("denied")
+            if sentence.strip().endswith("?"):
+                continue          # parser 0.3: a question asserts no payment status ("Was INV-1001 paid?")
         # parser 0.3: a status word belongs to the predicate it is in. A sentence whose predicates each name their
         # own invoice ("INV-1005 was escalated and INV-1007 was paid") is read predicate by predicate; hedges and
         # uncertainty are still judged on the whole sentence. Parsers 0.1/0.2 read the sentence as one piece.
