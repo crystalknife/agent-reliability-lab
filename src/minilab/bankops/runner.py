@@ -262,7 +262,9 @@ def _call_meta(adapter) -> Dict[str, Any]:
 def _usage_totals(events) -> Dict[str, Any]:
     turns = [e for e in events if e["type"] == "model_turn"]
     reported = [e["usage"] for e in turns if isinstance(e.get("usage"), dict)]
-    total = lambda k: sum(u.get(k) or 0 for u in reported)  # noqa: E731
+    # only integer counts are summed: a provider string ("12") or a withheld echo ("***") is not a count
+    total = lambda k: sum(u[k] for u in reported  # noqa: E731
+                          if isinstance(u.get(k), int) and not isinstance(u.get(k), bool))
     return {"source": "provider_reported_only",   # never estimated: turns without usage are counted, not filled
             "model_calls": sum(e["attempts"] for e in turns), "turns_with_usage": len(reported),
             "turns_without_usage": len(turns) - len(reported),

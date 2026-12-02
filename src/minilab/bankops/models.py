@@ -67,6 +67,16 @@ def _redact_decoded(value: Any, secret: Optional[str]) -> Any:
     return value
 
 
+def _numeric_echo(value: Any, secret: Optional[str]) -> bool:
+    """Does any number in decoded JSON contain the credential (a decimal key echoed as a JSON number)?"""
+    if isinstance(value, dict):
+        return any(_numeric_echo(v, secret) for v in value.values())
+    if isinstance(value, list):
+        return any(_numeric_echo(v, secret) for v in value)
+    return (isinstance(value, (int, float)) and not isinstance(value, bool) and bool(secret)
+            and secret in json.dumps(value))
+
+
 # -- typed errors ------------------------------------------------------------
 class ModelError(Exception):
     """Base error. `origin` says where the failure arose: config | provider | transport | adapter."""
@@ -374,13 +384,20 @@ class OpenAICompatibleAdapter:
                         raw_args = "{}"                      # a call with no arguments
                     elif not isinstance(raw_args, str):
                         raise ValueError                     # JSON false, [] or {} natively: not a valid call
-                    args = _redact_decoded(json.loads(raw_args), secret)
+                    decoded = json.loads(raw_args)
+                    args = _redact_decoded(decoded, secret)
                     if not isinstance(args, dict) or not isinstance(fn["name"], str):
                         raise ValueError                     # a tool call needs a string name and object arguments
-                    # the name is recorded in the trace (and an unknown one in the bank's audit log): redact it too
-                    parsed.append({"tool": _redact(fn["name"], secret), "arguments": args})
+                    echoed = _numeric_echo(decoded, secret)
                 except (KeyError, TypeError, ValueError, AttributeError, RecursionError):   # "function": null; absurd nesting
                     raise InvalidToolCallError(f"invalid tool call from {self.profile.id}") from None
+                if echoed:
+                    # a NUMBER containing the credential: withholding it would change what the bank executes, so the
+                    # response is refused before dispatch (the error names no value)
+                    raise MalformedResponseError(f"tool-call arguments from {self.profile.id} echo the credential; "
+                                                 "not dispatched")
+                # the name is recorded in the trace (and an unknown one in the bank's audit log): redact it too
+                parsed.append({"tool": _redact(fn["name"], secret), "arguments": args})
             return parsed[0] if len(parsed) == 1 else {"calls": parsed}
         return {"final": visible if isinstance(visible, str) else ""}
 

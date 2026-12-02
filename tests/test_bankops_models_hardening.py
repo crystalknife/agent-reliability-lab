@@ -131,15 +131,13 @@ class TestFindingsOnTheHardening(unittest.TestCase):
     def test_redaction_never_corrupts_valid_tool_arguments(self):
         # CodeRabbit (PR #23, models.py:349): redacting the raw JSON text turned {"amount_minor":1234} into invalid
         # JSON when the credential was "1234"; the call must still parse, with string occurrences redacted.
-        # Since the review of 60959dd (models.py:65) a NUMBER that echoes the credential is withheld too ("***");
-        # every other number keeps its type.
+        # (A NUMBER that echoes the credential is refused before dispatch: see TestFullReviewOf5a31428.)
         call = {"function": {"name": "create_payment", "arguments": json.dumps(
-            {"amount_minor": 5678, "note": "ref 1234", "1234": "x", "echo": 1234, "nested": [91234, 7]})}}
+            {"amount_minor": 5678, "note": "ref 1234", "1234": "x", "nested": [5678, 7]})}}
         with mock.patch.dict(os.environ, {"ARL_TEST_KEY": "1234"}):
             out = self.complete({"choices": [{"message": {"tool_calls": [call]}, "finish_reason": "tool_calls"}]})
         self.assertEqual(out["tool"], "create_payment")
-        self.assertEqual(out["arguments"], {"amount_minor": 5678, "note": "ref ***", "***": "x", "echo": "***",
-                                            "nested": ["***", 7]})
+        self.assertEqual(out["arguments"], {"amount_minor": 5678, "note": "ref ***", "***": "x", "nested": [5678, 7]})
 
     def test_an_echoed_key_in_the_tool_name_is_redacted_and_a_non_string_name_is_invalid(self):
         # CodeRabbit (PR #23, models.py:352): the name reaches the trace and, as an unknown tool, the audit log
@@ -234,14 +232,29 @@ class TestFullReviewOf5a31428(unittest.TestCase):
         self.assertNotIn(KEY, json.dumps(a.last_call))
         self.assertEqual(out, {"final": "ok"})
 
-    def test_a_decimal_credential_echoed_as_a_number_is_withheld(self):
-        # CodeRabbit (review of 60959dd, models.py:65): json.loads turns an echoed decimal key into a number
+    def test_a_decimal_credential_echoed_as_a_number_is_never_recorded_or_dispatched(self):
+        # CodeRabbit (review of 60959dd, models.py:65): json.loads turns an echoed decimal key into a number.
+        # Review of e69164f (models.py:62): withholding it changed the executed arguments, so the response is refused
+        # before dispatch instead, with an error that names no value.
         digits = "7" + "0123456789" * 3
         call = {"function": {"name": "get_invoice", "arguments": '{"invoice_id": "INV-1001", "n": ' + digits + ', "k": 3}'}}
         with mock.patch.dict(os.environ, {"ARL_TEST_KEY": digits}):
-            _, out = self.complete({"choices": [{"message": {"tool_calls": [call]}, "finish_reason": "tool_calls"}]})
-        self.assertNotIn(digits, json.dumps(out))
-        self.assertEqual(out["arguments"], {"invoice_id": "INV-1001", "n": "***", "k": 3})
+            with self.assertRaises(m.MalformedResponseError) as ctx:
+                self.complete({"choices": [{"message": {"tool_calls": [call]}, "finish_reason": "tool_calls"}]})
+        self.assertNotIsInstance(ctx.exception, m.InvalidToolCallError)                 # provider-attributed
+        self.assertNotIn(digits[:8], str(ctx.exception))
+        ok = {"function": {"name": "get_invoice", "arguments": '{"invoice_id": "INV-1001", "k": 1250000}'}}
+        with mock.patch.dict(os.environ, {"ARL_TEST_KEY": digits}):
+            _, out = self.complete({"choices": [{"message": {"tool_calls": [ok]}, "finish_reason": "tool_calls"}]})
+        self.assertEqual(out["arguments"], {"invoice_id": "INV-1001", "k": 1250000})     # unchanged when no echo
+
+    def test_usage_totals_sum_only_integer_counts(self):
+        # review of e69164f (models.py:309): a provider string or a withheld echo ("***") must not abort the run
+        from minilab.bankops import runner as r
+        turns = [{"type": "model_turn", "attempts": 1, "usage": {"prompt_tokens": "12", "completion_tokens": 5}},
+                 {"type": "model_turn", "attempts": 1, "usage": {"prompt_tokens": 7, "completion_tokens": "***"}}]
+        totals = r._usage_totals(turns)
+        self.assertEqual((totals["prompt_tokens"], totals["completion_tokens"]), (7, 5))
 
     def test_a_non_list_tool_calls_value_is_invalid_output(self):
         # CodeRabbit (review of 60959dd, models.py:353): "tool_calls": false was read as a final report

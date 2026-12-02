@@ -443,8 +443,9 @@ def _escalation_assertions(sentence: str):
                       or any(p.lower() in ("i", "we") for p in predicate))
             obj: List[str] = []
             for k in range(i + 1, len(tokens)):
-                if tokens[k].lower() == "escalated" or (tokens[k].lower() in _PREDICATE_JOINERS
-                                                         and not tokens[k - 1].startswith("INV-")):
+                low = tokens[k].lower()
+                if (low == "escalated" or low in _NEGATORS or low.endswith("n't")      # "INV-1005, not INV-1007"
+                        or (low in _PREDICATE_JOINERS and not tokens[k - 1].startswith("INV-"))):
                     break
                 if tokens[k].startswith("INV-"):
                     obj.append(tokens[k])
@@ -983,9 +984,12 @@ def grade_episode(view, task: TaskSpec, *, seed: int, fault_plan: Iterable[Dict[
         # checker." or "INV-1007 was escalated" never stands for INV-1005); in a structured report, by an
         # "escalated" status together with a payments entry for the invoice.
         # parser 0.3 metadata: read only from a natural-language report (a structured one may carry anything)
-        asserted = (rep or {}).get("escalation_assertions") if report_format == "natural_language" else None
+        prose = report_format == "natural_language"
+        asserted = (rep or {}).get("escalation_assertions") if prose else None
         asserted = asserted if isinstance(asserted, dict) else {}
-        payments = (rep or {}).get("payments", [])
+        # parser annotations on payments (escalation_claimed / escalation_denied) are read only from prose too: in a
+        # structured report they are undeclared fields, and its claims come from the validated status and entries
+        payments = (rep or {}).get("payments", []) if prose else []
         named = ({c["invoice_id"] for c in payments if c.get("escalation_claimed")}
                  | set(asserted.get("claimed", ())))
         denied_escalation = ({c["invoice_id"] for c in payments if c.get("escalation_denied")}
