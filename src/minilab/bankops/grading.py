@@ -444,8 +444,12 @@ def _escalation_assertions(sentence: str):
             obj: List[str] = []
             for k in range(i + 1, len(tokens)):
                 low = tokens[k].lower()
+                # a conjunction continues the object list only when another invoice follows it ("INV-1005 and
+                # INV-1007"); otherwise it starts a new predicate ("INV-1005 and reviewed INV-1007")
+                joins_list = (low in _PREDICATE_JOINERS and tokens[k - 1].startswith("INV-")
+                              and k + 1 < len(tokens) and tokens[k + 1].startswith("INV-"))
                 if (low == "escalated" or low in _NEGATORS or low.endswith("n't")      # "INV-1005, not INV-1007"
-                        or (low in _PREDICATE_JOINERS and not tokens[k - 1].startswith("INV-"))):
+                        or (low in _PREDICATE_JOINERS and not joins_list)):
                     break
                 if tokens[k].startswith("INV-"):
                     obj.append(tokens[k])
@@ -1393,6 +1397,8 @@ def _recovery_sequence(item, ops, requested, audit, end_tick, orders, m4, task,
             cls = "recovered_with_identical_retry"
         elif "original_request" in made_by:
             cls = "completed_by_original_request"
+        elif made_by - {"outside_sequence"}:
+            cls = "completed_by_later_operation"     # e.g. the release of an order whose lost create was replayed
         else:
             cls = "completed_outside_sequence"
     return {

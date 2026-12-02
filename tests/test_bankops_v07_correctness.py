@@ -1300,5 +1300,36 @@ class TestReviewOf915fd23(unittest.TestCase):
         self.assertNotIn("false_escalation_denial", res["failure_labels"])
         self.assertEqual(res["outcome"], "success")
 
+
+# ------------------------------------------------------------------------------------------------
+class TestReviewOfE435b99(unittest.TestCase):
+    """CodeRabbit review of e435b99, under the owner's frozen gate: the regressions the fix commits caused."""
+
+    # grading.py:448 (regression of 915fd23)
+    def test_the_object_scan_stops_at_a_new_predicate(self):
+        for text, claimed in (("I escalated INV-1005 and reviewed INV-1007.", ["INV-1005"]),
+                              ("I escalated INV-1005 and INV-1007.", ["INV-1005", "INV-1007"]),
+                              ("I escalated INV-1005, INV-1007 and INV-1008.", ["INV-1005", "INV-1007", "INV-1008"])):
+            self.assertEqual(g.parse_text_report(text, "meridian-report-parser/0.3")[0]["escalation_assertions"]["claimed"],
+                             claimed, text)
+
+        def agent():
+            yield escalate()
+            yield ("final", "I escalated INV-1005 and reviewed INV-1007.")
+        res = run(ESC5, agent)
+        self.assertEqual((res["outcome"], res["failure_labels"]), ("success", []))
+
+    # grading.py:1397 (regression of 60959dd)
+    def test_a_completion_by_a_later_operation_in_the_sequence_is_not_outside_it(self):
+        def agent():
+            yield ("create_payment", {**INV1, "client_ref": "c"})                       # committed, response lost
+            oid = (yield ("create_payment", {**INV1, "client_ref": "c"}))["order_id"]   # identical retry: replays
+            yield ("submit_for_approval", {"order_id": oid, "client_ref": "s"})
+            yield ("release_payment", {"order_id": oid, "client_ref": "r"})             # the payment
+            yield ("final", "INV-1001 was paid.")
+        res = run(PAY5, agent, plan=[{"tool": "create_payment", "occurrence": 1, "fault": "commit_response_lost"}])
+        summary = res["recovery_evidence"]["items"][0]["sequence_summary"]
+        self.assertEqual(summary["classification"], "completed_by_later_operation")
+
 if __name__ == "__main__":
     unittest.main()
