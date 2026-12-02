@@ -58,6 +58,8 @@ def _redact_decoded(value: Any, secret: Optional[str]) -> Any:
     substring of the raw text, but it is after decoding."""
     if isinstance(value, str):
         return _redact(value, secret)
+    if isinstance(value, (int, float)) and not isinstance(value, bool) and secret and secret in json.dumps(value):
+        return "***"      # a numeric echo of a decimal credential is withheld; other numbers keep their type
     if isinstance(value, dict):
         return {_redact_decoded(k, secret): _redact_decoded(v, secret) for k, v in value.items()}
     if isinstance(value, list):
@@ -168,6 +170,9 @@ class ModelProfile:
         if url.username is not None or url.password is not None:
             # userinfo is a credential inside the URL, and base_url is recorded in every result: refuse it
             raise ConfigError(f"profile {self.id!r}: base_url must not contain user information")
+        if url.query or url.fragment:
+            # a query (?key=...) can carry a credential too, and base_url is printed and recorded: refuse it
+            raise ConfigError(f"profile {self.id!r}: base_url must not contain a query or fragment")
         if self.credential_ref is not None and url.scheme != "https":
             # plain HTTP never authenticates the recipient, not even on loopback (another local process may hold
             # the port): a credential is sent only over https. Credential-free local profiles keep plain HTTP.
@@ -350,7 +355,12 @@ class OpenAICompatibleAdapter:
                 f"output from {self.profile.id} stopped at the length limit ({len(partial)} characters of "
                 f"partial content; tool_calls {'present' if message.get('tool_calls') else 'absent'})",
                 partial_content=partial[:2000])
-        calls = message.get("tool_calls") or []
+        calls = message.get("tool_calls")
+        if calls is None:
+            calls = []
+        elif not isinstance(calls, list):
+            # e.g. "tool_calls": false or 1: malformed output, never read as a final report
+            raise InvalidToolCallError(f"invalid tool_calls from {self.profile.id}")
         if calls:
             parsed = []
             for call in calls:

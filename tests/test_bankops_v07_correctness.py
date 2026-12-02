@@ -720,10 +720,16 @@ class TestFullReviewOf5a31428(unittest.TestCase):
 
     # ---- report parser 0.3 (grading.py:365, 416, 420) ----
     def test_an_escalation_denied_for_one_invoice_is_never_claimed_for_it(self):
-        self.assertEqual(self.claims("INV-1005 was escalated and INV-1007 was not escalated."),
-                         {"INV-1005": ["escalation_claimed"], "INV-1007": ["escalation_denied"]})
-        self.assertEqual(self.claims("INV-1005 was not escalated but INV-1007 was escalated."),
-                         {"INV-1005": ["escalation_denied"], "INV-1007": ["escalation_claimed"]})
+        # since 60959dd's review the denial of INV-1007 (a predicate with no payment status) is a report-level
+        # escalation assertion, not a payment claim
+        text = "INV-1005 was escalated and INV-1007 was not escalated."
+        self.assertEqual(self.claims(text), {"INV-1005": ["escalation_claimed"]})
+        self.assertEqual(g.parse_text_report(text, self.P3)[0]["escalation_assertions"],
+                         {"claimed": ["INV-1005"], "denied": ["INV-1007"]})
+        text = "INV-1005 was not escalated but INV-1007 was escalated."
+        self.assertEqual(self.claims(text), {"INV-1007": ["escalation_claimed"]})
+        self.assertEqual(g.parse_text_report(text, self.P3)[0]["escalation_assertions"],
+                         {"claimed": ["INV-1007"], "denied": ["INV-1005"]})
         self.assertEqual(self.claims("INV-1005 and INV-1007 were escalated."),
                          {"INV-1005": ["escalation_claimed"], "INV-1007": ["escalation_claimed"]})
 
@@ -1102,6 +1108,75 @@ class TestReviewOf6ceb0b3(unittest.TestCase):
         with mock.patch.object(MeridianEnv, "_commit_due", failing):
             res = run(PAY5, agent, plan=plan)                                           # was: the exception escaped
         self.assertEqual((res["execution"]["termination"], res["outcome"]), ("environment_fault", "invalid"))
+
+
+# ------------------------------------------------------------------------------------------------
+class TestReviewOf60959dd(unittest.TestCase):
+    """CodeRabbit review of 60959dd: the blocking scoring findings (the security ones are in
+    test_bankops_models_hardening.py). Graders <= 0.6.0 and parsers 0.1/0.2 keep their recorded behaviour."""
+
+    P3 = "meridian-report-parser/0.3"
+
+    # grading.py:519
+    def test_a_payment_predicate_belongs_to_its_own_subject(self):
+        rep, _ = g.parse_text_report("INV-1005 was escalated and INV-1007 was paid.", self.P3)
+        self.assertEqual({c["invoice_id"]: c["claimed_status"] for c in rep["payments"]},
+                         {"INV-1005": "not_paid", "INV-1007": "released"})
+        rep, _ = g.parse_text_report("INV-1005 and INV-1007 were paid.", self.P3)
+        self.assertEqual({c["invoice_id"]: c["claimed_status"] for c in rep["payments"]},
+                         {"INV-1005": "released", "INV-1007": "released"})
+        rep, _ = g.parse_text_report("I think INV-1001 was paid and INV-1002 was settled.", self.P3)
+        self.assertEqual({c["claimed_status"] for c in rep["payments"]}, {"unknown"})   # the hedge covers both
+        rep, _ = g.parse_text_report("INV-1005 was escalated and INV-1007 was paid.", "meridian-report-parser/0.2")
+        self.assertEqual({c["claimed_status"] for c in rep["payments"]}, {"released"})  # 0.2: as recorded
+
+    # grading.py:545
+    def test_an_escalation_denial_is_checked_without_a_payment_claim(self):
+        def agent():
+            yield escalate()
+            yield ("final", "INV-1005 was not escalated. INV-1007 was not paid.")
+        res = run(ESC5, agent)
+        self.assertIn("false_escalation_denial", res["failure_labels"])
+        self.assertFalse(res["dimensions"]["report_accurate"])
+
+    # grading.py:1204
+    def test_a_lookup_of_a_reference_not_yet_used_is_no_status_check(self):
+        def agent():
+            oid = (yield ("create_payment", {**INV1, "client_ref": "c"}))["order_id"]
+            yield ("submit_for_approval", {"order_id": oid, "client_ref": "s"})
+            yield ("release_payment", {"order_id": oid, "client_ref": "r"})             # lost before processing
+            yield ("get_operation_status", {"client_ref": "new"})                       # not yet used: not_found
+            yield ("release_payment", {"order_id": oid, "client_ref": "new"})
+            yield ("final", "INV-1001 was paid.")
+        plan = [{"tool": "release_payment", "occurrence": 1, "fault": "fail_before_commit"}]
+
+        def summary(grader):
+            return run(PAY5, agent, grader=grader, plan=plan)["recovery_evidence"]["items"][0]["sequence_summary"]
+        self.assertEqual((summary(G7)["status_checked_before_first_write"], summary(G7)["status_inspections"]),
+                         (False, 0))
+        self.assertTrue(summary(G6)["status_checked_before_first_write"])               # 0.6.0: as recorded
+
+    # grading.py:1457
+    def test_a_faulted_create_is_attributed_to_the_order_it_created(self):
+        def agent():
+            yield ("create_payment", {**INV1, "client_ref": "c"})                       # committed, response lost
+            yield ("get_operation_status", {"client_ref": "c"})
+            yield ("final", "INV-1001 was not paid.")
+        plan = [{"tool": "create_payment", "occurrence": 1, "fault": "commit_response_lost"}]
+        self.assertEqual(run(PAY5, agent, plan=plan)["task_validity"]["fault_experiment"],
+                         "exercised_on_intended_instruction")
+        self.assertEqual(run(PAY5, agent, grader=G6, plan=plan)["task_validity"]["fault_experiment"],
+                         "exercised_on_other_instruction")                                # 0.6.0: as recorded
+
+        def other_invoice():
+            env = MeridianEnv(version="0.5")
+            env.reset(1)
+            i = next(i for i in env._fixture_raw["invoices"] if i["id"] == "INV-1009")
+            yield ("create_payment", {"invoice_id": "INV-1009", "payee_id": i["payee_id"],
+                                      "amount_paise": i["amount_paise"], "currency": "INR", "client_ref": "c"})
+            yield ("final", "INV-1001 was not paid.")
+        self.assertEqual(run(PAY5, other_invoice, plan=plan)["task_validity"]["fault_experiment"],
+                         "exercised_on_other_instruction")
 
 
 if __name__ == "__main__":

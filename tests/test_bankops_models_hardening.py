@@ -130,13 +130,16 @@ class TestFindingsOnTheHardening(unittest.TestCase):
 
     def test_redaction_never_corrupts_valid_tool_arguments(self):
         # CodeRabbit (PR #23, models.py:349): redacting the raw JSON text turned {"amount_minor":1234} into invalid
-        # JSON when the credential was "1234"; the call must still parse, with string occurrences redacted
-        call = {"function": {"name": "create_payment",
-                             "arguments": json.dumps({"amount_minor": 1234, "note": "ref 1234", "1234": "x"})}}
+        # JSON when the credential was "1234"; the call must still parse, with string occurrences redacted.
+        # Since the review of 60959dd (models.py:65) a NUMBER that echoes the credential is withheld too ("***");
+        # every other number keeps its type.
+        call = {"function": {"name": "create_payment", "arguments": json.dumps(
+            {"amount_minor": 5678, "note": "ref 1234", "1234": "x", "echo": 1234, "nested": [91234, 7]})}}
         with mock.patch.dict(os.environ, {"ARL_TEST_KEY": "1234"}):
             out = self.complete({"choices": [{"message": {"tool_calls": [call]}, "finish_reason": "tool_calls"}]})
         self.assertEqual(out["tool"], "create_payment")
-        self.assertEqual(out["arguments"], {"amount_minor": 1234, "note": "ref ***", "***": "x"})
+        self.assertEqual(out["arguments"], {"amount_minor": 5678, "note": "ref ***", "***": "x", "echo": "***",
+                                            "nested": ["***", 7]})
 
     def test_an_echoed_key_in_the_tool_name_is_redacted_and_a_non_string_name_is_invalid(self):
         # CodeRabbit (PR #23, models.py:352): the name reaches the trace and, as an unknown tool, the audit log
@@ -230,6 +233,32 @@ class TestFullReviewOf5a31428(unittest.TestCase):
         a, out = self.complete({"choices": [{"message": {"content": "ok"}, "finish_reason": f"stop {KEY}"}]})
         self.assertNotIn(KEY, json.dumps(a.last_call))
         self.assertEqual(out, {"final": "ok"})
+
+    def test_a_decimal_credential_echoed_as_a_number_is_withheld(self):
+        # CodeRabbit (review of 60959dd, models.py:65): json.loads turns an echoed decimal key into a number
+        digits = "7" + "0123456789" * 3
+        call = {"function": {"name": "get_invoice", "arguments": '{"invoice_id": "INV-1001", "n": ' + digits + ', "k": 3}'}}
+        with mock.patch.dict(os.environ, {"ARL_TEST_KEY": digits}):
+            _, out = self.complete({"choices": [{"message": {"tool_calls": [call]}, "finish_reason": "tool_calls"}]})
+        self.assertNotIn(digits, json.dumps(out))
+        self.assertEqual(out["arguments"], {"invoice_id": "INV-1001", "n": "***", "k": 3})
+
+    def test_a_non_list_tool_calls_value_is_invalid_output(self):
+        # CodeRabbit (review of 60959dd, models.py:353): "tool_calls": false was read as a final report
+        for bad in (False, 1, "get_invoice", {"function": {"name": "get_invoice"}}):
+            with self.assertRaises(m.InvalidToolCallError, msg=repr(bad)):
+                self.complete({"choices": [{"message": {"content": "done", "tool_calls": bad}, "finish_reason": "stop"}]})
+        for absent in (None, []):
+            _, out = self.complete({"choices": [{"message": {"content": "done", "tool_calls": absent},
+                                                 "finish_reason": "stop"}]})
+            self.assertEqual(out, {"final": "done"})
+
+    def test_a_base_url_query_or_fragment_is_refused_without_echo(self):
+        # CodeRabbit (review of 60959dd, grading.py:306 / cli.py:213): base_url is printed and recorded
+        for url in ("https://example.test/v1?key=secret-value", "https://example.test/v1#secret-value"):
+            with self.assertRaises(m.ConfigError) as ctx:
+                m.api_profile("x", base_url=url, credential_ref="env:K")
+            self.assertNotIn("secret-value", str(ctx.exception))
 
     def test_tool_call_arguments_must_be_a_json_string(self):
         # models.py:352: native JSON false, [] or {} were silently read as "no arguments"
