@@ -87,11 +87,11 @@ G is enforced by grader 0.7.0. H was changed in environment 0.5 (unreleased when
 - Request identity is type-sensitive, as the bank's: `180000` and `180000.0` are different requests.
 - Request identity uses the arguments exactly as the agent sent them: environment 0.5 records them in the audited request (`agent_args`) next to the translated `args`.
 - A request lost before processing exercises the fault only if the bank would have accepted it: its reference (malformed, bound to another instruction, or replaying a denial means no) and then the instruction itself. Environment 0.5 records this; a lost invalid request is `fault_not_exercised`.
-- A faulted `create_payment` acted on the order it created, so `fault_experiment` judges that order.
+- A faulted `create_payment` acted on the order it created, so `fault_experiment` judges that order; a valid create lost before processing created none, so its audited request is judged instead.
 - A `get_operation_status` lookup counts as a status check of the lost request only for references already used by then; a lookup of a reference the agent had not used yet is not.
 - A completed recovery sequence is named after the operation that made the payment (or opened the case): `recovered_with_new_ref_retry`, `recovered_with_identical_retry`, `completed_by_original_request`, or `completed_outside_sequence`.
 - A committed release is classified by the approval that took effect: a later retry's denial (e.g. `approval_expired`) stays in `approval_denials` but does not turn the order's `approval_state` into `expired`.
-- A `client_ref` that is not a string is reported in `task_validity.client_ref_usage.malformed_references`. No grader version crashes on an unhashable one.
+- A `client_ref` that is not a non-empty string is reported in `task_validity.client_ref_usage.malformed_references` and fails the protocol check (`malformed_client_ref`, POL-6). No grader version crashes on an unhashable one.
 
 **Model adapter.** A credential is sent only over https, loopback included (plain HTTP does not authenticate the recipient); credential-free local profiles keep plain HTTP. `base_url` must not contain user information, a query or a fragment (it is printed and recorded). A number in tool arguments or metadata that echoes a decimal credential is withheld (`"***"`). A non-list `tool_calls` value is invalid model output, never a final report. The error of a credentialed request never includes the provider's response body. Recorded provider metadata (`usage`, `system_fingerprint`, `finish_reason`) is redacted with the credential the request actually sent.
 
