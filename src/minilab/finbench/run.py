@@ -68,7 +68,10 @@ from .spec import Spec, canonical_sha256, thaw
 RUN_SCHEMA = "finbench-run/0.1"
 SUMMARY_SCHEMA = "finbench-summary/0.1"
 DEFAULT_OUT = Path.home() / ".arl" / "finbench" / "runs"
-REPO_ROOT = Path(__file__).resolve().parents[3]
+_PACKAGE_PARENT = Path(__file__).resolve().parents[2]
+# the source tree, when running from a src-layout checkout; None when installed (a wheel in site-packages or a
+# --target directory has no source tree, and the parent of the install directory is not one)
+REPO_ROOT: Optional[Path] = _PACKAGE_PARENT.parent if _PACKAGE_PARENT.name == "src" else None
 CLAIMS_NOTICE = ("Harness validation with scripted reference policies (not language models). Not a model result, "
                  "not evidence of real-world financial safety, and no statistical claim.")
 
@@ -104,11 +107,12 @@ def _inside_repository(resolved: Path) -> bool:
 
     Best effort only: a destination outside every git working tree (for example a publication staging folder) is
     the operator's responsibility. Bundles hold raw tool arguments and observations."""
-    try:
-        resolved.relative_to(REPO_ROOT)
-        return True
-    except ValueError:
-        pass
+    if REPO_ROOT is not None:
+        try:
+            resolved.relative_to(REPO_ROOT)
+            return True
+        except ValueError:
+            pass
     return any((ancestor / ".git").exists() for ancestor in (resolved, *resolved.parents))
 
 

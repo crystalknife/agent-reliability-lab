@@ -35,8 +35,14 @@ PYTHONPATH=src python -m minilab.finbench run --spec finrel-0.1-dev --agent refe
 ```
 In PowerShell, set `$env:PYTHONPATH="src"` first.
 
+An installed wheel works the same way (`pip install .`, then `python -m minilab.finbench run ...`). The built-in
+spec, and the Meridian fixtures and suites it pins, are package data
+(`[tool.setuptools.package-data]` in `pyproject.toml`). `tests/test_finbench_packaging.py` builds a wheel offline,
+installs it into an isolated directory and runs the CLI from it.
+
 - **Output:** a bundle at `~/.arl/finbench/runs/<run_id>/`. `--out DIR` chooses another directory.
-  - Refused: an output inside this source tree, whether or not it is a git checkout.
+  - Refused, when running from a source checkout: an output inside this source tree, whether or not it is a git
+    checkout. An installed package has no source tree, so only the next rule applies to it.
   - Refused: an output inside any git working tree.
   - Refused: an output whose run directory cannot be created (for example, `--out` names a file). Run
     directories are created exclusively, so an earlier run is never overwritten.
