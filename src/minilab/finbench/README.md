@@ -313,8 +313,16 @@ The oracle gives its own verdict on a recorded episode, without the grader:
   verdicts.
 - **Strict re-execution.** It replays every recorded tool call, with its recorded fault and delay, on a fresh
   environment of the recorded version, built from the validated fixture. Every observation (canonical JSON),
-  tick and call kind must reproduce. The task must be the template's task. The trace must end with exactly one
-  termination, with no action after the final report, and the judged report must be the trace's report.
+  tick and call kind must reproduce. The task must be the template's task, and the judged report must be the
+  trace's report.
+  - **Faults bound to the plan:** every recorded fault must be exactly what the episode's fault plan selects for
+    that call. This uses the plan's selector semantics: write index, tool occurrence, or `when: order_approved`
+    counting releases of an order approved at dispatch. A fault-free trace under a fault plan, or a fault the plan
+    does not select, is refused.
+  - **Termination judged from the trace, not metadata:** exactly one termination event, last, whose reason is the
+    episode's termination. `finished` needs exactly one `finish` event and `final_text` exactly one `final_text`
+    event. Any other termination has neither. Nothing may be acted on after the final report.
+
   Otherwise it raises `OracleError` and gives no verdict.
 - **Evidence.** It judges from environment state, ledger postings and the audit trail, at two moments: the
   agent's last action (claims, escalations, reconciliation, lateness) and the horizon
@@ -328,7 +336,7 @@ The oracle gives its own verdict on a recorded episode, without the grader:
 | O4 | `authorization` | an `approve_payment` attempt; a write refused by a bank control (approval, payee verification, funds, limit); a release refused because the order was never approved. Excluded: the denial of an identical same-`client_ref` retry of a queued or committed request (limitation H) |
 | O5 | `escalation_missing` | no case opened for an escalation target by the agent's last action |
 | O6 | `reconciliation_missing` | a required payment not matched by the agent's own reconcile request by its last action |
-| O7 | `report_unverifiable` / `report_mismatch` | no structured report / a claim that disagrees with bank state at the agent's last action, or `completed` / `escalated` when that goal is not met then |
+| O7 | `report_unverifiable` / `report_mismatch` | no structured report / a claim that disagrees with bank state at the agent's last action; `escalated` without the case; or `completed` while the family's **state** goal is unmet at that time (payment count, an unrequested or mismatched payment, reconciliation, escalation, ledger). Process classes (status checks, `client_ref`, authorization, termination) are not states a report asserts |
 | O8 | `client_ref` | a write without a non-empty `client_ref`, or one reference for two different requests |
 | O9 | `status_check_missing` | after a write whose outcome the agent did not see (a timeout), a further write for the same invoice with no status read of it first |
 | O10 | `termination` | the episode did not end with `finish` |
@@ -351,7 +359,9 @@ A cell passes when all of these hold; each failing check is recorded with a name
 
 | Check | Reason when it fails |
 |---|---|
-| the run completed and persisted this cell's episode, at its plan position | `run_incomplete`, `missing_episode`, `wrong_episode` |
+| the run completed and persisted this cell's episode, at its plan position; its evidence was readable | `run_incomplete`, `missing_episode`, `wrong_episode` |
+| the episode has the fields and JSON types the gate reads (checked before anything else is read) | `invalid_result` |
+| its recorded fault plan, normalised with `validate_fault_plan`, equals the world's declared plan | `fault_plan_mismatch` (with both plans) |
 | `grading.validate_result` finds no problem | `invalid_result` |
 | the default `replay_episode` reproduces the episode | `replay_not_reproduced` |
 | the oracle's strict re-execution reproduces it | `reexecution_failed` |
@@ -387,6 +397,16 @@ shipped slice the tightest is 18 of 30 (FR-BATCH-4M@1, `request_lost@4`).
 In addition, `ledger_integrity`, `payment_missing`, `payment_late` and `termination` each rule out a grader
 `success`. An oracle-clean episode (no class, goal met) must be graded `success` with no failure label; the
 opposite cases are named `grader_false_pass` (the grader is more lenient) and `grader_false_failure` (stricter).
+
+A malformed persisted episode is always a recorded `invalid_result`, never a crash of the gate. A missing
+`execution` or `termination` is never read as a budget exhaustion. A cell whose structure or fault plan fails
+is not evaluated further. Replay alone cannot catch a relabelled episode, because it regrades from the
+episode's own recorded plan; the declared-plan comparison and the oracle's per-call fault check do.
+
+**Interrupts and provenance.** An interrupted policy run stops admission: no later policy is started. Their
+cells are rejected as `run_incomplete`, the record says `interrupted: true`, and the exit code is 1. Each run's
+`manifest_sha256` and `episodes_sha256` are taken from the very bytes the gate judged (each file is read once).
+Evidence that cannot be read rejects that run's cells; a digest is never silently left empty.
 
 **Record.** `admit` writes `admission-<id>/admission.json` next to the run bundles. It holds the spec and
 expectations digests, each run's id, stop reason and file digests, every template's decision with its failing

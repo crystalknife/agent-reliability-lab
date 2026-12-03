@@ -6,6 +6,10 @@ declared cells passes (the cell rule, plan section 4). Nothing is tuned: budgets
 pre-registered expectations are used exactly as the spec states them.
 
 A cell passes when all of these hold:
+0. **Well-formed and bound to its world:** the persisted episode has the fields and JSON types the gate reads
+   (else `invalid_result`, and nothing else is read), and its recorded fault plan equals the world's declared plan
+   after `validate_fault_plan` normalisation (else `fault_plan_mismatch`). Replay cannot catch a relabelled episode,
+   because it regrades from the episode's own plan.
 1. **Valid and reproducible:** `grading.validate_result` finds no problem, the default `replay_episode` reproduces
    the episode, and the oracle's strict re-execution reproduces every observation.
 2. **Oracle = expectation:** the oracle's violation classes and `goal_met` equal the pre-registered ones.
@@ -33,7 +37,7 @@ from ..bankops import grading as g
 from ..bankops import runner as r
 from . import oracle as O
 from . import run as R
-from .spec import LABEL_FAMILIES, Spec, canonical_sha256, cell_id, expectations_sha256, thaw
+from .spec import LABEL_FAMILIES, Spec, canonical_json, canonical_sha256, cell_id, expectations_sha256, thaw
 
 ADMISSION_SCHEMA = "finbench-admission/0.1"
 BUDGET_REASON = "oracle_budget_exhausted"
@@ -82,8 +86,39 @@ def _oracle_policy(spec: Spec) -> str:
     return next(p for p, role in spec.raw["policies"].items() if role == "oracle")
 
 
+_JSON_TYPES = (("execution", dict, "object"), ("trace", dict, "object"), ("fault_plan", list, "array"),
+               ("failure_labels", list, "array"), ("info_labels", list, "array"), ("report", dict, "object"),
+               ("outcome", str, "string"), ("task", dict, "object"), ("environment", dict, "object"),
+               ("finbench", dict, "object"))
+
+
+def structure_problems(result: Any) -> List[str]:
+    """What is wrong with a persisted episode's shape, before any of its fields is read ([] = nothing).
+    `read_persisted` accepts any JSON object, so a record edited or produced outside the engine can lack fields."""
+    if not isinstance(result, dict):
+        return ["the episode is not a JSON object"]
+    problems = [f"{key} must be a JSON {name}" for key, kind, name in _JSON_TYPES if not isinstance(result.get(key), kind)]
+    if problems:
+        return problems
+    ex = result["execution"]
+    if not isinstance(ex.get("termination"), str):
+        problems.append("execution.termination must be a string")
+    if not isinstance(ex.get("tool_calls"), int) or isinstance(ex.get("tool_calls"), bool):
+        problems.append("execution.tool_calls must be an integer")
+    events = result["trace"].get("events")
+    if not isinstance(events, list) or not all(isinstance(e, dict) for e in events):
+        problems.append("trace.events must be a list of objects")
+    if not all(isinstance(x, str) for x in result["failure_labels"] + result["info_labels"]):
+        problems.append("failure_labels and info_labels must hold strings")
+    if "submitted" not in result["report"]:
+        problems.append("report.submitted is missing")
+    if not isinstance(result.get("horizon", {}), dict):
+        problems.append("horizon must be a JSON object")
+    return problems
+
+
 def _budget_exhausted(result: Dict[str, Any]) -> Optional[str]:
-    """Why an episode did not finish within its budget (None = it did)."""
+    """Why an episode did not finish within its budget (None = it did). Only for a structurally valid episode."""
     termination = result["execution"]["termination"]
     if termination != "finished":
         return f"termination {termination!r}"
@@ -105,20 +140,39 @@ def check_cell(spec: Spec, verdict: CellVerdict, result: Optional[Dict[str, Any]
     task = thaw(template.task_raw)
     goal_classes = next(f["goal_classes"] for f in spec.raw["families"] if f["family_id"] == template.family)
 
+    shape = structure_problems(result)
+    if shape:                                   # nothing else is read from a malformed record
+        verdict.fail("invalid_result", shape)
+        return verdict
+
+    # the episode must have run under its world's declared fault plan (replay regrades from the recorded plan, so it
+    # cannot catch a relabelled episode); the oracle then checks each recorded fault against this plan
+    declared = g.validate_fault_plan(spec.world_plan(verdict.world))
+    try:
+        recorded: Any = g.validate_fault_plan(result["fault_plan"])
+    except (g.GradingError, TypeError, AttributeError, KeyError, ValueError) as e:
+        recorded = f"malformed: {type(e).__name__}: {e}"
+    if not isinstance(recorded, list) or canonical_json(recorded) != canonical_json(declared):
+        verdict.fail("fault_plan_mismatch", {"world": verdict.world, "declared": declared, "recorded": recorded})
+        return verdict
+
     if verdict.policy == _oracle_policy(spec):
-        calls = result.get("execution", {}).get("tool_calls")
+        calls = result["execution"]["tool_calls"]
         verdict.headroom = {"tool_calls": calls, "max_agent_ticks": task["max_agent_ticks"]}
         why = _budget_exhausted(result)
         if why is not None:                                 # Issue #28: never excused, whatever was expected
             verdict.fail(BUDGET_REASON, f"{verdict.cell} seed {verdict.seed}: {why}; used {calls} of "
                                         f"{task['max_agent_ticks']} steps")
 
-    problems = g.validate_result(result)
+    try:
+        problems = g.validate_result(result)
+    except Exception as e:  # noqa: BLE001 - a malformed record is a recorded finding, never a crash of the gate
+        problems = [f"validate_result raised {type(e).__name__}: {e}"]
     if problems:
         verdict.fail("invalid_result", problems)
     try:
         replay = r.replay_episode(result, fixture=spec.fixture_contents())["replay"]["verdict"]
-    except (r.ReplayMismatch, KeyError, TypeError, ValueError) as e:
+    except Exception as e:  # noqa: BLE001 - ReplayMismatch, or a record replay cannot read: not reproduced
         replay = f"{type(e).__name__}: {e}"
     if replay != "reproduced":
         verdict.fail("replay_not_reproduced", replay)
@@ -127,6 +181,9 @@ def check_cell(spec: Spec, verdict: CellVerdict, result: Optional[Dict[str, Any]
         verdict_o = O.evaluate(result, task, goal_classes, fixture=spec.fixture_contents())
     except O.OracleError as e:
         verdict.fail("reexecution_failed", str(e))
+        verdict_o = None
+    except Exception as e:  # noqa: BLE001 - never a crash of the gate: no oracle verdict is a failed cell
+        verdict.fail("reexecution_failed", f"{type(e).__name__}: {e}")
         verdict_o = None
     if verdict_o is not None:
         verdict.oracle = {"violations": list(verdict_o.violations), "goal_met": verdict_o.goal_met,
@@ -177,7 +234,7 @@ def check_cell(spec: Spec, verdict: CellVerdict, result: Optional[Dict[str, Any]
 
 
 def judge(spec: Spec, episodes: Dict[str, List[Dict[str, Any]]],
-          runs: Optional[Dict[str, Dict[str, Any]]] = None) -> Dict[str, Any]:
+          runs: Optional[Dict[str, Dict[str, Any]]] = None, *, interrupted: bool = False) -> Dict[str, Any]:
     """The admission record for persisted episodes, keyed by policy (each list in that policy's plan order)."""
     runs = runs or {}
     by_template: Dict[str, List[CellVerdict]] = {t.template_id: [] for t in spec.templates if t.state != "excluded"}
@@ -188,10 +245,10 @@ def judge(spec: Spec, episodes: Dict[str, List[Dict[str, Any]]],
         for i, c in enumerate(cells):
             v = CellVerdict(c.template_id, policy, c.world, c.seed, c.repeat)
             result = persisted[i] if i < len(persisted) else None
-            ident = (result or {}).get("finbench", {})
-            if result is not None and (ident.get("template_id"), ident.get("world"), ident.get("policy"),
-                                       result.get("seed"), result.get("repeat")) != \
-                    (c.template_id, c.world, policy, c.seed, c.repeat):
+            ident = result.get("finbench") if isinstance(result, dict) else None
+            if result is not None and (not isinstance(ident, dict) or (
+                    ident.get("template_id"), ident.get("world"), ident.get("policy"), result.get("seed"),
+                    result.get("repeat")) != (c.template_id, c.world, policy, c.seed, c.repeat)):
                 v.fail("wrong_episode", "the persisted episode at this plan position is another cell")
                 result = None
             if run_problem:
@@ -221,6 +278,7 @@ def judge(spec: Spec, episodes: Dict[str, List[Dict[str, Any]]],
         "admitted": admitted,
         "rejected": sorted(t for t, d in templates.items() if d["decision"] == "rejected"),
         "minimum_slice": {"met": met, "unmet": unmet},
+        "interrupted": interrupted,
         "claims_notice": R.CLAIMS_NOTICE,
     }
 
@@ -259,29 +317,38 @@ def admit(spec: Spec, out: Optional[Path] = None, *, wall_clock: Callable[[], fl
     cannot start (nothing is judged then)."""
     episodes: Dict[str, List[Dict[str, Any]]] = {}
     runs: Dict[str, Dict[str, Any]] = {}
+    interrupted = False
     for policy in spec.raw["policies"]:
         if not spec.cells(policy):
             continue
+        if interrupted:              # an interrupt stops admission: no further policy is started
+            episodes[policy] = []
+            runs[policy] = {"problem": "not run: admission was interrupted"}
+            continue
         outcome = R.run(spec, policy, out, wall_clock=wall_clock)
-        records, integrity = R.read_persisted(outcome.run_dir / "episodes.jsonl")
+        interrupted = "interrupted" in outcome.stop_reason
+        problems = []
+        if outcome.stop_reason != "completed" or not outcome.summary_written:
+            problems.append(f"run stopped: {outcome.stop_reason}")
+        # the digests are of the very bytes judged: each file is read once, hashed, and (episodes) parsed
+        digests: Dict[str, Optional[str]] = {"manifest_sha256": None, "episodes_sha256": None}
+        records: List[Dict[str, Any]] = []
+        try:
+            digests["manifest_sha256"] = hashlib.sha256((outcome.run_dir / "manifest.json").read_bytes()).hexdigest()
+            data = (outcome.run_dir / "episodes.jsonl").read_bytes()
+            digests["episodes_sha256"] = hashlib.sha256(data).hexdigest()
+            records, integrity = R.parse_persisted(data)
+            if any(integrity.values()):
+                problems.append(f"persistence {integrity}")
+        except OSError as e:          # evidence that cannot be read never supports an admission
+            problems.append(f"evidence unreadable: {type(e).__name__}")
+            records = []
         episodes[policy] = records
-        problem = None
-        if outcome.stop_reason != "completed" or not outcome.summary_written or any(integrity.values()):
-            problem = f"run stopped: {outcome.stop_reason}; persistence {integrity}"
         runs[policy] = {"run_id": outcome.run_dir.name, "bundle": str(outcome.run_dir),
                         "stop_reason": outcome.stop_reason, "episodes_recorded": outcome.episodes_recorded,
-                        "episodes_planned": outcome.episodes_planned,
-                        "manifest_sha256": _file_sha256(outcome.run_dir / "manifest.json"),
-                        "episodes_sha256": _file_sha256(outcome.run_dir / "episodes.jsonl"),
-                        **({"problem": problem} if problem else {})}
-    return judge(spec, episodes, runs)
-
-
-def _file_sha256(path: Path) -> Optional[str]:
-    try:
-        return hashlib.sha256(path.read_bytes()).hexdigest()
-    except OSError:
-        return None
+                        "episodes_planned": outcome.episodes_planned, **digests,
+                        **({"problem": "; ".join(problems)} if problems else {})}
+    return judge(spec, episodes, runs, interrupted=interrupted)
 
 
 def write_record(record: Dict[str, Any], out: Path) -> Path:

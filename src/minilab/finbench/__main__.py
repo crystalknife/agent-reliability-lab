@@ -60,8 +60,10 @@ def admit_main(a: argparse.Namespace) -> int:
         print(line)
     ms = record["minimum_slice"]
     print("minimum slice: " + ("met" if ms["met"] else "NOT met: " + "; ".join(ms["unmet"])))
+    if record["interrupted"]:
+        print("admission interrupted: later policies were not run, and their cells are rejected")
     print(f"admission record: {path} (sha256 {admission.record_digest(record)})")
-    return 0 if not record["rejected"] and ms["met"] else 1
+    return 0 if not record["rejected"] and ms["met"] and not record["interrupted"] else 1
 
 
 def main(argv: Optional[List[str]] = None) -> int:

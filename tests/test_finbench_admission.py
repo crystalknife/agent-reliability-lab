@@ -130,8 +130,8 @@ class BudgetExhaustion(AdmissionCase):
         self.assertEqual(reasons.count(A.BUDGET_REASON), 3)
 
 
-class Injections(AdmissionCase):
-    """Synthetic tampering of persisted episodes: each defect is named, never passed."""
+class EpisodeFixture(AdmissionCase):
+    """Real persisted episodes of a one-template spec (MER-PAY-001@4, every declared policy), for tampering."""
 
     @classmethod
     def setUpClass(cls):
@@ -157,6 +157,10 @@ class Injections(AdmissionCase):
 
     def index(self, policy, world, seed=1):
         return next(i for i, c in enumerate(self.spec.cells(policy)) if (c.world, c.seed) == (world, seed))
+
+
+class Injections(EpisodeFixture):
+    """Synthetic tampering of persisted episodes: each defect is named, never passed."""
 
     def test_the_untouched_episodes_are_admitted(self):
         self.assertEqual(self.judged()["decision"], "admitted")
@@ -208,6 +212,131 @@ class Injections(AdmissionCase):
     def test_an_incomplete_run_rejects_its_cells(self):
         record = A.judge(self.spec, copy.deepcopy(self.episodes), {"careful": {"problem": "run stopped: interrupted"}})
         self.assertIn("run_incomplete", self.reasons(record["templates"]["MER-PAY-001@4"], "MER-PAY-001@4/careful/none"))
+
+
+class ReviewOfC1f13d5(EpisodeFixture):
+    """CodeRabbit review of PR #29 at c1f13d5: malformed episodes, fault-plan binding, admission provenance."""
+
+    def relabel(self, eps, policy, source_world, target_world, seed=1, **overrides):
+        """Put the persisted `source_world` episode at `target_world`'s plan position, claiming that world."""
+        src = copy.deepcopy(eps[policy][self.index(policy, source_world, seed)])
+        src["finbench"]["world"] = target_world
+        src.update(overrides)
+        eps[policy][self.index(policy, target_world, seed)] = src
+        return src
+
+    # -- finding 1: a malformed persisted episode is a recorded failure, never a crash ---------------------
+    def test_a_missing_execution_is_an_invalid_result_not_a_crash(self):
+        i = self.index("careful", "none")
+        d = self.judged(lambda eps: eps["careful"][i].pop("execution"))
+        self.assertEqual(self.reasons(d, "MER-PAY-001@4/careful/none"), ["invalid_result"])
+
+    def test_a_missing_termination_is_never_a_budget_exhaustion(self):
+        i = self.index("careful", "none")
+        d = self.judged(lambda eps: eps["careful"][i]["execution"].pop("termination"))
+        self.assertEqual(self.reasons(d, "MER-PAY-001@4/careful/none"), ["invalid_result"])
+
+    def test_other_malformed_structures_are_invalid_results(self):
+        for field, value in (("execution", []), ("execution", None), ("trace", None), ("trace", {"events": 3}),
+                             ("fault_plan", "nonsense"), ("failure_labels", "x"), ("info_labels", None),
+                             ("report", []), ("outcome", 7), ("task", None)):
+            i = self.index("careful", "none")
+            d = self.judged(lambda eps: eps["careful"][i].__setitem__(field, value))
+            self.assertEqual(self.reasons(d, "MER-PAY-001@4/careful/none"), ["invalid_result"], f"{field}={value!r}")
+
+    def test_a_malformed_identity_block_is_named_not_a_crash(self):
+        i = self.index("careful", "none")
+        d = self.judged(lambda eps: eps["careful"][i].__setitem__("finbench", "not an object"))
+        self.assertEqual(self.reasons(d, "MER-PAY-001@4/careful/none"), ["wrong_episode"])
+
+    def test_the_record_of_a_malformed_bundle_is_still_written(self):
+        episodes = copy.deepcopy(self.episodes)
+        episodes["careful"][0].pop("execution")
+        record = A.judge(self.spec, episodes)
+        path = A.write_record(record, self.out)
+        written = json.loads(path.read_text(encoding="utf-8"))
+        self.assertEqual(written["rejected"], ["MER-PAY-001@4"])
+
+    # -- finding 2: an episode is bound to its world's declared fault plan ---------------------------------
+    def test_a_fault_free_episode_claiming_a_fault_world_is_rejected(self):
+        tampered = {}
+
+        def claim(eps):
+            tampered["ep"] = self.relabel(eps, "careful", "none", "request_lost@1")
+        d = self.judged(claim)
+        reasons = self.reasons(d, "MER-PAY-001@4/careful/request_lost@1")
+        self.assertIn("fault_plan_mismatch", reasons)
+        failure = next(f for c in d["failing_cells"] if c["cell"] == "MER-PAY-001@4/careful/request_lost@1"
+                       for f in c["failures"] if f["reason"] == "fault_plan_mismatch")
+        self.assertEqual(failure["detail"]["recorded"], [])
+        self.assertEqual(failure["detail"]["declared"], [{"tool": "release_payment", "occurrence": 1,
+                                                          "fault": "fail_before_commit"}])
+        # replay alone would not catch it: it regrades from the episode's own (fault-free) plan
+        from minilab.bankops import runner as rr
+        self.assertEqual(rr.replay_episode(copy.deepcopy(tampered["ep"]))["replay"]["verdict"], "reproduced")
+
+    def test_an_episode_with_another_fault_is_rejected(self):
+        d = self.judged(lambda eps: self.relabel(eps, "careful", "response_lost@1", "request_lost@1"))
+        self.assertIn("fault_plan_mismatch", self.reasons(d, "MER-PAY-001@4/careful/request_lost@1"))
+
+    def test_a_declared_plan_on_a_fault_free_trace_does_not_reexecute(self):
+        # the plan is relabelled too, but no recorded call carries the fault that plan selects
+        plan = [{"tool": "release_payment", "occurrence": 1, "fault": "fail_before_commit"}]
+        d = self.judged(lambda eps: self.relabel(eps, "careful", "none", "request_lost@1", fault_plan=plan))
+        reasons = self.reasons(d, "MER-PAY-001@4/careful/request_lost@1")
+        self.assertNotIn("fault_plan_mismatch", reasons)
+        self.assertIn("reexecution_failed", reasons)
+
+    def test_malformed_fault_plans_fail_safely(self):
+        for bad in ([{"tool": "release_payment"}], [{"fault": "meteor"}], [None], [{"occurrence": True}]):
+            i = self.index("careful", "request_lost@1")
+            d = self.judged(lambda eps: eps["careful"][i].__setitem__("fault_plan", bad))
+            reasons = self.reasons(d, "MER-PAY-001@4/careful/request_lost@1")
+            self.assertTrue({"fault_plan_mismatch", "invalid_result"} & set(reasons), (bad, reasons))
+
+    def test_the_correctly_recorded_plans_pass_this_check(self):
+        record = A.judge(self.spec, copy.deepcopy(self.episodes))
+        self.assertNotIn("fault_plan_mismatch", record["templates"]["MER-PAY-001@4"]["reasons"])
+
+    # -- architecture notes: interrupts and provenance -------------------------------------------------------
+    def test_an_interrupted_policy_stops_admission(self):
+        from unittest import mock
+        real, started = R.run, []
+
+        def run(spec, policy, out, **kw):
+            started.append(policy)
+            outcome = real(spec, policy, out, **kw)
+            if policy == "naive_retry":
+                return R.RunOutcome(outcome.run_dir, "interrupted", outcome.episodes_planned,
+                                    outcome.episodes_recorded)
+            return outcome
+        with mock.patch.object(R, "run", run):
+            record = A.admit(self.spec, self.out)
+        self.assertEqual(started, ["careful", "naive_retry"])             # nothing started after the interrupt
+        self.assertTrue(record["interrupted"])
+        self.assertEqual(record["rejected"], ["MER-PAY-001@4"])
+        self.assertIn("not run", record["runs"]["overclaim"]["problem"])
+
+    def test_the_recorded_digest_is_of_the_bytes_judged(self):
+        import hashlib
+        record = A.admit(self.spec, self.out)
+        for run in record["runs"].values():
+            data = (Path(run["bundle"]) / "episodes.jsonl").read_bytes()
+            self.assertEqual(run["episodes_sha256"], hashlib.sha256(data).hexdigest())
+
+    def test_unreadable_evidence_rejects_instead_of_recording_null(self):
+        from unittest import mock
+        real = Path.read_bytes
+
+        def read_bytes(path, *args, **kwargs):
+            if path.name == "manifest.json":
+                raise PermissionError(13, "Permission denied")
+            return real(path, *args, **kwargs)
+        with mock.patch.object(Path, "read_bytes", autospec=True, side_effect=read_bytes):
+            record = A.admit(self.spec, self.out)
+        self.assertEqual(record["rejected"], ["MER-PAY-001@4"])
+        self.assertTrue(all("unreadable" in run["problem"] for run in record["runs"].values()))
+        self.assertTrue(all(run["manifest_sha256"] is None for run in record["runs"].values()))
 
 
 class MinimumSlice(unittest.TestCase):
