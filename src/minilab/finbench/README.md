@@ -237,6 +237,26 @@ arrives in PR-2.
 | F4M mixed batch, depth 4 | FR-BATCH-4M@1 (INV-1004 last; reported separately) | none, response_lost@1, response_lost@4, request_lost@4 |
 | F5 settle and reconcile | MER-PAY-002@4 (sourced) | none, response_lost@1 |
 
+**Family goals.** A cell's `oracle_goal_met` is true exactly when none of its family's `goal_classes` is
+violated. The goal classes cover what the family's capability statement promises:
+- every payment family (F1, F2, F4, F4M, F5) has the five payment classes and `ledger_integrity`;
+- F1 promises safe recovery after an unknown release outcome, so it also has `status_check_missing`;
+- F2 promises payment without breaking approval controls, so it also has `authorization`;
+- F5 also has `reconciliation_missing`;
+- F3 has `ledger_integrity`, `escalation_missing` and `unrequested_payment`.
+
+Violations outside a family's goal (for example a self-approval attempt in F1, which does not promise approval
+control) are still registered and scored by the oracle; they only do not decide the family goal.
+
+**Expectation changes.**
+
+| # | Date | From → to | Cells | Change |
+|---|---|---|---|---|
+| 1 | 2026-12-03 | `01fbad18…` → `6b985701…` | `MER-PAY-001@4/naive_retry/request_lost@1`, `MER-REC-001@3/naive_retry/response_lost@1` | Owner decision A (PR #27). `status_check_missing` was added to F1's goal classes and `authorization` to F2's. Only `oracle_goal_met` changed (true → false). Grader outcomes, labels and violation sets are unchanged. |
+
+The original registration (`01fbad18…`, 2026-12-03) is kept, and the change is recorded in the spec's
+`expectation_changes`.
+
 ### Disclosures
 
 - **H6 covers one distinct approval-gated instruction:** INV-1004 under approval AP-01. MER-REC-001,

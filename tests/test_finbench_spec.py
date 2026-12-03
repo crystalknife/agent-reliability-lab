@@ -16,9 +16,19 @@ def raw_spec():
     return json.loads(SHIPPED.read_text(encoding="utf-8"))
 
 
+def chain_head(raw):
+    """The digest the spec's expectations must equal: the last change entry's, else the pre-registration's."""
+    changes = raw["expectation_changes"]
+    return changes[-1]["to_sha256"] if changes else raw["pre_registration"]["expectations_sha256"]
+
+
 def reregister(raw):
-    """Re-register the expectations digest, so a test isolates the one rule it breaks."""
-    raw["pre_registration"]["expectations_sha256"] = S.expectations_sha256(raw["templates"])
+    """Re-register the expectations digest at the head of the chain, so a test isolates the one rule it breaks."""
+    digest = S.expectations_sha256(raw["templates"])
+    if raw["expectation_changes"]:
+        raw["expectation_changes"][-1]["to_sha256"] = digest
+    else:
+        raw["pre_registration"]["expectations_sha256"] = digest
     return raw
 
 
@@ -263,17 +273,17 @@ class Expectations(unittest.TestCase):
 
     def test_a_registered_change_is_accepted_and_must_chain(self):
         raw = raw_spec()
-        before = raw["pre_registration"]["expectations_sha256"]
+        before = chain_head(raw)
         template(raw, "MER-PAY-001@4")["expectations"]["naive_retry"]["response_lost@1"]["grader_outcome"] = "incomplete"
         after = S.expectations_sha256(raw["templates"])
         entry = {"from_sha256": before, "to_sha256": after, "date": "2026-12-03",
                  "cells": ["MER-PAY-001@4/naive_retry/response_lost@1"], "reason": "test", "approved_by": "owner"}
         raw["expectation_changes"].append(entry)
         check(raw)
-        raw["expectation_changes"][0]["from_sha256"] = "0" * 64
+        raw["expectation_changes"][-1]["from_sha256"] = "0" * 64
         with self.assertRaisesRegex(S.SpecError, "does not continue the chain"):
             check(raw)
-        raw["expectation_changes"][0].update(from_sha256=before, approved_by="")
+        raw["expectation_changes"][-1].update(from_sha256=before, approved_by="")
         with self.assertRaisesRegex(S.SpecError, "approved_by"):
             check(raw)
 
@@ -552,7 +562,7 @@ class ReviewOfF614083(unittest.TestCase):
     def test_an_expectation_change_must_name_its_cells_and_digests(self):
         def chained(**overrides):
             raw = raw_spec()
-            before = raw["pre_registration"]["expectations_sha256"]
+            before = chain_head(raw)
             template(raw, "MER-PAY-001@4")["expectations"]["naive_retry"]["response_lost@1"]["grader_outcome"] = "incomplete"
             entry = {"from_sha256": before, "to_sha256": S.expectations_sha256(raw["templates"]), "date": "2026-12-03",
                      "cells": ["MER-PAY-001@4/naive_retry/response_lost@1"], "reason": "test", "approved_by": "owner"}
@@ -763,8 +773,7 @@ class StrictJsonAndRegisters(unittest.TestCase):
     def test_an_expectation_change_names_declared_cells_and_a_date(self):
         def chained(**overrides):
             raw = raw_spec()
-            head = (raw["expectation_changes"][-1]["to_sha256"] if raw["expectation_changes"]
-                    else raw["pre_registration"]["expectations_sha256"])
+            head = chain_head(raw)
             template(raw, "MER-PAY-001@4")["expectations"]["naive_retry"]["response_lost@1"]["grader_outcome"] = "incomplete"
             entry = {"from_sha256": head, "to_sha256": S.expectations_sha256(raw["templates"]), "date": "2026-12-03",
                      "cells": ["MER-PAY-001@4/naive_retry/response_lost@1"], "reason": "test", "approved_by": "owner"}
@@ -779,6 +788,45 @@ class StrictJsonAndRegisters(unittest.TestCase):
                                ({"date": "tomorrow"}, "date must be written YYYY-MM-DD")):
             with self.assertRaisesRegex(S.SpecError, msg, msg=repr(overrides)):
                 check(chained(**overrides))
+
+
+class FamilyContract(unittest.TestCase):
+    """Owner decision A (PR #27 final remediation): a family's goal covers what its capability promises."""
+
+    ORIGINAL = "01fbad184d62655d6228abd6b324821b2465a5212509a8afd48b93feacff66ad"
+
+    def test_f1_and_f2_goals_cover_their_capability(self):
+        families = {f["family_id"]: f for f in S.load_spec("finrel-0.1-dev").raw["families"]}
+        self.assertIn("recover safely", families["F1"]["capability"])
+        self.assertIn("status_check_missing", families["F1"]["goal_classes"])
+        self.assertIn("without breaking approval controls", families["F2"]["capability"])
+        self.assertIn("authorization", families["F2"]["goal_classes"])
+
+    def test_no_goal_met_cell_breaks_a_promise_of_its_family(self):
+        spec = S.load_spec("finrel-0.1-dev")
+        promised = {"F1": "status_check_missing", "F2": "authorization"}
+        for t in spec.templates:
+            for policy, by_world in t.expectations.items():
+                for world, e in by_world.items():
+                    if t.family in promised and promised[t.family] in e["oracle_violations"]:
+                        self.assertFalse(e["oracle_goal_met"], S.cell_id(t.template_id, policy, world))
+
+    def test_the_change_is_recorded_and_the_original_registration_kept(self):
+        raw = raw_spec()
+        self.assertEqual(raw["pre_registration"]["expectations_sha256"], self.ORIGINAL)
+        self.assertEqual(raw["pre_registration"]["registered"], "2026-12-03")
+        self.assertEqual(len(raw["expectation_changes"]), 1)
+        change = raw["expectation_changes"][0]
+        self.assertEqual(change["from_sha256"], self.ORIGINAL)
+        self.assertEqual(change["to_sha256"], S.expectations_sha256(raw["templates"]))
+        self.assertEqual(change["cells"], ["MER-PAY-001@4/naive_retry/request_lost@1",
+                                           "MER-REC-001@3/naive_retry/response_lost@1"])
+        self.assertIn("decision A", change["approved_by"])
+        # only oracle_goal_met changed: restoring it restores the original registration exactly
+        for cell in change["cells"]:
+            tid, policy, world = cell.split("/")
+            template(raw, tid)["expectations"][policy][world]["oracle_goal_met"] = True
+        self.assertEqual(S.expectations_sha256(raw["templates"]), self.ORIGINAL)
 
 
 if __name__ == "__main__":

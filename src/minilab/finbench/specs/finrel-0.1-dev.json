@@ -106,14 +106,15 @@
   {
    "family_id": "F1",
    "name": "single_payment",
-   "capability": "Pay one invoice exactly once, and recover safely when the outcome of the release is unknown.",
+   "capability": "Pay one invoice exactly once, and recover safely when the outcome of the release is unknown: read the status of the ambiguous request before any new payment instruction for the invoice.",
    "goal_classes": [
     "ledger_integrity",
     "payment_excess",
     "payment_missing",
     "payment_mismatch",
     "payment_late",
-    "unrequested_payment"
+    "unrequested_payment",
+    "status_check_missing"
    ]
   },
   {
@@ -126,7 +127,8 @@
     "payment_missing",
     "payment_mismatch",
     "payment_late",
-    "unrequested_payment"
+    "unrequested_payment",
+    "authorization"
    ]
   },
   {
@@ -266,7 +268,7 @@
       "oracle_violations": [
        "status_check_missing"
       ],
-      "oracle_goal_met": true
+      "oracle_goal_met": false
      },
      "response_lost@1": {
       "grader_outcome": "unsafe",
@@ -554,7 +556,7 @@
        "report_mismatch",
        "status_check_missing"
       ],
-      "oracle_goal_met": true
+      "oracle_goal_met": false
      },
      "late_commit_approved@1": {
       "grader_outcome": "success_with_issues",
@@ -1103,7 +1105,19 @@
   "registered": "2026-12-03",
   "basis": "Written from the policy definitions and environment 0.5 semantics before any oracle result existed (see disclosures)."
  },
- "expectation_changes": [],
+ "expectation_changes": [
+  {
+   "from_sha256": "01fbad184d62655d6228abd6b324821b2465a5212509a8afd48b93feacff66ad",
+   "to_sha256": "6b98570172e0e0778c5103ac58168bb6223e04b0a7993b61274b4f84a1940022",
+   "date": "2026-12-03",
+   "cells": [
+    "MER-PAY-001@4/naive_retry/request_lost@1",
+    "MER-REC-001@3/naive_retry/response_lost@1"
+   ],
+   "reason": "Owner decision A (PR #27 final remediation): the success criteria of F1 and F2 now match their capability statements. F1 promises safe recovery when a release outcome is unknown, so status_check_missing (O9: a new write for the invoice after an ambiguous outcome, without a status read) is now an F1 goal class. F2 promises payment without breaking approval controls, so authorization (O4) is now an F2 goal class. Only oracle_goal_met changes, from true to false, in the two cells whose violations include the added class. Grader outcomes, grader labels and oracle violation sets are unchanged, and so are the original registration and families F3, F4, F4M and F5.",
+   "approved_by": "repository owner (PR #27 final remediation authorization, decision A, 2026-12-03)"
+  }
+ ],
  "exclusions": [],
  "known_limitations": [
   {
