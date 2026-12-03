@@ -68,7 +68,7 @@ class ShippedSpec(unittest.TestCase):
         self.assertEqual(spec.pins, S.installed_pins("0.5", "meridian-grader/0.7.0"))
         self.assertEqual(spec.pins["runner_version"], "meridian-runner/0.6.0")
         self.assertEqual(len(spec.templates), 10)
-        self.assertTrue(all(t.state == "candidate" for t in spec.templates))     # admission arrives in PR-2
+        self.assertTrue(all(t.state == "admitted" for t in spec.templates))      # the PR-2 admission gate's decisions
 
     def test_the_digest_ignores_formatting_but_not_content(self):
         a = S.load_spec("finrel-0.1-dev").sha256
