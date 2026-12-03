@@ -324,6 +324,55 @@ class ReviewOfF614083(RunCase):
         self.assertTrue(all(R.executed_off_pin(e, self.spec.pins) == [] for e in episodes))
 
 
+class ReviewOf4e6d59d(RunCase):
+    """Regression tests for the CodeRabbit review of PR #27 at 4e6d59d (approved fixes). Each fails on 4e6d59d."""
+
+    def test_an_interrupt_during_the_read_back_still_returns_an_outcome(self):
+        with mock.patch.object(R, "read_persisted", side_effect=KeyboardInterrupt):
+            outcome = R.run(self.spec, "overclaim", self.out)
+        self.assertEqual(outcome.stop_reason, "interrupted:accounting")
+        self.assertIsNone(outcome.episodes_recorded)          # the read-back itself was interrupted: not known
+        self.assertFalse(outcome.summary_written)
+        self.assertTrue((outcome.run_dir / "manifest.json").exists())
+        self.assertEqual(len((outcome.run_dir / "episodes.jsonl").read_text(encoding="utf-8").splitlines()), 3)
+        self.assertFalse((outcome.run_dir / "summary.json").exists())
+
+    def test_an_interrupt_during_aggregation_still_returns_an_outcome(self):
+        with mock.patch.object(R.g, "aggregate", side_effect=KeyboardInterrupt):
+            outcome = R.run(self.spec, "overclaim", self.out)
+        self.assertEqual((outcome.stop_reason, outcome.episodes_recorded, outcome.summary_written),
+                         ("interrupted:accounting", 3, False))      # the persisted count was determined
+        self.assertFalse((outcome.run_dir / "summary.json").exists())
+
+    def test_the_cli_reports_the_bundle_after_an_accounting_interrupt(self):
+        err, out = io.StringIO(), io.StringIO()
+        with mock.patch.object(R.g, "aggregate", side_effect=KeyboardInterrupt),                 contextlib.redirect_stderr(err), contextlib.redirect_stdout(out):
+            code = cli.main(["run", "--agent", "reference:overclaim", "--out", str(self.out), "--quiet"])
+        self.assertEqual(code, 1)
+        self.assertIn("interrupted:accounting; 3/3 episodes persisted; bundle", out.getvalue())
+        self.assertIn("INCOMPLETE: summary.json was not written", out.getvalue())
+
+    def test_the_output_path_is_resolved_once_and_written_where_it_was_checked(self):
+        checked = self.out / "checked"
+        moved = self.out / "worktree" / "runs"                  # what a changed path component would resolve to
+        (self.out / "worktree" / ".git").mkdir(parents=True)
+        given = self.out / "given"
+        real_resolve, calls = Path.resolve, []
+
+        def resolve(path, *args, **kwargs):
+            if path == given:
+                calls.append(1)
+                return checked if len(calls) == 1 else moved
+            return real_resolve(path, *args, **kwargs)
+
+        with mock.patch.object(Path, "resolve", autospec=True, side_effect=resolve):
+            outcome = R.run(self.spec, "overclaim", given)
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(outcome.run_dir.parent, checked)
+        self.assertTrue((outcome.run_dir / "summary.json").exists())
+        self.assertFalse(moved.exists())
+
+
 class CommandLine(RunCase):
     def main(self, *argv):
         err, out = io.StringIO(), io.StringIO()

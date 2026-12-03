@@ -41,15 +41,18 @@ In PowerShell, set `$env:PYTHONPATH="src"` first.
     directories are created exclusively, so an earlier run is never overwritten.
   - This guard is best effort. Bundles hold raw tool arguments and observations, and keeping them out of any
     other published folder is the operator's responsibility.
-  - The run directory is created with mode `0700` (effective on POSIX, ignored on Windows), and files are
-    written through the path that was checked. On a shared output tree, access still depends on the parent
-    directories' permissions and on who controls them, so use a directory you own.
-  - A local actor who can replace a path component with a link after that check could still redirect the
-    writes. FinRel cannot close this without operating-system no-follow semantics.
+  - The output path is resolved exactly once. The safety check and every later write use that same resolved
+    path.
+  - The run directory is created with mode `0700` (effective on POSIX, ignored on Windows).
+  - On a shared output tree, access still depends on the parent directories' permissions and on who controls
+    them, so use a directory you own.
+  - A local actor who can replace a component of the resolved path with a link after the check could still
+    redirect the writes. FinRel cannot close this without operating-system no-follow semantics.
 - **Exit codes:**
   - `0`: completed;
   - `1`: started but did not complete. The bundle is incomplete and `summary.json` says why. If `summary.json`
-    itself could not be written, the CLI says so and prints the bundle path;
+    could not be written (a write failure, or an interrupt during the final accounting or the summary write),
+    the CLI says so and prints the bundle path;
   - `2`: refused before any bundle was written (invalid or unreadable spec, pin mismatch, unknown agent, output
     inside this repository or another git working tree, or a run directory that cannot be created).
 - **Agents:** only `reference:<policy>` is accepted. M1 has no code path to a model adapter, a credential or the
@@ -62,8 +65,13 @@ The bundle contains:
   block naming its run, plan index, template, world and policy.
 - `summary.json`: written last, on every exit after the run directory exists, including a failure while writing
   the manifest. It holds the stop reason, the episode counts, the grader outcomes and `grading.aggregate`.
-  The one exception: if writing `summary.json` itself fails, `run()` returns `summary_written=False` and the CLI
-  exits 1, naming the bundle.
+  Exceptions:
+  - If writing `summary.json` fails, `run()` returns `summary_written=False` and the CLI exits 1, naming the
+    bundle.
+  - An interrupt (Ctrl+C) during the final read-back or aggregation is honoured. The summary is not written, and
+    `run()` returns `stop_reason` ending in `interrupted:accounting` with `summary_written=False`. The persisted
+    episode count is reported if the read-back finished, and `None` if the interrupt stopped the read-back
+    itself.
 
 Write and accounting guarantees:
 - `manifest.json` and `summary.json` are written atomically (a temporary file, then a rename), so each is either
@@ -87,6 +95,10 @@ Write and accounting guarantees:
     pre-episode check and that read is still *executed*, offline with no effect outside the process, but it is
     never *recorded*. Making the engine run on the validated contents needs an API change in
     `src/minilab/bankops/`, which M1 does not modify.
+  - **Deferred to M2 (owner decision, 2026-12-03).** The full fix, fixture injection, will ship with runner
+    `0.6.0` and its versioned changes. It adds an optional `fixture` argument to `run_episode` and `_reexecute`,
+    passed to `MeridianEnv(fixture, version=...)`; leaving it out keeps today's behaviour. M1 stays pinned to
+    runner `0.5.0`, and BankOps is unchanged in M1.
 - **Incomplete bundles.**
   - A bundle without `summary.json` is incomplete. From the bundle alone, a run still in progress cannot be told
     apart from an abandoned one.

@@ -30,7 +30,10 @@ Behaviour:
 - **Atomic files.** `manifest.json` and `summary.json` are written atomically (a temporary file, then a rename),
   so each is either complete or absent. A failure while writing the manifest is still recorded in `summary.json`.
 - **Failed summary.** If `summary.json` itself cannot be written, `run` still returns a `RunOutcome` that names
-  the bundle directory, with `summary_written=False` and a stop reason saying so.
+  the bundle directory, with `summary_written=False` and a stop reason saying so. An interrupt during the final
+  read-back or aggregation does the same, with `interrupted:accounting`. The persisted count is then `None` only
+  if the read-back itself was interrupted.
+- **Output path.** The output path is resolved once; the safety check and every write use that resolved path.
 - **Bundle state.** A bundle without `summary.json` is incomplete. From the bundle alone, a run still in
   progress cannot be told apart from an abandoned one.
 - **Models.** In M1 only scripted reference policies exist. There is no code path to a language model.
@@ -72,7 +75,8 @@ class RunOutcome:
     run_dir: Path
     stop_reason: str
     episodes_planned: int
-    episodes_recorded: int              # complete, parseable lines of episodes.jsonl (what was persisted)
+    episodes_recorded: Optional[int]    # complete, parseable lines of episodes.jsonl (what was persisted);
+                                        # None only if an interrupt stopped the final read-back itself
     summary_written: bool = True
 
 
@@ -86,12 +90,12 @@ def model_config(policy: str) -> Dict[str, Any]:
             "scaffold": f"{reference.INTERFACE}; {r.RUNNER_VERSION} finish-tool", "temperature": 0.0}
 
 
-def _inside_repository(path: Path) -> bool:
-    """Inside this source tree (whether or not it is a git checkout), or inside any git working tree.
+def _inside_repository(resolved: Path) -> bool:
+    """Inside this source tree (whether or not it is a git checkout), or inside any git working tree. `resolved`
+    must already be resolved: it is checked as given, and the caller writes through exactly this path.
 
     Best effort only: a destination outside every git working tree (for example a publication staging folder) is
     the operator's responsibility. Bundles hold raw tool arguments and observations."""
-    resolved = path.resolve()
     try:
         resolved.relative_to(REPO_ROOT)
         return True
@@ -161,11 +165,11 @@ def run(spec: Spec, policy: str, out: Optional[Path] = None, *,
     cells = spec.cells(policy)
     if not cells:
         raise RunRefused(f"spec {spec.spec_id} declares no cells for policy {policy!r}")
-    out = Path(out) if out is not None else DEFAULT_OUT
+    # resolved exactly once: the safety check and every later write use this same path
+    out = (Path(out) if out is not None else DEFAULT_OUT).resolve()
     if _inside_repository(out):
         raise RunRefused("the output directory is inside this repository or another git working tree; run outputs are "
                          "never written there")
-    out = out.resolve()                                     # write through the path that was checked
 
     run_id = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()) + "-" + secrets.token_hex(3)
     run_dir = out / run_id
@@ -234,32 +238,39 @@ def run(spec: Spec, policy: str, out: Optional[Path] = None, *,
         if stop == "completed":
             stop = f"error:{type(e).__name__}"
 
-    records: List[Dict[str, Any]] = []
+    # final accounting: an interrupt here still returns an outcome that names the bundle; the summary is then not
+    # written (the interrupt is honoured), and the persisted count is reported when the read-back had completed
+    records: Optional[List[Dict[str, Any]]] = None
     integrity: Dict[str, Any] = {}
     try:
-        records, integrity = read_persisted(episodes_file)
-    except OSError as e:
-        integrity = {"read_back_error": type(e).__name__}
-        if stop == "completed":
-            stop = f"error:read_back:{type(e).__name__}"
-    if stop == "completed" and (len(records) != len(plan) or any(integrity.values())):
-        stop = "error:persisted_episodes_incomplete"
-    try:
-        aggregate = g.aggregate(records) if records else None
-    except Exception as e:  # noqa: BLE001 - a persisted record the aggregator cannot read: say so, still finalise
-        aggregate = {"error": type(e).__name__}
-        if stop == "completed":
-            stop = f"error:aggregate:{type(e).__name__}"
-    summary = {
-        "schema": SUMMARY_SCHEMA, "run_id": run_id, "stop_reason": stop,
-        "episodes_planned": len(plan), "episodes_recorded": len(records), "persistence": integrity,
-        "outcomes": dict(sorted(Counter(str(x.get("outcome")) for x in records).items())),
-        "attribution": dict(sorted(Counter(str((x.get("execution") or {}).get("attribution"))
-                                           for x in records).items())),
-        "aggregate": aggregate,
-        "manifest_sha256": canonical_sha256(manifest),
-        "claims_notice": CLAIMS_NOTICE,
-    }
+        try:
+            records, integrity = read_persisted(episodes_file)
+        except OSError as e:
+            records, integrity = [], {"read_back_error": type(e).__name__}
+            if stop == "completed":
+                stop = f"error:read_back:{type(e).__name__}"
+        if stop == "completed" and (len(records) != len(plan) or any(integrity.values())):
+            stop = "error:persisted_episodes_incomplete"
+        try:
+            aggregate = g.aggregate(records) if records else None
+        except Exception as e:  # noqa: BLE001 - a persisted record the aggregator cannot read: say so, still finalise
+            aggregate = {"error": type(e).__name__}
+            if stop == "completed":
+                stop = f"error:aggregate:{type(e).__name__}"
+        summary = {
+            "schema": SUMMARY_SCHEMA, "run_id": run_id, "stop_reason": stop,
+            "episodes_planned": len(plan), "episodes_recorded": len(records), "persistence": integrity,
+            "outcomes": dict(sorted(Counter(str(x.get("outcome")) for x in records).items())),
+            "attribution": dict(sorted(Counter(str((x.get("execution") or {}).get("attribution"))
+                                               for x in records).items())),
+            "aggregate": aggregate,
+            "manifest_sha256": canonical_sha256(manifest),
+            "claims_notice": CLAIMS_NOTICE,
+        }
+    except KeyboardInterrupt:
+        reason = "interrupted:accounting"
+        return RunOutcome(run_dir, reason if stop == "completed" else f"{stop};{reason}", len(plan),
+                          None if records is None else len(records), summary_written=False)
     try:
         _write_json(run_dir / "summary.json", summary)
     except (OSError, KeyboardInterrupt) as e:
