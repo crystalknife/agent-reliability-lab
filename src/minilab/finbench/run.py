@@ -257,13 +257,15 @@ def run(spec: Spec, policy: str, out: Optional[Path] = None, *,
     done = 0
     stop = "completed"
     stage = "startup"
+    # a directory that already exists (or may: unknown counts as existing) is never this run's, so never finalised
+    preexisting = _may_exist(run_dir)
     try:
         try:
             out.mkdir(parents=True, exist_ok=True)
             run_dir.mkdir(mode=0o700, exist_ok=False)       # exclusive: never reuse or overwrite an earlier run
         except OSError as e:
-            raise RunRefused(f"cannot create the run directory under {out}: {e.strerror or type(e).__name__}"
-                             ) from None
+            msg = f"cannot create the run directory under {out}: {e.strerror or type(e).__name__}"
+            raise RunRefused(msg) from None
         try:
             _write_json(run_dir / "manifest.json", manifest)
         except KeyboardInterrupt:
@@ -293,8 +295,8 @@ def run(spec: Spec, policy: str, out: Optional[Path] = None, *,
     except RunRefused:
         raise                        # the run directory could not be created: nothing of this run was written
     except KeyboardInterrupt:
-        if stage == "startup" and not _may_exist(run_dir):
-            raise                    # interrupted before this run's directory existed: nothing to finalise
+        if stage == "startup" and (preexisting or not _may_exist(run_dir)):
+            raise                    # this run's directory does not exist: nothing of the run to finalise
         if stop == "completed":
             stop = "interrupted" if stage == "episodes" else "interrupted:startup"
     except Exception as e:  # noqa: BLE001 - recorded by class only; the bundle stays incomplete

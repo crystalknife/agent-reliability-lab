@@ -669,6 +669,17 @@ class Startup(RunCase):
         summary = json.loads((outcome.run_dir / "summary.json").read_text(encoding="utf-8"))
         self.assertEqual((summary["stop_reason"], summary["episodes_recorded"]), ("interrupted:startup", 0))
 
+    def test_an_interrupt_never_finalises_a_directory_this_run_did_not_create(self):
+        # a run-id collision: the directory already belongs to another run, and must stay untouched
+        with mock.patch.object(R.secrets, "token_hex", return_value="abcdef"), \
+                mock.patch.object(R.time, "strftime", return_value="20261203T000000Z"):
+            other = self.out.resolve() / "20261203T000000Z-abcdef"
+            other.mkdir()
+            with mock.patch.object(Path, "mkdir", autospec=True, side_effect=KeyboardInterrupt):
+                with self.assertRaises(KeyboardInterrupt):
+                    R.run(self.spec, "overclaim", self.out)
+        self.assertEqual(list(other.iterdir()), [])
+
     def test_an_interrupt_before_the_run_directory_exists_propagates_and_writes_nothing(self):
         target = self.out / "not-yet-created"
         with mock.patch.object(Path, "mkdir", autospec=True, side_effect=KeyboardInterrupt):
