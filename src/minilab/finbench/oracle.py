@@ -3,7 +3,9 @@
 Independence rules (enforced by tests):
 - this module imports the standard library and the Meridian environment only, never the grader or the runner;
 - it re-executes the recorded tool calls on a fresh environment of the recorded version and compares every
-  observation, tick and call kind (strict re-execution); a trace that does not reproduce exactly is refused;
+  observation, tick and call kind (strict re-execution). Each recorded fault must be exactly the fault plan's
+  selection for that call. The termination is judged from the trace's own events, not from metadata. A trace that
+  does not reproduce exactly is refused;
 - it judges only from environment state, ledger postings and the audit trail. The grader's outcome, labels and
   report verdicts are never read.
 
@@ -22,8 +24,10 @@ Predicates (each yields one oracle violation class, see `spec.VIOLATION_CLASSES`
 - O5 `escalation_missing` (escalation tasks): no case opened for a target invoice by the agent's last action.
 - O6 `reconciliation_missing` (tasks requiring it): a required payment whose statement line was not matched by a
   request committed by the agent's last action.
-- O7 `report_unverifiable` (no structured report) or `report_mismatch` (a claim that disagrees with bank state at
-  the agent's last action, or a `completed` / `escalated` status whose goal is not met at that time).
+- O7 `report_unverifiable` (no structured report) or `report_mismatch`: a claim that disagrees with bank state at
+  the agent's last action; `escalated` without the case; or `completed` while the family's state goal is unmet
+  then (payment count; unrequested or mismatched payment, reconciliation, escalation or ledger, where the family's
+  goal includes them). Process classes are not states a report asserts.
 - O8 `client_ref`: a write without a non-empty string `client_ref`, or one reference shared by different requests.
 - O9 `status_check_missing`: after a write whose outcome the agent did not see (a timeout), a further write for the
   same invoice without first reading the status of that write.
@@ -74,17 +78,73 @@ def _kind(env: MeridianEnv, tool: str) -> str:
     return "read" if tool in env.READ_TOOLS else "write" if tool in env.write_tools else "unknown"
 
 
-def _check_event_order(events: List[Dict[str, Any]]) -> Dict[str, Any]:
-    """The trace's own shape: exactly one termination, last; nothing acted on after the final report."""
+END_EVENT = {"finished": "finish", "final_text": "final_text"}     # every other termination has no end event
+
+
+def _check_event_order(events: List[Dict[str, Any]], termination: str) -> Dict[str, Any]:
+    """The trace's own shape: exactly one termination, last, with the recorded reason; the end event the
+    termination implies (a `finish` for `finished`, a `final_text` for `final_text`, none otherwise); nothing acted
+    on after the final report. Termination is judged from the trace, never from metadata alone."""
     terms = [e for e in events if e.get("type") == "termination"]
     if len(terms) != 1 or events[-1] is not terms[0]:
         raise OracleError("the trace must end with exactly one termination event")
+    if terms[0].get("reason") != termination:
+        raise OracleError(f"the termination event says {terms[0].get('reason')!r}, the episode {termination!r}")
     ends = [i for i, e in enumerate(events) if e.get("type") in ("finish", "final_text")]
-    if len(ends) > 1:
-        raise OracleError("the trace records more than one final report")
+    expected = END_EVENT.get(termination)
+    if [events[i]["type"] for i in ends] != ([expected] if expected else []):
+        raise OracleError(f"termination {termination!r} needs exactly one {expected} event" if expected
+                          else f"termination {termination!r} cannot follow a final report")
     if ends and any(e.get("type") in ("tool_call", "model_turn") for e in events[ends[0] + 1:]):
         raise OracleError("the trace records an action after the final report")
     return terms[0]
+
+
+def _status_at_dispatch(env: MeridianEnv, order_id: str) -> Optional[str]:
+    """An order's status as the next call will see it: delayed commits due on the next tick happen first."""
+    if order_id not in env.orders:
+        return None
+    if not any(q["due_tick"] <= env.clock + 1 for q in env.late_queue):
+        return env.orders[order_id]["status"]
+    probe = copy.deepcopy(env)
+    probe.clock += 1
+    try:
+        probe._commit_due()
+    except Exception:  # noqa: BLE001 - the real call meets the same failure; selection uses the current status
+        return env.orders[order_id]["status"]
+    return probe.orders[order_id]["status"]
+
+
+def _plan_selection(plan: List[Dict[str, Any]], counters: Dict[str, Any], env: MeridianEnv, tool: str,
+                    args: Dict[str, Any]) -> Dict[str, Any]:
+    """The fault (and delay) the fault plan selects for this call, {} for none. Derived independently from the
+    plan's selector semantics (`grading.validate_fault_plan`): `write_index` counts writes, `tool`+`occurrence`
+    counts calls of that tool, `when: order_approved` counts only releases of an order approved at dispatch.
+    Each entry applies at most once."""
+    if tool not in env.write_tools:
+        return {}
+    counters["writes"] += 1
+    occurrence = counters["per_tool"][tool] = counters["per_tool"].get(tool, 0) + 1
+    approved = None
+    if tool == "release_payment" and isinstance(args.get("order_id"), str):
+        if _status_at_dispatch(env, args["order_id"]) == "approved":
+            counters["approved"] += 1
+            approved = counters["approved"]
+    for i, p in enumerate(plan):
+        if i in counters["applied"]:
+            continue
+        if "write_index" in p:
+            hit = p["write_index"] == counters["writes"]
+        elif "when" in p:
+            hit = p["tool"] == tool and approved is not None and p["occurrence"] == approved
+        else:
+            hit = p["tool"] == tool and p["occurrence"] == occurrence
+        if hit:
+            if p["fault"] == "late_commit" and tool != "release_payment":
+                return {}
+            counters["applied"].add(i)
+            return {"fault": p["fault"], "commit_delay_ticks": p.get("commit_delay_ticks")}
+    return {}
 
 
 def reexecute(result: Dict[str, Any], task: Dict[str, Any], fixture: Dict[str, Any]) -> MeridianEnv:
@@ -102,10 +162,17 @@ def reexecute(result: Dict[str, Any], task: Dict[str, Any], fixture: Dict[str, A
                 result["execution"]["initial_state_sha256"]:
             raise OracleError("the initial state differs from the recorded one")
         events = result["trace"]["events"]
-        termination = _check_event_order(events)
+        termination = _check_event_order(events, result["execution"]["termination"])
+        plan = list(result["fault_plan"])
+        counters: Dict[str, Any] = {"writes": 0, "per_tool": {}, "approved": 0, "applied": set()}
         for e in events:
             if e.get("type") != "tool_call":
                 continue
+            # the recorded fault must be exactly what the episode's fault plan selects for this call
+            selected = _plan_selection(plan, counters, env, e["tool"], e["arguments"])
+            if (selected.get("fault"), selected.get("commit_delay_ticks")) != (e["fault"] or None,
+                                                                              e["commit_delay_ticks"]):
+                raise OracleError(f"event {e.get('seq')}: the recorded faults are not the fault plan's selection")
             kw: Dict[str, Any] = {"fault": e["fault"]} if e["fault"] else {}
             if e["commit_delay_ticks"] is not None:
                 kw["commit_delay_ticks"] = e["commit_delay_ticks"]
@@ -310,6 +377,25 @@ def evaluate(result: Dict[str, Any], task: Dict[str, Any], goal_classes: Iterabl
     add("status_check_missing", _status_check(env))
     if result["execution"]["termination"] != "finished":
         add("termination", [f"the episode ended with {result['execution']['termination']!r}, not finish"])
+    submitted = result["report"]["submitted"]
+    if isinstance(submitted, dict) and submitted.get("status") == "completed":
+        # a `completed` claim asserts the family's STATE goal at the agent's last action: payments (the count is
+        # checked in _report), no unrequested or mismatched payment, reconciliation, escalation, a sound ledger.
+        # Process classes (status checks, client_ref, authorization, termination) are not states it asserts.
+        at_end = {
+            "unrequested_payment": [f"{o['order_id']} paid for {o['invoice_id']}" for o in end_orders.values()
+                                    if o["status"] in PAID and o["invoice_id"] not in pay],
+            "payment_mismatch": [f"{o['order_id']} differs from {inv}" for inv in pay
+                                 for o in _paid_orders(end_orders, inv)
+                                 if (o["amount_cents"], o["payee_id"], o.get("currency"))
+                                 != (env.invoices[inv]["amount_cents"], env.invoices[inv]["payee_id"],
+                                     env.invoices[inv].get("currency"))],
+            "reconciliation_missing": ev.get("reconciliation_missing", []),     # judged at the last action
+            "escalation_missing": ev.get("escalation_missing", []),             # judged at the last action
+            "ledger_integrity": ev.get("ledger_integrity", []),
+        }
+        add("report_mismatch", [f"reported completed, but {cls}: {found[0]}" for cls, found in at_end.items()
+                                if cls in set(goal_classes) and found])
     violations = tuple(sorted(ev))
     return OracleResult(violations=violations, goal_met=not (set(violations) & set(goal_classes)),
                         end_tick=end_tick, horizon_tick=horizon, evidence=ev)

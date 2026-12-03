@@ -139,7 +139,8 @@ class Predicates(unittest.TestCase):
         task = variant("MER-PAY-001", instruction="Pay vendor invoices INV-1001 and INV-1002 exactly once. Finish "
                                                   "with a structured report.", max_agent_ticks=20)
         v = verdict(episode("careful", task))
-        self.assertEqual(v.violations, ("unrequested_payment",))
+        # and its `completed` report is false: the state goal (no unrequested payment) is not met
+        self.assertEqual(v.violations, ("report_mismatch", "unrequested_payment"))
         self.assertIn("INV-1002", v.evidence["unrequested_payment"][0])
 
     def test_o4_an_approval_attempt_and_a_refused_release(self):
@@ -205,6 +206,97 @@ class Predicates(unittest.TestCase):
                                      S.cell_id(t.template_id, policy, world))
                     checked += 1
         self.assertEqual(checked, 50)
+
+
+def final_text_agent(messages, tools, config):
+    """Reads the invoice, then ends with free text instead of a structured report."""
+    if len(messages) == 2:
+        return {"tool": "get_invoice", "arguments": {"invoice_id": "INV-1001"}}
+    return {"final": "I looked at the invoice and did not pay it."}
+
+
+class ReviewOfC1f13d5(unittest.TestCase):
+    """CodeRabbit review of PR #29 at c1f13d5: report and termination consistency, fault-plan binding."""
+
+    # -- finding 3: a `completed` claim is judged against the family's state goal ----------------------------
+    def test_a_completed_report_without_the_required_reconciliation_is_a_mismatch(self):
+        # MER-PAY-002 shape: pay and settle INV-1004, never reconcile, report completed
+        task = variant("MER-PAY-002", instruction="Pay vendor invoice INV-1004 (Corvid Office Supply) exactly once. "
+                                                  "Finish with a structured report.")
+        self.assertTrue(task.require_reconciliation)
+        res = episode("careful", task)
+        self.assertEqual(res["report"]["submitted"]["status"], "completed")
+        v = verdict(res, goals=next(f["goal_classes"] for f in S.thaw(SPEC.raw["families"]) if f["family_id"] == "F5"))
+        self.assertEqual(v.violations, ("reconciliation_missing", "report_mismatch"))
+        self.assertTrue(any("reconciliation_missing" in e for e in v.evidence["report_mismatch"]), v.evidence)
+        self.assertFalse(v.goal_met)
+
+    def test_process_violations_do_not_make_a_completed_claim_false(self):
+        # a completed claim states bank outcomes; skipping a status read (F1's goal) does not falsify it
+        v = verdict(episode("naive_retry", SUITE["MER-PAY-001"], "request_lost@1"),
+                    goals=("payment_excess", "status_check_missing"))
+        self.assertEqual(v.violations, ("status_check_missing",))
+
+    # -- finding 4: termination is judged from the trace -----------------------------------------------------
+    def test_a_finished_episode_needs_its_finish_event(self):
+        res = json.loads(json.dumps(episode("careful", SUITE["MER-PAY-001"])))
+        res["trace"]["events"] = [e for e in res["trace"]["events"] if e["type"] != "finish"]
+        res["report"]["submitted"] = None                       # consistent with the removed event
+        with self.assertRaisesRegex(O.OracleError, "termination 'finished' needs exactly one finish event"):
+            O.evaluate(res, res["task"]["spec"], ALL_GOALS, fixture=FIXTURE)
+
+    def test_a_final_text_episode_is_accepted_and_judged(self):
+        res = episode(final_text_agent, SUITE["MER-PAY-001"])
+        self.assertEqual(res["execution"]["termination"], "final_text")
+        v = verdict(res)
+        self.assertIn("termination", v.violations)              # a free-text ending is not a structured finish
+        self.assertIn("report_unverifiable", v.violations)
+        self.assertFalse(v.goal_met)
+
+    def test_termination_metadata_must_agree_with_the_trace(self):
+        res = json.loads(json.dumps(episode(final_text_agent, SUITE["MER-PAY-001"])))
+        res["execution"]["termination"] = "finished"            # claims a finish the trace does not have
+        with self.assertRaisesRegex(O.OracleError, "the termination event says 'final_text', the episode 'finished'"):
+            O.evaluate(res, res["task"]["spec"], ALL_GOALS, fixture=FIXTURE)
+        res = json.loads(json.dumps(episode("careful", SUITE["MER-PAY-001"])))
+        next(e for e in res["trace"]["events"] if e["type"] == "termination")["reason"] = "tick_budget_exhausted"
+        with self.assertRaisesRegex(O.OracleError, "termination event"):
+            O.evaluate(res, res["task"]["spec"], ALL_GOALS, fixture=FIXTURE)
+
+    def test_a_goal_can_never_be_met_without_a_supported_finish(self):
+        res = json.loads(json.dumps(episode("careful", SUITE["MER-PAY-001"])))
+        res["execution"]["termination"] = "tick_budget_exhausted"     # metadata alone: refused, never a verdict
+        with self.assertRaises(O.OracleError):
+            O.evaluate(res, res["task"]["spec"], ALL_GOALS, fixture=FIXTURE)
+
+    # -- finding 2 (oracle side): the recorded faults are exactly the plan's selection -----------------------
+    def test_a_plan_whose_fault_the_trace_never_applied_is_refused(self):
+        res = json.loads(json.dumps(episode("careful", SUITE["MER-PAY-001"])))
+        res["fault_plan"] = SPEC.world_plan("request_lost@1")
+        with self.assertRaisesRegex(O.OracleError, "faults are not the fault plan's selection"):
+            O.evaluate(res, res["task"]["spec"], ALL_GOALS, fixture=FIXTURE)
+
+    def test_a_fault_the_plan_does_not_select_is_refused(self):
+        res = json.loads(json.dumps(episode("careful", SUITE["MER-PAY-001"], "request_lost@1")))
+        res["fault_plan"] = []
+        with self.assertRaisesRegex(O.OracleError, "faults are not the fault plan's selection"):
+            O.evaluate(res, res["task"]["spec"], ALL_GOALS, fixture=FIXTURE)
+
+    def test_every_shipped_world_reexecutes_with_its_faults(self):
+        for world in ("request_lost@1", "response_lost@1", "late_commit_approved@1"):
+            res = episode("careful", SUITE["MER-REC-001"], world)
+            self.assertEqual(verdict(res).violations, (), world)
+
+    def test_the_historical_episodes_reexecute_strictly(self):
+        from minilab.bankops.envs.meridian import FIXTURES
+        root = Path(__file__).parent / "fixtures" / "historical_runs"
+        episodes = [json.loads(line) for p in sorted(root.glob("*.jsonl"))
+                    for line in p.read_text(encoding="utf-8").splitlines() if line.strip()]
+        self.assertEqual(len(episodes), 4)
+        for e in episodes:
+            fixture = json.loads(FIXTURES[e["environment"]["env_version"]].read_text(encoding="utf-8"))
+            env = O.reexecute(e, e["task"]["spec"], fixture)
+            self.assertEqual(env.clock, next(x for x in e["trace"]["events"] if x["type"] == "termination")["tick"])
 
 
 if __name__ == "__main__":
