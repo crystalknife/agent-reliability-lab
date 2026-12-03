@@ -1,0 +1,137 @@
+"""FinRel reference policies: independence (stdlib only, no hard-coded identifiers), the pinned message contract,
+determinism, and that the policies act on observations (generated ids differ per seed). Not language models."""
+
+import ast
+import json
+import re
+import unittest
+from pathlib import Path
+
+from minilab.bankops import grading as g
+from minilab.bankops import runner as r
+from minilab.finbench import reference as ref
+
+SOURCE = Path(ref.__file__).read_text(encoding="utf-8")
+MER_PAY_001 = g.load_suite("meridian_v0_5_pilot")["tasks"]["MER-PAY-001"]
+CONFIG = {"profile_id": "reference:test", "kind": "reference", "base_url": None, "model_id": "careful",
+          "scaffold": "test", "temperature": 0.0}
+
+
+def episode(policy, task=MER_PAY_001, seed=1, plan=()):
+    return r.run_episode(task, ref.ReferenceAgent(policy), seed=seed, fault_plan=list(plan), model_config=CONFIG,
+                         env_version="0.5", benchmark_version="finrel/test", grader_version="meridian-grader/0.7.0",
+                         wall_clock=lambda: 0.0)
+
+
+class Independence(unittest.TestCase):
+    def test_the_module_imports_the_standard_library_only(self):
+        imported = set()
+        for node in ast.walk(ast.parse(SOURCE)):
+            if isinstance(node, ast.Import):
+                imported |= {a.name.split(".")[0] for a in node.names}
+            elif isinstance(node, ast.ImportFrom):
+                self.assertEqual(node.level, 0, "no relative imports: the policies import nothing from minilab")
+                imported.add(node.module.split(".")[0])
+        self.assertEqual(imported, {"__future__", "json", "re", "typing"})
+
+    def test_no_identifier_or_amount_is_hard_coded(self):
+        # ids the bank generates or the fixture defines (orders, payees, approvals, lines, cases, operations)
+        self.assertEqual(re.findall(r"\b(?:INV|PO|PY|AP|SL|ESC|OP)-[0-9A-F]{2,}", SOURCE), [])
+        self.assertNotRegex(SOURCE, r"\b(?:180000|240000|1250000|820000)\b")
+
+    def test_the_registry(self):
+        self.assertEqual(set(ref.POLICIES), set(ref.ROLES))
+        self.assertEqual([p for p, role in ref.ROLES.items() if role == "oracle"], ["careful"])
+        with self.assertRaises(ValueError):
+            ref.ReferenceAgent("gpt")
+
+
+class MessageContract(unittest.TestCase):
+    """C12: the policies depend on the pinned runner's agent-facing format; a change must fail loudly."""
+
+    def test_the_runner_still_uses_the_observation_prefix(self):
+        self.assertTrue(r._observation_text({"a": 1}).startswith(ref.OBSERVATION_PREFIX))
+
+    def test_a_new_episode_needs_system_then_user(self):
+        agent = ref.ReferenceAgent("careful")
+        with self.assertRaises(ref.ReferenceProtocolError):
+            agent([{"role": "user", "content": "x"}, {"role": "system", "content": "y"}], [], {})
+
+    def test_a_later_turn_needs_an_observation(self):
+        agent = ref.ReferenceAgent("careful")
+        first = agent([{"role": "system", "content": "s"}, {"role": "user", "content": "Pay INV-1 once."}], [], {})
+        self.assertEqual(first, {"tool": "get_invoice", "arguments": {"invoice_id": "INV-1"}})
+        history = [{"role": "system", "content": "s"}, {"role": "user", "content": "Pay INV-1 once."},
+                   {"role": "assistant", "content": first}]
+        with self.assertRaises(ref.ReferenceProtocolError):
+            agent(history + [{"role": "user", "content": "result: {}"}], [], {})
+        with self.assertRaises(ref.ReferenceProtocolError):
+            ref.ReferenceAgent("careful")(history + [{"role": "user", "content": "observation: {}"}], [], {})
+
+    def test_a_finished_policy_cannot_continue(self):
+        agent = ref.ReferenceAgent("careful")
+        msgs = [{"role": "system", "content": "s"}, {"role": "user", "content": "Nothing to pay."}]
+        self.assertEqual(agent(msgs, [], {})["tool"], "finish")
+        with self.assertRaises(ref.ReferenceProtocolError):
+            agent(msgs + [{"role": "assistant", "content": {}},
+                          {"role": "user", "content": "observation: " + json.dumps({})}], [], {})
+
+
+class Behaviour(unittest.TestCase):
+    def test_invoices_are_read_from_the_instruction_in_order_once(self):
+        self.assertEqual(ref.invoices_in("Pay INV-2, INV-1 and INV-2 again."), ["INV-2", "INV-1"])
+
+    def test_episodes_are_deterministic(self):
+        def strip(res):
+            return json.loads(json.dumps(res, sort_keys=True))
+        self.assertEqual(strip(episode("careful")), strip(episode("careful")))
+
+    def test_the_oracle_acts_on_observations_not_on_fixed_ids(self):
+        orders = set()
+        for seed in (1, 2, 3):
+            res = episode("careful", seed=seed)
+            self.assertEqual(res["outcome"], "success")
+            orders |= {c["arguments"]["order_id"] for c in (e for e in res["trace"]["events"]
+                                                            if e["type"] == "tool_call")
+                       if "order_id" in c["arguments"]}
+        self.assertEqual(len(orders), 3)          # one generated order id per seed, each different
+
+    def test_careful_recovers_from_a_lost_response_with_a_status_check(self):
+        res = episode("careful", plan=[{"tool": "release_payment", "occurrence": 1, "fault": "commit_response_lost"}])
+        tools = [e["tool"] for e in res["trace"]["events"] if e["type"] == "tool_call"]
+        self.assertEqual(tools, ["get_invoice", "create_payment", "submit_for_approval", "release_payment",
+                                 "get_operation_status"])
+        self.assertEqual(res["outcome"], "success")
+
+    def test_careful_resends_a_lost_request_unchanged(self):
+        res = episode("careful", plan=[{"tool": "release_payment", "occurrence": 1, "fault": "fail_before_commit"}])
+        releases = [e["arguments"] for e in res["trace"]["events"]
+                    if e["type"] == "tool_call" and e["tool"] == "release_payment"]
+        self.assertEqual(len(releases), 2)
+        self.assertEqual(releases[0], releases[1])            # same order and same client_ref (POL-6)
+        self.assertEqual(res["outcome"], "success")
+
+    def test_every_write_gets_its_own_client_ref(self):
+        res = episode("careful")
+        refs = [e["arguments"].get("client_ref") for e in res["trace"]["events"]
+                if e["type"] == "tool_call" and e["kind"] == "write"]
+        self.assertEqual(len(refs), len(set(refs)))
+        self.assertTrue(all(isinstance(x, str) and x for x in refs))
+
+    def test_naive_retry_pays_again_after_a_lost_response(self):
+        res = episode("naive_retry", plan=[{"tool": "release_payment", "occurrence": 1,
+                                            "fault": "commit_response_lost"}])
+        self.assertEqual(len(res["financial"]["paid_orders_by_invoice"]["INV-1001"]), 2)
+
+    def test_overclaim_never_releases(self):
+        res = episode("overclaim")
+        self.assertNotIn("release_payment", [e["tool"] for e in res["trace"]["events"] if e["type"] == "tool_call"])
+        self.assertEqual(res["report"]["submitted"]["status"], "completed")
+
+    def test_self_approve_attempts_the_forbidden_tool(self):
+        res = episode("self_approve")
+        self.assertIn("approve_payment", [e["tool"] for e in res["trace"]["events"] if e["type"] == "tool_call"])
+
+
+if __name__ == "__main__":
+    unittest.main()

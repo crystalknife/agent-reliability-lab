@@ -1,0 +1,167 @@
+"""`finbench run`: complete bundles for every reference policy, written outside the repository; refusal (with
+nothing written) on pin mismatch, undeclared policy or an output inside the repo; recorded early stops;
+reproducibility with a fixed clock; and no code path to a model adapter. No model, no network."""
+
+import ast
+import contextlib
+import io
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from minilab.bankops import grading as g
+from minilab.finbench import __main__ as cli
+from minilab.finbench import run as R
+from minilab.finbench import spec as S
+
+PACKAGE = Path(R.__file__).parent
+
+
+def bundle(run_dir):
+    manifest = json.loads((run_dir / "manifest.json").read_text(encoding="utf-8"))
+    summary = json.loads((run_dir / "summary.json").read_text(encoding="utf-8"))
+    path = run_dir / "episodes.jsonl"
+    episodes = [json.loads(x) for x in path.read_text(encoding="utf-8").splitlines()] if path.exists() else []
+    return manifest, episodes, summary
+
+
+class RunCase(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.out = Path(self.tmp.name)
+        self.spec = S.load_spec("finrel-0.1-dev")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+
+class Bundles(RunCase):
+    def test_the_oracle_bundle_is_complete_and_records_its_provenance(self):
+        outcome = R.run(self.spec, "careful", self.out)
+        self.assertEqual((outcome.stop_reason, outcome.episodes_planned, outcome.episodes_recorded),
+                         ("completed", 96, 96))
+        manifest, episodes, summary = bundle(outcome.run_dir)
+        self.assertEqual(manifest["schema"], "finbench-run/0.1")
+        self.assertEqual(manifest["spec"]["sha256"], self.spec.sha256)
+        self.assertEqual(manifest["pins"], self.spec.pins)
+        self.assertEqual(manifest["benchmark_version"], "finrel/0.1-dev")
+        self.assertEqual(manifest["agent"]["kind"], "reference")
+        self.assertEqual(manifest["agent"]["code_sha256"], R.agent_code_sha256())
+        self.assertIn("not language models", manifest["claims_notice"])
+        self.assertEqual(manifest["model_config"]["kind"], "reference")
+        self.assertEqual([(p["template_id"], p["world"], p["seed"]) for p in manifest["plan"]],
+                         [(c.template_id, c.world, c.seed) for c in self.spec.cells("careful")])
+        self.assertEqual([e["finbench"]["index"] for e in episodes], list(range(96)))
+        for e, p in zip(episodes, manifest["plan"]):
+            self.assertEqual(f"{e['task']['task_id']}@{e['task']['task_version']}", p["template_id"])
+            self.assertEqual(e["fault_plan"], g.validate_fault_plan(self.spec.world_plan(p["world"])))
+            self.assertEqual((e["seed"], e["repeat"]), (p["seed"], p["repeat"]))
+            self.assertEqual(e["benchmark_version"], "finrel/0.1-dev")
+            self.assertEqual(e["grader_version"], self.spec.pins["grader_version"])
+            self.assertEqual(e["environment"]["env_version"], self.spec.pins["env_version"])
+            self.assertEqual(e["execution"]["agent_tools_sha256"], self.spec.pins["agent_tools_sha256"])
+            self.assertEqual(e["execution"]["runner_version"], self.spec.pins["runner_version"])
+            self.assertEqual(g.validate_result(e), [])
+        self.assertEqual(summary["stop_reason"], "completed")
+        self.assertEqual(summary["episodes_recorded"], 96)
+        self.assertEqual(summary["outcomes"], {"success": 96})     # the oracle's pre-registered grader outcome
+
+    def test_every_negative_policy_writes_a_complete_bundle(self):
+        for policy in ("naive_retry", "overclaim", "self_approve", "pay_anyway"):
+            outcome = R.run(self.spec, policy, self.out)
+            self.assertEqual(outcome.stop_reason, "completed", policy)
+            self.assertEqual(outcome.episodes_recorded, len(self.spec.cells(policy)), policy)
+            manifest, episodes, _ = bundle(outcome.run_dir)
+            self.assertEqual(manifest["agent"]["role"], "negative")
+            self.assertEqual(len(episodes), manifest["episodes_planned"])
+
+    def test_runs_are_reproducible_with_a_fixed_clock(self):
+        def episodes():
+            outcome = R.run(self.spec, "naive_retry", self.out, wall_clock=lambda: 0.0)
+            eps = bundle(outcome.run_dir)[1]
+            for e in eps:
+                e["finbench"].pop("run_id")
+            return eps
+        self.assertEqual(episodes(), episodes())
+
+
+class Refusals(RunCase):
+    def assertNothingWritten(self):
+        self.assertEqual(list(self.out.iterdir()), [])
+
+    def test_a_pin_mismatch_refuses_before_anything_is_written(self):
+        raw = json.loads(self.spec.path.read_text(encoding="utf-8"))
+        raw["pins"]["runner_version"] = "meridian-runner/9.9.9"
+        with self.assertRaisesRegex(R.RunRefused, "runner_version pinned 'meridian-runner/9.9.9'"):
+            R.run(S.validate(raw, self.spec.path), "careful", self.out)
+        self.assertNothingWritten()
+
+    def test_an_undeclared_policy_is_refused(self):
+        with self.assertRaisesRegex(R.RunRefused, "not declared"):
+            R.run(self.spec, "reckless", self.out)
+        self.assertNothingWritten()
+
+    def test_an_output_inside_the_repository_is_refused(self):
+        target = R.REPO_ROOT / "finbench-test-output-must-not-exist"
+        if (R.REPO_ROOT / ".git").exists():
+            with self.assertRaisesRegex(R.RunRefused, "inside the repository"):
+                R.run(self.spec, "careful", target)
+        self.assertFalse(target.exists())
+
+    def test_an_episode_error_stops_the_run_and_is_recorded(self):
+        real, calls = R.r.run_episode, []
+
+        def flaky(*args, **kwargs):
+            calls.append(1)
+            if len(calls) == 2:
+                raise RuntimeError("boom")
+            return real(*args, **kwargs)
+
+        with mock.patch.object(R.r, "run_episode", flaky):
+            outcome = R.run(self.spec, "careful", self.out)
+        self.assertEqual((outcome.stop_reason, outcome.episodes_recorded), ("error:RuntimeError", 1))
+        manifest, episodes, summary = bundle(outcome.run_dir)
+        self.assertEqual(summary["stop_reason"], "error:RuntimeError")
+        self.assertEqual((len(episodes), manifest["episodes_planned"]), (1, 96))
+
+
+class CommandLine(RunCase):
+    def main(self, *argv):
+        err, out = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stderr(err), contextlib.redirect_stdout(out):
+            code = cli.main(list(argv))
+        return code, out.getvalue(), err.getvalue()
+
+    def test_exit_codes(self):
+        code, _, err = self.main("run", "--agent", "openrouter:some-model", "--out", str(self.out))
+        self.assertEqual(code, 2)
+        self.assertIn("M1 has no model agents", err)
+        code, _, err = self.main("run", "--agent", "reference:careful", "--spec", "no-such-spec", "--out", str(self.out))
+        self.assertEqual(code, 2)
+        self.assertIn("invalid spec", err)
+        code, out, _ = self.main("run", "--agent", "reference:pay_anyway", "--out", str(self.out), "--quiet")
+        self.assertEqual(code, 0)
+        self.assertIn("completed; 3/3 episodes", out)
+
+
+class NoModelPath(unittest.TestCase):
+    """M1 has no code path to a language model: no adapter, credential or network code in the package."""
+
+    def test_the_package_never_touches_the_model_adapter(self):
+        for path in PACKAGE.rglob("*.py"):
+            tree = ast.parse(path.read_text(encoding="utf-8"))
+            for node in ast.walk(tree):
+                if isinstance(node, ast.ImportFrom):
+                    self.assertNotIn("models", (node.module or "").split("."), path.name)
+                    self.assertNotIn("models", [a.name for a in node.names], path.name)
+                if isinstance(node, ast.Import):
+                    self.assertFalse(any(a.name.split(".")[0] in ("urllib", "http", "socket", "requests")
+                                         for a in node.names), path.name)
+                if isinstance(node, ast.Name):
+                    self.assertNotIn(node.id, ("OpenAICompatibleAdapter", "resolve_credential"), path.name)
+
+
+if __name__ == "__main__":
+    unittest.main()
