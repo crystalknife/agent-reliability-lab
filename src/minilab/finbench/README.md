@@ -50,7 +50,12 @@ installs it into an isolated directory and runs the CLI from it.
     other published folder is the operator's responsibility.
   - The output path is resolved exactly once. The safety check and every later write use that same resolved
     path.
-  - The run directory is created with mode `0700` (effective on POSIX, ignored on Windows).
+  - The run directory is created with mode `0700`.
+    - POSIX: only the owner can access it.
+    - Windows, on Python 3.13+, 3.12.4+ and 3.10.15+ (the supported 3.10 line): Python applies a protected access
+      list that allows only SYSTEM, Administrators and the owner.
+    - Windows on older patch releases: the mode is ignored, and the directory inherits its parent's
+      permissions.
   - On a shared output tree, access still depends on the parent directories' permissions and on who controls
     them, so use a directory you own.
   - A local actor who can replace a component of the resolved path with a link after the check could still
@@ -59,8 +64,10 @@ installs it into an isolated directory and runs the CLI from it.
   - `0`: completed;
   - `1`: started but did not complete, or was interrupted. The CLI prints the bundle path and whether
     `summary.json` was written;
-  - `2`: refused before any bundle was written (invalid or unreadable spec, pin mismatch, unknown agent, output
-    inside this repository or another git working tree, or a run directory that cannot be created).
+  - `2`: refused before any bundle was written. Causes: an invalid or unreadable spec, a pin mismatch, an
+    unknown agent, a template the reference policies cannot perform, unreadable provenance (agent code or
+    package sources), an output inside this repository or another git working tree, or a run directory that
+    cannot be created.
 - **Agents:** only `reference:<policy>` is accepted. M1 has no code path to a model adapter, a credential or the
   network.
 
@@ -75,9 +82,19 @@ The bundle contains:
   for an interrupted run:
   | Stage | On Ctrl+C or failure | `summary.json` | `summary_written` |
   |---|---|---|---|
+  | Startup, after the run directory exists | stop reason `interrupted:startup` (or `error:startup:<class>`); the manifest may be absent | a truthful incomplete summary is still attempted | true only if it was written |
   | Read-back of `episodes.jsonl` | stop reason `interrupted:accounting:read_back` (or `error:read_back:<class>`); persisted count unknown (`null`) | a truthful incomplete summary is still attempted | true only if it was written |
   | Completeness check or aggregation | stop reason `interrupted:accounting:check` or `interrupted:accounting:aggregate`; count kept; aggregate left out | a truthful incomplete summary is still attempted | true only if it was written |
   | Summary write | stop reason ends in `interrupted:summary` (or `error:summary:<class>`) | atomic: either complete or absent | true only when `summary.json` is confirmed to exist afterwards (an interrupt can land after the rename); false if it is absent or cannot be inspected |
+
+  **Limits.** Python cannot make a sequence of statements atomic with respect to Ctrl+C:
+  - An interrupt that lands before the run directory exists propagates as `KeyboardInterrupt`. Nothing of the
+    run is on disk, though `--out`'s missing parent directories may have been created.
+  - A second Ctrl+C can still escape, as `KeyboardInterrupt`, if it lands while the first one's handler runs or
+    in the few bytecodes between that handler and the start of final accounting. The bundle then stays on disk
+    without `summary.json`, so it reads as incomplete, and the CLI does not name it.
+  - An interrupt that lands after `summary.json` was renamed into place leaves a complete summary whose stop
+    reason does not mention it, while `run()` reports the interrupt.
 
   A damaged line in `episodes.jsonl` (bytes that are not valid UTF-8 or not JSON) is counted as unparseable,
   never a crash. A record that parses but is malformed (for example, `execution` is not an object) keeps the
@@ -94,8 +111,9 @@ Write and accounting guarantees:
     append raised (for example on close) or was interrupted before the runner acknowledged it, and the stop
     reason records the failure separately from the count;
   - a torn final line never counts;
-  - completion requires that the persisted episodes are exactly the planned cells, in plan order (index, template, world, policy, seed and repeat). A copy of one
-    episode standing in for another is reported as `error:persisted_episodes_incomplete`.
+  - completion requires that the persisted episodes are exactly the planned cells, in plan order (index,
+    template, world, policy, seed and repeat). A copy of one episode standing in for another is reported as
+    `error:persisted_episodes_incomplete`.
 - **Progress copies.** The progress callback receives a detached copy of each episode, so it cannot change what
   is summarised.
 - **Fixture integrity (runner 0.6.0, owner-approved).**

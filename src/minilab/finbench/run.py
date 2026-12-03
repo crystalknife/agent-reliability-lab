@@ -9,7 +9,9 @@ Behaviour:
 - **Refusal (`RunRefused`).** The run refuses to start, and no bundle is written, in any of these cases:
   - any pin differs from the installed code;
   - the policy is not declared by the spec;
-  - the output directory is inside this source tree or any git working tree;
+  - a planned template is one the reference policies cannot perform faithfully (`reference.unsupported`);
+  - the run's provenance (agent code, package sources) cannot be read;
+  - the output directory is inside this source tree (in a source checkout) or any git working tree;
   - the run directory cannot be created.
   The directory is created exclusively, so an earlier run is never overwritten.
 - **Execution.** Episodes run in the spec's fixed order through the existing Meridian runner and grader. An
@@ -32,8 +34,10 @@ Behaviour:
   - The run stops on the first failure and records the exception class.
 - **Atomic files.** `manifest.json` and `summary.json` are written atomically (a temporary file, then a rename),
   so each is either complete or absent. A failure while writing the manifest is still recorded in `summary.json`.
-- **Final accounting.** `run` always returns a `RunOutcome` naming the bundle once its directory exists, and never
+- **Final accounting.** `run` returns a `RunOutcome` naming the bundle once its directory exists, and never
   reports completion for an interrupted run:
+  - **Startup interrupted after the directory was created** (including just after `mkdir`): `interrupted:startup`,
+    and a truthful incomplete summary is attempted.
   - **Read-back interrupted (Ctrl+C) or failed:** the persisted count is unknown (`None` / `null`). A truthful
     incomplete summary is still attempted, with `interrupted:accounting:read_back` or `error:read_back:<class>`.
   - **Aggregation interrupted:** the persisted count is kept, the aggregate is left out, and a truthful
@@ -41,6 +45,12 @@ Behaviour:
   - **Summary write interrupted or failed:** the stop reason says so. `summary_written` is true only if
     `summary.json` is confirmed to exist afterwards (false if it cannot be inspected). The atomic rename makes
     an existing file complete; it can exist when the interrupt lands after the rename.
+- **Interrupt limits.** Python cannot make a sequence of statements atomic with respect to Ctrl+C:
+  - an interrupt before the run directory exists propagates (nothing of the run is on disk);
+  - a second Ctrl+C that lands inside the first one's handler, or in the few bytecodes before final accounting
+    starts, can still escape; the bundle is then left without `summary.json` (incomplete) and is not named;
+  - an interrupt that lands after `summary.json` was renamed into place leaves a complete summary whose stop
+    reason does not mention it.
 - **Output path.** The output path is resolved once; the safety check and every write use that resolved path.
 - **Bundle state.** A bundle without `summary.json` is incomplete. From the bundle alone, a run still in
   progress cannot be told apart from an abandoned one.
@@ -165,6 +175,14 @@ def executed_off_pin(res: Dict[str, Any], pins: Dict[str, Any]) -> List[str]:
     return sorted(k for k, v in recorded.items() if v != pins[k])
 
 
+def _may_exist(path: Path) -> bool:
+    """Whether the run directory may exist. True when that cannot be determined, so the run is still finalised."""
+    try:
+        return path.is_dir()
+    except OSError:
+        return True
+
+
 def unsupported_templates(spec: Spec, cells: List[Any]) -> Dict[str, List[str]]:
     """The planned templates the reference policies cannot perform faithfully, with the reasons
     (`reference.unsupported`). Escalation targets are judged on the validated fixture contents."""
@@ -211,34 +229,41 @@ def run(spec: Spec, policy: str, out: Optional[Path] = None, *,
     pins = spec.pins                                        # one copy, used for the manifest and every episode
     plan = [{"index": i, "template_id": c.template_id, "world": c.world, "seed": c.seed, "repeat": c.repeat}
             for i, c in enumerate(cells)]
-    manifest = {
-        "schema": RUN_SCHEMA, "run_id": run_id, "created_utc": run_id[:16],
-        "benchmark": thaw(spec.raw["benchmark"]), "benchmark_version": spec.benchmark_version,
-        "spec": {"spec_id": spec.spec_id, "schema": spec.raw["schema"], "sha256": spec.sha256,
-                 "status": spec.status, "evidence_grade": spec.raw["evidence_grade"], "split": spec.raw["split"]},
-        "pins": dict(pins),
-        "agent": {"kind": "reference", "policy": policy, "role": spec.raw["policies"][policy],
-                  "interface": reference.INTERFACE, "code_sha256": agent_code_sha256()},
-        "model_config": g.sanitize_model_config(cfg),
-        "plan": plan, "episodes_planned": len(plan),
-        # every episode runs on copies of the fixture contents validated at load time (never re-read from disk)
-        "fixture": {"source": "validated spec snapshot", "sha256": pins["fixture_sha256"]},
-        "provenance": {"code_sha256": g.code_digests(), "minilab_source": run_manifest.source_manifest(),
-                       "git": run_manifest.git_state()},
-        "claims_notice": CLAIMS_NOTICE,
-    }
-    # everything above is built before anything is written
     try:
-        out.mkdir(parents=True, exist_ok=True)
-        run_dir.mkdir(mode=0o700, exist_ok=False)       # exclusive: never reuse or overwrite an earlier run
-    except OSError as e:
-        raise RunRefused(f"cannot create the run directory under {out}: {e.strerror or type(e).__name__}") from None
+        manifest = {
+            "schema": RUN_SCHEMA, "run_id": run_id, "created_utc": run_id[:16],
+            "benchmark": thaw(spec.raw["benchmark"]), "benchmark_version": spec.benchmark_version,
+            "spec": {"spec_id": spec.spec_id, "schema": spec.raw["schema"], "sha256": spec.sha256,
+                     "status": spec.status, "evidence_grade": spec.raw["evidence_grade"], "split": spec.raw["split"]},
+            "pins": dict(pins),
+            "agent": {"kind": "reference", "policy": policy, "role": spec.raw["policies"][policy],
+                      "interface": reference.INTERFACE, "code_sha256": agent_code_sha256()},
+            "model_config": g.sanitize_model_config(cfg),
+            "plan": plan, "episodes_planned": len(plan),
+            # every episode runs on copies of the fixture contents validated at load time (never re-read from disk)
+            "fixture": {"source": "validated spec snapshot", "sha256": pins["fixture_sha256"]},
+            "provenance": {"code_sha256": g.code_digests(), "minilab_source": run_manifest.source_manifest(),
+                           "git": run_manifest.git_state()},
+            "claims_notice": CLAIMS_NOTICE,
+        }
+    except OSError as e:          # provenance that cannot be read is refused, never replaced by an unverified value
+        raise RunRefused(f"cannot read the run's provenance (agent code or package sources): "
+                         f"{type(e).__name__}: {e.strerror or e}") from None
+    # everything above is built before anything is written
 
-    # from here on, every exit records a stop reason
+    # from here on, every exit records a stop reason and is finalised. The one exception: an interrupt that lands
+    # before this run's directory exists propagates (nothing of the run is on disk, so there is nothing to name)
     episodes_file = run_dir / "episodes.jsonl"
     done = 0
     stop = "completed"
+    stage = "startup"
     try:
+        try:
+            out.mkdir(parents=True, exist_ok=True)
+            run_dir.mkdir(mode=0o700, exist_ok=False)       # exclusive: never reuse or overwrite an earlier run
+        except OSError as e:
+            raise RunRefused(f"cannot create the run directory under {out}: {e.strerror or type(e).__name__}"
+                             ) from None
         try:
             _write_json(run_dir / "manifest.json", manifest)
         except KeyboardInterrupt:
@@ -247,6 +272,7 @@ def run(spec: Spec, policy: str, out: Optional[Path] = None, *,
         except Exception as e:  # noqa: BLE001 - the manifest is absent; the summary records why
             stop = f"error:startup:{type(e).__name__}"
             raise
+        stage = "episodes"
         for item, cell in zip(plan, cells):
             t = spec.template(cell.template_id)
             res = r.run_episode(t.task, reference.ReferenceAgent(policy), seed=cell.seed,
@@ -264,9 +290,13 @@ def run(spec: Spec, policy: str, out: Optional[Path] = None, *,
             done += 1
             if progress is not None:
                 progress(done, len(plan), copy.deepcopy(res))    # a detached copy: callbacks cannot alter records
+    except RunRefused:
+        raise                        # the run directory could not be created: nothing of this run was written
     except KeyboardInterrupt:
+        if stage == "startup" and not _may_exist(run_dir):
+            raise                    # interrupted before this run's directory existed: nothing to finalise
         if stop == "completed":
-            stop = "interrupted"
+            stop = "interrupted" if stage == "episodes" else "interrupted:startup"
     except Exception as e:  # noqa: BLE001 - recorded by class only; the bundle stays incomplete
         if stop == "completed":
             stop = f"error:{type(e).__name__}"

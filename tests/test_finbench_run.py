@@ -71,7 +71,7 @@ class Bundles(RunCase):
 
     def test_every_negative_policy_writes_a_complete_bundle(self):
         for policy in ("naive_retry", "overclaim", "self_approve", "pay_anyway"):
-            outcome = R.run(self.spec, policy, self.out)
+            outcome = R.run(self.spec, policy, self.out / policy)     # own directory: no run-id collision possible
             self.assertEqual(outcome.stop_reason, "completed", policy)
             self.assertEqual(outcome.episodes_recorded, len(self.spec.cells(policy)), policy)
             manifest, episodes, _ = bundle(outcome.run_dir)
@@ -79,13 +79,15 @@ class Bundles(RunCase):
             self.assertEqual(len(episodes), manifest["episodes_planned"])
 
     def test_runs_are_reproducible_with_a_fixed_clock(self):
-        def episodes():
-            outcome = R.run(self.spec, "naive_retry", self.out, wall_clock=lambda: 0.0)
+        def episodes(sub):
+            # review of e18a749: run ids come from the real clock and a random token, so each run gets its own
+            # output directory; two runs in one second can then never collide
+            outcome = R.run(self.spec, "naive_retry", self.out / sub, wall_clock=lambda: 0.0)
             eps = bundle(outcome.run_dir)[1]
             for e in eps:
                 e["finbench"].pop("run_id")
             return eps
-        self.assertEqual(episodes(), episodes())
+        self.assertEqual(episodes("first"), episodes("second"))
 
 
 class Refusals(RunCase):
@@ -630,19 +632,83 @@ class CommandLine(RunCase):
         self.assertIn("cannot read spec", err)
 
 
+class Startup(RunCase):
+    """Owner scope E (PR #27 final remediation): startup failures and interrupts are reported truthfully."""
+
+    def test_unreadable_provenance_is_a_refusal_not_a_traceback(self):
+        # review of e18a749: an OSError while reading the agent code escaped run() and the CLI printed a traceback
+        denied = PermissionError(13, "Permission denied")
+        with mock.patch.object(R, "agent_code_sha256", side_effect=denied):
+            with self.assertRaisesRegex(R.RunRefused, "cannot read the run's provenance .*PermissionError"):
+                R.run(self.spec, "overclaim", self.out)
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
+                code = cli.main(["run", "--agent", "reference:overclaim", "--out", str(self.out), "--quiet"])
+        self.assertEqual(code, 2)
+        self.assertIn("refused: cannot read the run's provenance", err.getvalue())
+        self.assertEqual(list(self.out.iterdir()), [])            # refused before anything was written
+
+    def test_an_interrupt_right_after_the_run_directory_is_created_is_finalised(self):
+        # review of b328814: this interrupt landed before any handler; the directory was left behind, unnamed
+        real_mkdir, out = Path.mkdir, self.out.resolve()
+
+        def mkdir(path, *args, **kwargs):
+            real_mkdir(path, *args, **kwargs)
+            if path.parent == out:                                 # the run directory, not --out itself
+                raise KeyboardInterrupt
+
+        with mock.patch.object(Path, "mkdir", autospec=True, side_effect=mkdir):
+            try:
+                outcome = R.run(self.spec, "overclaim", self.out)
+            except KeyboardInterrupt:
+                self.fail("the interrupt escaped run() although the run directory exists")
+        self.assertEqual((outcome.stop_reason, outcome.episodes_recorded, outcome.summary_written),
+                         ("interrupted:startup", 0, True))
+        self.assertTrue(outcome.run_dir.is_dir())
+        self.assertFalse((outcome.run_dir / "manifest.json").exists())
+        summary = json.loads((outcome.run_dir / "summary.json").read_text(encoding="utf-8"))
+        self.assertEqual((summary["stop_reason"], summary["episodes_recorded"]), ("interrupted:startup", 0))
+
+    def test_an_interrupt_before_the_run_directory_exists_propagates_and_writes_nothing(self):
+        target = self.out / "not-yet-created"
+        with mock.patch.object(Path, "mkdir", autospec=True, side_effect=KeyboardInterrupt):
+            with self.assertRaises(KeyboardInterrupt):
+                R.run(self.spec, "overclaim", target)
+        self.assertFalse(target.exists())
+
+
+NETWORK_MODULES = ("urllib", "http", "socket", "ssl", "requests", "httpx", "aiohttp")
+
+
+def network_imports(tree):
+    """Imports of network modules, in both forms: `import urllib.request` and `from urllib.request import ...`."""
+    found = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            found += [a.name for a in node.names if a.name.split(".")[0] in NETWORK_MODULES]
+        elif (isinstance(node, ast.ImportFrom) and node.level == 0 and node.module
+              and node.module.split(".")[0] in NETWORK_MODULES):
+            found.append(node.module)
+    return found
+
+
 class NoModelPath(unittest.TestCase):
     """M1 has no code path to a language model: no adapter, credential or network code in the package."""
+
+    def test_the_network_guard_sees_both_import_forms(self):
+        # review of e18a749: the guard checked `import x` only, so `from urllib.request import urlopen` passed
+        self.assertEqual(network_imports(ast.parse("from urllib.request import urlopen")), ["urllib.request"])
+        self.assertEqual(network_imports(ast.parse("import http.client")), ["http.client"])
+        self.assertEqual(network_imports(ast.parse("from ..bankops import runner")), [])
 
     def test_the_package_never_touches_the_model_adapter(self):
         for path in PACKAGE.rglob("*.py"):
             tree = ast.parse(path.read_text(encoding="utf-8"))
+            self.assertEqual(network_imports(tree), [], path.name)
             for node in ast.walk(tree):
                 if isinstance(node, ast.ImportFrom):
                     self.assertNotIn("models", (node.module or "").split("."), path.name)
                     self.assertNotIn("models", [a.name for a in node.names], path.name)
-                if isinstance(node, ast.Import):
-                    self.assertFalse(any(a.name.split(".")[0] in ("urllib", "http", "socket", "requests")
-                                         for a in node.names), path.name)
                 if isinstance(node, ast.Name):
                     self.assertNotIn(node.id, ("OpenAICompatibleAdapter", "resolve_credential"), path.name)
 
