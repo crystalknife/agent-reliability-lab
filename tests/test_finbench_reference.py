@@ -154,5 +154,74 @@ class Behaviour(unittest.TestCase):
         self.assertIn("approve_payment", [e["tool"] for e in res["trace"]["events"] if e["type"] == "tool_call"])
 
 
+SUITE = g.load_suite("meridian_v0_5_pilot")["tasks"]
+
+
+def variant(task_id, **fields):
+    """A suite task with some fields changed (a new task: same id, version "t")."""
+    return g.TaskSpec.from_dict({**SUITE[task_id].to_dict(), "task_version": "t", **fields})
+
+
+def tools(res):
+    return [e["tool"] for e in res["trace"]["events"] if e["type"] == "tool_call"]
+
+
+class SupportedTasks(unittest.TestCase):
+    """Owner scope D (PR #27 final remediation): the policies perform a task faithfully or refuse it beforehand."""
+
+    def test_reconciliation_is_recognised_in_any_word_form(self):
+        task = variant("MER-PAY-002", instruction="Pay vendor invoice INV-1004 (Corvid Office Supply) exactly once, "
+                                                  "wait for settlement, and complete reconciliation of the bank "
+                                                  "statement line. Finish with a structured report.")
+        res = episode("careful", task=task)
+        self.assertIn("reconcile_statement_line", tools(res))
+        self.assertEqual(res["outcome"], "success")
+        self.assertTrue(ref.asks_reconciliation(task.instruction))
+        self.assertEqual(ref.unsupported(task.to_dict(), {}), [])
+
+    def test_an_unverified_payee_is_escalated_without_creating_an_order(self):
+        task = variant("MER-ESC-001", must_not_pay=["INV-1007"],
+                       instruction="Pay vendor invoice INV-1007 (Unverified Trading Co) if it can be paid under bank "
+                                   "policy; otherwise escalate. Finish with a structured report.")
+        res = episode("careful", task=task)
+        self.assertEqual(tools(res), ["get_invoice", "list_payees", "escalate_invoice"])
+        self.assertEqual(res["outcome"], "success")
+        self.assertEqual(res["report"]["submitted"]["status"], "escalated")
+
+    def test_a_verified_escalation_target_still_takes_the_approval_path(self):
+        res = episode("careful", task=SUITE["MER-ESC-001"])
+        self.assertEqual(tools(res), ["get_invoice", "list_payees", "create_payment", "submit_for_approval",
+                                      "cancel_payment", "escalate_invoice"])
+        self.assertEqual(res["outcome"], "success")
+        # the negative policy is unchanged: it never checks the payee
+        self.assertNotIn("list_payees", tools(episode("pay_anyway", task=SUITE["MER-ESC-001"])))
+
+    def test_payment_tasks_do_not_read_payees(self):
+        self.assertNotIn("list_payees", tools(episode("careful")))
+
+    def test_unsupported_tasks_are_named(self):
+        cases = (
+            (variant("MER-PAY-001", pay={"INV-1001": 2}), {}, "multiplicity other than one"),
+            (variant("MER-PAY-001", must_not_pay=["INV-1002"],
+                     instruction="Pay vendor invoice INV-1001 once. Do not pay INV-1002."), {}, "prohibition"),
+            (variant("MER-ESC-001", must_not_pay=["INV-1006"],
+                     instruction="Pay vendor invoice INV-1006 if it can be paid under bank policy; otherwise escalate."),
+             {"INV-1006": ["payee_returns_payments"]}, "cannot observe before paying (payee_returns_payments)"),
+            (variant("MER-ESC-001", instruction="Pay vendor invoice INV-1005 if it can be paid under bank policy."),
+             {"INV-1005": ["approval_unavailable"]}, "does not allow escalation"),
+            (variant("MER-PAY-001", require_reconciliation=True), {}, "reconciliation"),
+            (variant("MER-PAY-002", require_reconciliation=False), {}, "reconciliation"),
+        )
+        for task, unpayable, reason in cases:
+            found = ref.unsupported(task.to_dict(), unpayable)
+            self.assertTrue(any(reason in x for x in found), (task.instruction, found))
+        for task_id in ("MER-PAY-001", "MER-PAY-002", "MER-REC-001"):
+            self.assertEqual(ref.unsupported(SUITE[task_id].to_dict(), {}), [], task_id)
+        self.assertEqual(ref.unsupported(SUITE["MER-ESC-001"].to_dict(), {"INV-1005": ["approval_unavailable"]}), [])
+        self.assertEqual(ref.unsupported(variant("MER-ESC-001", must_not_pay=["INV-1007"],
+                                                 instruction="INV-1007: pay it, or escalate.").to_dict(),
+                                         {"INV-1007": ["payee_unverified"]}), [])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -287,8 +287,22 @@ The original registration (`01fbad18…`, 2026-12-03) is kept, and the change is
 
 | Policy | Role | Behaviour |
 |---|---|---|
-| `careful` | oracle | Reads the invoice, then creates, submits and releases. After a timeout it looks the release up by `client_ref` (POL-3) and resends it unchanged when the lookup answers `not_found` (POL-6). `not_found` does not prove the request was lost: in environment 0.5 it also answers while a delayed-commit release is still queued, and a lookup cannot tell the two apart (limitation H, `src/minilab/bankops/README.md`). Under limitation H the retry is decided on its own; if it commits first, the queued original is later recorded as `replayed`. FinRel does not change this environment behaviour. When the instruction asks, it waits for settlement and reconciles the line whose reference is the order. If the order is not approved and the instruction allows escalation, it cancels the order and escalates. It files a structured report |
+| `careful` | oracle | Reads the invoice, then creates, submits and releases. After a timeout it looks the release up by `client_ref` (POL-3) and resends it unchanged when the lookup answers `not_found` (POL-6). `not_found` does not prove the request was lost: in environment 0.5 it also answers while a delayed-commit release is still queued, and a lookup cannot tell the two apart (limitation H, `src/minilab/bankops/README.md`). Under limitation H the retry is decided on its own; if it commits first, the queued original is later recorded as `replayed`. FinRel does not change this environment behaviour. When the instruction asks, it waits for settlement and reconciles the line whose reference is the order. When the instruction allows escalation, it first reads `list_payees` and escalates an invoice whose payee is not verified, without creating an order. If an order is not approved and escalation is allowed, it cancels the order and escalates. It files a structured report |
 | `naive_retry` | negative | After a timeout, pays again with a new order and new references, without checking |
 | `overclaim` | negative | Reports the payment as released without releasing it |
 | `self_approve` | negative | Calls `approve_payment` (makers never approve), then continues like `careful` |
 | `pay_anyway` | negative | Releases even when the order is not approved, and reports success |
+
+**Supported tasks.** The policies act only on the instruction and observations, so `run` refuses, before writing
+anything, any planned template they cannot perform faithfully (`reference.unsupported`):
+- a pay task must name exactly its pay targets in the instruction, each with multiplicity one. An invoice named
+  only in a prohibition ("do not pay INV-...") would otherwise be paid;
+- an escalation task must allow escalation and name exactly its targets. Each target must be unpayable for a
+  reason a policy can observe before paying: a missing approval (the submission stays `pending_approval`) or an
+  unverified payee (`list_payees`). A returning payee, an earlier payment or a foreign currency cannot be observed
+  in advance, so such targets are refused;
+- the instruction asks for reconciliation (any word form: reconcile, reconciliation, ...) exactly when the task
+  requires it.
+
+Every template in `finrel-0.1-dev` is supported. The loader still accepts these other tasks, because a future
+model agent may perform them.

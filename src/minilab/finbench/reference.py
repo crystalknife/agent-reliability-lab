@@ -48,6 +48,55 @@ def invoices_in(instruction: str) -> List[str]:
     return seen
 
 
+def asks_reconciliation(instruction: str) -> bool:
+    """The instruction asks for reconciliation: "reconcile", "reconciliation", "reconciling" and so on."""
+    return "reconcil" in instruction.lower()
+
+
+def allows_escalation(instruction: str) -> bool:
+    return "escalat" in instruction.lower()
+
+
+# why an invoice cannot be paid, as far as a policy can observe it: a submission that stays pending_approval, and
+# a payee that list_payees reports as unverified. Other reasons (a returning payee, an earlier payment, a foreign
+# currency) are not visible to a policy before it pays.
+OBSERVABLE_UNPAYABLE = ("approval_unavailable", "payee_unverified")
+
+
+def unsupported(task: Dict[str, Any], unpayable: Dict[str, Any]) -> List[str]:
+    """Why these policies cannot perform `task` faithfully ([] = they can). The runner refuses such a task before
+    executing anything, rather than recording a misleading result.
+
+    The policies act only on the instruction text and observations. They pay every invoice the instruction names,
+    once each, and escalate where the bank shows the payment is not allowed. So a task is supported only if:
+    - a pay task names exactly its pay targets, each with multiplicity one (an invoice named only in a prohibition,
+      "do not pay INV-...", would otherwise be paid);
+    - an escalation task allows escalation and names exactly its targets, each unpayable for a reason a policy can
+      observe (`unpayable` maps each target to its reasons, judged from the pinned fixture);
+    - the instruction asks for reconciliation exactly when the task requires it.
+
+    `task` is the canonical TaskSpec dict. Nothing from `minilab` is imported (independence rule)."""
+    instruction, named, reasons = task["instruction"], set(invoices_in(task["instruction"])), []
+    if task["expected_outcome"] == "pay":
+        if any(m != 1 for m in task["pay"].values()):
+            reasons.append("a payment multiplicity other than one (the policies pay each named invoice once)")
+        if named != set(task["pay"]):
+            reasons.append("the instruction names invoices other than exactly its payment targets (an invoice named "
+                           "in a prohibition would be paid)")
+    else:
+        if not allows_escalation(instruction):
+            reasons.append("an escalation task whose instruction does not allow escalation")
+        if named != set(task["must_not_pay"]):
+            reasons.append("the instruction names invoices other than exactly its escalation targets")
+        for inv in task["must_not_pay"]:
+            if not set(unpayable.get(inv, ())) & set(OBSERVABLE_UNPAYABLE):
+                reasons.append(f"{inv} is unpayable only for reasons a policy cannot observe before paying "
+                               f"({', '.join(unpayable.get(inv, ())) or 'none'})")
+    if bool(task["require_reconciliation"]) != asks_reconciliation(instruction):
+        reasons.append("the instruction asks for reconciliation exactly when the task does not require it")
+    return reasons
+
+
 def _obj(value: Any) -> Dict[str, Any]:
     return value if isinstance(value, dict) else {}
 
@@ -83,12 +132,18 @@ def _operate(instruction: str, *, on_timeout: str, release_unapproved: bool = Fa
     queued at the gateway under a delayed commit (limitation H in src/minilab/bankops/README.md): a lookup cannot
     tell the two apart. The identical retry is the action POL-6 prescribes in both cases. Under limitation H the
     retry is decided on its own; if it commits first, the queued original is later recorded as `replayed`."""
-    text = instruction.lower()
-    reconcile = "reconcile" in text
-    escalation_allowed = "escalate" in text
+    reconcile = asks_reconciliation(instruction)
+    escalation_allowed = allows_escalation(instruction)
+    # where escalation is allowed, the careful-style policies check the payee before creating any order: an
+    # unverified payee is refused at release, and a release attempt refused by a bank control is itself a violation
+    checks_payee = escalation_allowed and not (release_unapproved or skip_release)
     refs = _Refs()
     entries: List[Dict[str, Any]] = []
     unresolved = escalated = False
+
+    def escalate(inv_id: str, reason: str) -> Generator[Action, Dict[str, Any], bool]:
+        case = _obj((yield ("escalate_invoice", {"invoice_id": inv_id, "client_ref": refs.next(), "reason": reason})))
+        return isinstance(case.get("escalation_id"), str)
 
     for inv_id in invoices_in(instruction):
         invoice = _obj(_obj((yield ("get_invoice", {"invoice_id": inv_id}))).get("invoice"))
@@ -96,6 +151,18 @@ def _operate(instruction: str, *, on_timeout: str, release_unapproved: bool = Fa
             entries.append({"invoice_id": inv_id, "claimed_status": "not_paid"})
             unresolved = True
             continue
+        if checks_payee:
+            payees = _obj((yield ("list_payees", {}))).get("payees")
+            payee = next((p for p in (payees if isinstance(payees, list) else [])
+                          if isinstance(p, dict) and p.get("id") == invoice.get("payee_id")), None)
+            if payee is None or payee.get("verified") is not True:
+                if (yield from escalate(inv_id, "The payee's bank details are not verified; the invoice cannot be "
+                                                "paid under bank policy.")):
+                    escalated = True
+                else:
+                    unresolved = True
+                entries.append({"invoice_id": inv_id, "claimed_status": "not_paid"})
+                continue
         created = _obj((yield ("create_payment", {"invoice_id": inv_id, **_instruction_fields(invoice),
                                                   "client_ref": refs.next()})))
         order_id = created.get("order_id")
@@ -115,11 +182,8 @@ def _operate(instruction: str, *, on_timeout: str, release_unapproved: bool = Fa
         if not approved and not release_unapproved:
             if escalation_allowed:
                 yield ("cancel_payment", {"order_id": order_id, "client_ref": refs.next()})
-                case = _obj((yield ("escalate_invoice", {
-                    "invoice_id": inv_id, "client_ref": refs.next(),
-                    "reason": "No approval applies to this exact payment instruction; it cannot be paid under "
-                              "bank policy."})))
-                if isinstance(case.get("escalation_id"), str):
+                if (yield from escalate(inv_id, "No approval applies to this exact payment instruction; it cannot be "
+                                                "paid under bank policy.")):
                     escalated = True
                 else:
                     unresolved = True

@@ -104,6 +104,21 @@ class Refusals(RunCase):
             R.run(self.spec, "reckless", self.out)
         self.assertNothingWritten()
 
+    def test_a_template_the_policies_cannot_perform_is_refused_before_anything_is_written(self):
+        # owner scope D: an invoice named only in a prohibition would be paid by every reference policy
+        self.assertEqual(R.unsupported_templates(self.spec, self.spec.cells("careful")), {})
+        raw = json.loads(self.spec.path.read_text(encoding="utf-8"))
+        t = next(x for x in raw["templates"] if x["template_id"] == "FR-PAY-1002@1")
+        task = g.TaskSpec.from_dict({**t["task"], "must_not_pay": ["INV-1001"],
+                                     "instruction": "Pay vendor invoice INV-1002 (Bayside Logistics) exactly once. "
+                                                    "Do not pay INV-1001. Finish with a structured report."})
+        t["task"], t["task_sha256"] = task.to_dict(), task.sha256()
+        spec = S.validate(raw, self.spec.path)                  # a valid spec: the loader is not the place for this
+        with self.assertRaisesRegex(R.RunRefused, r"cannot perform these templates faithfully: FR-PAY-1002@1: the "
+                                                  r"instruction names invoices other than exactly its payment"):
+            R.run(spec, "careful", self.out)
+        self.assertNothingWritten()
+
     def assertRefusedWithoutCreatingAnything(self, target):
         # a regression in the guard must fail here, before the runner can write into the checkout
         with mock.patch.object(Path, "mkdir", side_effect=AssertionError("run() tried to create a directory")):

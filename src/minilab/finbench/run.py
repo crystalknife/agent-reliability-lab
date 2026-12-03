@@ -62,8 +62,9 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 from .. import run_manifest
 from ..bankops import grading as g
 from ..bankops import runner as r
+from ..bankops.envs.meridian import MeridianEnv
 from . import reference
-from .spec import Spec, canonical_sha256, thaw
+from .spec import Spec, canonical_sha256, payability, thaw
 
 RUN_SCHEMA = "finbench-run/0.1"
 SUMMARY_SCHEMA = "finbench-summary/0.1"
@@ -164,6 +165,19 @@ def executed_off_pin(res: Dict[str, Any], pins: Dict[str, Any]) -> List[str]:
     return sorted(k for k, v in recorded.items() if v != pins[k])
 
 
+def unsupported_templates(spec: Spec, cells: List[Any]) -> Dict[str, List[str]]:
+    """The planned templates the reference policies cannot perform faithfully, with the reasons
+    (`reference.unsupported`). Escalation targets are judged on the validated fixture contents."""
+    env = MeridianEnv(spec.fixture_contents(), version=spec.pins["env_version"])
+    found = {}
+    for tid in dict.fromkeys(c.template_id for c in cells):
+        task = spec.template(tid).task
+        reasons = reference.unsupported(task.to_dict(), {inv: payability(env, inv) for inv in task.must_not_pay})
+        if reasons:
+            found[tid] = reasons
+    return found
+
+
 def run(spec: Spec, policy: str, out: Optional[Path] = None, *,
         wall_clock: Callable[[], float] = time.time,
         progress: Optional[Callable[[int, int, Dict[str, Any]], None]] = None) -> RunOutcome:
@@ -178,6 +192,10 @@ def run(spec: Spec, policy: str, out: Optional[Path] = None, *,
     cells = spec.cells(policy)
     if not cells:
         raise RunRefused(f"spec {spec.spec_id} declares no cells for policy {policy!r}")
+    unsupported = unsupported_templates(spec, cells)
+    if unsupported:
+        raise RunRefused("the reference policies cannot perform these templates faithfully: " + "; ".join(
+            f"{tid}: {', '.join(reasons)}" for tid, reasons in unsupported.items()))
     # resolved exactly once: the safety check and every later write use this same path
     try:
         out = (Path(out) if out is not None else DEFAULT_OUT).resolve()
