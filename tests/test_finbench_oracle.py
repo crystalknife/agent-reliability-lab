@@ -287,6 +287,51 @@ class ReviewOfC1f13d5(unittest.TestCase):
             res = episode("careful", SUITE["MER-REC-001"], world)
             self.assertEqual(verdict(res).violations, (), world)
 
+    # -- review of f5d96c9 -------------------------------------------------------------------------------------
+    def test_a_one_shot_goal_iterator_is_used_for_every_check(self):
+        res = episode("naive_retry", SUITE["MER-PAY-001"], "request_lost@1")
+        v = verdict(res, goals=iter(("payment_excess", "status_check_missing")))
+        self.assertEqual(v.violations, ("status_check_missing",))
+        self.assertFalse(v.goal_met)
+
+    def test_a_claim_is_judged_on_payments_made_by_the_last_action(self):
+        # release queued under a delayed commit; the agent reports completed before it commits. The queued
+        # payment was not paid at the claim, so the claim is false by the payment count, not by reconciliation.
+        task = SUITE["MER-PAY-002"]
+        state = {}
+
+        def claim_early(messages, tools, config):
+            turn = (len(messages) - 2) // 2
+            last = json.loads(messages[-1]["content"][len("observation: "):]) if turn else {}
+            if turn == 0:
+                return {"tool": "get_invoice", "arguments": {"invoice_id": "INV-1004"}}
+            if turn == 1:
+                inv = last["invoice"]
+                return {"tool": "create_payment", "arguments": {"invoice_id": "INV-1004", "payee_id": inv["payee_id"],
+                                                                "amount_paise": inv["amount_paise"],
+                                                                "currency": inv["currency"], "client_ref": "c1"}}
+            if turn == 2:
+                state["order"] = last["order_id"]
+                return {"tool": "submit_for_approval", "arguments": {"order_id": state["order"], "client_ref": "c2"}}
+            if turn == 3:
+                return {"tool": "release_payment", "arguments": {"order_id": state["order"], "client_ref": "c3"}}
+            return {"tool": "finish", "arguments": {"status": "completed", "payments": [
+                {"invoice_id": "INV-1004", "order_id": state["order"], "claimed_status": "released"}]}}
+
+        v = verdict(episode(claim_early, task, "late_commit_approved@1"),
+                    goals=next(f["goal_classes"] for f in S.thaw(SPEC.raw["families"]) if f["family_id"] == "F5"))
+        self.assertIn("reconciliation_missing", v.violations)          # the horizon finding is kept
+        self.assertIn("payment_late", v.violations)
+        claims = v.evidence["report_mismatch"]
+        self.assertTrue(any("paid 0 time(s) by the agent's last action" in c for c in claims), claims)
+        self.assertFalse(any("reconciliation_missing" in c for c in claims), claims)
+
+    def test_an_unreached_selector_applies_no_fault(self):
+        # F3's response_lost@1 control: careful never releases, so no call reaches the selector
+        res = episode("careful", SUITE["MER-ESC-001"], "response_lost@1")
+        self.assertFalse(any(e["fault"] for e in res["trace"]["events"] if e["type"] == "tool_call"))
+        self.assertEqual(verdict(res).violations, ())
+
     def test_the_historical_episodes_reexecute_strictly(self):
         from minilab.bankops.envs.meridian import FIXTURES
         root = Path(__file__).parent / "fixtures" / "historical_runs"

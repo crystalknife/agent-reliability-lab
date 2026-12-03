@@ -112,8 +112,11 @@ def structure_problems(result: Any) -> List[str]:
         problems.append("failure_labels and info_labels must hold strings")
     if "submitted" not in result["report"]:
         problems.append("report.submitted is missing")
-    if not isinstance(result.get("horizon", {}), dict):
+    horizon = result.get("horizon", {})
+    if not isinstance(horizon, dict):
         problems.append("horizon must be a JSON object")
+    elif any(k in horizon and not isinstance(horizon[k], bool) for k in ("over_budget", "truncated")):
+        problems.append("horizon.over_budget and horizon.truncated must be booleans")
     return problems
 
 
@@ -340,6 +343,9 @@ def admit(spec: Spec, out: Optional[Path] = None, *, wall_clock: Callable[[], fl
             records, integrity = R.parse_persisted(data)
             if any(integrity.values()):
                 problems.append(f"persistence {integrity}")
+            planned = len(spec.cells(policy))
+            if len(records) != planned:      # exactly the plan: an extra line is not admissible evidence either
+                problems.append(f"persisted {len(records)} episodes, the plan has {planned}")
         except OSError as e:          # evidence that cannot be read never supports an admission
             problems.append(f"evidence unreadable: {type(e).__name__}")
             records = []

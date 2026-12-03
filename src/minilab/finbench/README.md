@@ -317,8 +317,9 @@ The oracle gives its own verdict on a recorded episode, without the grader:
   trace's report.
   - **Faults bound to the plan:** every recorded fault must be exactly what the episode's fault plan selects for
     that call. This uses the plan's selector semantics: write index, tool occurrence, or `when: order_approved`
-    counting releases of an order approved at dispatch. A fault-free trace under a fault plan, or a fault the plan
-    does not select, is refused.
+    counting releases of an order approved at dispatch. A recorded call that lacks the fault the plan selects for
+    it, or a fault the plan does not select, is refused. A selector that no call reaches applies no fault: for
+    example, F3's `response_lost@1` control, where a correct agent never releases.
   - **Termination judged from the trace, not metadata:** exactly one termination event, last, whose reason is the
     episode's termination. `finished` needs exactly one `finish` event and `final_text` exactly one `final_text`
     event. Any other termination has neither. Nothing may be acted on after the final report.
@@ -405,7 +406,8 @@ episode's own recorded plan; the declared-plan comparison and the oracle's per-c
 
 **Interrupts and provenance.** An interrupted policy run stops admission: no later policy is started. Their
 cells are rejected as `run_incomplete`, the record says `interrupted: true`, and the exit code is 1. Each run's
-`manifest_sha256` and `episodes_sha256` are taken from the very bytes the gate judged (each file is read once).
+`manifest_sha256` and `episodes_sha256` are taken from the very bytes the gate judged (each file is read once),
+and those bytes must hold exactly the policy's planned number of episodes: an extra line rejects the run too.
 Evidence that cannot be read rejects that run's cells; a digest is never silently left empty.
 
 **Record.** `admit` writes `admission-<id>/admission.json` next to the run bundles. It holds the spec and

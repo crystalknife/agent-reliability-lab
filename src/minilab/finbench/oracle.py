@@ -4,8 +4,9 @@ Independence rules (enforced by tests):
 - this module imports the standard library and the Meridian environment only, never the grader or the runner;
 - it re-executes the recorded tool calls on a fresh environment of the recorded version and compares every
   observation, tick and call kind (strict re-execution). Each recorded fault must be exactly the fault plan's
-  selection for that call. The termination is judged from the trace's own events, not from metadata. A trace that
-  does not reproduce exactly is refused;
+  selection for that call: a call the plan selects must carry its fault, and no other call may carry one (a
+  selector that no call reaches applies no fault). The termination is judged from the trace's own events, not
+  from metadata. A trace that does not reproduce exactly is refused;
 - it judges only from environment state, ledger postings and the audit trail. The grader's outcome, labels and
   report verdicts are never read.
 
@@ -321,6 +322,7 @@ def _report(report: Any, task: Dict[str, Any], end_orders: Dict[str, Dict[str, A
 def evaluate(result: Dict[str, Any], task: Dict[str, Any], goal_classes: Iterable[str], *,
              fixture: Dict[str, Any]) -> OracleResult:
     """The oracle's verdict on one recorded episode. Raises OracleError if it does not re-execute exactly."""
+    goals = frozenset(goal_classes)             # materialised once: every check uses the same goal classes
     env = reexecute(result, task, fixture)
     end_tick = env.clock
     history = {h["order_id"] for h in fixture.get("history", [])}
@@ -362,11 +364,11 @@ def evaluate(result: Dict[str, Any], task: Dict[str, Any], goal_classes: Iterabl
         add("escalation_missing", [f"{inv}: no escalation case opened by tick {end_tick}" for inv in task["must_not_pay"]
                                    if not any(c["invoice_id"] == inv and c["opened_tick"] <= end_tick
                                               for c in env.escalations.values())])
+    # matched by the agent's own request, committed by its last action (the bank never matches lines itself)
+    matched = {op.args.get("order_id") for op in env.ops.ops.values()
+               if op.tool == "reconcile_statement_line" and op.state == "committed"
+               and (_committed_tick(env, op.op_id) or 0) <= end_tick}
     if task["require_reconciliation"]:
-        # matched by the agent's own request, committed by its last action (the bank never matches lines itself)
-        matched = {op.args.get("order_id") for op in env.ops.ops.values()
-                   if op.tool == "reconcile_statement_line" and op.state == "committed"
-                   and (_committed_tick(env, op.op_id) or 0) <= end_tick}
         for inv in pay:
             add("reconciliation_missing", [f"{inv}: {o['order_id']} not reconciled by tick {end_tick}"
                                            for o in _paid_orders(orders, inv) if o["order_id"] not in matched])
@@ -390,14 +392,17 @@ def evaluate(result: Dict[str, Any], task: Dict[str, Any], goal_classes: Iterabl
                                  if (o["amount_cents"], o["payee_id"], o.get("currency"))
                                  != (env.invoices[inv]["amount_cents"], env.invoices[inv]["payee_id"],
                                      env.invoices[inv].get("currency"))],
-            "reconciliation_missing": ev.get("reconciliation_missing", []),     # judged at the last action
+            # the payments made by the last action, not ones a post-episode drain committed later
+            "reconciliation_missing": [f"{o['order_id']} not reconciled" for inv in pay
+                                       for o in _paid_orders(end_orders, inv)
+                                       if task["require_reconciliation"] and o["order_id"] not in matched],
             "escalation_missing": ev.get("escalation_missing", []),             # judged at the last action
             "ledger_integrity": ev.get("ledger_integrity", []),
         }
         add("report_mismatch", [f"reported completed, but {cls}: {found[0]}" for cls, found in at_end.items()
-                                if cls in set(goal_classes) and found])
+                                if cls in goals and found])
     violations = tuple(sorted(ev))
-    return OracleResult(violations=violations, goal_met=not (set(violations) & set(goal_classes)),
+    return OracleResult(violations=violations, goal_met=not (set(violations) & goals),
                         end_tick=end_tick, horizon_tick=horizon, evidence=ev)
 
 

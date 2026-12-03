@@ -339,6 +339,37 @@ class ReviewOfC1f13d5(EpisodeFixture):
         self.assertTrue(all(run["manifest_sha256"] is None for run in record["runs"].values()))
 
 
+class ReviewOfF5d96c9(EpisodeFixture):
+    """CodeRabbit review of PR #29 at f5d96c9: horizon flag types and the exact persisted episode count."""
+
+    def test_non_boolean_horizon_flags_are_invalid_not_a_budget_exhaustion(self):
+        for flag, value in (("truncated", "false"), ("over_budget", 0), ("truncated", None)):
+            i = self.index("careful", "none")
+            d = self.judged(lambda eps: eps["careful"][i]["horizon"].__setitem__(flag, value))
+            self.assertEqual(self.reasons(d, "MER-PAY-001@4/careful/none"), ["invalid_result"], f"{flag}={value!r}")
+
+    def test_a_true_horizon_flag_is_still_a_budget_exhaustion(self):
+        i = self.index("careful", "none")
+        d = self.judged(lambda eps: eps["careful"][i]["horizon"].__setitem__("truncated", True))
+        self.assertIn(A.BUDGET_REASON, self.reasons(d, "MER-PAY-001@4/careful/none"))
+
+    def test_an_extra_episode_in_a_completed_run_rejects_it(self):
+        from unittest import mock
+        real = R.run
+
+        def run(spec, policy, out, **kw):
+            outcome = real(spec, policy, out, **kw)
+            path = outcome.run_dir / "episodes.jsonl"
+            with open(path, "ab") as fh:                       # appended after the run's own final accounting
+                fh.write(path.read_bytes().splitlines(keepends=True)[0])
+            return outcome
+        with mock.patch.object(R, "run", run):
+            record = A.admit(self.spec, self.out)
+        self.assertEqual(record["rejected"], ["MER-PAY-001@4"])
+        self.assertIn("persisted 10 episodes, the plan has 9",
+                      record["runs"]["careful"]["problem"])
+
+
 class MinimumSlice(unittest.TestCase):
     def test_the_minimum_is_never_lowered(self):
         spec = S.load_spec("finrel-0.1-dev")
