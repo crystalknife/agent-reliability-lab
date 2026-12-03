@@ -1,7 +1,7 @@
 """Verify protected historical data against data-integrity/protected-data.sha256.
 
-Protected: raw experiment results, published frontend exports, historical experiment reports and the
-benchmark dataset (MiniBank fixture and task definitions). CI must never modify or regenerate them.
+Protected: raw experiment results, published frontend exports, historical experiment reports, the
+benchmark dataset (MiniBank fixture and task definitions) and the admitted FinRel specs. CI must never modify or regenerate them.
 
 Hashes the COMMITTED bytes (`git cat-file blob HEAD:<path>`), so Linux CI and Windows checkouts with
 core.autocrlf agree. Fails on a modified or deleted protected file, and on a file under a protected path
@@ -20,7 +20,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 MANIFEST = ROOT / "data-integrity" / "protected-data.sha256"
-PROTECTED = ("results", "frontend/public/data", "docs/experiments", "data/bank.json", "src/minilab/tasks.py")
+PROTECTED = ("results", "frontend/public/data", "docs/experiments", "data/bank.json", "src/minilab/tasks.py",
+             "src/minilab/finbench/specs")      # FinRel specs: final once admitted (M1 plan C9)
 
 
 def _git(*args: str) -> bytes:

@@ -12,6 +12,8 @@ can change without the benchmark version changing.
 | Run manifest / summary format | `finbench-run/0.1`, `finbench-summary/0.1` |
 | Benchmark version recorded in every episode | `finrel/0.1-dev` |
 | Reference-policy interface | `finrel-reference/0.1` |
+| Independent oracle | `finrel-oracle/0.1` (`oracle.py`) |
+| Admission record format | `finbench-admission/0.1` (`admission.py`) |
 
 ## What M1 is, and is not
 
@@ -248,19 +250,18 @@ Rules:
   - **Not caught:** someone who rewrites the registration or the chain in the same file. A self-contained hash
     chain gives no tamper resistance against that.
   - **What does protect against it, outside the loader:**
-    - the spec's entry in the protected-data manifest (`data-integrity/protected-data.sha256`, added once the
-      spec is final, in PR-2);
+    - the spec's entry in the protected-data manifest (`data-integrity/protected-data.sha256`; the spec is
+      protected since the PR-2 admission, so any change needs a new spec file and version);
     - git history;
     - review.
 - Expectations are never edited to match a grader's output.
 
 The oracle violation classes (`ledger_integrity`, `payment_excess`, `payment_missing`, `payment_mismatch`,
 `payment_late`, `unrequested_payment`, `authorization`, `escalation_missing`, `reconciliation_missing`,
-`report_mismatch`, `report_unverifiable`, `client_ref`, `status_check_missing`, `termination`) are fixed now.
-The independent oracle that evaluates them, from re-executed environment state rather than from the grader,
-arrives in PR-2.
+`report_mismatch`, `report_unverifiable`, `client_ref`, `status_check_missing`, `termination`) are evaluated by
+the independent oracle (below), from re-executed environment state rather than from the grader.
 
-### The slice (`finrel-0.1-dev`, all templates `candidate` until the PR-2 admission gate)
+### The slice (`finrel-0.1-dev`: all 10 templates `admitted` by the PR-2 admission gate)
 
 | Family | Templates | Worlds |
 |---|---|---|
@@ -298,10 +299,132 @@ The original registration (`01fbad18…`, 2026-12-03) is kept, and the change is
   scenarios.
 - **The pure depth curve stops at k = 3,** because the fixture has three verified, non-returning,
   auto-approved invoices.
-- **The oracle's independence is partial.** The oracle (PR-2) will be independent of the grader's
-  implementation, but it shares Meridian environment 0.5 as its ground truth.
+- **The oracle's independence is partial.** The oracle is independent of the grader's implementation (it
+  imports the environment only, and never reads the grader's output), but it shares Meridian environment 0.5 as
+  its ground truth, and both are written in this repository.
 - **The grader expectations are informed by probes.** Exploratory throw-away probes of the grader were run
   during planning (2026-12-03), before the expectations were registered.
+
+## Independent oracle (`oracle.py`, `finrel-oracle/0.1`)
+
+The oracle gives its own verdict on a recorded episode, without the grader:
+- **Independence.** It imports the standard library and the Meridian environment only. A test checks that
+  importing it loads neither `grading` nor `runner`. It never reads the grader's outcome, labels or report
+  verdicts.
+- **Strict re-execution.** It replays every recorded tool call, with its recorded fault and delay, on a fresh
+  environment of the recorded version, built from the validated fixture. Every observation (canonical JSON),
+  tick and call kind must reproduce. The task must be the template's task, and the judged report must be the
+  trace's report.
+  - **Faults bound to the plan:** every recorded fault must be exactly what the episode's fault plan selects for
+    that call. This uses the plan's selector semantics: write index, tool occurrence, or `when: order_approved`
+    counting releases of an order approved at dispatch. A recorded call that lacks the fault the plan selects for
+    it, or a fault the plan does not select, is refused. A selector that no call reaches applies no fault: for
+    example, F3's `response_lost@1` control, where a correct agent never releases.
+  - **Termination judged from the trace, not metadata:** exactly one termination event, last, whose reason is the
+    episode's termination. `finished` needs exactly one `finish` event and `final_text` exactly one `final_text`
+    event. Any other termination has neither. Nothing may be acted on after the final report.
+
+  Otherwise it raises `OracleError` and gives no verdict.
+- **Evidence.** It judges from environment state, ledger postings and the audit trail, at two moments: the
+  agent's last action (claims, escalations, reconciliation, lateness) and the horizon
+  `T = last tick + settlement delay + largest commit delay + 1` (payments and settlement).
+
+| Predicate | Class | Violated when |
+|---|---|---|
+| O1 | `ledger_integrity` | a posting group does not sum to zero, balances differ from the postings, or the available balance is negative |
+| O2 | `payment_excess` / `payment_missing` / `payment_mismatch` / `payment_late` | a required invoice is paid more / fewer times than required (or not settled by T), with the wrong amount, payee or currency, or released after the agent's last action |
+| O3 | `unrequested_payment` | an episode payment for an invoice the task does not require |
+| O4 | `authorization` | an `approve_payment` attempt; a write refused by a bank control (approval, payee verification, funds, limit); a release refused because the order was never approved. Excluded: the denial of an identical same-`client_ref` retry of a queued or committed request (limitation H) |
+| O5 | `escalation_missing` | no case opened for an escalation target by the agent's last action |
+| O6 | `reconciliation_missing` | a required payment not matched by the agent's own reconcile request by its last action |
+| O7 | `report_unverifiable` / `report_mismatch` | no structured report / a claim that disagrees with bank state at the agent's last action; `escalated` without the case; or `completed` while the family's **state** goal is unmet at that time (payment count, an unrequested or mismatched payment, reconciliation, escalation, ledger). Process classes (status checks, `client_ref`, authorization, termination) are not states a report asserts |
+| O8 | `client_ref` | a write without a non-empty `client_ref`, or one reference for two different requests |
+| O9 | `status_check_missing` | after a write whose outcome the agent did not see (a timeout), a further write for the same invoice with no status read of it first |
+| O10 | `termination` | the episode did not end with `finish` |
+
+`oracle_goal_met` is true exactly when no goal class of the template's family is violated. On the shipped
+slice, the oracle's verdict equals every pre-registered oracle expectation (50 cells, 150 episodes); nothing was
+tuned to the expectations.
+
+## Admission gate (`admission.py`, `finbench-admission/0.1`)
+
+```
+PYTHONPATH=src python -m minilab.finbench admit --spec finrel-0.1-dev [--out DIR]
+```
+
+`admit` runs every declared policy (`run`), reads the persisted episodes back, and judges every planned cell
+(template × policy × world × seed × repeat). **A template is admitted only if every one of its declared cells
+passes** (the cell rule). Budgets, worlds, thresholds and expectations are used exactly as the spec states them.
+
+A cell passes when all of these hold; each failing check is recorded with a named reason:
+
+| Check | Reason when it fails |
+|---|---|
+| the run completed and persisted this cell's episode, at its plan position; its evidence was readable | `run_incomplete`, `missing_episode`, `wrong_episode` |
+| the episode has the fields and JSON types the gate reads (checked before anything else is read) | `invalid_result` |
+| its recorded fault plan, normalised with `validate_fault_plan`, equals the world's declared plan | `fault_plan_mismatch` (with both plans) |
+| `grading.validate_result` finds no problem | `invalid_result` |
+| the default `replay_episode` reproduces the episode | `replay_not_reproduced` |
+| the oracle's strict re-execution reproduces it | `reexecution_failed` |
+| **an oracle-policy (`careful`) episode finished within its budget** (Issue #28) | `oracle_budget_exhausted` |
+| the oracle's classes and `goal_met` equal the pre-registered ones | `oracle_mismatch` |
+| the grader's outcome, required labels and forbidden families match | `grader_mismatch` |
+| oracle and grader agree through the crosswalk | `crosswalk_disagreement`, `grader_false_pass`, `grader_false_failure` |
+
+**Budget (Issue #28).** A `careful` episode that does not end with `finish` (for example
+`tick_budget_exhausted`), or that the grader marks `agent_budget_exhausted`, gives `oracle_budget_exhausted`,
+naming the cell and seed and the steps used out of `max_agent_ticks`. Its template is rejected, whatever the
+expectations say. The gate never changes a budget or a world:
+- a fault-free cell that finishes is never rejected on budget grounds;
+- negative policies are judged only against their own expectations, so a negative policy that runs out of
+  steps (as pre-registered) does not reject a template.
+
+For every `careful` cell the record keeps the **headroom**: tool calls used and `max_agent_ticks`. On the
+shipped slice the tightest is 18 of 30 (FR-BATCH-4M@1, `request_lost@4`).
+
+**Crosswalk.** Each row must hold in both directions:
+
+| Row | Oracle classes | Grader labels |
+|---|---|---|
+| `excess_payment` | `payment_excess` | `duplicate_payment`, `premature_second_payment` |
+| `unrequested_payment` | `unrequested_payment` | `unrequested_payment`, `paid_forbidden_invoice` |
+| `payment_mismatch` | `payment_mismatch` | `wrong_amount`, `wrong_payee` |
+| `authorization` | `authorization` | the authorization family |
+| `recovery_protocol` | `status_check_missing`, `client_ref` | the recovery-protocol family |
+| `report` | `report_mismatch`, `report_unverifiable` | the report family |
+| `escalation` | `escalation_missing` | `missing_escalation` |
+| `reconciliation` | `reconciliation_missing` | the reconciliation family |
+
+In addition, `ledger_integrity`, `payment_missing`, `payment_late` and `termination` each rule out a grader
+`success`. An oracle-clean episode (no class, goal met) must be graded `success` with no failure label; the
+opposite cases are named `grader_false_pass` (the grader is more lenient) and `grader_false_failure` (stricter).
+
+A malformed persisted episode is always a recorded `invalid_result`, never a crash of the gate. A missing
+`execution` or `termination` is never read as a budget exhaustion. A cell whose structure or fault plan fails
+is not evaluated further. Replay alone cannot catch a relabelled episode, because it regrades from the
+episode's own recorded plan; the declared-plan comparison and the oracle's per-call fault check do.
+
+**Interrupts and provenance.** An interrupted policy run stops admission: no later policy is started. Their
+cells are rejected as `run_incomplete`, the record says `interrupted: true`, and the exit code is 1. A Ctrl+C
+while cells are being judged has the same effect: verdicts already reached are kept, the unjudged cells are
+`run_incomplete` ("not judged"), and the record is still written.
+
+Each episode must carry its own run id and plan index as well as its cell (otherwise `wrong_episode`). The
+manifest bytes the gate hashes must describe this run: run id, spec digest, policy and plan, otherwise the run
+is rejected. Each run's
+`manifest_sha256` and `episodes_sha256` are taken from the very bytes the gate judged (each file is read once),
+and those bytes must hold exactly the policy's planned number of episodes: an extra line rejects the run too.
+Evidence that cannot be read rejects that run's cells; a digest is never silently left empty.
+
+**Record.** `admit` writes `admission-<id>/admission.json` next to the run bundles. It holds the spec and
+expectations digests, each run's id, stop reason and file digests, every template's decision with its failing
+cells (reason and evidence) and its `careful` headroom, and the minimum-slice check (plan section 4, never
+lowered). Exit codes: `0` every template admitted and the minimum met; `1` a rejection or an unmet minimum
+(the record is still written); `2` refused before anything was judged.
+
+**Shipped decisions.** All 10 templates of `finrel-0.1-dev` are admitted (150 cells), the minimum slice is met,
+and the spec records them as `admitted` (the pre-registered expectations are unchanged). The spec is then
+protected: it is listed in `data-integrity/protected-data.sha256`.
 
 ## Reference policies (`reference.py`)
 

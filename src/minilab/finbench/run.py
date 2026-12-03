@@ -167,6 +167,11 @@ def read_persisted(path: Path) -> Tuple[List[Dict[str, Any]], Dict[str, int]]:
         data = path.read_bytes()
     except FileNotFoundError:
         return [], {"torn_final_line": 0, "unparseable_lines": 0}
+    return parse_persisted(data)
+
+
+def parse_persisted(data: bytes) -> Tuple[List[Dict[str, Any]], Dict[str, int]]:
+    """`read_persisted` for bytes already read, so a caller can hash exactly the bytes it parses."""
     lines = data.split(b"\n")
     records, unparseable = [], 0
     for line in lines[:-1]:
