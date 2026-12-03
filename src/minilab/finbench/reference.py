@@ -13,7 +13,7 @@ Independence rules (enforced by tests):
 - no identifiers, amounts or expected outcomes are hard-coded. Invoice ids come from the instruction;
   order ids, amounts, payees, approval states and statement lines come from observations.
 
-Message contract (part of the pinned runner contract, `meridian-runner/0.5.0`):
+Message contract (part of the pinned runner contract, `meridian-runner/0.6.0`; unchanged since 0.5.0):
 - a new episode starts with exactly two messages, system then user (the task instruction);
 - every later call ends with a user message `"observation: " + JSON`.
 """

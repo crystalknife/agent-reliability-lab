@@ -19,7 +19,7 @@
   "grader_version": "meridian-grader/0.7.0",
   "grading_contract": "meridian-grading-contract/0.7",
   "result_schema": "bankops-episode-result/0.7",
-  "runner_version": "meridian-runner/0.5.0"
+  "runner_version": "meridian-runner/0.6.0"
  },
  "seeds": [
   1,
@@ -1210,7 +1210,7 @@
   "Harness validation only: every result of this spec comes from scripted reference policies, which are not language models. They are never evidence about LLM performance or about real-world financial safety.",
   "H6 covers exactly one distinct approval-gated instruction: INV-1004 under approval AP-01. MER-REC-001, MER-PAY-002 and FR-BATCH-4M all fault that same instruction; they are not independent instruction scenarios.",
   "The independent oracle (added in PR-2) is independent of the grader's implementation, but it shares Meridian environment 0.5 as its ground truth: a defect in the environment would affect both.",
-  "Pinned to Meridian environment 0.5, grader 0.7.0 and runner 0.5.0. Their known limitations (issue #25) are listed in known_limitations; none is worked around silently.",
+  "Pinned to Meridian environment 0.5, grader 0.7.0 and runner 0.6.0. Their known limitations (issue #25) are listed in known_limitations; none is worked around silently.",
   "Expectations were registered before any oracle result existed. Exploratory throw-away probes of the grader were run during planning (2026-12-03), so the grader-side expectations are informed by them.",
   "Seeds 1-3 change only generated identifiers and presentation order; with deterministic policies the slice has no statistical power.",
   "The fixture has three verified, non-returning, auto-approved invoices, so the pure depth curve stops at k = 3."

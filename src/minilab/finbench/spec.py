@@ -29,7 +29,7 @@ from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 from ..bankops import grading as g
 from ..bankops import runner as r
-from ..bankops.envs.meridian import AVAILABLE, ENV_VERSIONS, MeridianEnv
+from ..bankops.envs.meridian import AVAILABLE, ENV_VERSIONS, FIXTURES, MeridianEnv
 from . import reference
 
 SPEC_SCHEMA = "finbench-spec/0.1"
@@ -186,6 +186,15 @@ class Spec:
     templates: Tuple[Template, ...]
     pin_mismatches: Tuple[Tuple[str, Any, Any], ...] = field(default_factory=tuple)
     fixture_rules_checked: bool = True
+    # the environment fixture contents, read once, whose digest matched `pins.fixture_sha256` (read-only; None if
+    # the pinned fixture is not installed). Episodes run on copies of exactly these contents.
+    fixture: Optional[Mapping[str, Any]] = None
+
+    def fixture_contents(self) -> Dict[str, Any]:
+        """A fresh copy of the validated fixture contents (what `run` passes to every episode)."""
+        if self.fixture is None:
+            raise SpecError("the pinned fixture was not validated for this spec")
+        return thaw(self.fixture)
 
     @property
     def spec_id(self) -> str:
@@ -488,10 +497,21 @@ def _validate(raw: Any, path: Path) -> Spec:
             _fail(f"families[{fid}]", "goal_classes must be a non-empty list of oracle violation classes")
         families[fid] = fam
 
-    # pins first: fixture rules are judged on the pinned fixture only, and on the very environment (one fixture
-    # read) whose digest was compared with the pin
-    loaded = MeridianEnv(version=pins["env_version"]) if pins["env_version"] in ENV_VERSIONS else None
-    mismatches = tuple(pin_mismatches(pins, loaded))
+    # pins first. The fixture file is read exactly once: the environment built from those contents supplies the
+    # digest compared with the pin, the fixture rules below are judged on it, and (if it matches) the same contents
+    # are kept in the spec and handed to every episode, so nothing later re-reads the file
+    fixture_contents, loaded = None, None
+    if pins["env_version"] in ENV_VERSIONS:
+        try:
+            fixture_contents = json.loads(FIXTURES[pins["env_version"]].read_text(encoding="utf-8"))
+            loaded = MeridianEnv(fixture_contents, version=pins["env_version"])
+        except (OSError, ValueError):            # unreadable or invalid installed fixture: it cannot match the pin
+            fixture_contents, loaded = None, None
+    if loaded is not None:
+        mismatches = tuple(pin_mismatches(pins, loaded))
+    else:                                        # no environment pins are installed (or readable): all mismatch
+        installed = installed_pins(None, pins["grader_version"])
+        mismatches = tuple((k, pins[k], installed[k]) for k in PIN_KEYS if pins[k] != installed[k])
     env = None
     if loaded is not None and not any(k in ("env_id", "env_version", "fixture_sha256") for k, _, _ in mismatches):
         env = loaded
@@ -617,7 +637,8 @@ def _validate(raw: Any, path: Path) -> Spec:
     _check_registers(raw, {t.template_id for t in templates}, {t.template_id: t.state for t in templates})
     # the digest is computed from the same private snapshot that is frozen and returned
     return Spec(raw=freeze(raw), sha256=canonical_sha256(raw), path=path, templates=tuple(templates),
-                pin_mismatches=mismatches, fixture_rules_checked=env is not None)
+                pin_mismatches=mismatches, fixture_rules_checked=env is not None,
+                fixture=freeze(fixture_contents) if env is not None else None)
 
 
 def _check_registers(raw: Dict[str, Any], ids: set, states: Dict[str, str]) -> None:

@@ -21,8 +21,9 @@ slice:
 - Its results are never evidence about LLM performance or about real-world financial safety.
 - It makes no statistical claim. The policies are deterministic, and seeds 1–3 change only generated
   identifiers and presentation order.
-- It runs on Meridian environment 0.5, grader `meridian-grader/0.7.0` and runner `meridian-runner/0.5.0`,
-  unchanged.
+- It runs on Meridian environment 0.5 and grader `meridian-grader/0.7.0`, both unchanged, and on runner
+  `meridian-runner/0.6.0`. Runner 0.6.0 differs from 0.5.0 only by the optional `fixture` argument described
+  under fixture integrity below.
 
 Known limitations of those versions (issue #25) are listed in the spec's `known_limitations`, each with its
 impact on M1. None is worked around silently.
@@ -50,9 +51,8 @@ In PowerShell, set `$env:PYTHONPATH="src"` first.
     redirect the writes. FinRel cannot close this without operating-system no-follow semantics.
 - **Exit codes:**
   - `0`: completed;
-  - `1`: started but did not complete. The bundle is incomplete and `summary.json` says why. If `summary.json`
-    could not be written (a write failure, or an interrupt during the final accounting or the summary write),
-    the CLI says so and prints the bundle path;
+  - `1`: started but did not complete, or was interrupted. The CLI prints the bundle path and whether
+    `summary.json` was written;
   - `2`: refused before any bundle was written (invalid or unreadable spec, pin mismatch, unknown agent, output
     inside this repository or another git working tree, or a run directory that cannot be created).
 - **Agents:** only `reference:<policy>` is accepted. M1 has no code path to a model adapter, a credential or the
@@ -65,13 +65,16 @@ The bundle contains:
   block naming its run, plan index, template, world and policy.
 - `summary.json`: written last, on every exit after the run directory exists, including a failure while writing
   the manifest. It holds the stop reason, the episode counts, the grader outcomes and `grading.aggregate`.
-  Exceptions:
-  - If writing `summary.json` fails, `run()` returns `summary_written=False` and the CLI exits 1, naming the
-    bundle.
-  - An interrupt (Ctrl+C) during the final read-back or aggregation is honoured. The summary is not written, and
-    `run()` returns `stop_reason` ending in `interrupted:accounting` with `summary_written=False`. The persisted
-    episode count is reported if the read-back finished, and `None` if the interrupt stopped the read-back
-    itself.
+  During final accounting, `run()` always returns a `RunOutcome` naming the bundle. It never reports completion
+  for an interrupted run:
+  | Stage | On Ctrl+C or failure | `summary.json` | `summary_written` |
+  |---|---|---|---|
+  | Read-back of `episodes.jsonl` | stop reason `interrupted:accounting:read_back` (or `error:read_back:<class>`); persisted count unknown (`null`) | a truthful incomplete summary is still attempted | true only if it was written |
+  | Aggregation | stop reason `interrupted:accounting:aggregate`; count kept; aggregate left out | a truthful incomplete summary is still attempted | true only if it was written |
+  | Summary write | stop reason ends in `interrupted:summary` (or `error:summary:<class>`) | atomic: either complete or absent | true exactly when `summary.json` exists afterwards (an interrupt can land after the rename) |
+
+  A damaged line in `episodes.jsonl` (bytes that are not valid UTF-8 or not JSON) is counted as unparseable,
+  never a crash.
 
 Write and accounting guarantees:
 - `manifest.json` and `summary.json` are written atomically (a temporary file, then a rename), so each is either
@@ -83,22 +86,20 @@ Write and accounting guarantees:
   - an episode whose line was fully written is counted, even if the run was interrupted before acknowledging it.
 - **Progress copies.** The progress callback receives a detached copy of each episode, so it cannot change what
   is summarised.
-- **Pin integrity, around every episode.**
-  - *Before each episode*, the installed code is re-checked against every pin. Drift stops the run with
-    `error:pins_changed:<pins>`.
-  - *After each episode*, the engine's own record of what it used must equal the pins: environment id and
-    version, the digest of the fixture contents the environment actually loaded, tool digest, runner, grader,
-    contract and result schema. Otherwise the episode is **not written** and the run stops with
-    `error:executed_off_pin:<pins>`.
-  - **Limitation.** The engine (`runner.run_episode`) reads the fixture file itself when it builds each
-    environment, and its API cannot accept the validated contents. So a fixture changed between the
-    pre-episode check and that read is still *executed*, offline with no effect outside the process, but it is
-    never *recorded*. Making the engine run on the validated contents needs an API change in
-    `src/minilab/bankops/`, which M1 does not modify.
-  - **Deferred to M2 (owner decision, 2026-12-03).** The full fix, fixture injection, will ship with runner
-    `0.6.0` and its versioned changes. It adds an optional `fixture` argument to `run_episode` and `_reexecute`,
-    passed to `MeridianEnv(fixture, version=...)`; leaving it out keeps today's behaviour. M1 stays pinned to
-    runner `0.5.0`, and BankOps is unchanged in M1.
+- **Fixture integrity (runner 0.6.0, owner-approved).**
+  - The spec loader reads the pinned fixture file **once**. Its digest is compared with `pins.fixture_sha256`,
+    the payability rules are judged on those contents, and the contents are kept, read-only, in the validated
+    spec.
+  - Every episode runs on a fresh copy of exactly those contents, through `runner.run_episode(fixture=...)`. The
+    fixture file is never re-read during a run, so changing it on disk after validation cannot change what an
+    episode executes.
+  - The runner change is minimal: an optional `fixture` argument on `run_episode`, `replay_episode` and
+    `_reexecute`, passed to `MeridianEnv(fixture, version=...)`. Leaving it out reads the fixture file exactly
+    as before, so existing callers and historical replay are unchanged.
+- **Pin check after every episode (defence in depth).** The engine's own record of what it used must equal the
+  pins: environment id and version, the digest of the fixture contents the environment loaded, tool digest,
+  runner, grader, contract and result schema. Otherwise the episode is **not written** and the run stops with
+  `error:executed_off_pin:<pins>`.
 - **Incomplete bundles.**
   - A bundle without `summary.json` is incomplete. From the bundle alone, a run still in progress cannot be told
     apart from an abandoned one.

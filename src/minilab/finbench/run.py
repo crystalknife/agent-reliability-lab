@@ -14,25 +14,27 @@ Behaviour:
   The directory is created exclusively, so an earlier run is never overwritten.
 - **Execution.** Episodes run in the spec's fixed order through the existing Meridian runner and grader. An
   episode is never re-run.
-- **Pin integrity, around every episode.**
-  - Before an episode, the installed code is checked against every pin again; any drift stops the run first.
-  - After an episode, the components the engine itself recorded must equal the pins: environment id and
-    version, the digest of the fixture the environment actually loaded, tool digest, runner, grader, contract
-    and result schema. Otherwise the episode is not written and the run stops.
-  - Limit: the engine reads the fixture file itself when it builds each environment, and its API offers no way
-    to pass the validated contents. A fixture changed after the pre-episode check can therefore still be
-    *executed*. It is never *recorded*: the post-episode check uses the digest of exactly the contents the
-    environment loaded.
+- **Fixture integrity (runner 0.6.0).** Every episode runs on a fresh copy of the fixture contents the spec loader
+  read once and validated against `pins.fixture_sha256` (`run_episode(fixture=...)`). The fixture file is never
+  re-read during a run, so changing it on disk after validation cannot change what an episode executes.
+- **Pin check after every episode.** The components the engine itself recorded must equal the pins: environment id
+  and version, the digest of the fixture contents the environment loaded, tool digest, runner, grader, contract and
+  result schema. Otherwise the episode is not written and the run stops (defence in depth).
 - **Accounting.**
   - The summary is computed from what was persisted: the complete, parseable lines of `episodes.jsonl`, read
     back at the end. An episode whose append failed or was interrupted, or a torn final line, is never counted.
   - The run stops on the first failure and records the exception class.
 - **Atomic files.** `manifest.json` and `summary.json` are written atomically (a temporary file, then a rename),
   so each is either complete or absent. A failure while writing the manifest is still recorded in `summary.json`.
-- **Failed summary.** If `summary.json` itself cannot be written, `run` still returns a `RunOutcome` that names
-  the bundle directory, with `summary_written=False` and a stop reason saying so. An interrupt during the final
-  read-back or aggregation does the same, with `interrupted:accounting`. The persisted count is then `None` only
-  if the read-back itself was interrupted.
+- **Final accounting.** `run` always returns a `RunOutcome` naming the bundle once its directory exists, and never
+  reports completion for an interrupted run:
+  - **Read-back interrupted (Ctrl+C) or failed:** the persisted count is unknown (`None` / `null`). A truthful
+    incomplete summary is still attempted, with `interrupted:accounting:read_back` or `error:read_back:<class>`.
+  - **Aggregation interrupted:** the persisted count is kept, the aggregate is left out, and a truthful
+    incomplete summary is attempted, with `interrupted:accounting:aggregate`.
+  - **Summary write interrupted or failed:** the stop reason says so. `summary_written` is true only if
+    `summary.json` exists afterwards. The atomic rename makes an existing file complete; it can exist when the
+    interrupt lands after the rename.
 - **Output path.** The output path is resolved once; the safety check and every write use that resolved path.
 - **Bundle state.** A bundle without `summary.json` is incomplete. From the bundle alone, a run still in
   progress cannot be told apart from an abandoned one.
@@ -55,7 +57,7 @@ from .. import run_manifest
 from ..bankops import grading as g
 from ..bankops import runner as r
 from . import reference
-from .spec import Spec, canonical_sha256, pin_mismatches, thaw
+from .spec import Spec, canonical_sha256, thaw
 
 RUN_SCHEMA = "finbench-run/0.1"
 SUMMARY_SCHEMA = "finbench-summary/0.1"
@@ -76,8 +78,8 @@ class RunOutcome:
     stop_reason: str
     episodes_planned: int
     episodes_recorded: Optional[int]    # complete, parseable lines of episodes.jsonl (what was persisted);
-                                        # None only if an interrupt stopped the final read-back itself
-    summary_written: bool = True
+                                        # None when the final read-back was interrupted or failed
+    summary_written: bool = True        # True only if summary.json exists after the final write
 
 
 def agent_code_sha256() -> str:
@@ -120,24 +122,25 @@ def _append_episode(path: Path, res: Dict[str, Any]) -> None:
 
 
 def read_persisted(path: Path) -> Tuple[List[Dict[str, Any]], Dict[str, int]]:
-    """The episodes actually persisted: the complete (newline-terminated) lines that parse as JSON objects. A final
-    fragment without a newline is a torn append; a complete line that does not parse is counted, never used."""
+    """The episodes actually persisted: the complete (newline-terminated) lines that decode as UTF-8 and parse as
+    JSON objects. A final fragment without a newline is a torn append; a complete line that does not decode or
+    parse is counted as unparseable, never used. Raises OSError only if the file cannot be read."""
     try:
-        text = path.read_text(encoding="utf-8")
+        data = path.read_bytes()
     except FileNotFoundError:
         return [], {"torn_final_line": 0, "unparseable_lines": 0}
-    lines = text.split("\n")
+    lines = data.split(b"\n")
     records, unparseable = [], 0
     for line in lines[:-1]:
         try:
-            obj = json.loads(line)
-        except (ValueError, RecursionError):
+            obj = json.loads(line.decode("utf-8"))
+        except (ValueError, RecursionError):          # includes UnicodeDecodeError: a damaged line
             obj = None
         if isinstance(obj, dict):
             records.append(obj)
         else:
             unparseable += 1
-    return records, {"torn_final_line": int(lines[-1] != ""), "unparseable_lines": unparseable}
+    return records, {"torn_final_line": int(lines[-1] != b""), "unparseable_lines": unparseable}
 
 
 def executed_off_pin(res: Dict[str, Any], pins: Dict[str, Any]) -> List[str]:
@@ -187,6 +190,8 @@ def run(spec: Spec, policy: str, out: Optional[Path] = None, *,
                   "interface": reference.INTERFACE, "code_sha256": agent_code_sha256()},
         "model_config": g.sanitize_model_config(cfg),
         "plan": plan, "episodes_planned": len(plan),
+        # every episode runs on copies of the fixture contents validated at load time (never re-read from disk)
+        "fixture": {"source": "validated spec snapshot", "sha256": pins["fixture_sha256"]},
         "provenance": {"code_sha256": g.code_digests(), "minilab_source": run_manifest.source_manifest(),
                        "git": run_manifest.git_state()},
         "claims_notice": CLAIMS_NOTICE,
@@ -212,15 +217,12 @@ def run(spec: Spec, policy: str, out: Optional[Path] = None, *,
             stop = f"error:startup:{type(e).__name__}"
             raise
         for item, cell in zip(plan, cells):
-            drift = pin_mismatches(pins)                # installed code re-checked before every episode
-            if drift:
-                stop = "error:pins_changed:" + ",".join(k for k, _, _ in drift)
-                break
             t = spec.template(cell.template_id)
             res = r.run_episode(t.task, reference.ReferenceAgent(policy), seed=cell.seed,
                                 fault_plan=spec.world_plan(cell.world), model_config=cfg, repeat=cell.repeat,
                                 env_version=pins["env_version"], benchmark_version=spec.benchmark_version,
-                                grader_version=pins["grader_version"], wall_clock=wall_clock)
+                                grader_version=pins["grader_version"], wall_clock=wall_clock,
+                                fixture=spec.fixture_contents())     # the validated contents, a fresh copy
             off_pin = executed_off_pin(res, pins)
             if off_pin:                                 # never written: it did not run on the pinned components
                 stop = "error:executed_off_pin:" + ",".join(off_pin)
@@ -238,43 +240,57 @@ def run(spec: Spec, policy: str, out: Optional[Path] = None, *,
         if stop == "completed":
             stop = f"error:{type(e).__name__}"
 
-    # final accounting: an interrupt here still returns an outcome that names the bundle; the summary is then not
-    # written (the interrupt is honoured), and the persisted count is reported when the read-back had completed
-    records: Optional[List[Dict[str, Any]]] = None
+    return _finalise(run_dir, run_id, stop, plan, manifest, episodes_file)
+
+
+def _combined(stop: str, reason: str) -> str:
+    return reason if stop == "completed" else f"{stop};{reason}"
+
+
+def _finalise(run_dir: Path, run_id: str, stop: str, plan: List[Dict[str, Any]], manifest: Dict[str, Any],
+              episodes_file: Path) -> RunOutcome:
+    """Final accounting. Never raises KeyboardInterrupt and never reports completion for an interrupted run."""
+    records: Optional[List[Dict[str, Any]]] = None          # None = the persisted count is unknown
     integrity: Dict[str, Any] = {}
+    aggregate: Any = None
     try:
         try:
             records, integrity = read_persisted(episodes_file)
         except OSError as e:
-            records, integrity = [], {"read_back_error": type(e).__name__}
-            if stop == "completed":
-                stop = f"error:read_back:{type(e).__name__}"
+            integrity = {"read_back_error": type(e).__name__}
+            stop = _combined(stop, f"error:read_back:{type(e).__name__}")
+    except KeyboardInterrupt:
+        integrity = {"read_back": "interrupted"}
+        stop = _combined(stop, "interrupted:accounting:read_back")
+    if records is not None:
         if stop == "completed" and (len(records) != len(plan) or any(integrity.values())):
             stop = "error:persisted_episodes_incomplete"
         try:
-            aggregate = g.aggregate(records) if records else None
-        except Exception as e:  # noqa: BLE001 - a persisted record the aggregator cannot read: say so, still finalise
-            aggregate = {"error": type(e).__name__}
-            if stop == "completed":
-                stop = f"error:aggregate:{type(e).__name__}"
+            try:
+                aggregate = g.aggregate(records) if records else None
+            except Exception as e:  # noqa: BLE001 - a persisted record the aggregator cannot read: say so, still finalise
+                aggregate = {"error": type(e).__name__}
+                stop = _combined(stop, f"error:aggregate:{type(e).__name__}")
+        except KeyboardInterrupt:
+            aggregate = None
+            stop = _combined(stop, "interrupted:accounting:aggregate")
+
+    recorded = None if records is None else len(records)
+    summary_path = run_dir / "summary.json"
+    try:
         summary = {
             "schema": SUMMARY_SCHEMA, "run_id": run_id, "stop_reason": stop,
-            "episodes_planned": len(plan), "episodes_recorded": len(records), "persistence": integrity,
-            "outcomes": dict(sorted(Counter(str(x.get("outcome")) for x in records).items())),
-            "attribution": dict(sorted(Counter(str((x.get("execution") or {}).get("attribution"))
-                                               for x in records).items())),
+            "episodes_planned": len(plan), "episodes_recorded": recorded, "persistence": integrity,
+            "outcomes": None if records is None else dict(sorted(Counter(str(x.get("outcome")) for x in records).items())),
+            "attribution": None if records is None else dict(sorted(
+                Counter(str((x.get("execution") or {}).get("attribution")) for x in records).items())),
             "aggregate": aggregate,
             "manifest_sha256": canonical_sha256(manifest),
             "claims_notice": CLAIMS_NOTICE,
         }
-    except KeyboardInterrupt:
-        reason = "interrupted:accounting"
-        return RunOutcome(run_dir, reason if stop == "completed" else f"{stop};{reason}", len(plan),
-                          None if records is None else len(records), summary_written=False)
-    try:
-        _write_json(run_dir / "summary.json", summary)
+        _write_json(summary_path, summary)
     except (OSError, KeyboardInterrupt) as e:
         reason = "interrupted:summary" if isinstance(e, KeyboardInterrupt) else f"error:summary:{type(e).__name__}"
-        return RunOutcome(run_dir, reason if stop == "completed" else f"{stop};{reason}", len(plan), len(records),
-                          summary_written=False)
-    return RunOutcome(run_dir, stop, len(plan), len(records))
+        # truthful: the atomic rename makes an existing summary complete (an interrupt can land after the rename)
+        return RunOutcome(run_dir, _combined(stop, reason), len(plan), recorded, summary_written=summary_path.exists())
+    return RunOutcome(run_dir, stop, len(plan), recorded)

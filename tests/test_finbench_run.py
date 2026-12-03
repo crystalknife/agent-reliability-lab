@@ -12,6 +12,7 @@ from pathlib import Path
 from unittest import mock
 
 from minilab.bankops import grading as g
+from minilab.bankops.envs.meridian import MeridianEnv
 from minilab.finbench import __main__ as cli
 from minilab.finbench import run as R
 from minilab.finbench import spec as S
@@ -283,19 +284,6 @@ class ReviewOfF614083(RunCase):
         self.assertEqual(outcome.stop_reason, "interrupted")
         self.assertEqual((len(episodes), summary["episodes_recorded"], outcome.episodes_recorded), (2, 2, 2))
 
-    def test_pin_drift_before_an_episode_stops_the_run(self):
-        real, calls = R.pin_mismatches, []
-
-        def drifts_on_third(pins, env=None):
-            calls.append(1)
-            if len(calls) == 3:
-                return [("fixture_sha256", pins["fixture_sha256"], "0" * 64)]
-            return real(pins, env)
-
-        with mock.patch.object(R, "pin_mismatches", drifts_on_third):
-            outcome = R.run(self.spec, "careful", self.out)
-        self.assertEqual((outcome.stop_reason, outcome.episodes_recorded), ("error:pins_changed:fixture_sha256", 2))
-
     def _changed_fixture(self):
         from minilab.bankops.envs import meridian
         raw = json.loads(meridian.FIXTURES["0.5"].read_text(encoding="utf-8"))
@@ -304,16 +292,17 @@ class ReviewOfF614083(RunCase):
         path.write_text(json.dumps(raw), encoding="utf-8")
         return mock.patch.dict(meridian.FIXTURES, {"0.5": path})
 
-    def test_a_changed_fixture_on_disk_is_caught_before_the_episode(self):
-        with self._changed_fixture():
-            outcome = R.run(self.spec, "careful", self.out)
-        self.assertEqual((outcome.stop_reason, outcome.episodes_recorded), ("error:pins_changed:fixture_sha256", 0))
+    def test_an_engine_that_ignored_the_validated_fixture_is_never_recorded(self):
+        # defence in depth: if the engine ever ran an episode on other contents (simulated by dropping the fixture
+        # argument while the file on disk has changed), the episode's own fixture digest exposes it; it is not
+        # written and the run stops
+        real = R.r.run_episode
 
-    def test_an_episode_that_ran_on_a_changed_fixture_is_never_recorded(self):
-        # the race the pre-episode check cannot close: the fixture changes after the check, and the engine reads it
-        # while building the episode's environment. The episode runs, but its own record shows the fixture digest
-        # of the contents it loaded, so it is not written and the run stops.
-        with mock.patch.object(R, "pin_mismatches", return_value=[]), self._changed_fixture():
+        def ignores_fixture(*args, **kwargs):
+            kwargs.pop("fixture", None)
+            return real(*args, **kwargs)
+
+        with mock.patch.object(R.r, "run_episode", ignores_fixture), self._changed_fixture():
             outcome = R.run(self.spec, "careful", self.out)
         self.assertEqual((outcome.stop_reason, outcome.episodes_recorded), ("error:executed_off_pin:fixture_sha256", 0))
         self.assertFalse((outcome.run_dir / "episodes.jsonl").exists())
@@ -324,33 +313,137 @@ class ReviewOfF614083(RunCase):
         self.assertTrue(all(R.executed_off_pin(e, self.spec.pins) == [] for e in episodes))
 
 
-class ReviewOf4e6d59d(RunCase):
-    """Regression tests for the CodeRabbit review of PR #27 at 4e6d59d (approved fixes). Each fails on 4e6d59d."""
+class FixtureInjection(RunCase):
+    """Owner-approved runner 0.6.0 change: episodes run on the fixture contents the spec validated."""
 
-    def test_an_interrupt_during_the_read_back_still_returns_an_outcome(self):
+    _changed_fixture = ReviewOfF614083._changed_fixture
+
+    def test_finrel_passes_exactly_the_validated_contents_to_every_episode(self):
+        real, seen = R.r.run_episode, []
+
+        def capture(*args, **kwargs):
+            seen.append(kwargs.get("fixture"))
+            return real(*args, **kwargs)
+
+        with mock.patch.object(R.r, "run_episode", capture):
+            R.run(self.spec, "overclaim", self.out)
+        self.assertEqual(len(seen), 3)
+        validated = self.spec.fixture_contents()
+        self.assertTrue(all(f == validated for f in seen))
+        self.assertEqual(len({id(f) for f in seen}), 3)                 # a fresh copy for every episode
+        self.assertEqual(MeridianEnv(validated, version="0.5").fixture_sha256, self.spec.pins["fixture_sha256"])
+
+    def test_changing_the_fixture_on_disk_after_validation_changes_nothing(self):
+        with self._changed_fixture():
+            self.assertNotEqual(MeridianEnv(version="0.5").fixture_sha256, self.spec.pins["fixture_sha256"])
+            outcome = R.run(self.spec, "careful", self.out)
+        _, episodes, summary = bundle(outcome.run_dir)
+        self.assertEqual((outcome.stop_reason, outcome.episodes_recorded), ("completed", 96))
+        self.assertEqual({e["environment"]["fixture_sha256"] for e in episodes}, {self.spec.pins["fixture_sha256"]})
+        self.assertEqual(summary["outcomes"], {"success": 96})
+
+    def test_the_recorded_fixture_digest_is_the_validated_one(self):
+        outcome = R.run(self.spec, "naive_retry", self.out)
+        manifest, episodes, _ = bundle(outcome.run_dir)
+        self.assertEqual(manifest["fixture"], {"source": "validated spec snapshot",
+                                               "sha256": self.spec.pins["fixture_sha256"]})
+        self.assertEqual({e["environment"]["fixture_sha256"] for e in episodes}, {self.spec.pins["fixture_sha256"]})
+        self.assertTrue(all(e["execution"]["runner_version"] == "meridian-runner/0.6.0" for e in episodes))
+
+
+class FinalAccounting(RunCase):
+    """Owner-approved: an interrupt or failure at any final-accounting stage returns an honest RunOutcome."""
+
+    def test_an_interrupt_during_the_read_back(self):
         with mock.patch.object(R, "read_persisted", side_effect=KeyboardInterrupt):
             outcome = R.run(self.spec, "overclaim", self.out)
-        self.assertEqual(outcome.stop_reason, "interrupted:accounting")
-        self.assertIsNone(outcome.episodes_recorded)          # the read-back itself was interrupted: not known
-        self.assertFalse(outcome.summary_written)
-        self.assertTrue((outcome.run_dir / "manifest.json").exists())
+        self.assertEqual(outcome.stop_reason, "interrupted:accounting:read_back")
+        self.assertIsNone(outcome.episodes_recorded)                   # the read-back did not finish: unknown
+        self.assertTrue(outcome.summary_written)                        # a truthful incomplete summary was written
+        summary = json.loads((outcome.run_dir / "summary.json").read_text(encoding="utf-8"))
+        self.assertEqual(summary["stop_reason"], "interrupted:accounting:read_back")
+        self.assertEqual((summary["episodes_recorded"], summary["outcomes"], summary["aggregate"]), (None, None, None))
         self.assertEqual(len((outcome.run_dir / "episodes.jsonl").read_text(encoding="utf-8").splitlines()), 3)
-        self.assertFalse((outcome.run_dir / "summary.json").exists())
 
-    def test_an_interrupt_during_aggregation_still_returns_an_outcome(self):
+    def test_an_interrupt_during_aggregation(self):
         with mock.patch.object(R.g, "aggregate", side_effect=KeyboardInterrupt):
             outcome = R.run(self.spec, "overclaim", self.out)
         self.assertEqual((outcome.stop_reason, outcome.episodes_recorded, outcome.summary_written),
-                         ("interrupted:accounting", 3, False))      # the persisted count was determined
+                         ("interrupted:accounting:aggregate", 3, True))
+        summary = json.loads((outcome.run_dir / "summary.json").read_text(encoding="utf-8"))
+        self.assertEqual((summary["stop_reason"], summary["episodes_recorded"], summary["aggregate"]),
+                         ("interrupted:accounting:aggregate", 3, None))
+
+    def _summary_write(self, exc, *, after_rename):
+        real = R._write_json
+
+        def write(path, obj):
+            if path.name == "summary.json":
+                if after_rename:
+                    real(path, obj)                     # the rename took effect ...
+                raise exc                               # ... and only then the interrupt or error arrives
+            real(path, obj)
+
+        return mock.patch.object(R, "_write_json", write)
+
+    def test_an_interrupt_during_the_summary_write(self):
+        with self._summary_write(KeyboardInterrupt(), after_rename=False):
+            outcome = R.run(self.spec, "overclaim", self.out)
+        self.assertEqual((outcome.stop_reason, outcome.episodes_recorded, outcome.summary_written),
+                         ("interrupted:summary", 3, False))
         self.assertFalse((outcome.run_dir / "summary.json").exists())
 
-    def test_the_cli_reports_the_bundle_after_an_accounting_interrupt(self):
+    def test_an_interrupt_after_the_summary_rename_reports_the_written_summary(self):
+        with self._summary_write(KeyboardInterrupt(), after_rename=True):
+            outcome = R.run(self.spec, "overclaim", self.out)
+        self.assertEqual(outcome.stop_reason, "interrupted:summary")   # the interrupt is never hidden
+        self.assertTrue(outcome.summary_written)                        # ... and neither is the summary on disk
+
+    def test_interrupts_at_two_stages_report_both(self):
+        with mock.patch.object(R.g, "aggregate", side_effect=KeyboardInterrupt), \
+                self._summary_write(KeyboardInterrupt(), after_rename=False):
+            outcome = R.run(self.spec, "overclaim", self.out)
+        self.assertEqual(outcome.stop_reason, "interrupted:accounting:aggregate;interrupted:summary")
+        self.assertFalse(outcome.summary_written)
+
+    def test_a_failed_read_back_reports_an_unknown_count_not_zero(self):
+        with mock.patch.object(R, "read_persisted", side_effect=PermissionError("locked")):
+            outcome = R.run(self.spec, "overclaim", self.out)
+        self.assertEqual((outcome.stop_reason, outcome.episodes_recorded), ("error:read_back:PermissionError", None))
+        summary = json.loads((outcome.run_dir / "summary.json").read_text(encoding="utf-8"))
+        self.assertEqual((summary["episodes_recorded"], summary["outcomes"], summary["attribution"]), (None, None, None))
+        self.assertEqual(summary["persistence"], {"read_back_error": "PermissionError"})
+
+    def test_a_damaged_episode_line_is_counted_not_a_crash(self):
+        real, calls = R._append_episode, []
+
+        def damages_second(path, res):
+            calls.append(1)
+            if len(calls) == 2:
+                with open(path, "ab") as fh:
+                    fh.write(bytes([0xFF, 0xFE]) + b"not utf-8" + bytes([10]))   # a complete but undecodable line
+                return
+            real(path, res)
+
+        with mock.patch.object(R, "_append_episode", damages_second):
+            outcome = R.run(self.spec, "overclaim", self.out)
+        summary = json.loads((outcome.run_dir / "summary.json").read_text(encoding="utf-8"))
+        self.assertEqual(outcome.episodes_recorded, 2)
+        self.assertEqual(summary["persistence"], {"torn_final_line": 0, "unparseable_lines": 1})
+        self.assertEqual(outcome.stop_reason, "error:persisted_episodes_incomplete")
+
+    def test_the_cli_reports_the_bundle_and_summary_status(self):
         err, out = io.StringIO(), io.StringIO()
-        with mock.patch.object(R.g, "aggregate", side_effect=KeyboardInterrupt),                 contextlib.redirect_stderr(err), contextlib.redirect_stdout(out):
+        with mock.patch.object(R.g, "aggregate", side_effect=KeyboardInterrupt), \
+                contextlib.redirect_stderr(err), contextlib.redirect_stdout(out):
             code = cli.main(["run", "--agent", "reference:overclaim", "--out", str(self.out), "--quiet"])
         self.assertEqual(code, 1)
-        self.assertIn("interrupted:accounting; 3/3 episodes persisted; bundle", out.getvalue())
-        self.assertIn("INCOMPLETE: summary.json was not written", out.getvalue())
+        self.assertIn("interrupted:accounting:aggregate; 3/3 episodes persisted; bundle", out.getvalue())
+        self.assertIn("; summary.json written", out.getvalue())
+
+
+class ReviewOf4e6d59d(RunCase):
+    """Regression test for the CodeRabbit review of PR #27 at 4e6d59d (approved fix). Fails on 4e6d59d."""
 
     def test_the_output_path_is_resolved_once_and_written_where_it_was_checked(self):
         checked = self.out / "checked"

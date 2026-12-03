@@ -54,7 +54,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     recorded = "unknown" if outcome.episodes_recorded is None else outcome.episodes_recorded
     print(f"run {outcome.run_dir.name}: {outcome.stop_reason}; {recorded}/{outcome.episodes_planned} "
           f"episodes persisted; bundle {outcome.run_dir}"
-          + ("" if outcome.summary_written else " (INCOMPLETE: summary.json was not written)"))
+          + ("; summary.json written" if outcome.summary_written else " (INCOMPLETE: summary.json was not written)"))
     return 0 if outcome.stop_reason == "completed" and outcome.summary_written else 1
 
 

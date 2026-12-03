@@ -56,7 +56,7 @@ class ShippedSpec(unittest.TestCase):
         self.assertEqual(spec.pin_mismatches, ())
         self.assertTrue(spec.fixture_rules_checked)
         self.assertEqual(spec.pins, S.installed_pins("0.5", "meridian-grader/0.7.0"))
-        self.assertEqual(spec.pins["runner_version"], "meridian-runner/0.5.0")
+        self.assertEqual(spec.pins["runner_version"], "meridian-runner/0.6.0")
         self.assertEqual(len(spec.templates), 10)
         self.assertTrue(all(t.state == "candidate" for t in spec.templates))     # admission arrives in PR-2
 
@@ -99,7 +99,7 @@ class Pins(unittest.TestCase):
         raw = raw_spec()
         raw["pins"]["runner_version"] = "meridian-runner/9.9.9"
         spec = check(raw)
-        self.assertEqual(spec.pin_mismatches, (("runner_version", "meridian-runner/9.9.9", "meridian-runner/0.5.0"),))
+        self.assertEqual(spec.pin_mismatches, (("runner_version", "meridian-runner/9.9.9", "meridian-runner/0.6.0"),))
 
     def test_fixture_rules_are_judged_only_on_the_pinned_fixture(self):
         raw = raw_spec()
