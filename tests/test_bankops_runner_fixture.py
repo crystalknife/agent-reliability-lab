@@ -117,6 +117,15 @@ class ReplayWithFixture(unittest.TestCase):
             with self.assertRaises(r.ReplayMismatch, msg=repr(bad)[:30]):
                 r.replay_episode(json.loads(json.dumps(e)), fixture=bad)
 
+    def test_a_fixture_too_deep_to_encode_is_a_mismatch(self):
+        # review of 81b8a2c: the canonical encoder's RecursionError escaped instead of a ReplayMismatch
+        e = self.historical()[0]
+        deep = []
+        for _ in range(100_000):
+            deep = [deep]
+        with self.assertRaises(r.ReplayMismatch):
+            r.replay_episode(json.loads(json.dumps(e)), fixture={"opening": deep})
+
     def test_a_new_episode_replays_on_its_own_fixture(self):
         res = json.loads(json.dumps(episode(fixture=file_contents())))
         self.assertEqual(r.replay_episode(res)["replay"]["verdict"], "reproduced")

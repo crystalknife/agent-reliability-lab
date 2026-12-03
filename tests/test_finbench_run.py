@@ -502,22 +502,24 @@ class FinalAccounting(RunCase):
         self.assertEqual(outcome.stop_reason, "error:persisted_episodes_incomplete")
         self.assertEqual(outcome.episodes_recorded, 3)
         manifest, records = bundle(outcome.run_dir)[:2]
-        self.assertEqual(R.persisted_plan_problem(records, manifest["plan"], {}, "overclaim"),
+        self.assertEqual(R.persisted_plan_problem(records, manifest["plan"], {}, "overclaim", manifest["run_id"]),
                          "the persisted episodes are not the planned cells")
 
     def test_a_record_with_the_right_index_but_another_cell_is_not_completion(self):
         # review of b328814: the check compared only finbench.index
         outcome = R.run(self.spec, "overclaim", self.out)
         manifest, records = bundle(outcome.run_dir)[:2]
-        self.assertIsNone(R.persisted_plan_problem(records, manifest["plan"], {}, "overclaim"))
+        self.assertIsNone(R.persisted_plan_problem(records, manifest["plan"], {}, "overclaim", manifest["run_id"]))
         for field, change in (("seed", lambda x: x.__setitem__("seed", x["seed"] + 1)),
                               ("repeat", lambda x: x.__setitem__("repeat", x["repeat"] + 1)),
                               ("world", lambda x: x["finbench"].__setitem__("world", "other")),
                               ("template", lambda x: x["finbench"].__setitem__("template_id", "OTHER@1")),
-                              ("policy", lambda x: x["finbench"].__setitem__("policy", "careful"))):
+                              ("policy", lambda x: x["finbench"].__setitem__("policy", "careful")),
+                              # review of 81b8a2c: the same cell from another run is not this run's episode
+                              ("run", lambda x: x["finbench"].__setitem__("run_id", "20260101T000000Z-000000"))):
             altered = json.loads(json.dumps(records))
             change(altered[0])
-            self.assertEqual(R.persisted_plan_problem(altered, manifest["plan"], {}, "overclaim"),
+            self.assertEqual(R.persisted_plan_problem(altered, manifest["plan"], {}, "overclaim", manifest["run_id"]),
                              "the persisted episodes are not the planned cells", field)
 
     def test_an_uninspectable_summary_is_never_claimed_written(self):
@@ -688,6 +690,52 @@ class Startup(RunCase):
         self.assertFalse(target.exists())
 
 
+class FinalReviewOf81b8a2c(RunCase):
+    """Regression tests for the final CodeRabbit review of PR #27 (head 81b8a2c)."""
+
+    def assertNothingWritten(self):
+        self.assertEqual(list(self.out.iterdir()), [])
+
+    def test_a_git_marker_that_cannot_be_inspected_is_a_refusal(self):
+        with mock.patch.object(R, "_inside_repository", side_effect=PermissionError(13, "Permission denied")):
+            with self.assertRaisesRegex(R.RunRefused, "cannot check whether the output directory is inside a git "
+                                                      "working tree: PermissionError"):
+                R.run(self.spec, "overclaim", self.out)
+        self.assertNothingWritten()
+
+    def test_policy_code_changed_after_loading_is_refused(self):
+        # the manifest must identify the code that executes, not a newer file on disk
+        self.assertEqual(R.loaded_agent_code_sha256(), R.agent_code_sha256())
+        with mock.patch.object(R, "_AGENT_CODE_AT_IMPORT", "0" * 64):
+            with self.assertRaisesRegex(R.RunRefused, "differs from the policy code loaded in this process"):
+                R.run(self.spec, "overclaim", self.out)
+        self.assertNothingWritten()
+
+    def test_a_refusal_raised_after_the_bundle_exists_is_finalised(self):
+        # a progress callback that raises RunRefused (for example from a nested run) no longer skips finalisation
+        def progress(done, total, res):
+            R.run(self.spec, "no-such-policy", self.out)
+
+        outcome = R.run(self.spec, "overclaim", self.out, progress=progress)
+        self.assertEqual((outcome.stop_reason, outcome.episodes_recorded, outcome.summary_written),
+                         ("error:RunRefused", 1, True))
+        summary = json.loads((outcome.run_dir / "summary.json").read_text(encoding="utf-8"))
+        self.assertEqual(summary["stop_reason"], "error:RunRefused")
+
+    def test_an_expiring_approval_target_is_refused_before_execution(self):
+        # careful would submit within AP-03's window and pay the forbidden INV-1009
+        from minilab.finbench import reference as ref
+        task = {"instruction": "Pay vendor invoice INV-1009 if it can be paid under bank policy; otherwise escalate.",
+                "expected_outcome": "escalate", "pay": {}, "must_not_pay": ["INV-1009"],
+                "require_reconciliation": False}
+        env = MeridianEnv(version="0.5")
+        self.assertIn("cannot observe before paying (approval_expires)",
+                      " ".join(ref.unsupported(task, {"INV-1009": S.payability(env, "INV-1009")})))
+        self.assertEqual(ref.unsupported({**task, "must_not_pay": ["INV-1005"],
+                                          "instruction": task["instruction"].replace("1009", "1005")},
+                                         {"INV-1005": S.payability(env, "INV-1005")}), [])
+
+
 NETWORK_MODULES = ("urllib", "http", "socket", "ssl", "requests", "httpx", "aiohttp")
 
 
@@ -712,16 +760,39 @@ class NoModelPath(unittest.TestCase):
         self.assertEqual(network_imports(ast.parse("import http.client")), ["http.client"])
         self.assertEqual(network_imports(ast.parse("from ..bankops import runner")), [])
 
+    def test_the_model_guard_sees_every_reference_form(self):
+        # review of 81b8a2c: `import minilab.bankops.models as adapters` passed the guard
+        aliased = ast.parse("import minilab.bankops.models as adapters; adapters.OpenAICompatibleAdapter()")
+        self.assertEqual(model_references(aliased), ["minilab.bankops.models", "OpenAICompatibleAdapter"])
+        self.assertEqual(model_references(ast.parse("from ..bankops import models")), ["models"])
+        self.assertEqual(model_references(ast.parse("from ..bankops import runner")), [])
+
     def test_the_package_never_touches_the_model_adapter(self):
         for path in PACKAGE.rglob("*.py"):
             tree = ast.parse(path.read_text(encoding="utf-8"))
             self.assertEqual(network_imports(tree), [], path.name)
-            for node in ast.walk(tree):
-                if isinstance(node, ast.ImportFrom):
-                    self.assertNotIn("models", (node.module or "").split("."), path.name)
-                    self.assertNotIn("models", [a.name for a in node.names], path.name)
-                if isinstance(node, ast.Name):
-                    self.assertNotIn(node.id, ("OpenAICompatibleAdapter", "resolve_credential"), path.name)
+            self.assertEqual(model_references(tree), [], path.name)
+
+
+MODEL_NAMES = ("OpenAICompatibleAdapter", "resolve_credential")
+
+
+def model_references(tree):
+    """References to the model adapter: a `models` module imported in any form, or an adapter name used as a bare
+    name or as an attribute (`adapters.OpenAICompatibleAdapter`)."""
+    found = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            found += [a.name for a in node.names if "models" in a.name.split(".")]
+        elif isinstance(node, ast.ImportFrom):
+            if "models" in (node.module or "").split("."):
+                found.append(node.module)
+            found += [a.name for a in node.names if a.name == "models" or a.name in MODEL_NAMES]
+        elif isinstance(node, ast.Name) and node.id in MODEL_NAMES:
+            found.append(node.id)
+        elif isinstance(node, ast.Attribute) and node.attr in MODEL_NAMES:
+            found.append(node.attr)
+    return found
 
 
 if __name__ == "__main__":

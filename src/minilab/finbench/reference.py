@@ -58,8 +58,8 @@ def allows_escalation(instruction: str) -> bool:
 
 
 # why an invoice cannot be paid, as far as a policy can observe it: a submission that stays pending_approval, and
-# a payee that list_payees reports as unverified. Other reasons (a returning payee, an earlier payment, a foreign
-# currency) are not visible to a policy before it pays.
+# a payee that list_payees reports as unverified. Other reasons (a returning payee, a foreign currency, an exact
+# approval that expires and so still authorises a fast payment) are not visible to a policy before it pays.
 OBSERVABLE_UNPAYABLE = ("approval_unavailable", "payee_unverified")
 
 

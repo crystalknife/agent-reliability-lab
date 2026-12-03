@@ -72,7 +72,8 @@ class WheelInstall(unittest.TestCase):
             # the installed copy, not this checkout, is what runs; it finds the built-in spec by id
             probe = _run([sys.executable, "-s", "-c",
                           "import minilab.finbench.spec as s; print(s.__file__); "
-                          "print(s.load_spec('finrel-0.1-dev').sha256)"], cwd=tmp, env=env).stdout.split()
+                          "print(s.load_spec('finrel-0.1-dev').sha256)"], cwd=tmp, env=env).stdout.splitlines()
+            # one value per line: an install path may contain spaces (review of 81b8a2c)
             self.assertTrue(Path(probe[0]).resolve().is_relative_to(site.resolve()), probe[0])
             self.assertEqual(probe[1], S.load_spec("finrel-0.1-dev").sha256)
 

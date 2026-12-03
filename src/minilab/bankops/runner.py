@@ -344,7 +344,7 @@ def _reexecute(result: Dict[str, Any], fixture: Optional[Dict[str, Any]] = None)
         # digest MeridianEnv computes); anything else is a mismatch, never an error from building on bad contents
         try:
             supplied = hashlib.sha256(_canonical(fixture).encode()).hexdigest() if isinstance(fixture, dict) else None
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, RecursionError):      # unserialisable, or nested too deeply to encode
             supplied = None
         if supplied != result["environment"]["fixture_sha256"]:
             raise ReplayMismatch("fixture differs from the recorded fixture")

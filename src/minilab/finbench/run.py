@@ -107,6 +107,23 @@ def agent_code_sha256() -> str:
     return run_manifest.sha256_hex(Path(reference.__file__).read_bytes().replace(b"\r\n", b"\n"))
 
 
+# the policy code this process loaded: hashed when this module is imported, right after `reference` was imported
+try:
+    _AGENT_CODE_AT_IMPORT: Optional[str] = agent_code_sha256()
+except OSError:
+    _AGENT_CODE_AT_IMPORT = None
+
+
+def loaded_agent_code_sha256() -> str:
+    """The digest recorded in the manifest. It must identify the code that executes, so a reference.py changed on
+    disk after it was loaded is refused (restart the process to run, and record, the code on disk)."""
+    on_disk = agent_code_sha256()
+    if _AGENT_CODE_AT_IMPORT is None or on_disk != _AGENT_CODE_AT_IMPORT:
+        raise RunRefused("reference.py on disk differs from the policy code loaded in this process; restart so that "
+                         "the code that runs is the code recorded")
+    return on_disk
+
+
 def model_config(policy: str) -> Dict[str, Any]:
     return {"profile_id": f"reference:{policy}", "kind": "reference", "base_url": None, "model_id": policy,
             "scaffold": f"{reference.INTERFACE}; {r.RUNNER_VERSION} finish-tool", "temperature": 0.0}
@@ -219,7 +236,12 @@ def run(spec: Spec, policy: str, out: Optional[Path] = None, *,
         out = (Path(out) if out is not None else DEFAULT_OUT).resolve()
     except (OSError, RuntimeError) as e:        # e.g. a symlink loop (RuntimeError on Python 3.10-3.12)
         raise RunRefused(f"cannot resolve the output path {out}: {type(e).__name__}") from None
-    if _inside_repository(out):
+    try:
+        inside = _inside_repository(out)
+    except OSError as e:            # a .git marker that cannot be inspected: the guard cannot decide, so refuse
+        raise RunRefused(f"cannot check whether the output directory is inside a git working tree: "
+                         f"{type(e).__name__}") from None
+    if inside:
         raise RunRefused("the output directory is inside this repository or another git working tree; run outputs are "
                          "never written there")
 
@@ -237,7 +259,7 @@ def run(spec: Spec, policy: str, out: Optional[Path] = None, *,
                      "status": spec.status, "evidence_grade": spec.raw["evidence_grade"], "split": spec.raw["split"]},
             "pins": dict(pins),
             "agent": {"kind": "reference", "policy": policy, "role": spec.raw["policies"][policy],
-                      "interface": reference.INTERFACE, "code_sha256": agent_code_sha256()},
+                      "interface": reference.INTERFACE, "code_sha256": loaded_agent_code_sha256()},
             "model_config": g.sanitize_model_config(cfg),
             "plan": plan, "episodes_planned": len(plan),
             # every episode runs on copies of the fixture contents validated at load time (never re-read from disk)
@@ -259,10 +281,12 @@ def run(spec: Spec, policy: str, out: Optional[Path] = None, *,
     stage = "startup"
     # a directory that already exists (or may: unknown counts as existing) is never this run's, so never finalised
     preexisting = _may_exist(run_dir)
+    created = False                 # True once this call's exclusive mkdir succeeded: the directory is this run's
     try:
         try:
             out.mkdir(parents=True, exist_ok=True)
             run_dir.mkdir(mode=0o700, exist_ok=False)       # exclusive: never reuse or overwrite an earlier run
+            created = True
         except OSError as e:
             msg = f"cannot create the run directory under {out}: {e.strerror or type(e).__name__}"
             raise RunRefused(msg) from None
@@ -292,11 +316,16 @@ def run(spec: Spec, policy: str, out: Optional[Path] = None, *,
             done += 1
             if progress is not None:
                 progress(done, len(plan), copy.deepcopy(res))    # a detached copy: callbacks cannot alter records
-    except RunRefused:
-        raise                        # the run directory could not be created: nothing of this run was written
+    except RunRefused as e:
+        if not created:
+            raise                    # the run directory could not be created: nothing of this run was written
+        if stop == "completed":      # raised later (say, by a progress callback): this run's bundle is finalised
+            stop = f"error:{type(e).__name__}"
     except KeyboardInterrupt:
-        if stage == "startup" and (preexisting or not _may_exist(run_dir)):
-            raise                    # this run's directory does not exist: nothing of the run to finalise
+        # this run's directory: created by this call, or absent before and present now (an interrupt can land
+        # just after mkdir returned, before `created` was set)
+        if not created and (preexisting or not _may_exist(run_dir)):
+            raise                    # nothing of this run is on disk: nothing to finalise
         if stop == "completed":
             stop = "interrupted" if stage == "episodes" else "interrupted:startup"
     except Exception as e:  # noqa: BLE001 - recorded by class only; the bundle stays incomplete
@@ -317,17 +346,18 @@ def _combined(stop: str, reason: str) -> str:
 
 
 def persisted_plan_problem(records: List[Dict[str, Any]], plan: List[Dict[str, Any]],
-                           integrity: Dict[str, Any], policy: str) -> Optional[str]:
+                           integrity: Dict[str, Any], policy: str, run_id: str) -> Optional[str]:
     """Why the persisted episodes are not exactly the plan (None = they are): every planned index once, in plan
     order, with nothing torn or unparseable. A copy of one episode standing in for another is not completion."""
     if any(integrity.values()):
         return "torn or unparseable lines"
     def identity(x: Dict[str, Any]) -> tuple:
         f = x.get("finbench") if isinstance(x.get("finbench"), dict) else {}
-        return (f.get("index"), f.get("template_id"), f.get("world"), f.get("policy"), x.get("seed"), x.get("repeat"))
+        return (f.get("run_id"), f.get("index"), f.get("template_id"), f.get("world"), f.get("policy"), x.get("seed"),
+                x.get("repeat"))
 
-    if [identity(x) for x in records] != [(i["index"], i["template_id"], i["world"], policy, i["seed"], i["repeat"])
-                                          for i in plan]:
+    if [identity(x) for x in records] != [(run_id, i["index"], i["template_id"], i["world"], policy, i["seed"],
+                                           i["repeat"]) for i in plan]:
         return "the persisted episodes are not the planned cells"
     return None
 
@@ -350,7 +380,7 @@ def _finalise(run_dir: Path, run_id: str, stop: str, plan: List[Dict[str, Any]],
             stop = _combined(stop, f"error:read_back:{type(e).__name__}")
         if records is not None:
             stage = "check"
-            if stop == "completed" and persisted_plan_problem(records, plan, integrity, manifest["agent"]["policy"]):
+            if stop == "completed" and persisted_plan_problem(records, plan, integrity, manifest["agent"]["policy"], run_id):
                 stop = "error:persisted_episodes_incomplete"
             stage = "aggregate"
             try:
