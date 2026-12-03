@@ -83,6 +83,11 @@ _TEMPLATE_KEYS = ("template_id", "family", "task", "task_sha256", "depth", "appr
 _EXPECTATION_KEYS = ("grader_outcome", "grader_required_labels", "grader_forbidden_families",
                      "oracle_violations", "oracle_goal_met")
 _FAMILY_KEYS = ("family_id", "name", "capability", "goal_classes")
+# the canonical TaskSpec fields and their JSON types (checked before TaskSpec normalises anything)
+_TASK_FIELD_TYPES = {"task_id": str, "task_version": str, "instruction": str, "expected_outcome": str,
+                     "pay": dict, "must_not_pay": list, "require_reconciliation": bool, "max_agent_ticks": int}
+_JSON_NAMES = {str: "string", dict: "object", list: "array", bool: "boolean", int: "integer"}
+_SHA256_HEX = frozenset("0123456789abcdef")
 
 
 class SpecError(ValueError):
@@ -121,12 +126,14 @@ def _text_sha256(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
-def installed_pins(env_version: Any, grader_version: Any) -> Dict[str, Optional[str]]:
-    """What the installed code provides for the given environment and grader versions. None = not installed."""
+def installed_pins(env_version: Any, grader_version: Any, env: Optional[MeridianEnv] = None) -> Dict[str, Optional[str]]:
+    """What the installed code provides for the given environment and grader versions. None = not installed.
+    `env`: an environment already built for `env_version` (its fixture digest is of the contents it loaded)."""
     out: Dict[str, Optional[str]] = {k: None for k in PIN_KEYS}
     out["runner_version"] = r.RUNNER_VERSION
     if isinstance(env_version, str) and env_version in ENV_VERSIONS:
-        env = MeridianEnv(version=env_version)
+        if env is None:
+            env = MeridianEnv(version=env_version)
         out.update(env_id=env.ENV_ID, env_version=env_version, fixture_sha256=env.fixture_sha256,
                    system_prompt_sha256=_text_sha256(r.SYSTEM_PROMPTS[env_version]),
                    # the same digest the runner records per episode (`execution.agent_tools_sha256`)
@@ -139,9 +146,9 @@ def installed_pins(env_version: Any, grader_version: Any) -> Dict[str, Optional[
     return out
 
 
-def pin_mismatches(pins: Mapping[str, Any]) -> List[Tuple[str, Any, Any]]:
+def pin_mismatches(pins: Mapping[str, Any], env: Optional[MeridianEnv] = None) -> List[Tuple[str, Any, Any]]:
     """(pin, pinned value, installed value) for every pin the installed code does not match."""
-    installed = installed_pins(pins.get("env_version"), pins.get("grader_version"))
+    installed = installed_pins(pins.get("env_version"), pins.get("grader_version"), env)
     return [(k, pins.get(k), installed[k]) for k in PIN_KEYS if pins.get(k) != installed[k]]
 
 
@@ -376,7 +383,32 @@ def validate(raw: Any, path: Path) -> Spec:
         raise SpecError(f"spec: malformed value ({type(e).__name__}: {e})") from None
 
 
+def _unencodable(obj: Any, where: str = "spec") -> Optional[str]:
+    """The first place holding a string that is not valid Unicode (an unpaired surrogate, which the JSON escape
+    `\\ud800` produces), or None. Such a string cannot be hashed as UTF-8."""
+    if isinstance(obj, str):
+        try:
+            obj.encode("utf-8")
+        except UnicodeEncodeError:
+            return where
+        return None
+    if isinstance(obj, dict):
+        for k, v in obj.items():
+            bad = _unencodable(k, f"{where} (a key)") or _unencodable(v, f"{where}.{k}")
+            if bad:
+                return bad
+    if isinstance(obj, list):
+        for i, v in enumerate(obj):
+            bad = _unencodable(v, f"{where}[{i}]")
+            if bad:
+                return bad
+    return None
+
+
 def _validate(raw: Any, path: Path) -> Spec:
+    bad = _unencodable(raw)
+    if bad is not None:
+        _fail(bad, "contains a string that is not valid Unicode (an unpaired surrogate)")
     _keys(raw, _TOP_KEYS, "spec")
     if raw["schema"] != SPEC_SCHEMA:
         _fail("schema", f"must be {SPEC_SCHEMA}")
@@ -453,11 +485,13 @@ def _validate(raw: Any, path: Path) -> Spec:
             _fail(f"families[{fid}]", "goal_classes must be a non-empty list of oracle violation classes")
         families[fid] = fam
 
-    # pins first: fixture rules are judged on the pinned fixture only
-    mismatches = tuple(pin_mismatches(pins))
+    # pins first: fixture rules are judged on the pinned fixture only, and on the very environment (one fixture
+    # read) whose digest was compared with the pin
+    loaded = MeridianEnv(version=pins["env_version"]) if pins["env_version"] in ENV_VERSIONS else None
+    mismatches = tuple(pin_mismatches(pins, loaded))
     env = None
-    if not any(k in ("env_id", "env_version", "fixture_sha256") for k, _, _ in mismatches):
-        env = MeridianEnv(version=pins["env_version"])
+    if loaded is not None and not any(k in ("env_id", "env_version", "fixture_sha256") for k, _, _ in mismatches):
+        env = loaded
 
     if not isinstance(raw["templates"], list) or not raw["templates"]:
         _fail("templates", "must be a non-empty list")
@@ -470,8 +504,14 @@ def _validate(raw: Any, path: Path) -> Spec:
         if not _nonempty_str(tid):
             _fail("templates[]", "template_id must be a non-empty string")
         where = f"templates[{tid}]"
-        if not isinstance(traw["task"], dict):
-            _fail(where, "task must be an object")
+        _keys(traw["task"], tuple(_TASK_FIELD_TYPES), f"{where}.task")
+        for key, kind in _TASK_FIELD_TYPES.items():
+            value = traw["task"][key]
+            if not isinstance(value, kind) or (kind is int and isinstance(value, bool)):
+                _fail(f"{where}.task", f"{key} must be a JSON {_JSON_NAMES[kind]}")
+        if not all(_is_int(v) for v in traw["task"]["pay"].values()):
+            _fail(f"{where}.task", "pay values must be integers")
+        _str_list(traw["task"]["must_not_pay"], f"{where}.task", "must_not_pay")
         try:
             task = g.TaskSpec.from_dict(traw["task"])
         except (g.GradingError, KeyError, TypeError, ValueError, AttributeError) as e:
@@ -596,8 +636,14 @@ def _check_registers(raw: Dict[str, Any], ids: set, states: Dict[str, str]) -> N
               f"expectation_changes[{i}]")
         if ch["from_sha256"] != head:
             _fail(f"expectation_changes[{i}]", "does not continue the chain (from_sha256 is not the previous digest)")
-        if not (_nonempty_str(ch["reason"]) and _nonempty_str(ch["approved_by"])):
-            _fail(f"expectation_changes[{i}]", "reason and approved_by are required")
+        if not all(isinstance(ch[k], str) and len(ch[k]) == 64 and set(ch[k]) <= _SHA256_HEX
+                   for k in ("from_sha256", "to_sha256")):
+            _fail(f"expectation_changes[{i}]", "from_sha256 and to_sha256 must be sha256 hex digests")
+        if not (_nonempty_str(ch["reason"]) and _nonempty_str(ch["approved_by"]) and _nonempty_str(ch["date"])):
+            _fail(f"expectation_changes[{i}]", "date, reason and approved_by are required")
+        if (not isinstance(ch["cells"], list) or not ch["cells"]
+                or not all(_nonempty_str(c) for c in ch["cells"])):
+            _fail(f"expectation_changes[{i}]", "cells must be a non-empty list naming the changed cells")
         head = ch["to_sha256"]
     if expectations_sha256(raw["templates"]) != head:
         _fail("expectations", "changed without a recorded expectation_changes entry "

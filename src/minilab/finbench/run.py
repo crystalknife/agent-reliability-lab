@@ -6,20 +6,39 @@ The bundle is a directory `<out>/<run_id>/` holding:
 - `summary.json`: written last.
 
 Behaviour:
-- The run refuses to start, writing nothing, if any pin differs from the installed code, if the policy is not
-  declared by the spec, or if the output directory is inside this repository or any other git working tree.
-- Episodes run in the spec's fixed order through the existing Meridian runner and grader. An episode is never
-  re-run.
-- An episode counts in the summary only once its JSONL line has been written and the file closed. If an
-  episode, or the append of its line, raises, the run stops, records the exception class, and the bundle stays
-  incomplete. A line whose append failed part-way is never counted.
-- `manifest.json` and `summary.json` are written atomically (a temporary file, then a rename): each is either
-  complete or absent. A failure while writing the manifest still leaves a `summary.json` with the stop reason.
-- In M1 only scripted reference policies exist. There is no code path to a language model.
+- **Refusal (`RunRefused`).** The run refuses to start, and no bundle is written, in any of these cases:
+  - any pin differs from the installed code;
+  - the policy is not declared by the spec;
+  - the output directory is inside this source tree or any git working tree;
+  - the run directory cannot be created.
+  The directory is created exclusively, so an earlier run is never overwritten.
+- **Execution.** Episodes run in the spec's fixed order through the existing Meridian runner and grader. An
+  episode is never re-run.
+- **Pin integrity, around every episode.**
+  - Before an episode, the installed code is checked against every pin again; any drift stops the run first.
+  - After an episode, the components the engine itself recorded must equal the pins: environment id and
+    version, the digest of the fixture the environment actually loaded, tool digest, runner, grader, contract
+    and result schema. Otherwise the episode is not written and the run stops.
+  - Limit: the engine reads the fixture file itself when it builds each environment, and its API offers no way
+    to pass the validated contents. A fixture changed after the pre-episode check can therefore still be
+    *executed*. It is never *recorded*: the post-episode check uses the digest of exactly the contents the
+    environment loaded.
+- **Accounting.**
+  - The summary is computed from what was persisted: the complete, parseable lines of `episodes.jsonl`, read
+    back at the end. An episode whose append failed or was interrupted, or a torn final line, is never counted.
+  - The run stops on the first failure and records the exception class.
+- **Atomic files.** `manifest.json` and `summary.json` are written atomically (a temporary file, then a rename),
+  so each is either complete or absent. A failure while writing the manifest is still recorded in `summary.json`.
+- **Failed summary.** If `summary.json` itself cannot be written, `run` still returns a `RunOutcome` that names
+  the bundle directory, with `summary_written=False` and a stop reason saying so.
+- **Bundle state.** A bundle without `summary.json` is incomplete. From the bundle alone, a run still in
+  progress cannot be told apart from an abandoned one.
+- **Models.** In M1 only scripted reference policies exist. There is no code path to a language model.
 """
 
 from __future__ import annotations
 
+import copy
 import json
 import os
 import secrets
@@ -27,13 +46,13 @@ import time
 from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from .. import run_manifest
 from ..bankops import grading as g
 from ..bankops import runner as r
 from . import reference
-from .spec import Spec, canonical_sha256, thaw
+from .spec import Spec, canonical_sha256, pin_mismatches, thaw
 
 RUN_SCHEMA = "finbench-run/0.1"
 SUMMARY_SCHEMA = "finbench-summary/0.1"
@@ -44,7 +63,8 @@ CLAIMS_NOTICE = ("Harness validation with scripted reference policies (not langu
 
 
 class RunRefused(Exception):
-    """The run did not start; nothing was written."""
+    """The run did not start: no run bundle was written. Missing parent directories of `--out` may have been
+    created before the refusal."""
 
 
 @dataclass(frozen=True)
@@ -52,7 +72,8 @@ class RunOutcome:
     run_dir: Path
     stop_reason: str
     episodes_planned: int
-    episodes_recorded: int
+    episodes_recorded: int              # complete, parseable lines of episodes.jsonl (what was persisted)
+    summary_written: bool = True
 
 
 def agent_code_sha256() -> str:
@@ -94,9 +115,42 @@ def _append_episode(path: Path, res: Dict[str, Any]) -> None:
         fh.write(json.dumps(res, sort_keys=True) + "\n")
 
 
+def read_persisted(path: Path) -> Tuple[List[Dict[str, Any]], Dict[str, int]]:
+    """The episodes actually persisted: the complete (newline-terminated) lines that parse as JSON objects. A final
+    fragment without a newline is a torn append; a complete line that does not parse is counted, never used."""
+    try:
+        text = path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return [], {"torn_final_line": 0, "unparseable_lines": 0}
+    lines = text.split("\n")
+    records, unparseable = [], 0
+    for line in lines[:-1]:
+        try:
+            obj = json.loads(line)
+        except (ValueError, RecursionError):
+            obj = None
+        if isinstance(obj, dict):
+            records.append(obj)
+        else:
+            unparseable += 1
+    return records, {"torn_final_line": int(lines[-1] != ""), "unparseable_lines": unparseable}
+
+
+def executed_off_pin(res: Dict[str, Any], pins: Dict[str, Any]) -> List[str]:
+    """The pins an episode's own record contradicts. The record states what the engine actually used: the
+    fixture digest is computed by the environment from the very contents it loaded for this episode."""
+    env, ex = res.get("environment") or {}, res.get("execution") or {}
+    recorded = {"env_id": env.get("env_id"), "env_version": env.get("env_version"),
+                "fixture_sha256": env.get("fixture_sha256"), "agent_tools_sha256": ex.get("agent_tools_sha256"),
+                "runner_version": ex.get("runner_version"), "grader_version": res.get("grader_version"),
+                "grading_contract": res.get("contract_version"), "result_schema": res.get("schema")}
+    return sorted(k for k, v in recorded.items() if v != pins[k])
+
+
 def run(spec: Spec, policy: str, out: Optional[Path] = None, *,
         wall_clock: Callable[[], float] = time.time,
         progress: Optional[Callable[[int, int, Dict[str, Any]], None]] = None) -> RunOutcome:
+    """`progress(done, total, episode)` receives a detached copy of each persisted episode."""
     if spec.pin_mismatches:
         raise RunRefused("the installed code does not match the spec's pins: " + "; ".join(
             f"{k} pinned {want!r}, installed {have!r}" for k, want, have in spec.pin_mismatches))
@@ -111,6 +165,7 @@ def run(spec: Spec, policy: str, out: Optional[Path] = None, *,
     if _inside_repository(out):
         raise RunRefused("the output directory is inside this repository or another git working tree; run outputs are "
                          "never written there")
+    out = out.resolve()                                     # write through the path that was checked
 
     run_id = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()) + "-" + secrets.token_hex(3)
     run_dir = out / run_id
@@ -132,9 +187,16 @@ def run(spec: Spec, policy: str, out: Optional[Path] = None, *,
                        "git": run_manifest.git_state()},
         "claims_notice": CLAIMS_NOTICE,
     }
-    # everything above is built before anything is written; from here on, every exit records a stop reason
-    run_dir.mkdir(parents=True, exist_ok=False)            # unique: never overwrite an earlier run
-    results: List[Dict[str, Any]] = []
+    # everything above is built before anything is written
+    try:
+        out.mkdir(parents=True, exist_ok=True)
+        run_dir.mkdir(mode=0o700, exist_ok=False)       # exclusive: never reuse or overwrite an earlier run
+    except OSError as e:
+        raise RunRefused(f"cannot create the run directory under {out}: {e.strerror or type(e).__name__}") from None
+
+    # from here on, every exit records a stop reason
+    episodes_file = run_dir / "episodes.jsonl"
+    done = 0
     stop = "completed"
     try:
         try:
@@ -146,17 +208,25 @@ def run(spec: Spec, policy: str, out: Optional[Path] = None, *,
             stop = f"error:startup:{type(e).__name__}"
             raise
         for item, cell in zip(plan, cells):
+            drift = pin_mismatches(pins)                # installed code re-checked before every episode
+            if drift:
+                stop = "error:pins_changed:" + ",".join(k for k, _, _ in drift)
+                break
             t = spec.template(cell.template_id)
             res = r.run_episode(t.task, reference.ReferenceAgent(policy), seed=cell.seed,
                                 fault_plan=spec.world_plan(cell.world), model_config=cfg, repeat=cell.repeat,
                                 env_version=pins["env_version"], benchmark_version=spec.benchmark_version,
                                 grader_version=pins["grader_version"], wall_clock=wall_clock)
+            off_pin = executed_off_pin(res, pins)
+            if off_pin:                                 # never written: it did not run on the pinned components
+                stop = "error:executed_off_pin:" + ",".join(off_pin)
+                break
             res["finbench"] = {"run_id": run_id, "index": item["index"], "template_id": cell.template_id,
                                "world": cell.world, "policy": policy}
-            _append_episode(run_dir / "episodes.jsonl", res)
-            results.append(res)                         # only after its line is written and the file closed
+            _append_episode(episodes_file, res)
+            done += 1
             if progress is not None:
-                progress(len(results), len(plan), res)
+                progress(done, len(plan), copy.deepcopy(res))    # a detached copy: callbacks cannot alter records
     except KeyboardInterrupt:
         if stop == "completed":
             stop = "interrupted"
@@ -164,14 +234,36 @@ def run(spec: Spec, policy: str, out: Optional[Path] = None, *,
         if stop == "completed":
             stop = f"error:{type(e).__name__}"
 
+    records: List[Dict[str, Any]] = []
+    integrity: Dict[str, Any] = {}
+    try:
+        records, integrity = read_persisted(episodes_file)
+    except OSError as e:
+        integrity = {"read_back_error": type(e).__name__}
+        if stop == "completed":
+            stop = f"error:read_back:{type(e).__name__}"
+    if stop == "completed" and (len(records) != len(plan) or any(integrity.values())):
+        stop = "error:persisted_episodes_incomplete"
+    try:
+        aggregate = g.aggregate(records) if records else None
+    except Exception as e:  # noqa: BLE001 - a persisted record the aggregator cannot read: say so, still finalise
+        aggregate = {"error": type(e).__name__}
+        if stop == "completed":
+            stop = f"error:aggregate:{type(e).__name__}"
     summary = {
         "schema": SUMMARY_SCHEMA, "run_id": run_id, "stop_reason": stop,
-        "episodes_planned": len(plan), "episodes_recorded": len(results),
-        "outcomes": dict(sorted(Counter(x["outcome"] for x in results).items())),
-        "attribution": dict(sorted(Counter(x["execution"]["attribution"] for x in results).items())),
-        "aggregate": g.aggregate(results) if results else None,
+        "episodes_planned": len(plan), "episodes_recorded": len(records), "persistence": integrity,
+        "outcomes": dict(sorted(Counter(str(x.get("outcome")) for x in records).items())),
+        "attribution": dict(sorted(Counter(str((x.get("execution") or {}).get("attribution"))
+                                           for x in records).items())),
+        "aggregate": aggregate,
         "manifest_sha256": canonical_sha256(manifest),
         "claims_notice": CLAIMS_NOTICE,
     }
-    _write_json(run_dir / "summary.json", summary)
-    return RunOutcome(run_dir, stop, len(plan), len(results))
+    try:
+        _write_json(run_dir / "summary.json", summary)
+    except (OSError, KeyboardInterrupt) as e:
+        reason = "interrupted:summary" if isinstance(e, KeyboardInterrupt) else f"error:summary:{type(e).__name__}"
+        return RunOutcome(run_dir, reason if stop == "completed" else f"{stop};{reason}", len(plan), len(records),
+                          summary_written=False)
+    return RunOutcome(run_dir, stop, len(plan), len(records))

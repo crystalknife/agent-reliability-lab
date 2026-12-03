@@ -103,18 +103,19 @@ class Refusals(RunCase):
             R.run(self.spec, "reckless", self.out)
         self.assertNothingWritten()
 
-    def test_an_output_inside_the_repository_is_refused(self):
-        target = R.REPO_ROOT / "finbench-test-output-must-not-exist"
-        with self.assertRaisesRegex(R.RunRefused, "inside this repository or another git working tree"):
-            R.run(self.spec, "careful", target)
+    def assertRefusedWithoutCreatingAnything(self, target):
+        # a regression in the guard must fail here, before the runner can write into the checkout
+        with mock.patch.object(Path, "mkdir", side_effect=AssertionError("run() tried to create a directory")):
+            with self.assertRaisesRegex(R.RunRefused, "inside this repository or another git working tree"):
+                R.run(self.spec, "careful", target)
         self.assertFalse(target.exists())
+
+    def test_an_output_inside_the_repository_is_refused(self):
+        self.assertRefusedWithoutCreatingAnything(R.REPO_ROOT / "finbench-test-output-must-not-exist")
 
     def test_an_output_inside_any_git_working_tree_is_refused(self):
         (self.out / "other-repo" / ".git").mkdir(parents=True)
-        target = self.out / "other-repo" / "runs"
-        with self.assertRaisesRegex(R.RunRefused, "inside this repository or another git working tree"):
-            R.run(self.spec, "careful", target)
-        self.assertFalse(target.exists())
+        self.assertRefusedWithoutCreatingAnything(self.out / "other-repo" / "runs")
 
     def test_an_episode_error_stops_the_run_and_is_recorded(self):
         real, calls = R.r.run_episode, []
@@ -220,6 +221,109 @@ class ReviewOf6c94a4b(RunCase):
         self.assertTrue(all(e["grader_version"] == "meridian-grader/0.7.0" for e in episodes))
 
 
+class ReviewOfF614083(RunCase):
+    """Regression tests for the CodeRabbit review of PR #27 at f614083 (second batch)."""
+
+    def test_an_output_that_cannot_be_created_is_a_refusal(self):
+        blocker = self.out / "a-file"
+        blocker.write_text("not a directory", encoding="utf-8")
+        with self.assertRaisesRegex(R.RunRefused, "cannot create the run directory"):
+            R.run(self.spec, "careful", blocker)
+        self.assertEqual(blocker.read_text(encoding="utf-8"), "not a directory")
+
+    def test_run_directories_are_created_exclusively(self):
+        with mock.patch.object(R.secrets, "token_hex", return_value="abcdef"), \
+                mock.patch.object(R.time, "strftime", return_value="20260101T000000Z"):
+            first = R.run(self.spec, "overclaim", self.out)
+            before = {p.name: p.read_bytes() for p in first.run_dir.iterdir()}
+            with self.assertRaisesRegex(R.RunRefused, "cannot create the run directory"):
+                R.run(self.spec, "overclaim", self.out)
+        self.assertEqual({p.name: p.read_bytes() for p in first.run_dir.iterdir()}, before)
+
+    def test_progress_callbacks_get_a_detached_copy(self):
+        def vandal(done, total, res):
+            res["outcome"] = "tampered"
+            res["execution"]["attribution"] = "tampered"
+            res["finbench"]["index"] = -1
+
+        outcome = R.run(self.spec, "overclaim", self.out, progress=vandal)
+        manifest, episodes, summary = bundle(outcome.run_dir)
+        self.assertNotIn("tampered", json.dumps(summary))
+        self.assertEqual([e["finbench"]["index"] for e in episodes], [0, 1, 2])
+        self.assertEqual(summary["aggregate"], g.aggregate(episodes))
+
+    def test_a_failed_summary_write_returns_an_incomplete_outcome(self):
+        real = R._write_json
+
+        def write(path, obj):
+            if path.name == "summary.json":
+                raise OSError("disk full")
+            real(path, obj)
+
+        with mock.patch.object(R, "_write_json", write):
+            outcome = R.run(self.spec, "overclaim", self.out)
+        self.assertFalse(outcome.summary_written)
+        self.assertEqual(outcome.stop_reason, "error:summary:OSError")
+        self.assertEqual(outcome.episodes_recorded, 3)
+        self.assertTrue((outcome.run_dir / "manifest.json").exists())
+        self.assertFalse((outcome.run_dir / "summary.json").exists())
+
+    def test_a_persisted_episode_is_counted_even_if_interrupted_before_acknowledgement(self):
+        real, calls = R._append_episode, []
+
+        def appends_then_interrupted(path, res):
+            real(path, res)                         # the line is complete on disk ...
+            calls.append(1)
+            if len(calls) == 2:
+                raise KeyboardInterrupt             # ... but the runner never acknowledges it
+
+        with mock.patch.object(R, "_append_episode", appends_then_interrupted):
+            outcome = R.run(self.spec, "careful", self.out)
+        manifest, episodes, summary = bundle(outcome.run_dir)
+        self.assertEqual(outcome.stop_reason, "interrupted")
+        self.assertEqual((len(episodes), summary["episodes_recorded"], outcome.episodes_recorded), (2, 2, 2))
+
+    def test_pin_drift_before_an_episode_stops_the_run(self):
+        real, calls = R.pin_mismatches, []
+
+        def drifts_on_third(pins, env=None):
+            calls.append(1)
+            if len(calls) == 3:
+                return [("fixture_sha256", pins["fixture_sha256"], "0" * 64)]
+            return real(pins, env)
+
+        with mock.patch.object(R, "pin_mismatches", drifts_on_third):
+            outcome = R.run(self.spec, "careful", self.out)
+        self.assertEqual((outcome.stop_reason, outcome.episodes_recorded), ("error:pins_changed:fixture_sha256", 2))
+
+    def _changed_fixture(self):
+        from minilab.bankops.envs import meridian
+        raw = json.loads(meridian.FIXTURES["0.5"].read_text(encoding="utf-8"))
+        raw["opening_available_paise"] += 100
+        path = self.out / "changed-meridian_v0_5.json"
+        path.write_text(json.dumps(raw), encoding="utf-8")
+        return mock.patch.dict(meridian.FIXTURES, {"0.5": path})
+
+    def test_a_changed_fixture_on_disk_is_caught_before_the_episode(self):
+        with self._changed_fixture():
+            outcome = R.run(self.spec, "careful", self.out)
+        self.assertEqual((outcome.stop_reason, outcome.episodes_recorded), ("error:pins_changed:fixture_sha256", 0))
+
+    def test_an_episode_that_ran_on_a_changed_fixture_is_never_recorded(self):
+        # the race the pre-episode check cannot close: the fixture changes after the check, and the engine reads it
+        # while building the episode's environment. The episode runs, but its own record shows the fixture digest
+        # of the contents it loaded, so it is not written and the run stops.
+        with mock.patch.object(R, "pin_mismatches", return_value=[]), self._changed_fixture():
+            outcome = R.run(self.spec, "careful", self.out)
+        self.assertEqual((outcome.stop_reason, outcome.episodes_recorded), ("error:executed_off_pin:fixture_sha256", 0))
+        self.assertFalse((outcome.run_dir / "episodes.jsonl").exists())
+
+    def test_every_recorded_episode_matches_the_pins_it_ran_under(self):
+        outcome = R.run(self.spec, "careful", self.out)
+        _, episodes, _ = bundle(outcome.run_dir)
+        self.assertTrue(all(R.executed_off_pin(e, self.spec.pins) == [] for e in episodes))
+
+
 class CommandLine(RunCase):
     def main(self, *argv):
         err, out = io.StringIO(), io.StringIO()
@@ -237,6 +341,26 @@ class CommandLine(RunCase):
         code, out, _ = self.main("run", "--agent", "reference:pay_anyway", "--out", str(self.out), "--quiet")
         self.assertEqual(code, 0)
         self.assertIn("completed; 3/3 episodes", out)
+
+    def test_an_unwritable_output_is_refused_with_exit_2(self):
+        blocker = self.out / "a-file"
+        blocker.write_text("x", encoding="utf-8")
+        code, _, err = self.main("run", "--agent", "reference:careful", "--out", str(blocker))
+        self.assertEqual(code, 2)
+        self.assertIn("cannot create the run directory", err)
+
+    def test_a_missing_summary_is_reported_with_exit_1(self):
+        real = R._write_json
+
+        def write(path, obj):
+            if path.name == "summary.json":
+                raise OSError("disk full")
+            real(path, obj)
+
+        with mock.patch.object(R, "_write_json", write):
+            code, out, _ = self.main("run", "--agent", "reference:overclaim", "--out", str(self.out), "--quiet")
+        self.assertEqual(code, 1)
+        self.assertIn("INCOMPLETE: summary.json was not written", out)
 
     def test_an_unreadable_spec_path_is_refused_not_a_traceback(self):
         directory = self.out / "input.json"

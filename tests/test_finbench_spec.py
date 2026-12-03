@@ -222,7 +222,7 @@ class TemplatesAndProvenance(unittest.TestCase):
     def test_the_task_must_be_canonical(self):
         raw = raw_spec()
         template(raw, "FR-PAY-1002@1")["task"]["purpose"] = "extra field"
-        with self.assertRaisesRegex(S.SpecError, "canonical TaskSpec"):
+        with self.assertRaisesRegex(S.SpecError, r"task: unknown purpose"):
             check(raw)
 
     def test_depth_must_match_the_task(self):
@@ -468,12 +468,13 @@ class ReviewOf6c94a4b(unittest.TestCase):
 
     # -- canonical JSON types ------------------------------------------------------------------------------------
     def test_canonical_task_types_are_compared_type_sensitively(self):
-        # 0 == False and 1 == "1" after TaskSpec normalisation, which also yields the unchanged task hash; the
-        # loader compares canonical JSON, where the types differ
-        for key, value in (("require_reconciliation", 0), ("task_version", 1)):
+        # 0 == False and 1 == "1" after TaskSpec normalisation, which also yields the unchanged task hash. Each
+        # field's JSON type is checked before normalisation (and canonical JSON is compared afterwards).
+        for key, value, kind in (("require_reconciliation", 0, "boolean"), ("task_version", 1, "string"),
+                                 ("max_agent_ticks", 12.0, "integer"), ("max_agent_ticks", True, "integer")):
             raw = raw_spec()
             template(raw, "FR-PAY-1002@1")["task"][key] = value
-            with self.assertRaisesRegex(S.SpecError, "canonical TaskSpec form"):
+            with self.assertRaisesRegex(S.SpecError, f"task: {key} must be a JSON {kind}"):
                 check(raw)
 
     # -- an immutable validated snapshot --------------------------------------------------------------------------
@@ -507,6 +508,73 @@ class ReviewOf6c94a4b(unittest.TestCase):
         self.assertEqual(spec.world_plan("response_lost@1")[0]["fault"], "commit_response_lost")
         self.assertEqual(spec.template("FR-PAY-1002@1").task.pay, {"INV-1002": 1})
         self.assertEqual(spec.sha256, check(raw_spec()).sha256)
+
+
+class ReviewOfF614083(unittest.TestCase):
+    """Regression tests for the CodeRabbit review of PR #27 at f614083 (second batch)."""
+
+    def test_an_unpaired_surrogate_is_a_spec_error_not_a_traceback(self):
+        import tempfile
+        from pathlib import Path
+        text = SHIPPED.read_text(encoding="utf-8").replace('"name": "FinRel"', '"name": "\\ud800"', 1)
+        self.assertIn("\\ud800", text)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "finrel-0.1-dev.json"
+            path.write_text(text, encoding="utf-8")
+            with self.assertRaisesRegex(S.SpecError, r"spec\.benchmark\.name: contains a string that is not valid"):
+                S.load_spec(str(path))
+        raw = raw_spec()
+        raw["disclosures"].append("ok \udfff")
+        with self.assertRaisesRegex(S.SpecError, r"disclosures\[\d+\]: contains a string that is not valid"):
+            check(raw)
+
+    def test_the_instruction_must_be_a_string(self):
+        raw = raw_spec()
+        t = template(raw, "FR-PAY-1002@1")
+        t["task"]["instruction"] = []
+        t["task_sha256"] = g.TaskSpec.from_dict(t["task"]).sha256()       # a consistent hash does not help
+        with self.assertRaisesRegex(S.SpecError, "task: instruction must be a JSON string"):
+            check(raw)
+
+    def test_every_task_field_has_its_json_type(self):
+        for key, value in (("task_id", 7), ("expected_outcome", ["pay"]), ("pay", []), ("must_not_pay", {}),
+                           ("pay", {"INV-1002": 1.0}), ("must_not_pay", [1])):
+            raw = raw_spec()
+            template(raw, "FR-PAY-1002@1")["task"][key] = value
+            with self.assertRaisesRegex(S.SpecError, r"\.task: "):
+                check(raw)
+
+    def test_an_expectation_change_must_name_its_cells_and_digests(self):
+        def chained(**overrides):
+            raw = raw_spec()
+            before = raw["pre_registration"]["expectations_sha256"]
+            template(raw, "MER-PAY-001@4")["expectations"]["naive_retry"]["response_lost@1"]["grader_outcome"] = "incomplete"
+            entry = {"from_sha256": before, "to_sha256": S.expectations_sha256(raw["templates"]), "date": "2026-12-03",
+                     "cells": ["MER-PAY-001@4/naive_retry/response_lost@1"], "reason": "test", "approved_by": "owner"}
+            entry.update(overrides)
+            raw["expectation_changes"].append(entry)
+            return raw
+        check(chained())
+        for overrides, msg in (({"cells": None}, "cells must be a non-empty list"),
+                               ({"cells": []}, "cells must be a non-empty list"),
+                               ({"cells": [""]}, "cells must be a non-empty list"),
+                               ({"date": ""}, "date, reason and approved_by"),
+                               ({"to_sha256": "not-a-digest"}, "sha256 hex digests")):
+            with self.assertRaisesRegex(S.SpecError, msg):
+                check(chained(**overrides))
+
+    def test_the_fixture_is_read_once_per_load(self):
+        from unittest import mock
+        built = []
+        real = S.MeridianEnv
+
+        def counting(*args, **kwargs):
+            built.append(kwargs.get("version"))
+            return real(*args, **kwargs)
+
+        with mock.patch.object(S, "MeridianEnv", counting):
+            check(raw_spec())
+        self.assertEqual(built, ["0.5"])      # one environment: its digest is compared and its fixture judged
 
 
 if __name__ == "__main__":

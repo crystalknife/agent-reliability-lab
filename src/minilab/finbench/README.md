@@ -37,13 +37,19 @@ In PowerShell, set `$env:PYTHONPATH="src"` first.
 - **Output:** a bundle at `~/.arl/finbench/runs/<run_id>/`. `--out DIR` chooses another directory.
   - Refused: an output inside this source tree, whether or not it is a git checkout.
   - Refused: an output inside any git working tree.
+  - Refused: an output whose run directory cannot be created (for example, `--out` names a file). Run
+    directories are created exclusively, so an earlier run is never overwritten.
   - This guard is best effort. Bundles hold raw tool arguments and observations, and keeping them out of any
     other published folder is the operator's responsibility.
+  - The run directory is created with mode `0700` (effective on POSIX, ignored on Windows), and files are
+    written through the path that was checked. On a shared output tree, access still depends on the parent
+    directories' permissions and on who controls them, so use a directory you own.
 - **Exit codes:**
   - `0`: completed;
-  - `1`: started but stopped early (the bundle is incomplete and says why);
-  - `2`: refused before anything was written (invalid or unreadable spec, pin mismatch, unknown agent, output
-    inside this repository or another git working tree).
+  - `1`: started but did not complete. The bundle is incomplete and `summary.json` says why. If `summary.json`
+    itself could not be written, the CLI says so and prints the bundle path;
+  - `2`: refused before any bundle was written (invalid or unreadable spec, pin mismatch, unknown agent, output
+    inside this repository or another git working tree, or a run directory that cannot be created).
 - **Agents:** only `reference:<policy>` is accepted. M1 has no code path to a model adapter, a credential or the
   network.
 
@@ -54,19 +60,45 @@ The bundle contains:
   block naming its run, plan index, template, world and policy.
 - `summary.json`: written last, on every exit after the run directory exists, including a failure while writing
   the manifest. It holds the stop reason, the episode counts, the grader outcomes and `grading.aggregate`.
+  The one exception: if writing `summary.json` itself fails, `run()` returns `summary_written=False` and the CLI
+  exits 1, naming the bundle.
 
-Write guarantees:
-- `manifest.json` and `summary.json` are written atomically (a temporary file, then a rename): each is either
+Write and accounting guarantees:
+- `manifest.json` and `summary.json` are written atomically (a temporary file, then a rename), so each is either
   complete or absent.
-- An episode is counted, and enters the summary's aggregates, only after its JSONL line has been written and the
-  file closed. If an append fails part-way, that episode is not counted. The file may then end with a partial
-  line, which run verification (PR-3) reports.
+- **The summary counts persisted episodes only.** At the end, `episodes.jsonl` is read back. Only complete,
+  newline-terminated lines that parse as JSON objects are counted and aggregated. The summary's `persistence`
+  field records a torn final line and any unparseable lines. So:
+  - an episode whose append failed is never counted;
+  - an episode whose line was fully written is counted, even if the run was interrupted before acknowledging it.
+- **Progress copies.** The progress callback receives a detached copy of each episode, so it cannot change what
+  is summarised.
+- **Pin integrity, around every episode.**
+  - *Before each episode*, the installed code is re-checked against every pin. Drift stops the run with
+    `error:pins_changed:<pins>`.
+  - *After each episode*, the engine's own record of what it used must equal the pins: environment id and
+    version, the digest of the fixture contents the environment actually loaded, tool digest, runner, grader,
+    contract and result schema. Otherwise the episode is **not written** and the run stops with
+    `error:executed_off_pin:<pins>`.
+  - **Limitation.** The engine (`runner.run_episode`) reads the fixture file itself when it builds each
+    environment, and its API cannot accept the validated contents. So a fixture changed between the
+    pre-episode check and that read is still *executed*, offline with no effect outside the process, but it is
+    never *recorded*. Making the engine run on the validated contents needs an API change in
+    `src/minilab/bankops/`, which M1 does not modify.
+- **Incomplete bundles.** A bundle without `summary.json` is incomplete. From the bundle alone, a run still in
+  progress cannot be told apart from an abandoned one.
 
 ## The spec (`finbench-spec/0.1`)
 
 The loader (`spec.py`) is strict:
 - Unknown or missing keys, and values of the wrong JSON type, are refused with a `SpecError` that names the field
   (`0` is not `false`; `12.0` is not `12`).
+- Every task field must have the JSON type of the canonical `TaskSpec` form: for example, the instruction must
+  be a string and the pay values must be integers.
+- Strings that are not valid Unicode (unpaired surrogates, which JSON escapes allow) are refused before
+  anything is hashed.
+- An `expectation_changes` entry must give sha256 digests, a date, a reason, an approver and a non-empty list
+  of the cells it changes.
 - An unreadable path (a directory, no permission) is refused as a `SpecError`, as is invalid JSON. A missing file
   keeps its own "not found" message.
 - No input produces a traceback.

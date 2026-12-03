@@ -52,8 +52,9 @@ def main(argv: Optional[List[str]] = None) -> int:
         print(f"refused: {e}", file=sys.stderr)
         return 2
     print(f"run {outcome.run_dir.name}: {outcome.stop_reason}; {outcome.episodes_recorded}/{outcome.episodes_planned} "
-          f"episodes; bundle {outcome.run_dir}")
-    return 0 if outcome.stop_reason == "completed" else 1
+          f"episodes persisted; bundle {outcome.run_dir}"
+          + ("" if outcome.summary_written else " (INCOMPLETE: summary.json was not written)"))
+    return 0 if outcome.stop_reason == "completed" and outcome.summary_written else 1
 
 
 if __name__ == "__main__":
