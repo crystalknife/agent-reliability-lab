@@ -504,6 +504,9 @@ def _validate(raw: Any, path: Path) -> Spec:
     if pins["env_version"] in ENV_VERSIONS:
         try:
             fixture_contents = json.loads(FIXTURES[pins["env_version"]].read_text(encoding="utf-8"))
+            if not isinstance(fixture_contents, dict):
+                # MeridianEnv(None) would read the file a second time; a non-object fixture never matches the pin
+                raise ValueError("the installed fixture is not a JSON object")
             loaded = MeridianEnv(fixture_contents, version=pins["env_version"])
         except (OSError, ValueError):            # unreadable or invalid installed fixture: it cannot match the pin
             fixture_contents, loaded = None, None

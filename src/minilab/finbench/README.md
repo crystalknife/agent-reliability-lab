@@ -70,7 +70,7 @@ The bundle contains:
   | Stage | On Ctrl+C or failure | `summary.json` | `summary_written` |
   |---|---|---|---|
   | Read-back of `episodes.jsonl` | stop reason `interrupted:accounting:read_back` (or `error:read_back:<class>`); persisted count unknown (`null`) | a truthful incomplete summary is still attempted | true only if it was written |
-  | Aggregation | stop reason `interrupted:accounting:aggregate`; count kept; aggregate left out | a truthful incomplete summary is still attempted | true only if it was written |
+  | Completeness check or aggregation | stop reason `interrupted:accounting:check` or `interrupted:accounting:aggregate`; count kept; aggregate left out | a truthful incomplete summary is still attempted | true only if it was written |
   | Summary write | stop reason ends in `interrupted:summary` (or `error:summary:<class>`) | atomic: either complete or absent | true exactly when `summary.json` exists afterwards (an interrupt can land after the rename) |
 
   A damaged line in `episodes.jsonl` (bytes that are not valid UTF-8 or not JSON) is counted as unparseable,
@@ -84,8 +84,12 @@ Write and accounting guarantees:
 - **The summary counts persisted episodes only.** At the end, `episodes.jsonl` is read back. Only complete,
   newline-terminated lines that parse as JSON objects are counted and aggregated. The summary's `persistence`
   field records a torn final line and any unparseable lines. So:
-  - an episode whose append failed is never counted;
-  - an episode whose line was fully written is counted, even if the run was interrupted before acknowledging it.
+  - an append counts if, and only if, read-back finds its complete, parseable line. That holds even when the
+    append raised (for example on close) or was interrupted before the runner acknowledged it, and the stop
+    reason records the failure separately from the count;
+  - a torn final line never counts;
+  - completion requires that the persisted episodes are exactly the planned cells, in plan order. A copy of one
+    episode standing in for another is reported as `error:persisted_episodes_incomplete`.
 - **Progress copies.** The progress callback receives a detached copy of each episode, so it cannot change what
   is summarised.
 - **Fixture integrity (runner 0.6.0, owner-approved).**

@@ -28,7 +28,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, List, Optional
 
 from . import grading as g
-from .envs.meridian import AGENT_TOOL_SCHEMAS, EnvironmentFault, MeridianEnv, agent_tool_schemas
+from .envs.meridian import AGENT_TOOL_SCHEMAS, EnvironmentFault, MeridianEnv, _canonical, agent_tool_schemas
 from .models import ModelError
 
 RUNNER_VERSION = "meridian-runner/0.6.0"   # 0.6.0: optional `fixture` argument (execution unchanged without it)
@@ -339,6 +339,15 @@ def _reexecute(result: Dict[str, Any], fixture: Optional[Dict[str, Any]] = None)
     if task.sha256() != result["task"]["spec_sha256"]:
         raise ReplayMismatch("task spec does not match its recorded hash")
     env_version = result["environment"]["env_version"]
+    if fixture is not None:
+        # a supplied fixture must be the recorded one before any environment is built from it (the same canonical
+        # digest MeridianEnv computes); anything else is a mismatch, never an error from building on bad contents
+        try:
+            supplied = hashlib.sha256(_canonical(fixture).encode()).hexdigest() if isinstance(fixture, dict) else None
+        except (TypeError, ValueError):
+            supplied = None
+        if supplied != result["environment"]["fixture_sha256"]:
+            raise ReplayMismatch("fixture differs from the recorded fixture")
     env = MeridianEnv(fixture, version=env_version)
     if env.reset(result["seed"], declared_multiplicity=dict(task.pay)) != result["execution"]["initial_state_sha256"]:
         raise ReplayMismatch("initial state differs (fixture or environment code changed)")

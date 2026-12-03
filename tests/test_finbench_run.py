@@ -451,7 +451,8 @@ class FinalAccounting(RunCase):
         self.assertEqual(outcome.episodes_recorded, 3)                    # the persisted count is preserved
         summary = json.loads((outcome.run_dir / "summary.json").read_text(encoding="utf-8"))
         self.assertEqual(summary["attribution"], {"agent": 2, "unreadable": 1})
-        self.assertTrue(summary["stop_reason"].startswith("error:aggregate:"))   # the aggregation failure is kept
+        # the damaged record is not a planned cell, and the aggregation failure is kept as well
+        self.assertTrue(summary["stop_reason"].startswith("error:persisted_episodes_incomplete;error:aggregate:"))
         self.assertEqual(outcome.stop_reason, summary["stop_reason"])
 
     def test_no_exception_from_summary_construction_escapes(self):
@@ -459,6 +460,32 @@ class FinalAccounting(RunCase):
             outcome = R.run(self.spec, "overclaim", self.out)
         self.assertEqual((outcome.stop_reason, outcome.episodes_recorded, outcome.summary_written),
                          ("error:summary:TypeError", 3, False))
+
+    def test_an_interrupt_between_read_back_and_aggregation_is_caught(self):
+        # review of d727912: the completeness check ran outside every interrupt handler
+        with mock.patch.object(R, "persisted_plan_problem", side_effect=KeyboardInterrupt):
+            outcome = R.run(self.spec, "overclaim", self.out)
+        self.assertEqual((outcome.stop_reason, outcome.episodes_recorded, outcome.summary_written),
+                         ("interrupted:accounting:check", 3, True))
+        summary = json.loads((outcome.run_dir / "summary.json").read_text(encoding="utf-8"))
+        self.assertEqual((summary["stop_reason"], summary["aggregate"]), ("interrupted:accounting:check", None))
+
+    def test_a_duplicate_episode_cannot_stand_in_for_a_missing_one(self):
+        # review of d727912: completion compared only the count of persisted lines
+        real, calls, first = R._append_episode, [], {}
+
+        def duplicates_first(path, res):
+            calls.append(1)
+            if len(calls) == 1:
+                first["res"] = res
+            real(path, first["res"])                    # the second line is a copy of the first
+
+        with mock.patch.object(R, "_append_episode", duplicates_first):
+            outcome = R.run(self.spec, "overclaim", self.out)
+        self.assertEqual(outcome.stop_reason, "error:persisted_episodes_incomplete")
+        self.assertEqual(outcome.episodes_recorded, 3)
+        self.assertEqual(R.persisted_plan_problem(bundle(outcome.run_dir)[1], bundle(outcome.run_dir)[0]["plan"], {}),
+                         "the persisted episodes are not the planned cells")
 
     def test_the_cli_reports_the_bundle_and_summary_status(self):
         err, out = io.StringIO(), io.StringIO()
@@ -472,6 +499,21 @@ class FinalAccounting(RunCase):
 
 class ReviewOf4e6d59d(RunCase):
     """Regression test for the CodeRabbit review of PR #27 at 4e6d59d (approved fix). Fails on 4e6d59d."""
+
+    def test_an_output_path_that_cannot_be_resolved_is_a_refusal(self):
+        # review of d727912: a symlink loop makes resolve() raise RuntimeError on Python 3.10-3.12
+        given = self.out / "loop"
+        real_resolve = Path.resolve
+
+        def resolve(path, *args, **kwargs):
+            if path == given:
+                raise RuntimeError("Symlink loop from 'loop'")
+            return real_resolve(path, *args, **kwargs)
+
+        with mock.patch.object(Path, "resolve", autospec=True, side_effect=resolve):
+            with self.assertRaisesRegex(R.RunRefused, "cannot resolve the output path"):
+                R.run(self.spec, "overclaim", given)
+        self.assertEqual(list(self.out.iterdir()), [])
 
     def test_the_output_path_is_resolved_once_and_written_where_it_was_checked(self):
         checked = self.out / "checked"

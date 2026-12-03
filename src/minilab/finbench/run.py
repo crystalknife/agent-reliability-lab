@@ -22,7 +22,12 @@ Behaviour:
   result schema. Otherwise the episode is not written and the run stops (defence in depth).
 - **Accounting.**
   - The summary is computed from what was persisted: the complete, parseable lines of `episodes.jsonl`, read
-    back at the end. An episode whose append failed or was interrupted, or a torn final line, is never counted.
+    back at the end.
+    - An append counts if, and only if, read-back finds its complete, newline-terminated, parseable line. That
+      holds even when the append raised (for example on close) or was interrupted before the runner acknowledged
+      it; the stop reason still records the failure or interrupt, separately from the count.
+    - A torn final line never counts.
+    - Completion also requires that the persisted episodes are exactly the planned cells, in plan order.
   - The run stops on the first failure and records the exception class.
 - **Atomic files.** `manifest.json` and `summary.json` are written atomically (a temporary file, then a rename),
   so each is either complete or absent. A failure while writing the manifest is still recorded in `summary.json`.
@@ -169,7 +174,10 @@ def run(spec: Spec, policy: str, out: Optional[Path] = None, *,
     if not cells:
         raise RunRefused(f"spec {spec.spec_id} declares no cells for policy {policy!r}")
     # resolved exactly once: the safety check and every later write use this same path
-    out = (Path(out) if out is not None else DEFAULT_OUT).resolve()
+    try:
+        out = (Path(out) if out is not None else DEFAULT_OUT).resolve()
+    except (OSError, RuntimeError) as e:        # e.g. a symlink loop (RuntimeError on Python 3.10-3.12)
+        raise RunRefused(f"cannot resolve the output path {out}: {type(e).__name__}") from None
     if _inside_repository(out):
         raise RunRefused("the output directory is inside this repository or another git working tree; run outputs are "
                          "never written there")
@@ -253,36 +261,51 @@ def _combined(stop: str, reason: str) -> str:
     return reason if stop == "completed" else f"{stop};{reason}"
 
 
+def persisted_plan_problem(records: List[Dict[str, Any]], plan: List[Dict[str, Any]],
+                           integrity: Dict[str, Any]) -> Optional[str]:
+    """Why the persisted episodes are not exactly the plan (None = they are): every planned index once, in plan
+    order, with nothing torn or unparseable. A copy of one episode standing in for another is not completion."""
+    if any(integrity.values()):
+        return "torn or unparseable lines"
+    indices = [x.get("finbench", {}).get("index") if isinstance(x.get("finbench"), dict) else None for x in records]
+    if indices != [item["index"] for item in plan]:
+        return "the persisted episodes are not the planned cells"
+    return None
+
+
 def _finalise(run_dir: Path, run_id: str, stop: str, plan: List[Dict[str, Any]], manifest: Dict[str, Any],
               episodes_file: Path) -> RunOutcome:
-    """Final accounting. Never raises KeyboardInterrupt and never reports completion for an interrupted run."""
+    """Final accounting. It always returns a RunOutcome, never raises KeyboardInterrupt, and never reports
+    completion for an interrupted run. Stages: read_back, check, aggregate (one interrupt boundary covers all
+    three), then summary (its own boundary, which also covers the return)."""
     records: Optional[List[Dict[str, Any]]] = None          # None = the persisted count is unknown
     integrity: Dict[str, Any] = {}
     aggregate: Any = None
+    stage = "read_back"
     try:
         try:
             records, integrity = read_persisted(episodes_file)
         except OSError as e:
             integrity = {"read_back_error": type(e).__name__}
             stop = _combined(stop, f"error:read_back:{type(e).__name__}")
-    except KeyboardInterrupt:
-        integrity = {"read_back": "interrupted"}
-        stop = _combined(stop, "interrupted:accounting:read_back")
-    if records is not None:
-        if stop == "completed" and (len(records) != len(plan) or any(integrity.values())):
-            stop = "error:persisted_episodes_incomplete"
-        try:
+        if records is not None:
+            stage = "check"
+            if stop == "completed" and persisted_plan_problem(records, plan, integrity):
+                stop = "error:persisted_episodes_incomplete"
+            stage = "aggregate"
             try:
                 aggregate = g.aggregate(records) if records else None
             except Exception as e:  # noqa: BLE001 - a persisted record the aggregator cannot read: say so, still finalise
                 aggregate = {"error": type(e).__name__}
                 stop = _combined(stop, f"error:aggregate:{type(e).__name__}")
-        except KeyboardInterrupt:
-            aggregate = None
-            stop = _combined(stop, "interrupted:accounting:aggregate")
+    except KeyboardInterrupt:
+        aggregate = None
+        if records is None:
+            integrity = {"read_back": "interrupted"}
+        stop = _combined(stop, f"interrupted:accounting:{stage}")
 
-    recorded = None if records is None else len(records)
     summary_path = run_dir / "summary.json"
+    recorded = None if records is None else len(records)
     try:
         summary = {
             "schema": SUMMARY_SCHEMA, "run_id": run_id, "stop_reason": stop,
@@ -295,8 +318,8 @@ def _finalise(run_dir: Path, run_id: str, stop: str, plan: List[Dict[str, Any]],
             "claims_notice": CLAIMS_NOTICE,
         }
         _write_json(summary_path, summary)
+        return RunOutcome(run_dir, stop, len(plan), recorded)
     except (Exception, KeyboardInterrupt) as e:  # noqa: BLE001 - nothing in finalisation may escape run()
         reason = "interrupted:summary" if isinstance(e, KeyboardInterrupt) else f"error:summary:{type(e).__name__}"
         # truthful: the atomic rename makes an existing summary complete (an interrupt can land after the rename)
         return RunOutcome(run_dir, _combined(stop, reason), len(plan), recorded, summary_written=summary_path.exists())
-    return RunOutcome(run_dir, stop, len(plan), recorded)

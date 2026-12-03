@@ -110,6 +110,13 @@ class ReplayWithFixture(unittest.TestCase):
         with self.assertRaises(r.ReplayMismatch):
             r.replay_episode(json.loads(json.dumps(e)), fixture=changed)
 
+    def test_a_malformed_replay_fixture_is_a_mismatch_not_a_crash(self):
+        # review of d727912: fixture={} reached MeridianEnv and raised KeyError before the digest check
+        e = self.historical()[0]
+        for bad in ({}, [], "fixture", {"opening_available_cents": object()}):
+            with self.assertRaises(r.ReplayMismatch, msg=repr(bad)[:30]):
+                r.replay_episode(json.loads(json.dumps(e)), fixture=bad)
+
     def test_a_new_episode_replays_on_its_own_fixture(self):
         res = json.loads(json.dumps(episode(fixture=file_contents())))
         self.assertEqual(r.replay_episode(res)["replay"]["verdict"], "reproduced")

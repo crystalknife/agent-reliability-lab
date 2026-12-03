@@ -573,6 +573,29 @@ class ReviewOfF614083(unittest.TestCase):
                                                  "release_payment only"):
             check(raw)
 
+    def test_a_non_object_fixture_file_never_matches_and_is_not_re_read(self):
+        # review of d727912: JSON null made MeridianEnv(None) read the fixture file a second time
+        import tempfile
+        from pathlib import Path
+        from unittest import mock
+        from minilab.bankops.envs import meridian
+        with tempfile.TemporaryDirectory() as tmp:
+            null_fixture = Path(tmp) / "null.json"
+            null_fixture.write_text("null", encoding="utf-8")
+            built = []
+            real = S.MeridianEnv
+
+            def counting(*args, **kwargs):
+                built.append(args)
+                return real(*args, **kwargs)
+
+            with mock.patch.dict(meridian.FIXTURES, {"0.5": null_fixture}), mock.patch.object(S, "MeridianEnv", counting):
+                spec = check(raw_spec())
+        self.assertEqual(built, [])
+        self.assertIsNone(spec.fixture)
+        self.assertFalse(spec.fixture_rules_checked)
+        self.assertIn("fixture_sha256", [k for k, _, _ in spec.pin_mismatches])
+
     def test_the_fixture_is_read_once_per_load(self):
         from unittest import mock
         built = []
