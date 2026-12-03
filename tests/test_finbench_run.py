@@ -484,8 +484,40 @@ class FinalAccounting(RunCase):
             outcome = R.run(self.spec, "overclaim", self.out)
         self.assertEqual(outcome.stop_reason, "error:persisted_episodes_incomplete")
         self.assertEqual(outcome.episodes_recorded, 3)
-        self.assertEqual(R.persisted_plan_problem(bundle(outcome.run_dir)[1], bundle(outcome.run_dir)[0]["plan"], {}),
+        manifest, records = bundle(outcome.run_dir)[:2]
+        self.assertEqual(R.persisted_plan_problem(records, manifest["plan"], {}, "overclaim"),
                          "the persisted episodes are not the planned cells")
+
+    def test_a_record_with_the_right_index_but_another_cell_is_not_completion(self):
+        # review of b328814: the check compared only finbench.index
+        outcome = R.run(self.spec, "overclaim", self.out)
+        manifest, records = bundle(outcome.run_dir)[:2]
+        self.assertIsNone(R.persisted_plan_problem(records, manifest["plan"], {}, "overclaim"))
+        for field, change in (("seed", lambda x: x.__setitem__("seed", x["seed"] + 1)),
+                              ("repeat", lambda x: x.__setitem__("repeat", x["repeat"] + 1)),
+                              ("world", lambda x: x["finbench"].__setitem__("world", "other")),
+                              ("template", lambda x: x["finbench"].__setitem__("template_id", "OTHER@1")),
+                              ("policy", lambda x: x["finbench"].__setitem__("policy", "careful"))):
+            altered = json.loads(json.dumps(records))
+            change(altered[0])
+            self.assertEqual(R.persisted_plan_problem(altered, manifest["plan"], {}, "overclaim"),
+                             "the persisted episodes are not the planned cells", field)
+
+    def test_an_uninspectable_summary_is_never_claimed_written(self):
+        # review of b328814: on Python 3.10 Path.exists() can raise PermissionError inside the summary handler
+        real_exists = Path.exists
+
+        def exists(path, *args, **kwargs):
+            if path.name == "summary.json":
+                raise PermissionError("no search permission")
+            return real_exists(path, *args, **kwargs)
+
+        # the summary was in fact written, then the error arrived and the file cannot be inspected: not claimed
+        with self._summary_write(PermissionError("denied"), after_rename=True), \
+                mock.patch.object(Path, "exists", autospec=True, side_effect=exists):
+            outcome = R.run(self.spec, "overclaim", self.out)
+        self.assertEqual((outcome.stop_reason, outcome.summary_written), ("error:summary:PermissionError", False))
+        self.assertEqual(outcome.episodes_recorded, 3)
 
     def test_the_cli_reports_the_bundle_and_summary_status(self):
         err, out = io.StringIO(), io.StringIO()

@@ -71,7 +71,7 @@ The bundle contains:
   |---|---|---|---|
   | Read-back of `episodes.jsonl` | stop reason `interrupted:accounting:read_back` (or `error:read_back:<class>`); persisted count unknown (`null`) | a truthful incomplete summary is still attempted | true only if it was written |
   | Completeness check or aggregation | stop reason `interrupted:accounting:check` or `interrupted:accounting:aggregate`; count kept; aggregate left out | a truthful incomplete summary is still attempted | true only if it was written |
-  | Summary write | stop reason ends in `interrupted:summary` (or `error:summary:<class>`) | atomic: either complete or absent | true exactly when `summary.json` exists afterwards (an interrupt can land after the rename) |
+  | Summary write | stop reason ends in `interrupted:summary` (or `error:summary:<class>`) | atomic: either complete or absent | true only when `summary.json` is confirmed to exist afterwards (an interrupt can land after the rename); false if it is absent or cannot be inspected |
 
   A damaged line in `episodes.jsonl` (bytes that are not valid UTF-8 or not JSON) is counted as unparseable,
   never a crash. A record that parses but is malformed (for example, `execution` is not an object) keeps the
@@ -88,7 +88,7 @@ Write and accounting guarantees:
     append raised (for example on close) or was interrupted before the runner acknowledged it, and the stop
     reason records the failure separately from the count;
   - a torn final line never counts;
-  - completion requires that the persisted episodes are exactly the planned cells, in plan order. A copy of one
+  - completion requires that the persisted episodes are exactly the planned cells, in plan order (index, template, world, policy, seed and repeat). A copy of one
     episode standing in for another is reported as `error:persisted_episodes_incomplete`.
 - **Progress copies.** The progress callback receives a detached copy of each episode, so it cannot change what
   is summarised.

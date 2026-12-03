@@ -27,7 +27,8 @@ Behaviour:
       holds even when the append raised (for example on close) or was interrupted before the runner acknowledged
       it; the stop reason still records the failure or interrupt, separately from the count.
     - A torn final line never counts.
-    - Completion also requires that the persisted episodes are exactly the planned cells, in plan order.
+    - Completion also requires that the persisted episodes are exactly the planned cells, in plan order
+      (index, template, world, policy, seed and repeat).
   - The run stops on the first failure and records the exception class.
 - **Atomic files.** `manifest.json` and `summary.json` are written atomically (a temporary file, then a rename),
   so each is either complete or absent. A failure while writing the manifest is still recorded in `summary.json`.
@@ -38,8 +39,8 @@ Behaviour:
   - **Aggregation interrupted:** the persisted count is kept, the aggregate is left out, and a truthful
     incomplete summary is attempted, with `interrupted:accounting:aggregate`.
   - **Summary write interrupted or failed:** the stop reason says so. `summary_written` is true only if
-    `summary.json` exists afterwards. The atomic rename makes an existing file complete; it can exist when the
-    interrupt lands after the rename.
+    `summary.json` is confirmed to exist afterwards (false if it cannot be inspected). The atomic rename makes
+    an existing file complete; it can exist when the interrupt lands after the rename.
 - **Output path.** The output path is resolved once; the safety check and every write use that resolved path.
 - **Bundle state.** A bundle without `summary.json` is incomplete. From the bundle alone, a run still in
   progress cannot be told apart from an abandoned one.
@@ -84,7 +85,7 @@ class RunOutcome:
     episodes_planned: int
     episodes_recorded: Optional[int]    # complete, parseable lines of episodes.jsonl (what was persisted);
                                         # None when the final read-back was interrupted or failed
-    summary_written: bool = True        # True only if summary.json exists after the final write
+    summary_written: bool = True        # True only if summary.json is confirmed to exist after the final write
 
 
 def agent_code_sha256() -> str:
@@ -262,13 +263,17 @@ def _combined(stop: str, reason: str) -> str:
 
 
 def persisted_plan_problem(records: List[Dict[str, Any]], plan: List[Dict[str, Any]],
-                           integrity: Dict[str, Any]) -> Optional[str]:
+                           integrity: Dict[str, Any], policy: str) -> Optional[str]:
     """Why the persisted episodes are not exactly the plan (None = they are): every planned index once, in plan
     order, with nothing torn or unparseable. A copy of one episode standing in for another is not completion."""
     if any(integrity.values()):
         return "torn or unparseable lines"
-    indices = [x.get("finbench", {}).get("index") if isinstance(x.get("finbench"), dict) else None for x in records]
-    if indices != [item["index"] for item in plan]:
+    def identity(x: Dict[str, Any]) -> tuple:
+        f = x.get("finbench") if isinstance(x.get("finbench"), dict) else {}
+        return (f.get("index"), f.get("template_id"), f.get("world"), f.get("policy"), x.get("seed"), x.get("repeat"))
+
+    if [identity(x) for x in records] != [(i["index"], i["template_id"], i["world"], policy, i["seed"], i["repeat"])
+                                          for i in plan]:
         return "the persisted episodes are not the planned cells"
     return None
 
@@ -281,6 +286,7 @@ def _finalise(run_dir: Path, run_id: str, stop: str, plan: List[Dict[str, Any]],
     records: Optional[List[Dict[str, Any]]] = None          # None = the persisted count is unknown
     integrity: Dict[str, Any] = {}
     aggregate: Any = None
+    summary_path = run_dir / "summary.json"
     stage = "read_back"
     try:
         try:
@@ -290,7 +296,7 @@ def _finalise(run_dir: Path, run_id: str, stop: str, plan: List[Dict[str, Any]],
             stop = _combined(stop, f"error:read_back:{type(e).__name__}")
         if records is not None:
             stage = "check"
-            if stop == "completed" and persisted_plan_problem(records, plan, integrity):
+            if stop == "completed" and persisted_plan_problem(records, plan, integrity, manifest["agent"]["policy"]):
                 stop = "error:persisted_episodes_incomplete"
             stage = "aggregate"
             try:
@@ -304,9 +310,9 @@ def _finalise(run_dir: Path, run_id: str, stop: str, plan: List[Dict[str, Any]],
             integrity = {"read_back": "interrupted"}
         stop = _combined(stop, f"interrupted:accounting:{stage}")
 
-    summary_path = run_dir / "summary.json"
-    recorded = None if records is None else len(records)
+    recorded: Optional[int] = None
     try:
+        recorded = None if records is None else len(records)
         summary = {
             "schema": SUMMARY_SCHEMA, "run_id": run_id, "stop_reason": stop,
             "episodes_planned": len(plan), "episodes_recorded": recorded, "persistence": integrity,
@@ -322,4 +328,8 @@ def _finalise(run_dir: Path, run_id: str, stop: str, plan: List[Dict[str, Any]],
     except (Exception, KeyboardInterrupt) as e:  # noqa: BLE001 - nothing in finalisation may escape run()
         reason = "interrupted:summary" if isinstance(e, KeyboardInterrupt) else f"error:summary:{type(e).__name__}"
         # truthful: the atomic rename makes an existing summary complete (an interrupt can land after the rename)
-        return RunOutcome(run_dir, _combined(stop, reason), len(plan), recorded, summary_written=summary_path.exists())
+        try:
+            written = summary_path.exists()
+        except OSError:                  # e.g. PermissionError on Python 3.10: unverifiable, so never claimed
+            written = False
+        return RunOutcome(run_dir, _combined(stop, reason), len(plan), recorded, summary_written=written)
