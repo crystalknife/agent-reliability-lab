@@ -18,3 +18,10 @@ langchain = ["langchain>=1.0", "langchain-openai>=1.0"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+# Data files the installed package reads at run time: the built-in FinRel spec, and the Meridian fixtures and
+# suites it pins (without them a wheel install cannot load `finrel-0.1-dev`).
+[tool.setuptools.package-data]
+"minilab.finbench" = ["specs/*.json"]
+"minilab.bankops" = ["suites/*.json"]
+"minilab.bankops.envs" = ["*.json"]

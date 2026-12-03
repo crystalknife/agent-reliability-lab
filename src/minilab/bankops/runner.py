@@ -28,10 +28,11 @@ from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, List, Optional
 
 from . import grading as g
-from .envs.meridian import AGENT_TOOL_SCHEMAS, EnvironmentFault, MeridianEnv, agent_tool_schemas
+from .envs.meridian import AGENT_TOOL_SCHEMAS, EnvironmentFault, MeridianEnv, _canonical, agent_tool_schemas
 from .models import ModelError
 
-RUNNER_VERSION = "meridian-runner/0.5.0"   # 0.5.0: `order_approved` fault selectors see the tick's due commits
+RUNNER_VERSION = "meridian-runner/0.6.0"   # 0.6.0: optional `fixture` argument (execution unchanged without it)
+# 0.5.0: `order_approved` fault selectors see the tick's due commits
 RUN_SCHEMA = "bankops-run/0.4"
 
 FINISH_TOOL = {
@@ -109,12 +110,17 @@ def run_episode(task: g.TaskSpec, model_fn: Callable, *, seed: int, fault_plan: 
                 temperature: float = 0.0, repeat: int = 0, env_version: str = "0.1",
                 benchmark_version: str = g.BENCHMARK_VERSION, response_length_limit: Optional[int] = None,
                 sampling_seed: Optional[int] = None, grader_version: str = g.GRADER_VERSION,
-                wall_clock: Callable[[], float] = time.time) -> Dict[str, Any]:
+                wall_clock: Callable[[], float] = time.time,
+                fixture: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """Run and grade one episode. `model_fn(messages, tool_schemas, config)` returns the adapter
     contract: {"tool","arguments"} | {"calls":[...]} | {"final": text}; it may raise `ModelError`.
     `response_length_limit` and `sampling_seed` are sent to the model as max_tokens and seed.
     Every trace event carries `wall_utc` from `wall_clock` (the only non-deterministic trace field;
-    replay never compares it)."""
+    replay never compares it).
+    `fixture` (runner 0.6.0): the environment fixture contents to run on, e.g. contents a caller has already
+    validated against a pinned digest, so the episode never re-reads the fixture file. None (the default) reads
+    the environment version's fixture file, exactly as before. Either way the result records the digest of the
+    contents actually used (`environment.fixture_sha256`)."""
     plan = g.validate_fault_plan(fault_plan)
     model = g.sanitize_model_config(model_config)          # refuses credentials before anything runs
     max_turns = max_model_turns or task.max_agent_ticks + 1   # +1: room for `finish` after the last tick
@@ -122,7 +128,7 @@ def run_episode(task: g.TaskSpec, model_fn: Callable, *, seed: int, fault_plan: 
     system_prompt = SYSTEM_PROMPTS[env_version].format(budget=task.max_agent_ticks)
     sampling = {"temperature": temperature, "max_tokens": response_length_limit, "seed": sampling_seed}
 
-    env = MeridianEnv(version=env_version)                  # a new instance: no state survives episodes
+    env = MeridianEnv(fixture, version=env_version)         # a new instance: no state survives episodes
     impossible = sorted({p["tool"] for p in plan if "tool" in p and p["tool"] not in env.write_tools})
     if impossible:
         # e.g. an escalate_invoice selector on an environment before 0.5: it could never apply, yet the
@@ -324,14 +330,25 @@ def _select_fault(plan, counters, env: MeridianEnv, tool: str, args: Dict[str, A
     return {}, withheld
 
 
-def _reexecute(result: Dict[str, Any]):
+def _reexecute(result: Dict[str, Any], fixture: Optional[Dict[str, Any]] = None):
     """Re-execute a recorded trace against a fresh environment of the RECORDED version (no model).
-    Raises `ReplayMismatch` if the task spec, fixture, initial state, any observation or tick differs."""
+    Raises `ReplayMismatch` if the task spec, fixture, initial state, any observation or tick differs.
+    `fixture`: contents to re-execute on instead of the version's fixture file (None = the file, as before);
+    they must still have the recorded fixture digest."""
     task = g.TaskSpec.from_dict(result["task"]["spec"])
     if task.sha256() != result["task"]["spec_sha256"]:
         raise ReplayMismatch("task spec does not match its recorded hash")
     env_version = result["environment"]["env_version"]
-    env = MeridianEnv(version=env_version)
+    if fixture is not None:
+        # a supplied fixture must be the recorded one before any environment is built from it (the same canonical
+        # digest MeridianEnv computes); anything else is a mismatch, never an error from building on bad contents
+        try:
+            supplied = hashlib.sha256(_canonical(fixture).encode()).hexdigest() if isinstance(fixture, dict) else None
+        except (TypeError, ValueError, RecursionError):      # unserialisable, or nested too deeply to encode
+            supplied = None
+        if supplied != result["environment"]["fixture_sha256"]:
+            raise ReplayMismatch("fixture differs from the recorded fixture")
+    env = MeridianEnv(fixture, version=env_version)
     if env.reset(result["seed"], declared_multiplicity=dict(task.pay)) != result["execution"]["initial_state_sha256"]:
         raise ReplayMismatch("initial state differs (fixture or environment code changed)")
     if env.fixture_sha256 != result["environment"]["fixture_sha256"]:
@@ -384,9 +401,9 @@ def _check_terminal_events(result: Dict[str, Any]) -> None:
         raise ReplayMismatch("the graded report differs from the report recorded in the trace")
 
 
-def _regrade(result: Dict[str, Any], grader_version: str) -> Dict[str, Any]:
+def _regrade(result: Dict[str, Any], grader_version: str, fixture: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     _check_terminal_events(result)
-    env, task, env_fault = _reexecute(result)
+    env, task, env_fault = _reexecute(result, fixture)
     # the termination is recorded at the environment's clock when the agent stopped; a trace whose termination
     # tick contradicts the re-executed clock (e.g. ending "before" its own last tool call) does not reproduce
     term_tick = next(e for e in result["trace"]["events"] if e["type"] == "termination").get("tick")
@@ -398,17 +415,19 @@ def _regrade(result: Dict[str, Any], grader_version: str) -> Dict[str, Any]:
                   benchmark_version=result["benchmark_version"], grader_version=grader_version)
 
 
-def replay_episode(result: Dict[str, Any]) -> Dict[str, Any]:
+def replay_episode(result: Dict[str, Any], *, fixture: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """Independent re-grading from the raw trace alone, under the grader version the result RECORDED:
     a fresh environment of the recorded version, the recorded tool calls and runner-applied faults in
     order (no model), the recorded report and termination. Every recorded field must come out
     identical (only the code digests may differ, and are reported); otherwise `ReplayMismatch`.
     A historical result is therefore reproduced under its own semantics, never silently re-interpreted.
-    To see what the current grader says about the same trace, use `compare_interpretations`."""
+    To see what the current grader says about the same trace, use `compare_interpretations`.
+    `fixture` (runner 0.6.0): replay on these contents instead of the version's fixture file (None = the file,
+    as before); a fixture whose digest differs from the recorded one is a `ReplayMismatch`."""
     recorded_version = result.get("grader_version")
     if recorded_version not in g.GRADER_SEMANTICS:
         raise ReplayMismatch(f"no executable semantics for recorded grader {recorded_version!r}")
-    regraded = _regrade(result, recorded_version)
+    regraded = _regrade(result, recorded_version, fixture)
     recorded_keys = g.RESULT_KEYS_BY_SCHEMA.get(result.get("schema"))
     if recorded_keys is None:
         raise ReplayMismatch(f"unknown recorded schema {result.get('schema')!r}")

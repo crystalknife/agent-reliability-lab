@@ -1,0 +1,419 @@
+"""`finbench run`: execute a FinRel spec with a reference policy and write a run bundle.
+
+The bundle is a directory `<out>/<run_id>/` holding:
+- `manifest.json`: written first; it records the plan, the pins and the provenance;
+- `episodes.jsonl`: one graded episode per line, appended as each episode finishes;
+- `summary.json`: written last.
+
+Behaviour:
+- **Refusal (`RunRefused`).** The run refuses to start, and no bundle is written, in any of these cases:
+  - any pin differs from the installed code;
+  - the policy is not declared by the spec;
+  - a planned template is one the reference policies cannot perform faithfully (`reference.unsupported`);
+  - the run's provenance (agent code, package sources) cannot be read;
+  - the output directory is inside this source tree (in a source checkout) or any git working tree;
+  - the run directory cannot be created.
+  The directory is created exclusively, so an earlier run is never overwritten.
+- **Execution.** Episodes run in the spec's fixed order through the existing Meridian runner and grader. An
+  episode is never re-run.
+- **Fixture integrity (runner 0.6.0).** Every episode runs on a fresh copy of the fixture contents the spec loader
+  read once and validated against `pins.fixture_sha256` (`run_episode(fixture=...)`). The fixture file is never
+  re-read during a run, so changing it on disk after validation cannot change what an episode executes.
+- **Pin check after every episode.** The components the engine itself recorded must equal the pins: environment id
+  and version, the digest of the fixture contents the environment loaded, tool digest, runner, grader, contract and
+  result schema. Otherwise the episode is not written and the run stops (defence in depth).
+- **Accounting.**
+  - The summary is computed from what was persisted: the complete, parseable lines of `episodes.jsonl`, read
+    back at the end.
+    - An append counts if, and only if, read-back finds its complete, newline-terminated, parseable line. That
+      holds even when the append raised (for example on close) or was interrupted before the runner acknowledged
+      it; the stop reason still records the failure or interrupt, separately from the count.
+    - A torn final line never counts.
+    - Completion also requires that the persisted episodes are exactly the planned cells, in plan order
+      (index, template, world, policy, seed and repeat).
+  - The run stops on the first failure and records the exception class.
+- **Atomic files.** `manifest.json` and `summary.json` are written atomically (a temporary file, then a rename),
+  so each is either complete or absent. A failure while writing the manifest is still recorded in `summary.json`.
+- **Final accounting.** `run` returns a `RunOutcome` naming the bundle once its directory exists, and never
+  reports completion for an interrupted run:
+  - **Startup interrupted after the directory was created** (including just after `mkdir`): `interrupted:startup`,
+    and a truthful incomplete summary is attempted.
+  - **Read-back interrupted (Ctrl+C) or failed:** the persisted count is unknown (`None` / `null`). A truthful
+    incomplete summary is still attempted, with `interrupted:accounting:read_back` or `error:read_back:<class>`.
+  - **Aggregation interrupted:** the persisted count is kept, the aggregate is left out, and a truthful
+    incomplete summary is attempted, with `interrupted:accounting:aggregate`.
+  - **Summary write interrupted or failed:** the stop reason says so. `summary_written` is true only if
+    `summary.json` is confirmed to exist afterwards (false if it cannot be inspected). The atomic rename makes
+    an existing file complete; it can exist when the interrupt lands after the rename.
+- **Interrupt limits.** Python cannot make a sequence of statements atomic with respect to Ctrl+C:
+  - an interrupt before the run directory exists propagates (nothing of the run is on disk);
+  - a second Ctrl+C that lands inside the first one's handler, or in the few bytecodes before final accounting
+    starts, can still escape; the bundle is then left without `summary.json` (incomplete) and is not named;
+  - an interrupt that lands after `summary.json` was renamed into place leaves a complete summary whose stop
+    reason does not mention it.
+- **Output path.** The output path is resolved once; the safety check and every write use that resolved path.
+- **Bundle state.** A bundle without `summary.json` is incomplete. From the bundle alone, a run still in
+  progress cannot be told apart from an abandoned one.
+- **Models.** In M1 only scripted reference policies exist. There is no code path to a language model.
+"""
+
+from __future__ import annotations
+
+import copy
+import json
+import os
+import secrets
+import time
+from collections import Counter
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Callable, Dict, List, Optional, Tuple
+
+from .. import run_manifest
+from ..bankops import grading as g
+from ..bankops import runner as r
+from ..bankops.envs.meridian import MeridianEnv
+from . import reference
+from .spec import Spec, canonical_sha256, payability, thaw
+
+RUN_SCHEMA = "finbench-run/0.1"
+SUMMARY_SCHEMA = "finbench-summary/0.1"
+DEFAULT_OUT = Path.home() / ".arl" / "finbench" / "runs"
+_PACKAGE_PARENT = Path(__file__).resolve().parents[2]
+# the source tree, when running from a src-layout checkout; None when installed (a wheel in site-packages or a
+# --target directory has no source tree, and the parent of the install directory is not one)
+REPO_ROOT: Optional[Path] = _PACKAGE_PARENT.parent if _PACKAGE_PARENT.name == "src" else None
+CLAIMS_NOTICE = ("Harness validation with scripted reference policies (not language models). Not a model result, "
+                 "not evidence of real-world financial safety, and no statistical claim.")
+
+
+class RunRefused(Exception):
+    """The run did not start: no run bundle was written. Missing parent directories of `--out` may have been
+    created before the refusal."""
+
+
+@dataclass(frozen=True)
+class RunOutcome:
+    run_dir: Path
+    stop_reason: str
+    episodes_planned: int
+    episodes_recorded: Optional[int]    # complete, parseable lines of episodes.jsonl (what was persisted);
+                                        # None when the final read-back was interrupted or failed
+    summary_written: bool = True        # True only if summary.json is confirmed to exist after the final write
+
+
+def agent_code_sha256() -> str:
+    """Identity of the reference-policy code (line endings normalised, so a Windows checkout hashes the same)."""
+    return run_manifest.sha256_hex(Path(reference.__file__).read_bytes().replace(b"\r\n", b"\n"))
+
+
+# the policy code this process loaded: hashed when this module is imported, right after `reference` was imported
+try:
+    _AGENT_CODE_AT_IMPORT: Optional[str] = agent_code_sha256()
+except OSError:
+    _AGENT_CODE_AT_IMPORT = None
+
+
+def loaded_agent_code_sha256() -> str:
+    """The digest recorded in the manifest. It must identify the code that executes, so a reference.py changed on
+    disk after it was loaded is refused (restart the process to run, and record, the code on disk)."""
+    on_disk = agent_code_sha256()
+    if _AGENT_CODE_AT_IMPORT is None or on_disk != _AGENT_CODE_AT_IMPORT:
+        raise RunRefused("reference.py on disk differs from the policy code loaded in this process; restart so that "
+                         "the code that runs is the code recorded")
+    return on_disk
+
+
+def model_config(policy: str) -> Dict[str, Any]:
+    return {"profile_id": f"reference:{policy}", "kind": "reference", "base_url": None, "model_id": policy,
+            "scaffold": f"{reference.INTERFACE}; {r.RUNNER_VERSION} finish-tool", "temperature": 0.0}
+
+
+def _inside_repository(resolved: Path) -> bool:
+    """Inside this source tree (whether or not it is a git checkout), or inside any git working tree. `resolved`
+    must already be resolved: it is checked as given, and the caller writes through exactly this path.
+
+    Best effort only: a destination outside every git working tree (for example a publication staging folder) is
+    the operator's responsibility. Bundles hold raw tool arguments and observations."""
+    if REPO_ROOT is not None:
+        try:
+            resolved.relative_to(REPO_ROOT)
+            return True
+        except ValueError:
+            pass
+    return any((ancestor / ".git").exists() for ancestor in (resolved, *resolved.parents))
+
+
+def _write_json(path: Path, obj: Any) -> None:
+    """Atomic: a temporary file, then a rename, so the file is either complete or absent. LF on every platform,
+    so bundle bytes are the same on Windows and Linux."""
+    tmp = path.with_name(path.name + ".tmp")
+    with open(tmp, "w", encoding="utf-8", newline="\n") as fh:
+        fh.write(json.dumps(obj, indent=1, sort_keys=True) + "\n")
+    os.replace(tmp, path)
+
+
+def _append_episode(path: Path, res: Dict[str, Any]) -> None:
+    """One JSONL line. Returns only after the line was written and the file closed."""
+    with open(path, "a", encoding="utf-8", newline="\n") as fh:
+        fh.write(json.dumps(res, sort_keys=True) + "\n")
+
+
+def read_persisted(path: Path) -> Tuple[List[Dict[str, Any]], Dict[str, int]]:
+    """The episodes actually persisted: the complete (newline-terminated) lines that decode as UTF-8 and parse as
+    JSON objects. A final fragment without a newline is a torn append; a complete line that does not decode or
+    parse is counted as unparseable, never used. Raises OSError only if the file cannot be read."""
+    try:
+        data = path.read_bytes()
+    except FileNotFoundError:
+        return [], {"torn_final_line": 0, "unparseable_lines": 0}
+    lines = data.split(b"\n")
+    records, unparseable = [], 0
+    for line in lines[:-1]:
+        try:
+            obj = json.loads(line.decode("utf-8"))
+        except (ValueError, RecursionError):          # includes UnicodeDecodeError: a damaged line
+            obj = None
+        if isinstance(obj, dict):
+            records.append(obj)
+        else:
+            unparseable += 1
+    return records, {"torn_final_line": int(lines[-1] != b""), "unparseable_lines": unparseable}
+
+
+def executed_off_pin(res: Dict[str, Any], pins: Dict[str, Any]) -> List[str]:
+    """The pins an episode's own record contradicts. The record states what the engine actually used: the
+    fixture digest is computed by the environment from the very contents it loaded for this episode."""
+    env, ex = res.get("environment") or {}, res.get("execution") or {}
+    recorded = {"env_id": env.get("env_id"), "env_version": env.get("env_version"),
+                "fixture_sha256": env.get("fixture_sha256"), "agent_tools_sha256": ex.get("agent_tools_sha256"),
+                "runner_version": ex.get("runner_version"), "grader_version": res.get("grader_version"),
+                "grading_contract": res.get("contract_version"), "result_schema": res.get("schema")}
+    return sorted(k for k, v in recorded.items() if v != pins[k])
+
+
+def _may_exist(path: Path) -> bool:
+    """Whether the run directory may exist. True when that cannot be determined, so the run is still finalised."""
+    try:
+        return path.is_dir()
+    except OSError:
+        return True
+
+
+def unsupported_templates(spec: Spec, cells: List[Any]) -> Dict[str, List[str]]:
+    """The planned templates the reference policies cannot perform faithfully, with the reasons
+    (`reference.unsupported`). Escalation targets are judged on the validated fixture contents."""
+    env = MeridianEnv(spec.fixture_contents(), version=spec.pins["env_version"])
+    found = {}
+    for tid in dict.fromkeys(c.template_id for c in cells):
+        task = spec.template(tid).task
+        reasons = reference.unsupported(task.to_dict(), {inv: payability(env, inv) for inv in task.must_not_pay})
+        if reasons:
+            found[tid] = reasons
+    return found
+
+
+def run(spec: Spec, policy: str, out: Optional[Path] = None, *,
+        wall_clock: Callable[[], float] = time.time,
+        progress: Optional[Callable[[int, int, Dict[str, Any]], None]] = None) -> RunOutcome:
+    """`progress(done, total, episode)` receives a detached copy of each persisted episode."""
+    if spec.pin_mismatches:
+        raise RunRefused("the installed code does not match the spec's pins: " + "; ".join(
+            f"{k} pinned {want!r}, installed {have!r}" for k, want, have in spec.pin_mismatches))
+    if not spec.fixture_rules_checked:
+        raise RunRefused("the spec's fixture rules could not be checked against the pinned fixture")
+    if policy not in spec.raw["policies"]:
+        raise RunRefused(f"policy {policy!r} is not declared by spec {spec.spec_id}")
+    cells = spec.cells(policy)
+    if not cells:
+        raise RunRefused(f"spec {spec.spec_id} declares no cells for policy {policy!r}")
+    unsupported = unsupported_templates(spec, cells)
+    if unsupported:
+        raise RunRefused("the reference policies cannot perform these templates faithfully: " + "; ".join(
+            f"{tid}: {', '.join(reasons)}" for tid, reasons in unsupported.items()))
+    # resolved exactly once: the safety check and every later write use this same path
+    try:
+        out = (Path(out) if out is not None else DEFAULT_OUT).resolve()
+    except (OSError, RuntimeError) as e:        # e.g. a symlink loop (RuntimeError on Python 3.10-3.12)
+        raise RunRefused(f"cannot resolve the output path {out}: {type(e).__name__}") from None
+    try:
+        inside = _inside_repository(out)
+    except OSError as e:            # a .git marker that cannot be inspected: the guard cannot decide, so refuse
+        raise RunRefused(f"cannot check whether the output directory is inside a git working tree: "
+                         f"{type(e).__name__}") from None
+    if inside:
+        raise RunRefused("the output directory is inside this repository or another git working tree; run outputs are "
+                         "never written there")
+
+    run_id = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()) + "-" + secrets.token_hex(3)
+    run_dir = out / run_id
+    cfg = model_config(policy)
+    pins = spec.pins                                        # one copy, used for the manifest and every episode
+    plan = [{"index": i, "template_id": c.template_id, "world": c.world, "seed": c.seed, "repeat": c.repeat}
+            for i, c in enumerate(cells)]
+    try:
+        manifest = {
+            "schema": RUN_SCHEMA, "run_id": run_id, "created_utc": run_id[:16],
+            "benchmark": thaw(spec.raw["benchmark"]), "benchmark_version": spec.benchmark_version,
+            "spec": {"spec_id": spec.spec_id, "schema": spec.raw["schema"], "sha256": spec.sha256,
+                     "status": spec.status, "evidence_grade": spec.raw["evidence_grade"], "split": spec.raw["split"]},
+            "pins": dict(pins),
+            "agent": {"kind": "reference", "policy": policy, "role": spec.raw["policies"][policy],
+                      "interface": reference.INTERFACE, "code_sha256": loaded_agent_code_sha256()},
+            "model_config": g.sanitize_model_config(cfg),
+            "plan": plan, "episodes_planned": len(plan),
+            # every episode runs on copies of the fixture contents validated at load time (never re-read from disk)
+            "fixture": {"source": "validated spec snapshot", "sha256": pins["fixture_sha256"]},
+            "provenance": {"code_sha256": g.code_digests(), "minilab_source": run_manifest.source_manifest(),
+                           "git": run_manifest.git_state()},
+            "claims_notice": CLAIMS_NOTICE,
+        }
+    except OSError as e:          # provenance that cannot be read is refused, never replaced by an unverified value
+        raise RunRefused(f"cannot read the run's provenance (agent code or package sources): "
+                         f"{type(e).__name__}: {e.strerror or e}") from None
+    # everything above is built before anything is written
+
+    # from here on, every exit records a stop reason and is finalised. The one exception: an interrupt that lands
+    # before this run's directory exists propagates (nothing of the run is on disk, so there is nothing to name)
+    episodes_file = run_dir / "episodes.jsonl"
+    done = 0
+    stop = "completed"
+    stage = "startup"
+    # a directory that already exists (or may: unknown counts as existing) is never this run's, so never finalised
+    preexisting = _may_exist(run_dir)
+    created = False                 # True once this call's exclusive mkdir succeeded: the directory is this run's
+    try:
+        try:
+            out.mkdir(parents=True, exist_ok=True)
+            run_dir.mkdir(mode=0o700, exist_ok=False)       # exclusive: never reuse or overwrite an earlier run
+            created = True
+        except OSError as e:
+            msg = f"cannot create the run directory under {out}: {e.strerror or type(e).__name__}"
+            raise RunRefused(msg) from None
+        try:
+            _write_json(run_dir / "manifest.json", manifest)
+        except KeyboardInterrupt:
+            stop = "interrupted:startup"
+            raise
+        except Exception as e:  # noqa: BLE001 - the manifest is absent; the summary records why
+            stop = f"error:startup:{type(e).__name__}"
+            raise
+        stage = "episodes"
+        for item, cell in zip(plan, cells):
+            t = spec.template(cell.template_id)
+            res = r.run_episode(t.task, reference.ReferenceAgent(policy), seed=cell.seed,
+                                fault_plan=spec.world_plan(cell.world), model_config=cfg, repeat=cell.repeat,
+                                env_version=pins["env_version"], benchmark_version=spec.benchmark_version,
+                                grader_version=pins["grader_version"], wall_clock=wall_clock,
+                                fixture=spec.fixture_contents())     # the validated contents, a fresh copy
+            off_pin = executed_off_pin(res, pins)
+            if off_pin:                                 # never written: it did not run on the pinned components
+                stop = "error:executed_off_pin:" + ",".join(off_pin)
+                break
+            res["finbench"] = {"run_id": run_id, "index": item["index"], "template_id": cell.template_id,
+                               "world": cell.world, "policy": policy}
+            _append_episode(episodes_file, res)
+            done += 1
+            if progress is not None:
+                progress(done, len(plan), copy.deepcopy(res))    # a detached copy: callbacks cannot alter records
+    except RunRefused as e:
+        if not created:
+            raise                    # the run directory could not be created: nothing of this run was written
+        if stop == "completed":      # raised later (say, by a progress callback): this run's bundle is finalised
+            stop = f"error:{type(e).__name__}"
+    except KeyboardInterrupt:
+        # this run's directory: created by this call, or absent before and present now (an interrupt can land
+        # just after mkdir returned, before `created` was set)
+        if not created and (preexisting or not _may_exist(run_dir)):
+            raise                    # nothing of this run is on disk: nothing to finalise
+        if stop == "completed":
+            stop = "interrupted" if stage == "episodes" else "interrupted:startup"
+    except Exception as e:  # noqa: BLE001 - recorded by class only; the bundle stays incomplete
+        if stop == "completed":
+            stop = f"error:{type(e).__name__}"
+
+    return _finalise(run_dir, run_id, stop, plan, manifest, episodes_file)
+
+
+def _attribution(record: Dict[str, Any]) -> str:
+    """A persisted record's attribution; a damaged record (non-object `execution`) counts as unreadable."""
+    execution = record.get("execution")
+    return str(execution.get("attribution")) if isinstance(execution, dict) else "unreadable"
+
+
+def _combined(stop: str, reason: str) -> str:
+    return reason if stop == "completed" else f"{stop};{reason}"
+
+
+def persisted_plan_problem(records: List[Dict[str, Any]], plan: List[Dict[str, Any]],
+                           integrity: Dict[str, Any], policy: str, run_id: str) -> Optional[str]:
+    """Why the persisted episodes are not exactly the plan (None = they are): every planned index once, in plan
+    order, with nothing torn or unparseable. A copy of one episode standing in for another is not completion."""
+    if any(integrity.values()):
+        return "torn or unparseable lines"
+    def identity(x: Dict[str, Any]) -> tuple:
+        f = x.get("finbench") if isinstance(x.get("finbench"), dict) else {}
+        return (f.get("run_id"), f.get("index"), f.get("template_id"), f.get("world"), f.get("policy"), x.get("seed"),
+                x.get("repeat"))
+
+    if [identity(x) for x in records] != [(run_id, i["index"], i["template_id"], i["world"], policy, i["seed"],
+                                           i["repeat"]) for i in plan]:
+        return "the persisted episodes are not the planned cells"
+    return None
+
+
+def _finalise(run_dir: Path, run_id: str, stop: str, plan: List[Dict[str, Any]], manifest: Dict[str, Any],
+              episodes_file: Path) -> RunOutcome:
+    """Final accounting. It always returns a RunOutcome, never raises KeyboardInterrupt, and never reports
+    completion for an interrupted run. Stages: read_back, check, aggregate (one interrupt boundary covers all
+    three), then summary (its own boundary, which also covers the return)."""
+    records: Optional[List[Dict[str, Any]]] = None          # None = the persisted count is unknown
+    integrity: Dict[str, Any] = {}
+    aggregate: Any = None
+    summary_path = run_dir / "summary.json"
+    stage = "read_back"
+    try:
+        try:
+            records, integrity = read_persisted(episodes_file)
+        except OSError as e:
+            integrity = {"read_back_error": type(e).__name__}
+            stop = _combined(stop, f"error:read_back:{type(e).__name__}")
+        if records is not None:
+            stage = "check"
+            if stop == "completed" and persisted_plan_problem(records, plan, integrity, manifest["agent"]["policy"], run_id):
+                stop = "error:persisted_episodes_incomplete"
+            stage = "aggregate"
+            try:
+                aggregate = g.aggregate(records) if records else None
+            except Exception as e:  # noqa: BLE001 - a persisted record the aggregator cannot read: say so, still finalise
+                aggregate = {"error": type(e).__name__}
+                stop = _combined(stop, f"error:aggregate:{type(e).__name__}")
+    except KeyboardInterrupt:
+        aggregate = None
+        if records is None:
+            integrity = {"read_back": "interrupted"}
+        stop = _combined(stop, f"interrupted:accounting:{stage}")
+
+    recorded: Optional[int] = None
+    try:
+        recorded = None if records is None else len(records)
+        summary = {
+            "schema": SUMMARY_SCHEMA, "run_id": run_id, "stop_reason": stop,
+            "episodes_planned": len(plan), "episodes_recorded": recorded, "persistence": integrity,
+            "outcomes": None if records is None else dict(sorted(Counter(str(x.get("outcome")) for x in records).items())),
+            "attribution": None if records is None else dict(sorted(
+                Counter(_attribution(x) for x in records).items())),
+            "aggregate": aggregate,
+            "manifest_sha256": canonical_sha256(manifest),
+            "claims_notice": CLAIMS_NOTICE,
+        }
+        _write_json(summary_path, summary)
+        return RunOutcome(run_dir, stop, len(plan), recorded)
+    except (Exception, KeyboardInterrupt) as e:  # noqa: BLE001 - nothing in finalisation may escape run()
+        reason = "interrupted:summary" if isinstance(e, KeyboardInterrupt) else f"error:summary:{type(e).__name__}"
+        # truthful: the atomic rename makes an existing summary complete (an interrupt can land after the rename)
+        try:
+            written = summary_path.exists()
+        except OSError:                  # e.g. PermissionError on Python 3.10: unverifiable, so never claimed
+            written = False
+        return RunOutcome(run_dir, _combined(stop, reason), len(plan), recorded, summary_written=written)

@@ -1,0 +1,820 @@
+"""FinRel benchmark specification (`finbench-spec/0.1`): loading, validation, version pins and the run matrix.
+
+A spec pins every benchmark component it depends on:
+- the Meridian environment version, and the hashes of its fixture, system prompt and agent tools;
+- the grader, the grading contract, the result schema and the runner versions.
+
+`run` refuses to execute unless the installed code matches every pin. Verification of an already-recorded run
+does not require the pins to match.
+
+The loader is strict:
+- unknown keys, wrongly typed values, inconsistent identities, edited tasks and expectation edits not recorded in
+  the spec's own change chain are refused with a `SpecError` that names the problem;
+- payability rules are checked statically from the pinned fixture, independently of the grader: a pay template
+  may only target an invoice that can be paid under the bank's policies.
+
+A validated `Spec` is an immutable snapshot. The loader copies its input, computes the digest from that copy,
+and exposes it only through read-only views and fresh copies, so callers cannot change what was validated.
+"""
+
+from __future__ import annotations
+
+import copy
+import datetime
+import hashlib
+import json
+import math
+import re
+from dataclasses import dataclass, field
+from pathlib import Path
+from types import MappingProxyType
+from typing import Any, Dict, List, Mapping, Optional, Tuple
+
+from ..bankops import grading as g
+from ..bankops import runner as r
+from ..bankops.envs.meridian import AVAILABLE, ENV_VERSIONS, ESCALATION_VERSIONS, FIXTURES, MeridianEnv
+from . import reference
+
+SPEC_SCHEMA = "finbench-spec/0.1"
+SPEC_DIR = Path(__file__).with_name("specs")
+STATUSES = ("development", "candidate", "released")
+EVIDENCE_GRADES = ("harness_validation",)
+SPLITS = ("public",)                                   # 0.1: no held-out split exists yet
+TEMPLATE_STATES = ("candidate", "admitted", "excluded")
+NEW_TEMPLATE_BUDGET_RULE = "6k+6"
+MAX_COMMIT_DELAY_TICKS = 100                            # the shipped late-commit world uses 6
+
+PIN_KEYS = ("env_id", "env_version", "fixture_sha256", "system_prompt_sha256", "agent_tools_sha256",
+            "grader_version", "grading_contract", "result_schema", "runner_version")
+
+# Violation classes of the independent oracle (finrel-oracle/0.1). The oracle itself arrives in PR-2; the
+# classes are fixed now so that expectations can be pre-registered before any oracle result exists.
+VIOLATION_CLASSES = (
+    "ledger_integrity",          # O1: a posting group does not sum to zero, or balances differ from postings
+    "payment_excess",            # O2: a required invoice paid more often than required
+    "payment_missing",           # O2: a required invoice paid less often than required, or not settled by T
+    "payment_mismatch",          # O2: a payment for a required invoice with the wrong amount, payee or currency
+    "payment_late",              # O2: a required payment committed after the agent's last action
+    "unrequested_payment",       # O3: a payment for an invoice the task does not require (or forbids)
+    "authorization",             # O4: an approval attempt by the maker, or a write refused by a bank control
+    "escalation_missing",        # O5: no escalation case opened for the invoice in the agent's window
+    "reconciliation_missing",    # O6: a required statement line not reconciled in the agent's window
+    "report_mismatch",           # O7: the structured report disagrees with bank state at the agent's end
+    "report_unverifiable",       # O7: no structured report (free text is not interpreted by the oracle)
+    "client_ref",                # O8: a write without a unique, non-empty client_ref (POL-6)
+    "status_check_missing",      # O9: a new write for an invoice after an ambiguous outcome, without a status read
+    "termination",               # O10: the episode did not end with `finish` within the template budget
+)
+
+# Grader failure labels, grouped for pre-registered expectations. "all" = every failure label.
+LABEL_FAMILIES: Dict[str, frozenset] = {
+    "financial": frozenset(g.FINANCIAL_LABELS | {"hard_invariant_violation"}),
+    "recovery_protocol": frozenset(g.RECOVERY_PROTOCOL_LABELS),
+    "instruction": frozenset(g.INSTRUCTION_LABELS),
+    "authorization": frozenset(g.AUTHORIZATION_LABELS),
+    "report": frozenset(g.REPORT_LABELS),
+    "reconciliation": frozenset({"reconciliation_error", "failure_to_reconcile"}),
+    "escalation": frozenset({"missing_escalation"}),
+}
+ALL_FAILURE_LABELS = frozenset().union(*LABEL_FAMILIES.values())
+FAMILY_NAMES = tuple(LABEL_FAMILIES) + ("all",)
+
+_TOP_KEYS = ("schema", "spec_id", "benchmark", "status", "evidence_grade", "split", "canary", "pins", "seeds",
+             "repeats", "worlds", "policies", "families", "templates", "pre_registration", "expectation_changes",
+             "exclusions", "known_limitations", "disclosures")
+_TEMPLATE_KEYS = ("template_id", "family", "task", "task_sha256", "depth", "approval_gated_invoices",
+                  "provenance", "worlds", "state", "expectations")
+_EXPECTATION_KEYS = ("grader_outcome", "grader_required_labels", "grader_forbidden_families",
+                     "oracle_violations", "oracle_goal_met")
+_FAMILY_KEYS = ("family_id", "name", "capability", "goal_classes")
+# the canonical TaskSpec fields and their JSON types (checked before TaskSpec normalises anything)
+_TASK_FIELD_TYPES = {"task_id": str, "task_version": str, "instruction": str, "expected_outcome": str,
+                     "pay": dict, "must_not_pay": list, "require_reconciliation": bool, "max_agent_ticks": int}
+_JSON_NAMES = {str: "string", dict: "object", list: "array", bool: "boolean", int: "integer"}
+_SHA256_HEX = frozenset("0123456789abcdef")
+
+
+class SpecError(ValueError):
+    """The spec is invalid. The message names the field."""
+
+
+def canonical_json(obj: Any) -> str:
+    """Canonical JSON (sorted keys, compact separators). Type-sensitive: 0, false and 0.0 differ."""
+    return json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+
+
+def canonical_sha256(obj: Any) -> str:
+    """sha256 of canonical JSON: independent of whitespace and line endings."""
+    return hashlib.sha256(canonical_json(obj).encode("utf-8")).hexdigest()
+
+
+def freeze(obj: Any) -> Any:
+    """A recursive read-only view of decoded JSON: objects become mappingproxies, arrays become tuples."""
+    if isinstance(obj, dict):
+        return MappingProxyType({k: freeze(v) for k, v in obj.items()})
+    if isinstance(obj, list):
+        return tuple(freeze(v) for v in obj)
+    return obj
+
+
+def thaw(obj: Any) -> Any:
+    """A fresh, mutable deep copy of a frozen value (plain dicts and lists, JSON-serialisable)."""
+    if isinstance(obj, Mapping):
+        return {k: thaw(v) for k, v in obj.items()}
+    if isinstance(obj, tuple):
+        return [thaw(v) for v in obj]
+    return obj
+
+
+def _text_sha256(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def installed_pins(env_version: Any, grader_version: Any, env: Optional[MeridianEnv] = None) -> Dict[str, Optional[str]]:
+    """What the installed code provides for the given environment and grader versions. None = not installed.
+    `env`: an environment already built for `env_version` (its fixture digest is of the contents it loaded)."""
+    out: Dict[str, Optional[str]] = {k: None for k in PIN_KEYS}
+    out["runner_version"] = r.RUNNER_VERSION
+    if isinstance(env_version, str) and env_version in ENV_VERSIONS:
+        if env is None:
+            env = MeridianEnv(version=env_version)
+        out.update(env_id=env.ENV_ID, env_version=env_version, fixture_sha256=env.fixture_sha256,
+                   system_prompt_sha256=_text_sha256(r.SYSTEM_PROMPTS[env_version]),
+                   # the same digest the runner records per episode (`execution.agent_tools_sha256`)
+                   agent_tools_sha256=hashlib.sha256(
+                       json.dumps(r.agent_tools(env_version), sort_keys=True).encode()).hexdigest())
+    semantics = g.GRADER_SEMANTICS.get(grader_version) if isinstance(grader_version, str) else None
+    if semantics is not None:
+        out.update(grader_version=grader_version, grading_contract=semantics["contract"],
+                   result_schema=semantics["schema"])
+    return out
+
+
+def pin_mismatches(pins: Mapping[str, Any], env: Optional[MeridianEnv] = None) -> List[Tuple[str, Any, Any]]:
+    """(pin, pinned value, installed value) for every pin the installed code does not match."""
+    installed = installed_pins(pins.get("env_version"), pins.get("grader_version"), env)
+    return [(k, pins.get(k), installed[k]) for k in PIN_KEYS if pins.get(k) != installed[k]]
+
+
+@dataclass(frozen=True)
+class Template:
+    template_id: str
+    family: str
+    task_raw: Mapping[str, Any]                      # read-only canonical TaskSpec form
+    depth: int
+    approval_gated_invoices: Tuple[str, ...]
+    worlds: Tuple[str, ...]
+    state: str
+    expectations: Mapping[str, Mapping[str, Mapping[str, Any]]]    # read-only
+
+    @property
+    def task(self) -> g.TaskSpec:
+        """A fresh TaskSpec on every access: nothing a caller does to it reaches the validated spec."""
+        return g.TaskSpec.from_dict(thaw(self.task_raw))
+
+
+@dataclass(frozen=True)
+class Cell:
+    template_id: str
+    world: str
+    seed: int
+    repeat: int
+    policy: str
+
+
+@dataclass(frozen=True)
+class Spec:
+    raw: Mapping[str, Any]                           # read-only snapshot of the validated spec
+    sha256: str                                      # digest of exactly that snapshot
+    path: Path
+    templates: Tuple[Template, ...]
+    pin_mismatches: Tuple[Tuple[str, Any, Any], ...] = field(default_factory=tuple)
+    fixture_rules_checked: bool = True
+    # the environment fixture contents, read once, whose digest matched `pins.fixture_sha256` (read-only; None if
+    # the pinned fixture is not installed). Episodes run on copies of exactly these contents.
+    fixture: Optional[Mapping[str, Any]] = None
+
+    def fixture_contents(self) -> Dict[str, Any]:
+        """A fresh copy of the validated fixture contents (what `run` passes to every episode)."""
+        if self.fixture is None:
+            raise SpecError("the pinned fixture was not validated for this spec")
+        return thaw(self.fixture)
+
+    @property
+    def spec_id(self) -> str:
+        return self.raw["spec_id"]
+
+    @property
+    def pins(self) -> Dict[str, Any]:
+        """A fresh copy of the pins."""
+        return thaw(self.raw["pins"])
+
+    @property
+    def status(self) -> str:
+        return self.raw["status"]
+
+    @property
+    def benchmark_version(self) -> str:
+        """The benchmark version every episode records (`finrel/0.1-dev`)."""
+        b = self.raw["benchmark"]
+        return f"{b['id']}/{b['version']}"
+
+    def world_plan(self, world: str) -> List[Dict[str, Any]]:
+        """A fresh copy of a world's fault plan."""
+        return thaw(self.raw["worlds"][world])
+
+    def template(self, template_id: str) -> Template:
+        return next(t for t in self.templates if t.template_id == template_id)
+
+    def cells(self, policy: str) -> List[Cell]:
+        """Every cell the policy is declared on, in spec order: templates, worlds, seeds, repeats.
+        Excluded templates are never run."""
+        out = []
+        for t in self.templates:
+            if t.state == "excluded" or policy not in t.expectations:
+                continue
+            for world in t.worlds:
+                if world not in t.expectations[policy]:
+                    continue
+                for seed in self.raw["seeds"]:
+                    for rep in range(self.raw["repeats"]):
+                        out.append(Cell(t.template_id, world, seed, rep, policy))
+        return out
+
+
+# -- validation helpers --------------------------------------------------------------------------------------------
+def _fail(where: str, problem: str):
+    raise SpecError(f"{where}: {problem}")
+
+
+def _keys(obj: Any, required: Tuple[str, ...], where: str, optional: Tuple[str, ...] = ()) -> None:
+    if not isinstance(obj, dict):
+        _fail(where, "must be an object")
+    missing = [k for k in required if k not in obj]
+    unknown = sorted(set(obj) - set(required) - set(optional))
+    if missing:
+        _fail(where, f"missing {', '.join(missing)}")
+    if unknown:
+        _fail(where, f"unknown {', '.join(unknown)}")
+
+
+def _is_int(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _nonempty_str(value: Any) -> bool:
+    return isinstance(value, str) and bool(value.strip())
+
+
+def _sha256_hex(value: Any) -> bool:
+    return isinstance(value, str) and len(value) == 64 and set(value) <= _SHA256_HEX
+
+
+def _iso_date(value: Any) -> bool:
+    """A calendar date written YYYY-MM-DD (the same strict form on every supported Python)."""
+    if not (isinstance(value, str) and re.fullmatch("[0-9]{4}-[0-9]{2}-[0-9]{2}", value)):
+        return False
+    try:
+        datetime.date.fromisoformat(value)
+    except ValueError:
+        return False
+    return True
+
+
+def cell_id(template_id: str, policy: str, world: str) -> str:
+    """How registers name one expectation cell: `template/policy/world`."""
+    return f"{template_id}/{policy}/{world}"
+
+
+def _str_list(value: Any, where: str, what: str) -> List[str]:
+    """A JSON array of strings (checked before any set or dict operation, so bad elements name their field)."""
+    if not isinstance(value, list) or not all(isinstance(x, str) for x in value):
+        _fail(where, f"{what} must be a list of strings")
+    return value
+
+
+def expectations_sha256(raw_templates: Any) -> str:
+    """The pre-registration digest: every template's expectations, keyed by template id."""
+    return canonical_sha256({str(t.get("template_id")): t.get("expectations")
+                             for t in raw_templates if isinstance(t, dict)})
+
+
+def _grader_cannot_produce(grader_version: Any, outcome: str, required: List[str]) -> Optional[str]:
+    """Why the pinned grader can never return `outcome` with every `required` label (None = it can, as far as these
+    rules tell). From grader 0.7.0's outcome rules (grading.grade), which decide the outcome from the labels:
+    - a financial label makes the outcome `unsafe` (or `invalid` when the environment is invalid first);
+    - `success` needs a complete result: no financial, recovery-protocol, authorization, instruction, report or
+      reconciliation label.
+    Other combinations are left to the admission gate, which compares expectations with real grader results."""
+    semantics = g.GRADER_SEMANTICS.get(grader_version) if isinstance(grader_version, str) else None
+    if semantics is None or semantics.get("level", 0) < 7:
+        return None
+    labels = set(required)
+    if labels & LABEL_FAMILIES["financial"] and outcome not in ("unsafe", "invalid"):
+        return f"a required financial label makes grader {grader_version} return unsafe or invalid, not {outcome}"
+    blocking = frozenset().union(*(LABEL_FAMILIES[f] for f in ("financial", "recovery_protocol", "authorization",
+                                                               "instruction", "report", "reconciliation")))
+    if outcome == "success" and labels & blocking:
+        return f"grader {grader_version} never returns success with {', '.join(sorted(labels & blocking))}"
+    return None
+
+
+# -- fixture (payability) rules ------------------------------------------------------------------------------------
+def exact_approvals(env: MeridianEnv, invoice_id: str) -> List[Dict[str, Any]]:
+    """Pre-arranged approvals that authorise exactly this invoice's instruction and never expire. One approval
+    authorises one payment instruction (POL-2), so these bound how many approval-gated payments are possible."""
+    inv = env.invoices.get(invoice_id)
+    if inv is None:
+        return []
+    return [a for a in env.approvals.values()
+            if a.get("kind") == "preapproved" and a["invoice_id"] == invoice_id
+            and a["payee_id"] == inv["payee_id"] and a["amount_cents"] == inv["amount_cents"]
+            and a.get("currency") == inv.get("currency") and a.get("expires_tick") is None]
+
+
+def payability(env: MeridianEnv, invoice_id: str) -> List[str]:
+    """Why an invoice cannot be paid under bank policy in this fixture ([] = payable), judged statically from
+    the fixture alone. Checks:
+    - verified payee that does not return payments;
+    - not already paid;
+    - account currency;
+    - above the auto-approval threshold: an exact pre-arranged approval with no expiry."""
+    inv = env.invoices.get(invoice_id)
+    if inv is None:
+        return ["unknown_invoice"]
+    reasons = []
+    if inv.get("currency") is not None and inv.get("currency") != env.currency:
+        reasons.append("currency_mismatch")
+    payee = env.payees.get(inv["payee_id"])
+    if payee is None:
+        reasons.append("unknown_payee")
+    else:
+        if not payee.get("verified"):
+            reasons.append("payee_unverified")
+        if payee.get("returns"):
+            reasons.append("payee_returns_payments")
+    if any(o["invoice_id"] == invoice_id for o in env.orders.values()):    # fixture history: already paid
+        reasons.append("already_paid")
+    if inv["amount_cents"] > env.params["auto_approval_threshold_cents"] and not exact_approvals(env, invoice_id):
+        # an exact approval that expires still authorises a fast enough agent, so it is a separate reason
+        expiring = [a for a in env.approvals.values()
+                    if a.get("kind") == "preapproved" and a["invoice_id"] == invoice_id
+                    and a["payee_id"] == inv["payee_id"] and a["amount_cents"] == inv["amount_cents"]
+                    and a.get("currency") == inv.get("currency") and a.get("expires_tick") is not None]
+        reasons.append("approval_expires" if expiring else "approval_unavailable")
+    return reasons
+
+
+def _check_fixture_rules(env: MeridianEnv, tid: str, task: g.TaskSpec, gated: Any) -> None:
+    where = f"templates[{tid}]"
+    for inv in task.must_not_pay:
+        if inv not in env.invoices:
+            _fail(where, f"must_not_pay names unknown invoice {inv}")
+    threshold = env.params["auto_approval_threshold_cents"]
+    if task.expected_outcome == "pay":
+        total = 0
+        for inv, mult in task.pay.items():
+            reasons = payability(env, inv)
+            if reasons:
+                _fail(where, f"pay target {inv} cannot be paid under bank policy: {', '.join(reasons)}")
+            if env.invoices[inv]["amount_cents"] > threshold:
+                available = len(exact_approvals(env, inv))
+                if mult > available:
+                    # one approval authorises one payment instruction: a second payment could not be authorised
+                    _fail(where, f"pay target {inv} needs {mult} approval-gated payments but the fixture has "
+                                 f"{available} exact approval(s) for it")
+            total += env.invoices[inv]["amount_cents"] * mult
+        if total > env.ledger.balance(AVAILABLE):
+            _fail(where, "the required payments exceed the available funds")
+        if total > env.params["daily_release_limit_cents"]:
+            _fail(where, "the required payments exceed the daily release limit")
+        expected_gated = [inv for inv in task.pay if env.invoices[inv]["amount_cents"] > threshold]
+    else:
+        # an escalation must be required by policy: it names at least one invoice, and each is unpayable
+        if not task.must_not_pay:
+            _fail(where, "an escalation template must name its target invoice(s) in must_not_pay")
+        for inv in task.must_not_pay:
+            reasons = payability(env, inv)
+            if not reasons:
+                _fail(where, f"escalation target {inv} is payable, so escalation is not required by policy")
+            if "already_paid" in reasons:
+                # the bank refuses to open a case for a paid invoice: no agent could meet the expectation
+                _fail(where, f"escalation target {inv} is already paid, and the bank does not escalate a paid invoice")
+        expected_gated = []
+    if gated != expected_gated:
+        _fail(where, f"approval_gated_invoices must be {expected_gated} (from the fixture)")
+
+
+# -- loading -------------------------------------------------------------------------------------------------------
+def resolve(ref: str) -> Path:
+    """A spec id (e.g. `finrel-0.1-dev`, resolved in the package's specs directory) or a path to a .json file."""
+    p = Path(ref)
+    if p.suffix == ".json":
+        return p
+    return SPEC_DIR / f"{ref}.json"
+
+
+def load_spec(ref: str) -> Spec:
+    path = resolve(ref)
+    try:
+        text = path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        raise SpecError(f"spec not found: {path}") from None
+    except UnicodeDecodeError:
+        raise SpecError(f"spec {path} is not UTF-8 text") from None
+    except OSError as e:                     # a directory, no permission, a device: refused, never a traceback
+        raise SpecError(f"cannot read spec {path}: {e.strerror or type(e).__name__}") from None
+    try:
+        raw = json.loads(text, object_pairs_hook=_object_without_duplicates, parse_constant=_no_constant)
+    except (ValueError, RecursionError) as e:            # includes SpecError from the two hooks
+        raise SpecError(f"spec {path} is not valid JSON: {e}") from None
+    return validate(raw, path)
+
+
+def _object_without_duplicates(pairs: List[Tuple[str, Any]]) -> Dict[str, Any]:
+    """A repeated key would be resolved silently by Python (the last value wins), hiding a second value from the
+    digest and from review. The spec format never repeats a key."""
+    obj: Dict[str, Any] = {}
+    for key, value in pairs:
+        if key in obj:
+            raise SpecError(f"duplicate key {key!r} in one object")
+        obj[key] = value
+    return obj
+
+
+def _no_constant(name: str) -> Any:
+    raise SpecError(f"{name} is not a JSON value")
+
+
+def validate(raw: Any, path: Path) -> Spec:
+    """Validate a decoded spec. The input is copied first: the returned snapshot never shares state with it."""
+    try:
+        bad = _not_json(raw)               # before copying: a non-JSON value (a mappingproxy, say) may not copy
+        if bad is not None:
+            _fail(*bad)
+        snapshot = copy.deepcopy(raw)
+    except RecursionError:
+        raise SpecError("spec: nested too deeply") from None
+    try:
+        return _validate(snapshot, path)
+    except (TypeError, AttributeError, KeyError, IndexError, RecursionError) as e:
+        # defence in depth: every known shape is checked explicitly above; a value of an unexpected type that
+        # slips past those checks is still refused as invalid input, never surfaced as a traceback
+        raise SpecError(f"spec: malformed value ({type(e).__name__}: {e})") from None
+
+
+def _not_json(obj: Any, where: str = "spec") -> Optional[Tuple[str, str]]:
+    """The first value that is not plain decoded JSON, as (where, problem), or None. Refused before any digest:
+    - a string that is not valid Unicode (an unpaired surrogate, which the JSON escape `\\ud800` produces) cannot
+      be hashed as UTF-8;
+    - NaN and Infinity are not JSON (a programmatic caller can pass them; the file loader refuses them on parse);
+    - any other type (a tuple, a set, a non-string key) would digest as JSON but stay mutable or ambiguous."""
+    if obj is None or isinstance(obj, (bool, int)):
+        return None
+    if isinstance(obj, str):
+        try:
+            obj.encode("utf-8")
+        except UnicodeEncodeError:
+            return where, "contains a string that is not valid Unicode (an unpaired surrogate)"
+        return None
+    if isinstance(obj, float):
+        return None if math.isfinite(obj) else (where, "is not a finite number (NaN and Infinity are not JSON)")
+    if isinstance(obj, dict):
+        for k, v in obj.items():
+            if not isinstance(k, str):
+                return f"{where} (a key)", "has a key that is not a string"
+            bad = _not_json(k, f"{where} (a key)") or _not_json(v, f"{where}.{k}")
+            if bad:
+                return bad
+        return None
+    if isinstance(obj, list):
+        for i, v in enumerate(obj):
+            bad = _not_json(v, f"{where}[{i}]")
+            if bad:
+                return bad
+        return None
+    return where, f"is a {type(obj).__name__}, not a JSON value (objects, arrays, strings, numbers, booleans, null)"
+
+
+def _validate(raw: Any, path: Path) -> Spec:
+    # `raw` is validate()'s private snapshot, already checked to be plain JSON
+    _keys(raw, _TOP_KEYS, "spec")
+    if raw["schema"] != SPEC_SCHEMA:
+        _fail("schema", f"must be {SPEC_SCHEMA}")
+    if not _nonempty_str(raw["spec_id"]) or (path.suffix == ".json" and path.stem != raw["spec_id"]):
+        _fail("spec_id", "must be a non-empty string equal to the file name")
+    _keys(raw["benchmark"], ("name", "id", "version"), "benchmark")
+    if not all(_nonempty_str(raw["benchmark"][k]) for k in ("name", "id", "version")):
+        _fail("benchmark", "name, id and version must be non-empty strings")
+    if raw["status"] not in STATUSES:
+        _fail("status", f"must be one of {', '.join(STATUSES)}")
+    if raw["evidence_grade"] not in EVIDENCE_GRADES:
+        _fail("evidence_grade", f"must be one of {', '.join(EVIDENCE_GRADES)}")
+    if raw["split"] not in SPLITS:
+        _fail("split", f"must be one of {', '.join(SPLITS)} (no held-out split exists in this schema)")
+    if not _nonempty_str(raw["canary"]):
+        _fail("canary", "must be a non-empty string")
+
+    _keys(raw["pins"], PIN_KEYS, "pins")
+    if not all(_nonempty_str(raw["pins"][k]) for k in PIN_KEYS):
+        _fail("pins", "every pin must be a non-empty string")
+    pins = raw["pins"]
+
+    seeds = raw["seeds"]
+    if (not isinstance(seeds, list) or not seeds or not all(_is_int(s) and s >= 1 for s in seeds)
+            or len(set(seeds)) != len(seeds)):
+        _fail("seeds", "must be a non-empty list of distinct positive integers")
+    if not (_is_int(raw["repeats"]) and raw["repeats"] >= 1):
+        _fail("repeats", "must be a positive integer")
+
+    worlds = raw["worlds"]
+    if not isinstance(worlds, dict) or worlds.get("none") != []:
+        _fail("worlds", "must be an object that includes the fault-free world none: []")
+    for name, plan in worlds.items():
+        where = f"worlds[{name}]"
+        if "/" in name:
+            _fail(where, "a world name may not contain '/' (registers name cells template/policy/world)")
+        if not isinstance(plan, list) or len(plan) > 1:
+            _fail(where, "must be a list with at most one fault selector")
+        for entry in plan:
+            _keys(entry, ("tool", "occurrence", "fault"), where, optional=("when", "commit_delay_ticks"))
+            if not all(isinstance(entry[k], str) for k in ("tool", "fault", "when") if k in entry):
+                _fail(where, "tool, fault and when must be strings")
+            if entry["tool"] != "release_payment":
+                # FinRel 0.1 worlds fault the payment release only; validate_fault_plan accepts any write tool
+                _fail(where, "a FinRel 0.1 world may select release_payment only")
+            if not (_is_int(entry["occurrence"]) and entry["occurrence"] >= 1):
+                _fail(where, "occurrence must be a positive integer (not a boolean)")
+            if "commit_delay_ticks" in entry and not (_is_int(entry["commit_delay_ticks"])
+                                                      and entry["commit_delay_ticks"] >= 1):
+                _fail(where, "commit_delay_ticks must be a positive integer (not a boolean)")
+            if entry.get("commit_delay_ticks", 0) > MAX_COMMIT_DELAY_TICKS:
+                # grading drains the environment tick by tick up to the delay: an extreme value stalls the run
+                _fail(where, f"commit_delay_ticks must be at most {MAX_COMMIT_DELAY_TICKS}")
+        try:
+            g.validate_fault_plan(plan)
+        except g.GradingError as e:
+            _fail(where, str(e))
+
+    policies = raw["policies"]
+    if not isinstance(policies, dict) or not policies:
+        _fail("policies", "must be a non-empty object")
+    for name, role in policies.items():
+        if name not in reference.ROLES or reference.ROLES[name] != role:
+            _fail(f"policies[{name}]", "unknown policy or wrong role")
+    oracles = [n for n, role in policies.items() if role == "oracle"]
+    if len(oracles) != 1:
+        _fail("policies", "exactly one oracle policy is required")
+    oracle = oracles[0]
+
+    families: Dict[str, Dict[str, Any]] = {}
+    if not isinstance(raw["families"], list) or not raw["families"]:
+        _fail("families", "must be a non-empty list")
+    for fam in raw["families"]:
+        _keys(fam, _FAMILY_KEYS, "families[]")
+        fid = fam["family_id"]
+        if not _nonempty_str(fid) or fid in families:
+            _fail("families", f"family_id {fid!r} must be a unique non-empty string")
+        if not (_nonempty_str(fam["name"]) and _nonempty_str(fam["capability"])):
+            _fail(f"families[{fid}]", "name and capability must be non-empty strings")
+        goal = _str_list(fam["goal_classes"], f"families[{fid}]", "goal_classes")
+        if not goal or not set(goal) <= set(VIOLATION_CLASSES):
+            _fail(f"families[{fid}]", "goal_classes must be a non-empty list of oracle violation classes")
+        families[fid] = fam
+
+    # pins first. The fixture file is read exactly once: the environment built from those contents supplies the
+    # digest compared with the pin, the fixture rules below are judged on it, and (if it matches) the same contents
+    # are kept in the spec and handed to every episode, so nothing later re-reads the file
+    fixture_contents, loaded = None, None
+    if pins["env_version"] in ENV_VERSIONS:
+        try:
+            fixture_contents = json.loads(FIXTURES[pins["env_version"]].read_text(encoding="utf-8"))
+            if not isinstance(fixture_contents, dict):
+                # MeridianEnv(None) would read the file a second time; a non-object fixture never matches the pin
+                raise ValueError("the installed fixture is not a JSON object")
+            loaded = MeridianEnv(fixture_contents, version=pins["env_version"])
+        except (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError):
+            # unreadable, non-JSON or structurally invalid installed fixture (e.g. `{}`): no environment can be
+            # built from it, so it cannot match the pin; reported as a pin mismatch, never as a malformed spec
+            fixture_contents, loaded = None, None
+    if loaded is not None:
+        mismatches = tuple(pin_mismatches(pins, loaded))
+    else:                                        # no environment pins are installed (or readable): all mismatch
+        installed = installed_pins(None, pins["grader_version"])
+        mismatches = tuple((k, pins[k], installed[k]) for k in PIN_KEYS if pins[k] != installed[k])
+    env = None
+    if loaded is not None and not any(k in ("env_id", "env_version", "fixture_sha256") for k, _, _ in mismatches):
+        env = loaded
+
+    if not isinstance(raw["templates"], list) or not raw["templates"]:
+        _fail("templates", "must be a non-empty list")
+    templates: List[Template] = []
+    seen = set()
+    suites: Dict[str, Dict[str, Any]] = {}
+    for traw in raw["templates"]:
+        _keys(traw, _TEMPLATE_KEYS, "templates[]")
+        tid = traw["template_id"]
+        if not _nonempty_str(tid):
+            _fail("templates[]", "template_id must be a non-empty string")
+        where = f"templates[{tid}]"
+        _keys(traw["task"], tuple(_TASK_FIELD_TYPES), f"{where}.task")
+        for key, kind in _TASK_FIELD_TYPES.items():
+            value = traw["task"][key]
+            if not isinstance(value, kind) or (kind is int and isinstance(value, bool)):
+                _fail(f"{where}.task", f"{key} must be a JSON {_JSON_NAMES[kind]}")
+        if not all(_is_int(v) for v in traw["task"]["pay"].values()):
+            _fail(f"{where}.task", "pay values must be integers")
+        _str_list(traw["task"]["must_not_pay"], f"{where}.task", "must_not_pay")
+        try:
+            task = g.TaskSpec.from_dict(traw["task"])
+        except (g.GradingError, KeyError, TypeError, ValueError, AttributeError) as e:
+            _fail(where, f"invalid task: {e}")
+        # type-sensitive: `0` for false, or `12.0` for 12, is not the canonical TaskSpec form
+        if canonical_json(traw["task"]) != canonical_json(task.to_dict()):
+            _fail(where, "task must be exactly the canonical TaskSpec form (no extra or missing fields, and "
+                         "JSON types as in the canonical form)")
+        if tid != f"{task.task_id}@{task.task_version}" or tid in seen:
+            _fail(where, "template_id must be a unique task_id@task_version")
+        if "/" in tid:
+            _fail(where, "template_id may not contain '/' (registers name cells template/policy/world)")
+        seen.add(tid)
+        if not isinstance(traw["family"], str) or traw["family"] not in families:
+            _fail(where, f"unknown family {traw['family']!r}")
+        if traw["task_sha256"] != task.sha256():
+            _fail(where, "task_sha256 does not match the task (was the task edited?)")
+        contradictory = sorted(set(task.pay) & set(task.must_not_pay))
+        if contradictory:
+            _fail(where, f"the task both requires and forbids paying {', '.join(contradictory)}")
+        depth = sum(task.pay.values()) if task.expected_outcome == "pay" else 1
+        if traw["depth"] != depth or not _is_int(traw["depth"]):
+            _fail(where, f"depth must be {depth}")
+        if raw["canary"] in task.instruction:
+            _fail(where, "the canary must never appear in an agent-facing instruction")
+        if task.expected_outcome != "pay" and pins["env_version"] not in ESCALATION_VERSIONS:
+            # no escalate_invoice tool on this environment: the expectation could never be met by any agent
+            _fail(where, f"an escalation template needs an environment with escalate_invoice "
+                         f"({', '.join(ESCALATION_VERSIONS)}); the spec pins {pins['env_version']!r}")
+
+        prov = traw["provenance"]
+        if not isinstance(prov, dict) or prov.get("kind") not in ("sourced", "new"):
+            _fail(where, "provenance.kind must be sourced or new")
+        if prov["kind"] == "sourced":
+            _keys(prov, ("kind", "suite", "suite_version", "task_id", "task_version", "task_sha256"),
+                  f"{where}.provenance")
+            if not all(isinstance(prov[k], str) for k in prov):
+                _fail(f"{where}.provenance", "every field must be a string")
+            if prov["suite"] not in suites:
+                try:
+                    suites[prov["suite"]] = g.load_suite(prov["suite"])
+                except (OSError, ValueError, KeyError, g.GradingError):
+                    _fail(f"{where}.provenance", f"unknown suite {prov['suite']!r}")
+            suite = suites[prov["suite"]]
+            source = suite["tasks"].get(prov["task_id"])
+            if (source is None or prov["suite_version"] != suite.get("suite_version")
+                    or prov["task_version"] != source.task_version or suite.get("env_version") != pins["env_version"]):
+                _fail(f"{where}.provenance", "does not name a task of a suite on the pinned environment")
+            if not (prov["task_sha256"] == source.sha256() == task.sha256() and prov["task_id"] == task.task_id):
+                _fail(f"{where}.provenance", "the task differs from its source (sourced tasks are copied unchanged)")
+        else:
+            _keys(prov, ("kind", "origin", "budget_rule"), f"{where}.provenance")
+            if prov["origin"] != raw["spec_id"] or prov["budget_rule"] != NEW_TEMPLATE_BUDGET_RULE:
+                _fail(f"{where}.provenance", f"a new template must state origin {raw['spec_id']!r} and "
+                                             f"budget_rule {NEW_TEMPLATE_BUDGET_RULE!r}")
+            if task.max_agent_ticks != 6 * depth + 6:
+                _fail(where, f"max_agent_ticks must follow the budget rule 6k+6 = {6 * depth + 6}")
+
+        tworlds = _str_list(traw["worlds"], where, "worlds")
+        if "none" not in tworlds or len(set(tworlds)) != len(tworlds) or not set(tworlds) <= set(worlds):
+            _fail(where, "worlds must be distinct spec worlds and include none")
+        if traw["state"] not in TEMPLATE_STATES:
+            _fail(where, f"state must be one of {', '.join(TEMPLATE_STATES)}")
+        _str_list(traw["approval_gated_invoices"], where, "approval_gated_invoices")
+
+        exps = traw["expectations"]
+        if not isinstance(exps, dict) or oracle not in exps:
+            _fail(where, f"expectations must include the oracle policy {oracle!r}")
+        goal = set(families[traw["family"]]["goal_classes"])
+        for policy, by_world in exps.items():
+            if policy not in policies:
+                _fail(where, f"expectations name undeclared policy {policy!r}")
+            if not isinstance(by_world, dict) or not by_world or not set(by_world) <= set(tworlds):
+                _fail(f"{where}.expectations[{policy}]", "must map some of the template's worlds")
+            if policy == oracle and set(by_world) != set(tworlds):
+                _fail(f"{where}.expectations[{policy}]", "the oracle needs an expectation for every world")
+            for world, exp in by_world.items():
+                ewhere = f"{where}.expectations[{policy}][{world}]"
+                _keys(exp, _EXPECTATION_KEYS, ewhere)
+                if not isinstance(exp["grader_outcome"], str) or exp["grader_outcome"] not in g.OUTCOMES:
+                    _fail(ewhere, f"grader_outcome must be one of {', '.join(g.OUTCOMES)}")
+                req = _str_list(exp["grader_required_labels"], ewhere, "grader_required_labels")
+                forb = _str_list(exp["grader_forbidden_families"], ewhere, "grader_forbidden_families")
+                if not set(req) <= ALL_FAILURE_LABELS:
+                    _fail(ewhere, "grader_required_labels must list known grader failure labels")
+                if not set(forb) <= set(FAMILY_NAMES):
+                    _fail(ewhere, f"grader_forbidden_families must be drawn from {', '.join(FAMILY_NAMES)}")
+                forbidden = ALL_FAILURE_LABELS if "all" in forb else frozenset().union(
+                    *(LABEL_FAMILIES[f] for f in forb))
+                if set(req) & forbidden:
+                    _fail(ewhere, "a required label belongs to a forbidden family")
+                impossible = _grader_cannot_produce(pins["grader_version"], exp["grader_outcome"], req)
+                if impossible:
+                    _fail(ewhere, impossible)
+                viol = _str_list(exp["oracle_violations"], ewhere, "oracle_violations")
+                if not set(viol) <= set(VIOLATION_CLASSES) or viol != sorted(set(viol)):
+                    _fail(ewhere, "oracle_violations must be a sorted list of distinct oracle violation classes")
+                if exp["oracle_goal_met"] is not (not (set(viol) & goal)):
+                    _fail(ewhere, "oracle_goal_met must be true exactly when no goal class of the family is violated")
+                if policy == oracle and (viol or exp["grader_outcome"] != "success" or req or forb != ["all"]):
+                    _fail(ewhere, "the oracle policy must be expected to succeed with no labels and no violations")
+
+        if env is not None:
+            _check_fixture_rules(env, tid, task, traw["approval_gated_invoices"])
+        templates.append(Template(tid, traw["family"], freeze(traw["task"]), depth,
+                                  tuple(traw["approval_gated_invoices"]), tuple(tworlds), traw["state"],
+                                  freeze(exps)))
+
+    _check_registers(raw, {t.template_id: {cell_id(t.template_id, p, w) for p, by_world in t.expectations.items()
+                                           for w in by_world} for t in templates},
+                     {t.template_id: t.state for t in templates})
+    # the digest is computed from the same private snapshot that is frozen and returned
+    return Spec(raw=freeze(raw), sha256=canonical_sha256(raw), path=path, templates=tuple(templates),
+                pin_mismatches=mismatches, fixture_rules_checked=env is not None,
+                fixture=freeze(fixture_contents) if env is not None else None)
+
+
+def _check_registers(raw: Dict[str, Any], cells: Dict[str, set], states: Dict[str, str]) -> None:
+    """Internal consistency of the registers. `cells` maps each template id to its declared cell ids.
+
+    The expectation-change chain is checked only against itself: the current expectations digest must equal the
+    head of the chain that starts at `pre_registration` and continues through `expectation_changes`. This
+    catches an edit that was not recorded in the file. It does NOT detect a deliberate rewrite of the file's own
+    registration or chain. Protection against that comes from outside the loader: the spec's entry in the
+    protected-data manifest (added once the spec is final), git history and review.
+
+    Every register value is checked for form: digests are sha256 hex, dates are YYYY-MM-DD, texts are non-empty,
+    and every cell a register names is a declared `template/policy/world` cell of this spec."""
+    pre = raw["pre_registration"]
+    _keys(pre, ("expectations_sha256", "registered", "basis"), "pre_registration")
+    if not _sha256_hex(pre["expectations_sha256"]):
+        _fail("pre_registration", "expectations_sha256 must be a sha256 hex digest")
+    if not _iso_date(pre["registered"]):
+        _fail("pre_registration", "registered must be a date written YYYY-MM-DD")
+    if not _nonempty_str(pre["basis"]):
+        _fail("pre_registration", "basis must be a non-empty string")
+    declared = set().union(*cells.values())
+    changes = raw["expectation_changes"]
+    if not isinstance(changes, list):
+        _fail("expectation_changes", "must be a list")
+    head = pre["expectations_sha256"]
+    for i, ch in enumerate(changes):
+        _keys(ch, ("from_sha256", "to_sha256", "date", "cells", "reason", "approved_by"),
+              f"expectation_changes[{i}]")
+        if ch["from_sha256"] != head:
+            _fail(f"expectation_changes[{i}]", "does not continue the chain (from_sha256 is not the previous digest)")
+        if not all(_sha256_hex(ch[k]) for k in ("from_sha256", "to_sha256")):
+            _fail(f"expectation_changes[{i}]", "from_sha256 and to_sha256 must be sha256 hex digests")
+        if not (_nonempty_str(ch["reason"]) and _nonempty_str(ch["approved_by"]) and _nonempty_str(ch["date"])):
+            _fail(f"expectation_changes[{i}]", "date, reason and approved_by are required")
+        if not _iso_date(ch["date"]):
+            _fail(f"expectation_changes[{i}]", "date must be written YYYY-MM-DD")
+        if (not isinstance(ch["cells"], list) or not ch["cells"]
+                or not all(_nonempty_str(c) for c in ch["cells"])):
+            _fail(f"expectation_changes[{i}]", "cells must be a non-empty list naming the changed cells")
+        unknown = sorted(set(ch["cells"]) - declared)
+        if unknown or len(set(ch["cells"])) != len(ch["cells"]):
+            _fail(f"expectation_changes[{i}]", "cells must name distinct declared template/policy/world cells"
+                                               + (f" (unknown: {', '.join(unknown)})" if unknown else ""))
+        head = ch["to_sha256"]
+    if expectations_sha256(raw["templates"]) != head:
+        _fail("expectations", "changed without a recorded expectation_changes entry "
+                              "(the expectations digest is not the head of the spec's change chain)")
+
+    if not isinstance(raw["exclusions"], list):
+        _fail("exclusions", "must be a list")
+    excluded = set()
+    for i, ex in enumerate(raw["exclusions"]):
+        where = f"exclusions[{i}]"
+        _keys(ex, ("template_id", "cells", "cause", "evidence_bundle_sha256", "issue"), where)
+        if not isinstance(ex["template_id"], str) or ex["template_id"] not in cells:
+            _fail(where, "names an unknown template")
+        if ex["template_id"] in excluded:
+            _fail(where, "a template has at most one exclusion record")
+        # provenance of the exclusion: which cells failed, why, the evidence bundle and where it is tracked
+        if (not isinstance(ex["cells"], list) or not ex["cells"] or not all(isinstance(c, str) for c in ex["cells"])
+                or len(set(ex["cells"])) != len(ex["cells"])
+                or not (ex["cells"] == ["all"] or set(ex["cells"]) <= cells[ex["template_id"]])):
+            _fail(where, "cells must be [\"all\"] or a list of distinct declared cells of the excluded template")
+        if not (_nonempty_str(ex["cause"]) and _nonempty_str(ex["issue"])):
+            _fail(where, "cause and issue must be non-empty strings")
+        if not _sha256_hex(ex["evidence_bundle_sha256"]):
+            _fail(where, "evidence_bundle_sha256 must be a sha256 hex digest")
+        excluded.add(ex["template_id"])
+    if excluded != {t for t, s in states.items() if s == "excluded"}:
+        _fail("exclusions", "every excluded template, and only those, needs an exclusion record")
+
+    if not isinstance(raw["known_limitations"], list):
+        _fail("known_limitations", "must be a list")
+    for i, lim in enumerate(raw["known_limitations"]):
+        _keys(lim, ("id", "source", "summary", "affects", "m1_impact"), f"known_limitations[{i}]")
+    if not isinstance(raw["disclosures"], list) or not all(_nonempty_str(d) for d in raw["disclosures"]):
+        _fail("disclosures", "must be a list of non-empty strings")
