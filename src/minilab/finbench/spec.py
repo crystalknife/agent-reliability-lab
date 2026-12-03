@@ -508,7 +508,9 @@ def _validate(raw: Any, path: Path) -> Spec:
                 # MeridianEnv(None) would read the file a second time; a non-object fixture never matches the pin
                 raise ValueError("the installed fixture is not a JSON object")
             loaded = MeridianEnv(fixture_contents, version=pins["env_version"])
-        except (OSError, ValueError):            # unreadable or invalid installed fixture: it cannot match the pin
+        except (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError):
+            # unreadable, non-JSON or structurally invalid installed fixture (e.g. `{}`): no environment can be
+            # built from it, so it cannot match the pin; reported as a pin mismatch, never as a malformed spec
             fixture_contents, loaded = None, None
     if loaded is not None:
         mismatches = tuple(pin_mismatches(pins, loaded))

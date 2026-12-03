@@ -597,17 +597,65 @@ class ReviewOfF614083(unittest.TestCase):
         self.assertIn("fixture_sha256", [k for k, _, _ in spec.pin_mismatches])
 
     def test_the_fixture_is_read_once_per_load(self):
+        # review of 4ea0403: count reads of the pinned fixture file itself, not only environment constructions
+        import builtins
+        from pathlib import Path
         from unittest import mock
-        built = []
-        real = S.MeridianEnv
+        from minilab.bankops.envs import meridian
+        target = Path(meridian.FIXTURES["0.5"]).resolve()
+        reads, built = [], []
+        real_text, real_bytes, real_open, real_env = Path.read_text, Path.read_bytes, builtins.open, S.MeridianEnv
 
-        def counting(*args, **kwargs):
+        def is_target(path):
+            try:
+                return Path(path).resolve() == target
+            except (TypeError, OSError):
+                return False
+
+        def read_text(path, *args, **kwargs):
+            if is_target(path):
+                reads.append("read_text")
+            return real_text(path, *args, **kwargs)
+
+        def read_bytes(path, *args, **kwargs):
+            if is_target(path):
+                reads.append("read_bytes")
+            return real_bytes(path, *args, **kwargs)
+
+        def opened(file, *args, **kwargs):
+            if is_target(file):
+                reads.append("open")
+            return real_open(file, *args, **kwargs)
+
+        def constructed(*args, **kwargs):
             built.append(kwargs.get("version"))
-            return real(*args, **kwargs)
+            return real_env(*args, **kwargs)
 
-        with mock.patch.object(S, "MeridianEnv", counting):
-            check(raw_spec())
-        self.assertEqual(built, ["0.5"])      # one environment: its digest is compared and its fixture judged
+        import contextlib
+        with contextlib.ExitStack() as stack:
+            stack.enter_context(mock.patch.object(Path, "read_text", autospec=True, side_effect=read_text))
+            stack.enter_context(mock.patch.object(Path, "read_bytes", autospec=True, side_effect=read_bytes))
+            stack.enter_context(mock.patch.object(builtins, "open", side_effect=opened))
+            stack.enter_context(mock.patch.object(S, "MeridianEnv", constructed))
+            spec = check(raw_spec())
+        self.assertEqual(len(reads), 1, reads)                  # the fixture file is read exactly once ...
+        self.assertEqual(built, ["0.5"])                        # ... into one environment, built from those contents
+        self.assertIsNotNone(spec.fixture)
+
+    def test_a_structurally_invalid_fixture_is_a_pin_mismatch_not_a_malformed_spec(self):
+        # review of 4ea0403: `{}` passed the object check, then MeridianEnv raised KeyError -> "malformed value"
+        import tempfile
+        from pathlib import Path
+        from unittest import mock
+        from minilab.bankops.envs import meridian
+        with tempfile.TemporaryDirectory() as tmp:
+            empty = Path(tmp) / "empty.json"
+            empty.write_text("{}", encoding="utf-8")
+            with mock.patch.dict(meridian.FIXTURES, {"0.5": empty}):
+                spec = check(raw_spec())
+        self.assertIsNone(spec.fixture)
+        self.assertFalse(spec.fixture_rules_checked)
+        self.assertIn("fixture_sha256", [k for k, _, _ in spec.pin_mismatches])
 
 
 if __name__ == "__main__":
