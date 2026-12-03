@@ -432,6 +432,34 @@ class FinalAccounting(RunCase):
         self.assertEqual(summary["persistence"], {"torn_final_line": 0, "unparseable_lines": 1})
         self.assertEqual(outcome.stop_reason, "error:persisted_episodes_incomplete")
 
+    def test_a_damaged_record_with_a_non_object_execution_is_finalised(self):
+        # review of 9c6db9c: a complete line that parses as an object but has a string `execution` reached
+        # `.get()` during summary construction, and AttributeError escaped run()
+        real, calls = R._append_episode, []
+
+        def damages_second(path, res):
+            calls.append(1)
+            if len(calls) == 2:
+                with open(path, "a", encoding="utf-8", newline="") as fh:
+                    fh.write(json.dumps({"execution": "damaged", "outcome": "success"}) + chr(10))
+                return
+            real(path, res)
+
+        with mock.patch.object(R, "_append_episode", damages_second):
+            outcome = R.run(self.spec, "overclaim", self.out)
+        self.assertTrue(outcome.summary_written)
+        self.assertEqual(outcome.episodes_recorded, 3)                    # the persisted count is preserved
+        summary = json.loads((outcome.run_dir / "summary.json").read_text(encoding="utf-8"))
+        self.assertEqual(summary["attribution"], {"agent": 2, "unreadable": 1})
+        self.assertTrue(summary["stop_reason"].startswith("error:aggregate:"))   # the aggregation failure is kept
+        self.assertEqual(outcome.stop_reason, summary["stop_reason"])
+
+    def test_no_exception_from_summary_construction_escapes(self):
+        with mock.patch.object(R, "canonical_sha256", side_effect=TypeError("unexpected")):
+            outcome = R.run(self.spec, "overclaim", self.out)
+        self.assertEqual((outcome.stop_reason, outcome.episodes_recorded, outcome.summary_written),
+                         ("error:summary:TypeError", 3, False))
+
     def test_the_cli_reports_the_bundle_and_summary_status(self):
         err, out = io.StringIO(), io.StringIO()
         with mock.patch.object(R.g, "aggregate", side_effect=KeyboardInterrupt), \

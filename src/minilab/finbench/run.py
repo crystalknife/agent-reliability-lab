@@ -243,6 +243,12 @@ def run(spec: Spec, policy: str, out: Optional[Path] = None, *,
     return _finalise(run_dir, run_id, stop, plan, manifest, episodes_file)
 
 
+def _attribution(record: Dict[str, Any]) -> str:
+    """A persisted record's attribution; a damaged record (non-object `execution`) counts as unreadable."""
+    execution = record.get("execution")
+    return str(execution.get("attribution")) if isinstance(execution, dict) else "unreadable"
+
+
 def _combined(stop: str, reason: str) -> str:
     return reason if stop == "completed" else f"{stop};{reason}"
 
@@ -283,13 +289,13 @@ def _finalise(run_dir: Path, run_id: str, stop: str, plan: List[Dict[str, Any]],
             "episodes_planned": len(plan), "episodes_recorded": recorded, "persistence": integrity,
             "outcomes": None if records is None else dict(sorted(Counter(str(x.get("outcome")) for x in records).items())),
             "attribution": None if records is None else dict(sorted(
-                Counter(str((x.get("execution") or {}).get("attribution")) for x in records).items())),
+                Counter(_attribution(x) for x in records).items())),
             "aggregate": aggregate,
             "manifest_sha256": canonical_sha256(manifest),
             "claims_notice": CLAIMS_NOTICE,
         }
         _write_json(summary_path, summary)
-    except (OSError, KeyboardInterrupt) as e:
+    except (Exception, KeyboardInterrupt) as e:  # noqa: BLE001 - nothing in finalisation may escape run()
         reason = "interrupted:summary" if isinstance(e, KeyboardInterrupt) else f"error:summary:{type(e).__name__}"
         # truthful: the atomic rename makes an existing summary complete (an interrupt can land after the rename)
         return RunOutcome(run_dir, _combined(stop, reason), len(plan), recorded, summary_written=summary_path.exists())

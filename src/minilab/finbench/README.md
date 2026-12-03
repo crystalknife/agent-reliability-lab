@@ -74,7 +74,9 @@ The bundle contains:
   | Summary write | stop reason ends in `interrupted:summary` (or `error:summary:<class>`) | atomic: either complete or absent | true exactly when `summary.json` exists afterwards (an interrupt can land after the rename) |
 
   A damaged line in `episodes.jsonl` (bytes that are not valid UTF-8 or not JSON) is counted as unparseable,
-  never a crash.
+  never a crash. A record that parses but is malformed (for example, `execution` is not an object) keeps the
+  persisted count. Its attribution is counted as `unreadable`, and an aggregation failure is recorded as
+  `error:aggregate:<class>`. No exception from summary construction escapes `run()`.
 
 Write and accounting guarantees:
 - `manifest.json` and `summary.json` are written atomically (a temporary file, then a rename), so each is either
