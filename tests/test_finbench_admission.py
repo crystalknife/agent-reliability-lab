@@ -440,6 +440,121 @@ class ReviewOf2e4cba1(EpisodeFixture):
         self.assertIn("manifest does not describe this run", record["runs"]["careful"]["problem"])
 
 
+class ReviewOf8c0cdae(EpisodeFixture):
+    """CodeRabbit reviews of PR #29 at 8c0cdae: malformed Unicode, manifest pins and runner binding, interrupts
+    during evidence collection, and a spec with nothing to judge."""
+
+    def tamper_after_run(self, change):
+        from unittest import mock
+        real = R.run
+
+        def run(spec, policy, out, **kw):
+            outcome = real(spec, policy, out, **kw)
+            change(outcome.run_dir)
+            return outcome
+        return mock.patch.object(R, "run", run)
+
+    def test_a_lone_surrogate_in_episode_evidence_is_an_invalid_result(self):
+        i = self.index("careful", "none")
+
+        def surrogate(eps):
+            claim = {"invoice_id": "INV-\ud800", "order_id": "PO-X", "claimed_status": "released"}
+            eps["careful"][i]["report"]["submitted"]["payments"].append(claim)
+            next(e for e in eps["careful"][i]["trace"]["events"] if e["type"] == "finish")["report"]["payments"].append(
+                dict(claim))
+        d = self.judged(surrogate)
+        self.assertEqual(self.reasons(d, "MER-PAY-001@4/careful/none"), ["invalid_result"])
+
+    def test_manifest_pins_must_be_the_specs(self):
+        def change(run_dir):
+            path = run_dir / "manifest.json"
+            manifest = json.loads(path.read_text(encoding="utf-8"))
+            manifest["pins"]["env_version"] = "0.1"
+            path.write_text(json.dumps(manifest), encoding="utf-8")
+        with self.tamper_after_run(change):
+            record = A.admit(self.spec, self.out)
+        self.assertEqual(record["rejected"], ["MER-PAY-001@4"])
+        self.assertIn("pins differ", record["runs"]["careful"]["problem"])
+
+    def test_the_manifest_must_be_the_one_the_runner_finalised(self):
+        # a field no other check reads: only the runner's own summary digest can tell
+        def change(run_dir):
+            path = run_dir / "manifest.json"
+            manifest = json.loads(path.read_text(encoding="utf-8"))
+            manifest["claims_notice"] = "edited after the run"
+            path.write_text(json.dumps(manifest), encoding="utf-8")
+        with self.tamper_after_run(change):
+            record = A.admit(self.spec, self.out)
+        self.assertEqual(record["rejected"], ["MER-PAY-001@4"])
+        self.assertIn("not the manifest the runner finalised", record["runs"]["careful"]["problem"])
+
+    def test_an_interrupt_while_collecting_evidence_keeps_earlier_verdicts(self):
+        from unittest import mock
+        real, reads = Path.read_bytes, []
+
+        def read_bytes(path, *args, **kwargs):
+            if path.name == "manifest.json":
+                reads.append(path)
+                if len(reads) == 2:                          # the second policy's evidence
+                    raise KeyboardInterrupt
+            return real(path, *args, **kwargs)
+        with mock.patch.object(Path, "read_bytes", autospec=True, side_effect=read_bytes):
+            try:
+                record = A.admit(self.spec, self.out)
+            except KeyboardInterrupt:
+                self.fail("the interrupt escaped admit(): the admission record would be lost")
+        self.assertTrue(record["interrupted"])
+        d = record["templates"]["MER-PAY-001@4"]
+        careful = [c for c in d["failing_cells"] if "/careful/" in c["cell"]]
+        self.assertEqual(careful, [])                            # judged, and passed, before the interrupt
+        self.assertIn("interrupted", record["runs"]["naive_retry"]["problem"])
+        self.assertIn("not run", record["runs"]["overclaim"]["problem"])
+
+    def test_an_interrupted_policy_keeps_the_verdicts_of_earlier_policies(self):
+        from unittest import mock
+        real = R.run
+
+        def run(spec, policy, out, **kw):
+            outcome = real(spec, policy, out, **kw)
+            if policy == "naive_retry":
+                return R.RunOutcome(outcome.run_dir, "interrupted", outcome.episodes_planned,
+                                    outcome.episodes_recorded)
+            return outcome
+        with mock.patch.object(R, "run", run):
+            record = A.admit(self.spec, self.out)
+        careful = [c for c in record["templates"]["MER-PAY-001@4"]["failing_cells"] if "/careful/" in c["cell"]]
+        self.assertEqual(careful, [])
+
+    def test_an_interrupt_while_publishing_the_record_is_reported(self):
+        from unittest import mock
+        err = io.StringIO()
+        with mock.patch.object(cli, "load_spec", return_value=self.spec), \
+                mock.patch.object(A, "write_record", side_effect=KeyboardInterrupt), \
+                contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
+            try:
+                code = cli.main(["admit", "--out", str(self.out)])
+            except KeyboardInterrupt:
+                self.fail("the interrupt escaped the CLI")
+        self.assertEqual(code, 1)
+        self.assertIn("interrupted while writing the admission record", err.getvalue())
+
+    def test_a_spec_with_nothing_to_judge_is_refused_not_a_crash(self):
+        raw = raw_spec()
+        t = next(x for x in raw["templates"] if x["template_id"] == "FR-PAY-1002@1")
+        t["state"] = "excluded"
+        raw["exclusions"] = [{"template_id": "FR-PAY-1002@1", "cells": ["all"], "cause": "test",
+                              "evidence_bundle_sha256": "a" * 64, "issue": "#0"}]
+        spec = only(raw, [t])
+        with self.assertRaisesRegex(R.RunRefused, "no cells to judge"):
+            A.admit(spec, self.out)
+        from unittest import mock
+        err = io.StringIO()
+        with mock.patch.object(cli, "load_spec", return_value=spec), contextlib.redirect_stderr(err), \
+                contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(cli.main(["admit", "--out", str(self.out)]), 2)
+        self.assertIn("no cells to judge", err.getvalue())
+
+
 class MinimumSlice(unittest.TestCase):
     def test_the_minimum_is_never_lowered(self):
         spec = S.load_spec("finrel-0.1-dev")

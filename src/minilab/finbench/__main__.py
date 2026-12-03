@@ -49,8 +49,13 @@ def admit_main(a: argparse.Namespace) -> int:
     except RunRefused as e:
         print(f"refused: {e}", file=sys.stderr)
         return 2
-    first = next(iter(record["runs"].values()))
-    path = admission.write_record(record, Path(first["bundle"]).parent)
+    first = next(r for r in record["runs"].values() if "bundle" in r)       # admit ran at least one policy
+    try:
+        path = admission.write_record(record, Path(first["bundle"]).parent)
+    except KeyboardInterrupt:        # the write is atomic: the record is either complete or absent
+        print("interrupted while writing the admission record: it may be absent; the run bundles remain",
+              file=sys.stderr)
+        return 1
     for tid, d in record["templates"].items():
         line = f"{tid}: {d['decision']} ({d['cells_checked']} cells)"
         if d["decision"] != "admitted":

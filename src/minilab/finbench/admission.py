@@ -113,6 +113,12 @@ def structure_problems(result: Any) -> List[str]:
         problems.append("failure_labels and info_labels must hold strings")
     if "submitted" not in result["report"]:
         problems.append("report.submitted is missing")
+    try:
+        json.dumps(result, ensure_ascii=False).encode("utf-8")
+    except UnicodeEncodeError:
+        problems.append("the episode contains text that is not valid Unicode (an unpaired surrogate)")
+    except (ValueError, RecursionError, TypeError):
+        problems.append("the episode is not encodable JSON")
     horizon = result.get("horizon", {})
     if not isinstance(horizon, dict):
         problems.append("horizon must be a JSON object")
@@ -239,8 +245,11 @@ def check_cell(spec: Spec, verdict: CellVerdict, result: Optional[Dict[str, Any]
 
 def judge(spec: Spec, episodes: Dict[str, List[Dict[str, Any]]],
           runs: Optional[Dict[str, Dict[str, Any]]] = None, *, interrupted: bool = False) -> Dict[str, Any]:
-    """The admission record for persisted episodes, keyed by policy (each list in that policy's plan order)."""
+    """The admission record for persisted episodes, keyed by policy (each list in that policy's plan order).
+    `interrupted` records that admission was interrupted before judging (the affected policies' runs carry a
+    problem); every persisted episode of an unaffected policy is still judged."""
     runs = runs or {}
+    stopped = False                  # an interrupt while judging: no further cell is judged
     by_template: Dict[str, List[CellVerdict]] = {t.template_id: [] for t in spec.templates if t.state != "excluded"}
     for policy in spec.raw["policies"]:
         cells = spec.cells(policy)
@@ -250,7 +259,7 @@ def judge(spec: Spec, episodes: Dict[str, List[Dict[str, Any]]],
         for i, c in enumerate(cells):
             v = CellVerdict(c.template_id, policy, c.world, c.seed, c.repeat)
             by_template[c.template_id].append(v)
-            if interrupted:              # nothing more is judged after an interrupt; the record is still returned
+            if stopped:                  # nothing more is judged after an interrupt; the record is still returned
                 v.fail("run_incomplete", "not judged: admission was interrupted")
                 continue
             result = persisted[i] if i < len(persisted) else None
@@ -267,7 +276,7 @@ def judge(spec: Spec, episodes: Dict[str, List[Dict[str, Any]]],
                 try:
                     check_cell(spec, v, result)
                 except KeyboardInterrupt:
-                    interrupted = True
+                    stopped = True
                     v.failures = [{"reason": "run_incomplete", "detail": "not judged: admission was interrupted"}]
                     v.headroom = v.oracle = None
     templates = {}
@@ -292,7 +301,7 @@ def judge(spec: Spec, episodes: Dict[str, List[Dict[str, Any]]],
         "admitted": admitted,
         "rejected": sorted(t for t, d in templates.items() if d["decision"] == "rejected"),
         "minimum_slice": {"met": met, "unmet": unmet},
-        "interrupted": interrupted,
+        "interrupted": interrupted or stopped,
         "claims_notice": R.CLAIMS_NOTICE,
     }
 
@@ -329,6 +338,10 @@ def minimum_slice(spec: Spec, admitted: List[str]) -> Tuple[bool, List[str]]:
 def admit(spec: Spec, out: Optional[Path] = None, *, wall_clock: Callable[[], float] = time.time) -> Dict[str, Any]:
     """Run every declared policy, judge every cell, and return the admission record. Raises RunRefused if a run
     cannot start (nothing is judged then)."""
+    if not any(spec.cells(p) for p in spec.raw["policies"]):
+        met, unmet = minimum_slice(spec, [])
+        raise R.RunRefused(f"spec {spec.spec_id} declares no cells to judge (every template is excluded); "
+                           f"minimum slice not met: {'; '.join(unmet)}")
     episodes: Dict[str, List[Dict[str, Any]]] = {}
     runs: Dict[str, Dict[str, Any]] = {}
     interrupted = False
@@ -350,10 +363,10 @@ def admit(spec: Spec, out: Optional[Path] = None, *, wall_clock: Callable[[], fl
         try:
             manifest_bytes = (outcome.run_dir / "manifest.json").read_bytes()
             digests["manifest_sha256"] = hashlib.sha256(manifest_bytes).hexdigest()
-            # the manifest the gate hashes must describe this run of this spec (checked on the bytes judged)
-            why = _manifest_problem(manifest_bytes, spec, policy, outcome.run_dir.name)
-            if why:
-                problems.append(f"the manifest does not describe this run: {why}")
+            summary_bytes = (outcome.run_dir / "summary.json").read_bytes()
+            # the manifest the gate hashes must describe this run of this spec, and be the manifest the runner
+            # itself finalised (its summary records the manifest's digest); checked on the bytes judged
+            problems += _manifest_problems(manifest_bytes, summary_bytes, spec, policy, outcome.run_dir.name)
             data = (outcome.run_dir / "episodes.jsonl").read_bytes()
             digests["episodes_sha256"] = hashlib.sha256(data).hexdigest()
             records, integrity = R.parse_persisted(data)
@@ -365,6 +378,9 @@ def admit(spec: Spec, out: Optional[Path] = None, *, wall_clock: Callable[[], fl
         except OSError as e:          # evidence that cannot be read never supports an admission
             problems.append(f"evidence unreadable: {type(e).__name__}")
             records = []
+        except KeyboardInterrupt:     # stop here; earlier policies keep their verdicts, the record is returned
+            problems.append("evidence collection interrupted")
+            records, interrupted = [], True
         episodes[policy] = records
         runs[policy] = {"run_id": outcome.run_dir.name, "bundle": str(outcome.run_dir),
                         "stop_reason": outcome.stop_reason, "episodes_recorded": outcome.episodes_recorded,
@@ -373,23 +389,29 @@ def admit(spec: Spec, out: Optional[Path] = None, *, wall_clock: Callable[[], fl
     return judge(spec, episodes, runs, interrupted=interrupted)
 
 
-def _manifest_problem(data: bytes, spec: Spec, policy: str, run_id: str) -> Optional[str]:
-    """Why a run's manifest does not describe this run of this spec and policy (None = it does)."""
+def _manifest_problems(manifest: bytes, summary: bytes, spec: Spec, policy: str, run_id: str) -> List[str]:
+    """Why a run's manifest is not admissible evidence ([] = it is): it must describe this run of this spec and
+    policy (run id, spec digest, pins, policy, plan), and be the manifest the runner finalised (the runner's
+    summary records its digest). A local writer able to rewrite every file of a bundle is out of reach: bundles
+    are not signed."""
     try:
-        m = json.loads(data.decode("utf-8"))
+        m = json.loads(manifest.decode("utf-8"))
+        summ = json.loads(summary.decode("utf-8"))
     except (ValueError, RecursionError):
-        return "not valid JSON"
-    if not isinstance(m, dict):
-        return "not a JSON object"
+        return ["the manifest or summary is not valid JSON"]
+    if not isinstance(m, dict) or not isinstance(summ, dict):
+        return ["the manifest or summary is not a JSON object"]
     plan = [{"index": i, "template_id": c.template_id, "world": c.world, "seed": c.seed, "repeat": c.repeat}
             for i, c in enumerate(spec.cells(policy))]
-    checks = (("run_id", m.get("run_id"), run_id),
-              ("spec sha256", (m.get("spec") or {}).get("sha256") if isinstance(m.get("spec"), dict) else None,
-               spec.sha256),
-              ("policy", (m.get("agent") or {}).get("policy") if isinstance(m.get("agent"), dict) else None, policy),
+    sub = lambda key, field: m[key].get(field) if isinstance(m.get(key), dict) else None  # noqa: E731
+    checks = (("run_id", m.get("run_id"), run_id), ("spec sha256", sub("spec", "sha256"), spec.sha256),
+              ("pins", m.get("pins"), dict(spec.pins)), ("policy", sub("agent", "policy"), policy),
               ("plan", m.get("plan"), plan))
     wrong = [name for name, got, want in checks if got != want]
-    return ", ".join(wrong) + " differ" if wrong else None
+    found = [f"the manifest does not describe this run: {', '.join(wrong)} differ"] if wrong else []
+    if summ.get("manifest_sha256") != canonical_sha256(m) or summ.get("run_id") != run_id:
+        found.append("the manifest is not the manifest the runner finalised (its summary records another digest)")
+    return found
 
 
 def write_record(record: Dict[str, Any], out: Path) -> Path:
