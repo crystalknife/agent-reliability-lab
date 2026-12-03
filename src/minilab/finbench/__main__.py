@@ -1,7 +1,8 @@
 """FinRel command line: `python -m minilab.finbench run --spec finrel-0.1-dev --agent reference:careful`.
 
 Exit codes: 0 = the run completed; 1 = the run started but stopped early (its bundle is incomplete);
-2 = refused before anything was written (invalid spec, pin mismatch, unknown agent, output inside the repo).
+2 = refused before anything was written (invalid or unreadable spec, pin mismatch, unknown agent, output inside
+this repository or another git working tree).
 """
 
 from __future__ import annotations

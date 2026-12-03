@@ -7,16 +7,21 @@ The bundle is a directory `<out>/<run_id>/` holding:
 
 Behaviour:
 - The run refuses to start, writing nothing, if any pin differs from the installed code, if the policy is not
-  declared by the spec, or if the output directory is inside this repository.
+  declared by the spec, or if the output directory is inside this repository or any other git working tree.
 - Episodes run in the spec's fixed order through the existing Meridian runner and grader. An episode is never
   re-run.
-- If an episode raises, the run stops, records the exception class, and the bundle stays incomplete.
+- An episode counts in the summary only once its JSONL line has been written and the file closed. If an
+  episode, or the append of its line, raises, the run stops, records the exception class, and the bundle stays
+  incomplete. A line whose append failed part-way is never counted.
+- `manifest.json` and `summary.json` are written atomically (a temporary file, then a rename): each is either
+  complete or absent. A failure while writing the manifest still leaves a `summary.json` with the stop reason.
 - In M1 only scripted reference policies exist. There is no code path to a language model.
 """
 
 from __future__ import annotations
 
 import json
+import os
 import secrets
 import time
 from collections import Counter
@@ -28,7 +33,7 @@ from .. import run_manifest
 from ..bankops import grading as g
 from ..bankops import runner as r
 from . import reference
-from .spec import Spec, canonical_sha256
+from .spec import Spec, canonical_sha256, thaw
 
 RUN_SCHEMA = "finbench-run/0.1"
 SUMMARY_SCHEMA = "finbench-summary/0.1"
@@ -61,19 +66,32 @@ def model_config(policy: str) -> Dict[str, Any]:
 
 
 def _inside_repository(path: Path) -> bool:
-    if not (REPO_ROOT / ".git").exists():
-        return False
+    """Inside this source tree (whether or not it is a git checkout), or inside any git working tree.
+
+    Best effort only: a destination outside every git working tree (for example a publication staging folder) is
+    the operator's responsibility. Bundles hold raw tool arguments and observations."""
+    resolved = path.resolve()
     try:
-        path.resolve().relative_to(REPO_ROOT)
+        resolved.relative_to(REPO_ROOT)
         return True
     except ValueError:
-        return False
+        pass
+    return any((ancestor / ".git").exists() for ancestor in (resolved, *resolved.parents))
 
 
 def _write_json(path: Path, obj: Any) -> None:
-    # LF on every platform: bundle bytes are the same on Windows and Linux
-    with open(path, "w", encoding="utf-8", newline="\n") as fh:
+    """Atomic: a temporary file, then a rename, so the file is either complete or absent. LF on every platform,
+    so bundle bytes are the same on Windows and Linux."""
+    tmp = path.with_name(path.name + ".tmp")
+    with open(tmp, "w", encoding="utf-8", newline="\n") as fh:
         fh.write(json.dumps(obj, indent=1, sort_keys=True) + "\n")
+    os.replace(tmp, path)
+
+
+def _append_episode(path: Path, res: Dict[str, Any]) -> None:
+    """One JSONL line. Returns only after the line was written and the file closed."""
+    with open(path, "a", encoding="utf-8", newline="\n") as fh:
+        fh.write(json.dumps(res, sort_keys=True) + "\n")
 
 
 def run(spec: Spec, policy: str, out: Optional[Path] = None, *,
@@ -91,18 +109,18 @@ def run(spec: Spec, policy: str, out: Optional[Path] = None, *,
         raise RunRefused(f"spec {spec.spec_id} declares no cells for policy {policy!r}")
     out = Path(out) if out is not None else DEFAULT_OUT
     if _inside_repository(out):
-        raise RunRefused("the output directory is inside the repository; run outputs are never written there")
+        raise RunRefused("the output directory is inside this repository or another git working tree; run outputs are "
+                         "never written there")
 
     run_id = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()) + "-" + secrets.token_hex(3)
     run_dir = out / run_id
-    run_dir.mkdir(parents=True, exist_ok=False)            # unique: never overwrite an earlier run
     cfg = model_config(policy)
-    pins = spec.pins
+    pins = spec.pins                                        # one copy, used for the manifest and every episode
     plan = [{"index": i, "template_id": c.template_id, "world": c.world, "seed": c.seed, "repeat": c.repeat}
             for i, c in enumerate(cells)]
     manifest = {
         "schema": RUN_SCHEMA, "run_id": run_id, "created_utc": run_id[:16],
-        "benchmark": dict(spec.raw["benchmark"]), "benchmark_version": spec.benchmark_version,
+        "benchmark": thaw(spec.raw["benchmark"]), "benchmark_version": spec.benchmark_version,
         "spec": {"spec_id": spec.spec_id, "schema": spec.raw["schema"], "sha256": spec.sha256,
                  "status": spec.status, "evidence_grade": spec.raw["evidence_grade"], "split": spec.raw["split"]},
         "pins": dict(pins),
@@ -114,11 +132,19 @@ def run(spec: Spec, policy: str, out: Optional[Path] = None, *,
                        "git": run_manifest.git_state()},
         "claims_notice": CLAIMS_NOTICE,
     }
-    _write_json(run_dir / "manifest.json", manifest)
-
+    # everything above is built before anything is written; from here on, every exit records a stop reason
+    run_dir.mkdir(parents=True, exist_ok=False)            # unique: never overwrite an earlier run
     results: List[Dict[str, Any]] = []
     stop = "completed"
     try:
+        try:
+            _write_json(run_dir / "manifest.json", manifest)
+        except KeyboardInterrupt:
+            stop = "interrupted:startup"
+            raise
+        except Exception as e:  # noqa: BLE001 - the manifest is absent; the summary records why
+            stop = f"error:startup:{type(e).__name__}"
+            raise
         for item, cell in zip(plan, cells):
             t = spec.template(cell.template_id)
             res = r.run_episode(t.task, reference.ReferenceAgent(policy), seed=cell.seed,
@@ -127,15 +153,16 @@ def run(spec: Spec, policy: str, out: Optional[Path] = None, *,
                                 grader_version=pins["grader_version"], wall_clock=wall_clock)
             res["finbench"] = {"run_id": run_id, "index": item["index"], "template_id": cell.template_id,
                                "world": cell.world, "policy": policy}
-            results.append(res)
-            with open(run_dir / "episodes.jsonl", "a", encoding="utf-8", newline="\n") as fh:
-                fh.write(json.dumps(res, sort_keys=True) + "\n")
+            _append_episode(run_dir / "episodes.jsonl", res)
+            results.append(res)                         # only after its line is written and the file closed
             if progress is not None:
                 progress(len(results), len(plan), res)
     except KeyboardInterrupt:
-        stop = "interrupted"
+        if stop == "completed":
+            stop = "interrupted"
     except Exception as e:  # noqa: BLE001 - recorded by class only; the bundle stays incomplete
-        stop = f"error:{type(e).__name__}"
+        if stop == "completed":
+            stop = f"error:{type(e).__name__}"
 
     summary = {
         "schema": SUMMARY_SCHEMA, "run_id": run_id, "stop_reason": stop,

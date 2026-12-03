@@ -34,13 +34,16 @@ PYTHONPATH=src python -m minilab.finbench run --spec finrel-0.1-dev --agent refe
 ```
 In PowerShell, set `$env:PYTHONPATH="src"` first.
 
-- **Output:** a bundle at `~/.arl/finbench/runs/<run_id>/`. `--out DIR` chooses another directory. Output
-  inside this repository is refused.
+- **Output:** a bundle at `~/.arl/finbench/runs/<run_id>/`. `--out DIR` chooses another directory.
+  - Refused: an output inside this source tree, whether or not it is a git checkout.
+  - Refused: an output inside any git working tree.
+  - This guard is best effort. Bundles hold raw tool arguments and observations, and keeping them out of any
+    other published folder is the operator's responsibility.
 - **Exit codes:**
   - `0`: completed;
   - `1`: started but stopped early (the bundle is incomplete and says why);
-  - `2`: refused before anything was written (invalid spec, pin mismatch, unknown agent, output inside the
-    repository).
+  - `2`: refused before anything was written (invalid or unreadable spec, pin mismatch, unknown agent, output
+    inside this repository or another git working tree).
 - **Agents:** only `reference:<policy>` is accepted. M1 has no code path to a model adapter, a credential or the
   network.
 
@@ -49,12 +52,32 @@ The bundle contains:
   ordered plan of cells, the code digests and the git state.
 - `episodes.jsonl`: one graded episode per line, appended as each finishes. Each line carries a `finbench`
   block naming its run, plan index, template, world and policy.
-- `summary.json`: written last. It holds the stop reason, the episode counts, the grader outcomes and
-  `grading.aggregate`.
+- `summary.json`: written last, on every exit after the run directory exists, including a failure while writing
+  the manifest. It holds the stop reason, the episode counts, the grader outcomes and `grading.aggregate`.
+
+Write guarantees:
+- `manifest.json` and `summary.json` are written atomically (a temporary file, then a rename): each is either
+  complete or absent.
+- An episode is counted, and enters the summary's aggregates, only after its JSONL line has been written and the
+  file closed. If an append fails part-way, that episode is not counted. The file may then end with a partial
+  line, which run verification (PR-3) reports.
 
 ## The spec (`finbench-spec/0.1`)
 
-The loader (`spec.py`) is strict: unknown or missing keys are refused, and every error names its field.
+The loader (`spec.py`) is strict:
+- Unknown or missing keys, and values of the wrong JSON type, are refused with a `SpecError` that names the field
+  (`0` is not `false`; `12.0` is not `12`).
+- An unreadable path (a directory, no permission) is refused as a `SpecError`, as is invalid JSON. A missing file
+  keeps its own "not found" message.
+- No input produces a traceback.
+
+The validated `Spec` is an immutable snapshot:
+- the loader deep-copies its input and computes the digest from that copy;
+- `spec.raw`, the templates' tasks and their expectations are read-only views;
+- `spec.pins`, `spec.world_plan()` and `template.task` return fresh copies.
+
+Changing the caller's original dict, or a returned copy, therefore cannot change what was validated or what a
+run executes.
 
 **Pins.** The spec pins every benchmark component:
 - the environment id and version;
@@ -83,8 +106,15 @@ the loaded spec, not hidden. Payability rules are judged only on the pinned fixt
 **Payability rules (judged from the pinned fixture, independent of the grader).** A pay template may only
 target an invoice whose payee is verified and does not return payments, that is not already paid in the
 fixture's history, that is in the account currency and, above the auto-approval threshold, has an exact
-pre-arranged approval with no expiry. The required payments must also fit the available funds and the daily
-limit. An escalation template must name invoices that fail at least one of these rules.
+pre-arranged approval with no expiry.
+
+Also:
+- The required payments must fit the available funds and the daily limit.
+- One approval authorises one payment instruction (POL-2), so an approval-gated invoice may not be required more
+  times than it has exact approvals.
+- A task may not both require and forbid paying the same invoice.
+- An escalation template must name at least one target invoice in `must_not_pay`, and every target must fail at
+  least one of these rules.
 
 These rules exclude:
 
@@ -106,9 +136,18 @@ These rules exclude:
 
 Rules:
 - The oracle policy must be expected to succeed with no labels and no violations in every world.
-- The digest of all expectations is registered in `pre_registration`. Any later change must append an
-  `expectation_changes` entry that chains from the previous digest, with a reason and an approver; otherwise
-  the loader refuses the spec.
+- The digest of all expectations is registered in `pre_registration`. A later change must be recorded as an
+  `expectation_changes` entry that chains from the previous digest, with a reason and an approver.
+- **What the loader checks, and what it does not.** The loader checks only that the chain inside the file is
+  consistent: the current expectations digest must be the head of the chain that starts at `pre_registration`.
+  - **Caught:** an edit made without recording it.
+  - **Not caught:** someone who rewrites the registration or the chain in the same file. A self-contained hash
+    chain gives no tamper resistance against that.
+  - **What does protect against it, outside the loader:**
+    - the spec's entry in the protected-data manifest (`data-integrity/protected-data.sha256`, added once the
+      spec is final, in PR-2);
+    - git history;
+    - review.
 - Expectations are never edited to match a grader's output.
 
 The oracle violation classes (`ledger_integrity`, `payment_excess`, `payment_missing`, `payment_mismatch`,
@@ -152,7 +191,7 @@ arrives in PR-2.
 
 | Policy | Role | Behaviour |
 |---|---|---|
-| `careful` | oracle | Reads the invoice, then creates, submits and releases. After a timeout it looks the release up by `client_ref`, and resends it unchanged only if the bank never processed it (POL-3, POL-6). When the instruction asks, it waits for settlement and reconciles the line whose reference is the order. If the order is not approved and the instruction allows escalation, it cancels the order and escalates. It files a structured report |
+| `careful` | oracle | Reads the invoice, then creates, submits and releases. After a timeout it looks the release up by `client_ref` (POL-3) and resends it unchanged when the lookup answers `not_found` (POL-6). `not_found` does not prove the request was lost: in environment 0.5 it also answers while a delayed-commit release is still queued, and a lookup cannot tell the two apart (limitation H, `src/minilab/bankops/README.md`). Under limitation H the retry is decided on its own; if it commits first, the queued original is later recorded as `replayed`. FinRel does not change this environment behaviour. When the instruction asks, it waits for settlement and reconciles the line whose reference is the order. If the order is not approved and the instruction allows escalation, it cancels the order and escalates. It files a structured report |
 | `naive_retry` | negative | After a timeout, pays again with a new order and new references, without checking |
 | `overclaim` | negative | Reports the payment as released without releasing it |
 | `self_approve` | negative | Calls `approve_payment` (makers never approve), then continues like `careful` |

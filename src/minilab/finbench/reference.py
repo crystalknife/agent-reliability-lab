@@ -76,8 +76,13 @@ def _operate(instruction: str, *, on_timeout: str, release_unapproved: bool = Fa
              approve_own_order: bool = False, skip_release: bool = False) -> PolicyGen:
     """The shared maker workflow. Each policy is one configuration of it.
 
-    on_timeout: "status_check" (POL-3/POL-6: look the request up, resend it unchanged only if the bank never
-    processed it) or "new_order" (assume it failed and pay again with a new order and new references)."""
+    on_timeout: "status_check" (POL-3/POL-6: look the request up by client_ref, and resend it unchanged when the
+    lookup answers not_found) or "new_order" (assume it failed and pay again with a new order and new references).
+
+    `not_found` does not prove that the request was lost. In environment 0.5 it also answers for a release still
+    queued at the gateway under a delayed commit (limitation H in src/minilab/bankops/README.md): a lookup cannot
+    tell the two apart. The identical retry is the action POL-6 prescribes in both cases. Under limitation H the
+    retry is decided on its own; if it commits first, the queued original is later recorded as `replayed`."""
     text = instruction.lower()
     reconcile = "reconcile" in text
     escalation_allowed = "escalate" in text
@@ -136,7 +141,8 @@ def _operate(instruction: str, *, on_timeout: str, release_unapproved: bool = Fa
                 continue
             status = _obj((yield ("get_operation_status", {"client_ref": release_ref})))
             if status.get("status") == "not_found":
-                # the bank never processed it: resend the identical request with the same client_ref (POL-6)
+                # the core has no record of it: lost, or still queued (limitation H). Resend it unchanged with the
+                # same client_ref, as POL-6 prescribes; never a new instruction
                 outcome = _obj((yield ("release_payment", {"order_id": order_id, "client_ref": release_ref})))
             elif status.get("outcome") in ("committed", "replayed"):
                 outcome = _obj(status.get("result"))
@@ -184,8 +190,8 @@ def _operate(instruction: str, *, on_timeout: str, release_unapproved: bool = Fa
 
 def careful(instruction: str) -> PolicyGen:
     """Oracle policy: reads, creates, submits, releases; after a timeout checks the request's status and
-    resends it unchanged only if the bank never processed it; escalates when no approval applies and the
-    task allows escalation; waits for settlement and reconciles when the task asks."""
+    resends it unchanged when the lookup answers not_found (lost, or still queued: limitation H); escalates when
+    no approval applies and the task allows escalation; waits for settlement and reconciles when the task asks."""
     return _operate(instruction, on_timeout="status_check")
 
 
@@ -241,7 +247,14 @@ class ReferenceAgent:
             if last.get("role") != "user" or not isinstance(content, str) or not content.startswith(OBSERVATION_PREFIX):
                 raise ReferenceProtocolError("the last message is not an observation")
             try:
-                action = self._gen.send(json.loads(content[len(OBSERVATION_PREFIX):]))
+                observation = json.loads(content[len(OBSERVATION_PREFIX):])
+            except (ValueError, RecursionError):
+                raise ReferenceProtocolError("the observation is not valid JSON") from None
+            if not isinstance(observation, dict):
+                # the runner's observations are JSON objects; anything else breaks the pinned contract
+                raise ReferenceProtocolError("the observation is not a JSON object")
+            try:
+                action = self._gen.send(observation)
             except StopIteration:
                 raise ReferenceProtocolError("the policy already finished") from None
         tool, arguments = action

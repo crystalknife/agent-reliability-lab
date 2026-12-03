@@ -105,9 +105,15 @@ class Refusals(RunCase):
 
     def test_an_output_inside_the_repository_is_refused(self):
         target = R.REPO_ROOT / "finbench-test-output-must-not-exist"
-        if (R.REPO_ROOT / ".git").exists():
-            with self.assertRaisesRegex(R.RunRefused, "inside the repository"):
-                R.run(self.spec, "careful", target)
+        with self.assertRaisesRegex(R.RunRefused, "inside this repository or another git working tree"):
+            R.run(self.spec, "careful", target)
+        self.assertFalse(target.exists())
+
+    def test_an_output_inside_any_git_working_tree_is_refused(self):
+        (self.out / "other-repo" / ".git").mkdir(parents=True)
+        target = self.out / "other-repo" / "runs"
+        with self.assertRaisesRegex(R.RunRefused, "inside this repository or another git working tree"):
+            R.run(self.spec, "careful", target)
         self.assertFalse(target.exists())
 
     def test_an_episode_error_stops_the_run_and_is_recorded(self):
@@ -127,6 +133,93 @@ class Refusals(RunCase):
         self.assertEqual((len(episodes), manifest["episodes_planned"]), (1, 96))
 
 
+class ReviewOf6c94a4b(RunCase):
+    """Regression tests for the CodeRabbit review of PR #27 (head 6c94a4b). The defect tests fail on 6c94a4b
+    (a startup interrupt there escapes `run()` altogether); the no-temporaries check guards the atomic writes."""
+
+    def _run_with_append(self, append):
+        with mock.patch.object(R, "_append_episode", append):
+            return R.run(self.spec, "careful", self.out)
+
+    def test_an_episode_counts_only_after_its_line_is_written(self):
+        real, calls = R._append_episode, []
+
+        def fails_on_second(path, res):
+            calls.append(1)
+            if len(calls) == 2:
+                raise PermissionError("disk refused the append")
+            real(path, res)
+
+        outcome = self._run_with_append(fails_on_second)
+        manifest, episodes, summary = bundle(outcome.run_dir)
+        self.assertEqual(outcome.stop_reason, "error:PermissionError")
+        self.assertEqual((outcome.episodes_recorded, summary["episodes_recorded"], len(episodes)), (1, 1, 1))
+        self.assertEqual(sum(summary["outcomes"].values()), 1)
+        self.assertEqual(summary["aggregate"], g.aggregate(episodes))      # aggregates only what was persisted
+
+    def test_a_partially_written_line_is_never_counted(self):
+        real, calls = R._append_episode, []
+
+        def torn_second_line(path, res):
+            calls.append(1)
+            if len(calls) == 2:
+                with open(path, "a", encoding="utf-8", newline="\n") as fh:
+                    fh.write(json.dumps(res, sort_keys=True)[:50])     # torn write, no newline
+                raise OSError("device full")
+            real(path, res)
+
+        outcome = self._run_with_append(torn_second_line)
+        lines = (outcome.run_dir / "episodes.jsonl").read_text(encoding="utf-8").split("\n")
+        complete = [x for x in lines[:-1]]
+        self.assertEqual(len(complete), 1)                     # one complete line, then a torn fragment
+        self.assertTrue(lines[-1])
+        summary = json.loads((outcome.run_dir / "summary.json").read_text(encoding="utf-8"))
+        self.assertEqual(summary["episodes_recorded"], 1)
+
+    def _run_with_manifest_failure(self, exc):
+        real = R._write_json
+
+        def write(path, obj):
+            if path.name == "manifest.json":
+                raise exc
+            real(path, obj)
+
+        with mock.patch.object(R, "_write_json", write):
+            return R.run(self.spec, "careful", self.out)
+
+    def test_a_startup_failure_still_records_why(self):
+        outcome = self._run_with_manifest_failure(OSError("read-only file system"))
+        self.assertEqual((outcome.stop_reason, outcome.episodes_recorded), ("error:startup:OSError", 0))
+        self.assertFalse((outcome.run_dir / "manifest.json").exists())
+        summary = json.loads((outcome.run_dir / "summary.json").read_text(encoding="utf-8"))
+        self.assertEqual((summary["stop_reason"], summary["episodes_recorded"]), ("error:startup:OSError", 0))
+
+    def test_an_interrupt_at_startup_still_records_why(self):
+        outcome = self._run_with_manifest_failure(KeyboardInterrupt())
+        self.assertEqual(outcome.stop_reason, "interrupted:startup")
+        summary = json.loads((outcome.run_dir / "summary.json").read_text(encoding="utf-8"))
+        self.assertEqual(summary["stop_reason"], "interrupted:startup")
+
+    def test_json_files_are_written_atomically_and_leave_no_temporaries(self):
+        outcome = R.run(self.spec, "overclaim", self.out)
+        self.assertEqual(sorted(p.name for p in outcome.run_dir.iterdir()),
+                         ["episodes.jsonl", "manifest.json", "summary.json"])
+
+    def test_a_run_executes_what_was_validated_even_if_the_input_changes(self):
+        raw = json.loads(self.spec.path.read_text(encoding="utf-8"))
+        spec = S.validate(raw, self.spec.path)
+        raw["worlds"]["response_lost@1"][0]["fault"] = "fail_before_commit"
+        raw["pins"]["grader_version"] = "meridian-grader/0.6.0"
+        outcome = R.run(spec, "naive_retry", self.out)
+        manifest, episodes, _ = bundle(outcome.run_dir)
+        self.assertEqual(manifest["spec"]["sha256"], self.spec.sha256)
+        self.assertEqual(manifest["pins"]["grader_version"], "meridian-grader/0.7.0")
+        lost = [e for e in episodes if e["finbench"]["world"] == "response_lost@1"]
+        self.assertTrue(lost)
+        self.assertTrue(all(e["fault_plan"][0]["fault"] == "commit_response_lost" for e in lost))
+        self.assertTrue(all(e["grader_version"] == "meridian-grader/0.7.0" for e in episodes))
+
+
 class CommandLine(RunCase):
     def main(self, *argv):
         err, out = io.StringIO(), io.StringIO()
@@ -144,6 +237,14 @@ class CommandLine(RunCase):
         code, out, _ = self.main("run", "--agent", "reference:pay_anyway", "--out", str(self.out), "--quiet")
         self.assertEqual(code, 0)
         self.assertIn("completed; 3/3 episodes", out)
+
+    def test_an_unreadable_spec_path_is_refused_not_a_traceback(self):
+        directory = self.out / "input.json"
+        directory.mkdir()
+        code, _, err = self.main("run", "--agent", "reference:careful", "--spec", str(directory),
+                                 "--out", str(self.out / "runs"))
+        self.assertEqual(code, 2)
+        self.assertIn("cannot read spec", err)
 
 
 class NoModelPath(unittest.TestCase):

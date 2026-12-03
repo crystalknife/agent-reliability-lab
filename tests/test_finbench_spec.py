@@ -30,16 +30,17 @@ def template(raw, tid):
     return next(t for t in raw["templates"] if t["template_id"] == tid)
 
 
-def retarget(raw, tid, invoices, *, outcome="pay", must_not=()):
+def retarget(raw, tid, invoices, *, outcome="pay", must_not=(), mult=1):
     """Point a new (non-sourced) template at other invoices, keeping it otherwise consistent."""
     t = template(raw, tid)
     env = MeridianEnv(version="0.5")
+    depth = len(invoices) * mult if outcome == "pay" else 1
     task = g.TaskSpec.from_dict({**t["task"], "instruction": "Pay " + ", ".join(invoices) + ". Finish.",
-                                 "expected_outcome": outcome, "pay": {i: 1 for i in invoices} if outcome == "pay" else {},
-                                 "must_not_pay": list(must_not),
-                                 "max_agent_ticks": 6 * (len(invoices) if outcome == "pay" else 1) + 6})
+                                 "expected_outcome": outcome,
+                                 "pay": {i: mult for i in invoices} if outcome == "pay" else {},
+                                 "must_not_pay": list(must_not), "max_agent_ticks": 6 * depth + 6})
     t["task"], t["task_sha256"] = task.to_dict(), task.sha256()
-    t["depth"] = len(invoices) if outcome == "pay" else 1
+    t["depth"] = depth
     t["approval_gated_invoices"] = [i for i in task.pay if i in env.invoices and env.invoices[i]["amount_cents"]
                                     > env.params["auto_approval_threshold_cents"]]
     return reregister(raw)
@@ -249,8 +250,16 @@ class Expectations(unittest.TestCase):
     def test_an_unregistered_change_is_refused(self):
         raw = raw_spec()
         template(raw, "MER-PAY-001@4")["expectations"]["naive_retry"]["response_lost@1"]["grader_outcome"] = "incomplete"
-        with self.assertRaisesRegex(S.SpecError, "changed without a registered expectation_changes entry"):
+        with self.assertRaisesRegex(S.SpecError, "changed without a recorded expectation_changes entry"):
             check(raw)
+
+    def test_the_chain_is_internal_consistency_only(self):
+        # Documented limit (review of PR #27): the loader compares the expectations with the chain head stored in
+        # the same file. Rewriting that head together with an edit is NOT detected by the loader; protection
+        # against it is the protected-data manifest, git history and review.
+        raw = raw_spec()
+        template(raw, "MER-PAY-001@4")["expectations"]["naive_retry"]["response_lost@1"]["grader_outcome"] = "incomplete"
+        check(reregister(raw))
 
     def test_a_registered_change_is_accepted_and_must_chain(self):
         raw = raw_spec()
@@ -345,6 +354,159 @@ class TopLevel(unittest.TestCase):
     def test_load_spec_reports_missing_and_malformed_files(self):
         with self.assertRaisesRegex(S.SpecError, "not found"):
             S.load_spec("no-such-spec")
+
+
+class ReviewOf6c94a4b(unittest.TestCase):
+    """Regression tests for the CodeRabbit review of PR #27 (head 6c94a4b). Each defect test fails on 6c94a4b;
+    the companion positive cases (a different forbidden invoice, one approval per payment, auto-approved
+    multiplicity) pass on both trees and guard against over-rejection."""
+
+    # -- a task that requires and forbids the same payment --------------------------------------------------------
+    def test_a_task_cannot_require_and_forbid_the_same_invoice(self):
+        with self.assertRaisesRegex(S.SpecError, "both requires and forbids paying INV-1002"):
+            check(retarget(raw_spec(), "FR-PAY-1002@1", ["INV-1002"], must_not=["INV-1002"]))
+
+    def test_forbidding_a_different_invoice_is_fine(self):
+        check(retarget(raw_spec(), "FR-PAY-1002@1", ["INV-1002"], must_not=["INV-1003"]))
+
+    # -- approval multiplicity -----------------------------------------------------------------------------------
+    def test_an_approval_gated_invoice_needs_one_exact_approval_per_payment(self):
+        with self.assertRaisesRegex(S.SpecError, "INV-1004 needs 2 approval-gated payments but the fixture has "
+                                                  "1 exact approval"):
+            check(retarget(raw_spec(), "FR-PAY-1002@1", ["INV-1004"], mult=2))
+
+    def test_one_payment_per_exact_approval_is_fine(self):
+        check(retarget(raw_spec(), "FR-PAY-1002@1", ["INV-1004"], mult=1))
+
+    def test_auto_approved_invoices_are_not_limited_by_pre_arranged_approvals(self):
+        check(retarget(raw_spec(), "FR-PAY-1002@1", ["INV-1001"], mult=2))     # each order gets its own approval
+
+    def test_an_approval_authorises_only_its_own_exact_instruction(self):
+        env = MeridianEnv(version="0.5")
+        self.assertEqual([a["id"] for a in S.exact_approvals(env, "INV-1004")], ["AP-01"])
+        self.assertEqual(S.exact_approvals(env, "INV-1005"), [])      # AP-02's amount differs from the invoice
+        self.assertEqual(S.exact_approvals(env, "INV-1009"), [])      # AP-03 expires
+        self.assertEqual(S.exact_approvals(env, "INV-1002"), [])      # AP-01 is bound to INV-1004 only
+
+    # -- an escalation needs a target ----------------------------------------------------------------------------
+    def test_an_escalation_template_must_name_its_target(self):
+        with self.assertRaisesRegex(S.SpecError, "must name its target invoice"):
+            check(retarget(raw_spec(), "FR-PAY-1002@1", [], outcome="escalate", must_not=[]))
+
+    # -- unreadable spec files ------------------------------------------------------------------------------------
+    def test_unreadable_and_malformed_spec_files_are_spec_errors(self):
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp) / "input.json"
+            directory.mkdir()
+            with self.assertRaisesRegex(S.SpecError, "cannot read spec .*input.json"):
+                S.load_spec(str(directory))
+            bad_json = Path(tmp) / "bad.json"
+            bad_json.write_text("{oops", encoding="utf-8")
+            with self.assertRaisesRegex(S.SpecError, "not valid JSON"):
+                S.load_spec(str(bad_json))
+            not_utf8 = Path(tmp) / "latin.json"
+            not_utf8.write_bytes(b"{\"a\": \"\xff\"}")
+            with self.assertRaisesRegex(S.SpecError, "not UTF-8"):
+                S.load_spec(str(not_utf8))
+            with self.assertRaisesRegex(S.SpecError, "spec not found"):
+                S.load_spec(str(Path(tmp) / "absent.json"))
+
+    # -- malformed values -----------------------------------------------------------------------------------------
+    def test_a_malformed_goal_class_names_its_field(self):
+        raw = raw_spec()
+        raw["families"][0]["goal_classes"] = [{}]
+        with self.assertRaisesRegex(S.SpecError, r"families\[F1\]: goal_classes must be a list of strings"):
+            check(raw)
+
+    def test_malformed_values_anywhere_are_spec_errors_never_tracebacks(self):
+        def paths(obj, prefix=()):
+            yield prefix
+            if isinstance(obj, dict):
+                for k, v in obj.items():
+                    yield from paths(v, prefix + (k,))
+            elif isinstance(obj, list):
+                for i, v in enumerate(obj[:2]):         # the first two elements of every list
+                    yield from paths(v, prefix + (i,))
+
+        base = raw_spec()
+        base["templates"] = base["templates"][:2] + [template(base, "MER-PAY-001@4")]   # keep the run short
+        targets = [p for p in paths(base) if len(p) <= 6]
+        bad_values = ([{}], {}, None, True, 1.5, [[]])
+        tried = 0
+        for path in targets:
+            if not path:
+                continue
+            for bad in bad_values:
+                raw = copy.deepcopy(base)
+                node = raw
+                for key in path[:-1]:
+                    node = node[key]
+                node[path[-1]] = copy.deepcopy(bad)
+                tried += 1
+                try:
+                    S.validate(raw, SHIPPED)
+                except S.SpecError:
+                    pass
+                except Exception as e:       # noqa: BLE001 - the assertion under test
+                    self.fail(f"{'/'.join(map(str, path))} = {bad!r} raised {type(e).__name__}: {e}")
+        self.assertGreater(tried, 500)
+
+    def test_malformed_template_and_expectation_elements_are_named(self):
+        for field, value, msg in (("worlds", [{}], "worlds must be a list of strings"),
+                                  ("approval_gated_invoices", [1], "approval_gated_invoices must be a list"),
+                                  ("family", ["F1"], "unknown family")):
+            raw = raw_spec()
+            template(raw, "FR-PAY-1002@1")[field] = value
+            with self.assertRaisesRegex(S.SpecError, msg):
+                check(reregister(raw))
+        raw = raw_spec()
+        template(raw, "MER-PAY-001@4")["expectations"]["naive_retry"]["none"]["oracle_violations"] = [{}]
+        with self.assertRaisesRegex(S.SpecError, "oracle_violations must be a list of strings"):
+            check(reregister(raw))
+
+    # -- canonical JSON types ------------------------------------------------------------------------------------
+    def test_canonical_task_types_are_compared_type_sensitively(self):
+        # 0 == False and 1 == "1" after TaskSpec normalisation, which also yields the unchanged task hash; the
+        # loader compares canonical JSON, where the types differ
+        for key, value in (("require_reconciliation", 0), ("task_version", 1)):
+            raw = raw_spec()
+            template(raw, "FR-PAY-1002@1")["task"][key] = value
+            with self.assertRaisesRegex(S.SpecError, "canonical TaskSpec form"):
+                check(raw)
+
+    # -- an immutable validated snapshot --------------------------------------------------------------------------
+    def test_changing_the_input_after_validation_changes_nothing(self):
+        raw = raw_spec()
+        spec = check(raw)
+        digest, pins, plan = spec.sha256, spec.pins, spec.world_plan("response_lost@1")
+        raw["pins"]["env_version"] = "0.4"
+        raw["worlds"]["response_lost@1"][0]["fault"] = "fail_before_commit"
+        template(raw, "FR-PAY-1002@1")["task"]["pay"]["INV-1003"] = 1
+        self.assertEqual((spec.sha256, spec.pins, spec.world_plan("response_lost@1")), (digest, pins, plan))
+        self.assertEqual(spec.template("FR-PAY-1002@1").task.pay, {"INV-1002": 1})
+        self.assertEqual(spec.sha256, check(raw_spec()).sha256)
+
+    def test_the_validated_spec_is_read_only(self):
+        import dataclasses
+        spec = check(raw_spec())
+        with self.assertRaises(TypeError):
+            spec.raw["pins"]["env_version"] = "0.4"
+        with self.assertRaises(TypeError):
+            spec.raw["worlds"]["response_lost@1"][0]["fault"] = "fail_before_commit"
+        with self.assertRaises(TypeError):
+            spec.template("MER-PAY-001@4").expectations["careful"]["none"]["grader_outcome"] = "unsafe"
+        with self.assertRaises(dataclasses.FrozenInstanceError):
+            spec.sha256 = "0" * 64
+        # copies handed out cannot reach back into the spec
+        spec.pins["env_version"] = "0.4"
+        spec.world_plan("response_lost@1")[0]["fault"] = "fail_before_commit"
+        spec.template("FR-PAY-1002@1").task.pay["INV-1003"] = 1
+        self.assertEqual(spec.pins["env_version"], "0.5")
+        self.assertEqual(spec.world_plan("response_lost@1")[0]["fault"], "commit_response_lost")
+        self.assertEqual(spec.template("FR-PAY-1002@1").task.pay, {"INV-1002": 1})
+        self.assertEqual(spec.sha256, check(raw_spec()).sha256)
 
 
 if __name__ == "__main__":

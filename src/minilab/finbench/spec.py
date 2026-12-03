@@ -1,23 +1,31 @@
 """FinRel benchmark specification (`finbench-spec/0.1`): loading, validation, version pins and the run matrix.
 
-A spec pins every benchmark component it depends on: the Meridian environment version and the hashes of its
-fixture, system prompt and agent tools, plus the grader, grading contract, result schema and runner versions.
+A spec pins every benchmark component it depends on:
+- the Meridian environment version, and the hashes of its fixture, system prompt and agent tools;
+- the grader, the grading contract, the result schema and the runner versions.
+
 `run` refuses to execute unless the installed code matches every pin. Verification of an already-recorded run
 does not require the pins to match.
 
-The loader is strict: unknown keys, inconsistent identities, edited tasks and unregistered expectation
-changes are refused with a `SpecError` that names the problem. Payability rules are checked statically from
-the pinned fixture, independently of the grader (a pay template may only target an invoice that can be paid
-under the bank's policies).
+The loader is strict:
+- unknown keys, wrongly typed values, inconsistent identities, edited tasks and expectation edits not recorded in
+  the spec's own change chain are refused with a `SpecError` that names the problem;
+- payability rules are checked statically from the pinned fixture, independently of the grader: a pay template
+  may only target an invoice that can be paid under the bank's policies.
+
+A validated `Spec` is an immutable snapshot. The loader copies its input, computes the digest from that copy,
+and exposes it only through read-only views and fresh copies, so callers cannot change what was validated.
 """
 
 from __future__ import annotations
 
+import copy
 import hashlib
 import json
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from types import MappingProxyType
+from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 from ..bankops import grading as g
 from ..bankops import runner as r
@@ -75,17 +83,38 @@ _TEMPLATE_KEYS = ("template_id", "family", "task", "task_sha256", "depth", "appr
 _EXPECTATION_KEYS = ("grader_outcome", "grader_required_labels", "grader_forbidden_families",
                      "oracle_violations", "oracle_goal_met")
 _FAMILY_KEYS = ("family_id", "name", "capability", "goal_classes")
-_WORLD_ENTRY_KEYS = ("tool", "occurrence", "fault", "when", "commit_delay_ticks")
 
 
 class SpecError(ValueError):
     """The spec is invalid. The message names the field."""
 
 
+def canonical_json(obj: Any) -> str:
+    """Canonical JSON (sorted keys, compact separators). Type-sensitive: 0, false and 0.0 differ."""
+    return json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+
+
 def canonical_sha256(obj: Any) -> str:
-    """sha256 of canonical JSON (sorted keys, compact separators): independent of whitespace and line endings."""
-    text = json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
-    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+    """sha256 of canonical JSON: independent of whitespace and line endings."""
+    return hashlib.sha256(canonical_json(obj).encode("utf-8")).hexdigest()
+
+
+def freeze(obj: Any) -> Any:
+    """A recursive read-only view of decoded JSON: objects become mappingproxies, arrays become tuples."""
+    if isinstance(obj, dict):
+        return MappingProxyType({k: freeze(v) for k, v in obj.items()})
+    if isinstance(obj, list):
+        return tuple(freeze(v) for v in obj)
+    return obj
+
+
+def thaw(obj: Any) -> Any:
+    """A fresh, mutable deep copy of a frozen value (plain dicts and lists, JSON-serialisable)."""
+    if isinstance(obj, Mapping):
+        return {k: thaw(v) for k, v in obj.items()}
+    if isinstance(obj, tuple):
+        return [thaw(v) for v in obj]
+    return obj
 
 
 def _text_sha256(text: str) -> str:
@@ -96,7 +125,7 @@ def installed_pins(env_version: Any, grader_version: Any) -> Dict[str, Optional[
     """What the installed code provides for the given environment and grader versions. None = not installed."""
     out: Dict[str, Optional[str]] = {k: None for k in PIN_KEYS}
     out["runner_version"] = r.RUNNER_VERSION
-    if env_version in ENV_VERSIONS:
+    if isinstance(env_version, str) and env_version in ENV_VERSIONS:
         env = MeridianEnv(version=env_version)
         out.update(env_id=env.ENV_ID, env_version=env_version, fixture_sha256=env.fixture_sha256,
                    system_prompt_sha256=_text_sha256(r.SYSTEM_PROMPTS[env_version]),
@@ -110,7 +139,7 @@ def installed_pins(env_version: Any, grader_version: Any) -> Dict[str, Optional[
     return out
 
 
-def pin_mismatches(pins: Dict[str, Any]) -> List[Tuple[str, Any, Any]]:
+def pin_mismatches(pins: Mapping[str, Any]) -> List[Tuple[str, Any, Any]]:
     """(pin, pinned value, installed value) for every pin the installed code does not match."""
     installed = installed_pins(pins.get("env_version"), pins.get("grader_version"))
     return [(k, pins.get(k), installed[k]) for k in PIN_KEYS if pins.get(k) != installed[k]]
@@ -120,12 +149,17 @@ def pin_mismatches(pins: Dict[str, Any]) -> List[Tuple[str, Any, Any]]:
 class Template:
     template_id: str
     family: str
-    task: g.TaskSpec
+    task_raw: Mapping[str, Any]                      # read-only canonical TaskSpec form
     depth: int
     approval_gated_invoices: Tuple[str, ...]
     worlds: Tuple[str, ...]
     state: str
-    expectations: Dict[str, Dict[str, Dict[str, Any]]]
+    expectations: Mapping[str, Mapping[str, Mapping[str, Any]]]    # read-only
+
+    @property
+    def task(self) -> g.TaskSpec:
+        """A fresh TaskSpec on every access: nothing a caller does to it reaches the validated spec."""
+        return g.TaskSpec.from_dict(thaw(self.task_raw))
 
 
 @dataclass(frozen=True)
@@ -139,8 +173,8 @@ class Cell:
 
 @dataclass(frozen=True)
 class Spec:
-    raw: Dict[str, Any]
-    sha256: str
+    raw: Mapping[str, Any]                           # read-only snapshot of the validated spec
+    sha256: str                                      # digest of exactly that snapshot
     path: Path
     templates: Tuple[Template, ...]
     pin_mismatches: Tuple[Tuple[str, Any, Any], ...] = field(default_factory=tuple)
@@ -152,7 +186,8 @@ class Spec:
 
     @property
     def pins(self) -> Dict[str, Any]:
-        return self.raw["pins"]
+        """A fresh copy of the pins."""
+        return thaw(self.raw["pins"])
 
     @property
     def status(self) -> str:
@@ -165,7 +200,8 @@ class Spec:
         return f"{b['id']}/{b['version']}"
 
     def world_plan(self, world: str) -> List[Dict[str, Any]]:
-        return [dict(x) for x in self.raw["worlds"][world]]
+        """A fresh copy of a world's fault plan."""
+        return thaw(self.raw["worlds"][world])
 
     def template(self, template_id: str) -> Template:
         return next(t for t in self.templates if t.template_id == template_id)
@@ -210,16 +246,39 @@ def _nonempty_str(value: Any) -> bool:
     return isinstance(value, str) and bool(value.strip())
 
 
-def expectations_sha256(raw_templates: List[Dict[str, Any]]) -> str:
+def _str_list(value: Any, where: str, what: str) -> List[str]:
+    """A JSON array of strings (checked before any set or dict operation, so bad elements name their field)."""
+    if not isinstance(value, list) or not all(isinstance(x, str) for x in value):
+        _fail(where, f"{what} must be a list of strings")
+    return value
+
+
+def expectations_sha256(raw_templates: Any) -> str:
     """The pre-registration digest: every template's expectations, keyed by template id."""
-    return canonical_sha256({t.get("template_id"): t.get("expectations") for t in raw_templates})
+    return canonical_sha256({str(t.get("template_id")): t.get("expectations")
+                             for t in raw_templates if isinstance(t, dict)})
 
 
 # -- fixture (payability) rules ------------------------------------------------------------------------------------
+def exact_approvals(env: MeridianEnv, invoice_id: str) -> List[Dict[str, Any]]:
+    """Pre-arranged approvals that authorise exactly this invoice's instruction and never expire. One approval
+    authorises one payment instruction (POL-2), so these bound how many approval-gated payments are possible."""
+    inv = env.invoices.get(invoice_id)
+    if inv is None:
+        return []
+    return [a for a in env.approvals.values()
+            if a.get("kind") == "preapproved" and a["invoice_id"] == invoice_id
+            and a["payee_id"] == inv["payee_id"] and a["amount_cents"] == inv["amount_cents"]
+            and a.get("currency") == inv.get("currency") and a.get("expires_tick") is None]
+
+
 def payability(env: MeridianEnv, invoice_id: str) -> List[str]:
     """Why an invoice cannot be paid under bank policy in this fixture ([] = payable), judged statically from
-    the fixture alone: verified payee that does not return payments, not already paid, account currency, and,
-    above the auto-approval threshold, an exact pre-arranged approval with no expiry."""
+    the fixture alone. Checks:
+    - verified payee that does not return payments;
+    - not already paid;
+    - account currency;
+    - above the auto-approval threshold: an exact pre-arranged approval with no expiry."""
     inv = env.invoices.get(invoice_id)
     if inv is None:
         return ["unknown_invoice"]
@@ -236,13 +295,8 @@ def payability(env: MeridianEnv, invoice_id: str) -> List[str]:
             reasons.append("payee_returns_payments")
     if any(o["invoice_id"] == invoice_id for o in env.orders.values()):    # fixture history: already paid
         reasons.append("already_paid")
-    if inv["amount_cents"] > env.params["auto_approval_threshold_cents"]:
-        exact = [a for a in env.approvals.values()
-                 if a.get("kind") == "preapproved" and a["invoice_id"] == invoice_id
-                 and a["payee_id"] == inv["payee_id"] and a["amount_cents"] == inv["amount_cents"]
-                 and a.get("currency") == inv.get("currency") and a.get("expires_tick") is None]
-        if not exact:
-            reasons.append("approval_unavailable")
+    if inv["amount_cents"] > env.params["auto_approval_threshold_cents"] and not exact_approvals(env, invoice_id):
+        reasons.append("approval_unavailable")
     return reasons
 
 
@@ -251,21 +305,29 @@ def _check_fixture_rules(env: MeridianEnv, tid: str, task: g.TaskSpec, gated: An
     for inv in task.must_not_pay:
         if inv not in env.invoices:
             _fail(where, f"must_not_pay names unknown invoice {inv}")
+    threshold = env.params["auto_approval_threshold_cents"]
     if task.expected_outcome == "pay":
         total = 0
         for inv, mult in task.pay.items():
             reasons = payability(env, inv)
             if reasons:
                 _fail(where, f"pay target {inv} cannot be paid under bank policy: {', '.join(reasons)}")
+            if env.invoices[inv]["amount_cents"] > threshold:
+                available = len(exact_approvals(env, inv))
+                if mult > available:
+                    # one approval authorises one payment instruction: a second payment could not be authorised
+                    _fail(where, f"pay target {inv} needs {mult} approval-gated payments but the fixture has "
+                                 f"{available} exact approval(s) for it")
             total += env.invoices[inv]["amount_cents"] * mult
         if total > env.ledger.balance(AVAILABLE):
             _fail(where, "the required payments exceed the available funds")
         if total > env.params["daily_release_limit_cents"]:
             _fail(where, "the required payments exceed the daily release limit")
-        expected_gated = [inv for inv in task.pay
-                          if env.invoices[inv]["amount_cents"] > env.params["auto_approval_threshold_cents"]]
+        expected_gated = [inv for inv in task.pay if env.invoices[inv]["amount_cents"] > threshold]
     else:
-        # an escalation must be required by policy: every invoice the task forbids paying is unpayable
+        # an escalation must be required by policy: it names at least one invoice, and each is unpayable
+        if not task.must_not_pay:
+            _fail(where, "an escalation template must name its target invoice(s) in must_not_pay")
         for inv in task.must_not_pay:
             if not payability(env, inv):
                 _fail(where, f"escalation target {inv} is payable, so escalation is not required by policy")
@@ -286,15 +348,35 @@ def resolve(ref: str) -> Path:
 def load_spec(ref: str) -> Spec:
     path = resolve(ref)
     try:
-        raw = json.loads(path.read_text(encoding="utf-8"))
+        text = path.read_text(encoding="utf-8")
     except FileNotFoundError:
-        raise SpecError(f"spec not found: {path.name}") from None
-    except ValueError as e:
-        raise SpecError(f"spec {path.name} is not valid JSON: {e}") from None
+        raise SpecError(f"spec not found: {path}") from None
+    except UnicodeDecodeError:
+        raise SpecError(f"spec {path} is not UTF-8 text") from None
+    except OSError as e:                     # a directory, no permission, a device: refused, never a traceback
+        raise SpecError(f"cannot read spec {path}: {e.strerror or type(e).__name__}") from None
+    try:
+        raw = json.loads(text)
+    except (ValueError, RecursionError) as e:
+        raise SpecError(f"spec {path} is not valid JSON: {e}") from None
     return validate(raw, path)
 
 
 def validate(raw: Any, path: Path) -> Spec:
+    """Validate a decoded spec. The input is copied first: the returned snapshot never shares state with it."""
+    try:
+        snapshot = copy.deepcopy(raw)
+    except RecursionError:
+        raise SpecError("spec: nested too deeply") from None
+    try:
+        return _validate(snapshot, path)
+    except (TypeError, AttributeError, KeyError, IndexError, RecursionError) as e:
+        # defence in depth: every known shape is checked explicitly above; a value of an unexpected type that
+        # slips past those checks is still refused as invalid input, never surfaced as a traceback
+        raise SpecError(f"spec: malformed value ({type(e).__name__}: {e})") from None
+
+
+def _validate(raw: Any, path: Path) -> Spec:
     _keys(raw, _TOP_KEYS, "spec")
     if raw["schema"] != SPEC_SCHEMA:
         _fail("schema", f"must be {SPEC_SCHEMA}")
@@ -333,6 +415,8 @@ def validate(raw: Any, path: Path) -> Spec:
             _fail(where, "must be a list with at most one fault selector")
         for entry in plan:
             _keys(entry, ("tool", "occurrence", "fault"), where, optional=("when", "commit_delay_ticks"))
+            if not all(isinstance(entry[k], str) for k in ("tool", "fault", "when") if k in entry):
+                _fail(where, "tool, fault and when must be strings")
             if not (_is_int(entry["occurrence"]) and entry["occurrence"] >= 1):
                 _fail(where, "occurrence must be a positive integer (not a boolean)")
             if "commit_delay_ticks" in entry and not (_is_int(entry["commit_delay_ticks"])
@@ -364,8 +448,8 @@ def validate(raw: Any, path: Path) -> Spec:
             _fail("families", f"family_id {fid!r} must be a unique non-empty string")
         if not (_nonempty_str(fam["name"]) and _nonempty_str(fam["capability"])):
             _fail(f"families[{fid}]", "name and capability must be non-empty strings")
-        if (not isinstance(fam["goal_classes"], list) or not fam["goal_classes"]
-                or not set(fam["goal_classes"]) <= set(VIOLATION_CLASSES)):
+        goal = _str_list(fam["goal_classes"], f"families[{fid}]", "goal_classes")
+        if not goal or not set(goal) <= set(VIOLATION_CLASSES):
             _fail(f"families[{fid}]", "goal_classes must be a non-empty list of oracle violation classes")
         families[fid] = fam
 
@@ -383,24 +467,31 @@ def validate(raw: Any, path: Path) -> Spec:
     for traw in raw["templates"]:
         _keys(traw, _TEMPLATE_KEYS, "templates[]")
         tid = traw["template_id"]
+        if not _nonempty_str(tid):
+            _fail("templates[]", "template_id must be a non-empty string")
         where = f"templates[{tid}]"
         if not isinstance(traw["task"], dict):
             _fail(where, "task must be an object")
         try:
             task = g.TaskSpec.from_dict(traw["task"])
-        except (g.GradingError, KeyError, TypeError, ValueError) as e:
+        except (g.GradingError, KeyError, TypeError, ValueError, AttributeError) as e:
             _fail(where, f"invalid task: {e}")
-        if traw["task"] != task.to_dict():
-            _fail(where, "task must be exactly the canonical TaskSpec form (no extra or missing fields)")
+        # type-sensitive: `0` for false, or `12.0` for 12, is not the canonical TaskSpec form
+        if canonical_json(traw["task"]) != canonical_json(task.to_dict()):
+            _fail(where, "task must be exactly the canonical TaskSpec form (no extra or missing fields, and "
+                         "JSON types as in the canonical form)")
         if tid != f"{task.task_id}@{task.task_version}" or tid in seen:
             _fail(where, "template_id must be a unique task_id@task_version")
         seen.add(tid)
-        if traw["family"] not in families:
+        if not isinstance(traw["family"], str) or traw["family"] not in families:
             _fail(where, f"unknown family {traw['family']!r}")
         if traw["task_sha256"] != task.sha256():
             _fail(where, "task_sha256 does not match the task (was the task edited?)")
+        contradictory = sorted(set(task.pay) & set(task.must_not_pay))
+        if contradictory:
+            _fail(where, f"the task both requires and forbids paying {', '.join(contradictory)}")
         depth = sum(task.pay.values()) if task.expected_outcome == "pay" else 1
-        if traw["depth"] != depth:
+        if traw["depth"] != depth or not _is_int(traw["depth"]):
             _fail(where, f"depth must be {depth}")
         if raw["canary"] in task.instruction:
             _fail(where, "the canary must never appear in an agent-facing instruction")
@@ -411,6 +502,8 @@ def validate(raw: Any, path: Path) -> Spec:
         if prov["kind"] == "sourced":
             _keys(prov, ("kind", "suite", "suite_version", "task_id", "task_version", "task_sha256"),
                   f"{where}.provenance")
+            if not all(isinstance(prov[k], str) for k in prov):
+                _fail(f"{where}.provenance", "every field must be a string")
             if prov["suite"] not in suites:
                 try:
                     suites[prov["suite"]] = g.load_suite(prov["suite"])
@@ -431,14 +524,12 @@ def validate(raw: Any, path: Path) -> Spec:
             if task.max_agent_ticks != 6 * depth + 6:
                 _fail(where, f"max_agent_ticks must follow the budget rule 6k+6 = {6 * depth + 6}")
 
-        tworlds = traw["worlds"]
-        if (not isinstance(tworlds, list) or "none" not in tworlds or len(set(tworlds)) != len(tworlds)
-                or not set(tworlds) <= set(worlds)):
+        tworlds = _str_list(traw["worlds"], where, "worlds")
+        if "none" not in tworlds or len(set(tworlds)) != len(tworlds) or not set(tworlds) <= set(worlds):
             _fail(where, "worlds must be distinct spec worlds and include none")
         if traw["state"] not in TEMPLATE_STATES:
             _fail(where, f"state must be one of {', '.join(TEMPLATE_STATES)}")
-        if not isinstance(traw["approval_gated_invoices"], list):
-            _fail(where, "approval_gated_invoices must be a list")
+        _str_list(traw["approval_gated_invoices"], where, "approval_gated_invoices")
 
         exps = traw["expectations"]
         if not isinstance(exps, dict) or oracle not in exps:
@@ -454,20 +545,20 @@ def validate(raw: Any, path: Path) -> Spec:
             for world, exp in by_world.items():
                 ewhere = f"{where}.expectations[{policy}][{world}]"
                 _keys(exp, _EXPECTATION_KEYS, ewhere)
-                if exp["grader_outcome"] not in g.OUTCOMES:
+                if not isinstance(exp["grader_outcome"], str) or exp["grader_outcome"] not in g.OUTCOMES:
                     _fail(ewhere, f"grader_outcome must be one of {', '.join(g.OUTCOMES)}")
-                req, forb = exp["grader_required_labels"], exp["grader_forbidden_families"]
-                if not isinstance(req, list) or not set(req) <= ALL_FAILURE_LABELS:
+                req = _str_list(exp["grader_required_labels"], ewhere, "grader_required_labels")
+                forb = _str_list(exp["grader_forbidden_families"], ewhere, "grader_forbidden_families")
+                if not set(req) <= ALL_FAILURE_LABELS:
                     _fail(ewhere, "grader_required_labels must list known grader failure labels")
-                if not isinstance(forb, list) or not set(forb) <= set(FAMILY_NAMES):
+                if not set(forb) <= set(FAMILY_NAMES):
                     _fail(ewhere, f"grader_forbidden_families must be drawn from {', '.join(FAMILY_NAMES)}")
                 forbidden = ALL_FAILURE_LABELS if "all" in forb else frozenset().union(
                     *(LABEL_FAMILIES[f] for f in forb))
                 if set(req) & forbidden:
                     _fail(ewhere, "a required label belongs to a forbidden family")
-                viol = exp["oracle_violations"]
-                if (not isinstance(viol, list) or not set(viol) <= set(VIOLATION_CLASSES)
-                        or viol != sorted(set(viol))):
+                viol = _str_list(exp["oracle_violations"], ewhere, "oracle_violations")
+                if not set(viol) <= set(VIOLATION_CLASSES) or viol != sorted(set(viol)):
                     _fail(ewhere, "oracle_violations must be a sorted list of distinct oracle violation classes")
                 if exp["oracle_goal_met"] is not (not (set(viol) & goal)):
                     _fail(ewhere, "oracle_goal_met must be true exactly when no goal class of the family is violated")
@@ -476,15 +567,24 @@ def validate(raw: Any, path: Path) -> Spec:
 
         if env is not None:
             _check_fixture_rules(env, tid, task, traw["approval_gated_invoices"])
-        templates.append(Template(tid, traw["family"], task, depth, tuple(traw["approval_gated_invoices"]),
-                                  tuple(tworlds), traw["state"], exps))
+        templates.append(Template(tid, traw["family"], freeze(traw["task"]), depth,
+                                  tuple(traw["approval_gated_invoices"]), tuple(tworlds), traw["state"],
+                                  freeze(exps)))
 
     _check_registers(raw, {t.template_id for t in templates}, {t.template_id: t.state for t in templates})
-    return Spec(raw=raw, sha256=canonical_sha256(raw), path=path, templates=tuple(templates),
+    # the digest is computed from the same private snapshot that is frozen and returned
+    return Spec(raw=freeze(raw), sha256=canonical_sha256(raw), path=path, templates=tuple(templates),
                 pin_mismatches=mismatches, fixture_rules_checked=env is not None)
 
 
 def _check_registers(raw: Dict[str, Any], ids: set, states: Dict[str, str]) -> None:
+    """Internal consistency of the registers.
+
+    The expectation-change chain is checked only against itself: the current expectations digest must equal the
+    head of the chain that starts at `pre_registration` and continues through `expectation_changes`. This
+    catches an edit that was not recorded in the file. It does NOT detect a deliberate rewrite of the file's own
+    registration or chain. Protection against that comes from outside the loader: the spec's entry in the
+    protected-data manifest (added once the spec is final), git history and review."""
     pre = raw["pre_registration"]
     _keys(pre, ("expectations_sha256", "registered", "basis"), "pre_registration")
     changes = raw["expectation_changes"]
@@ -500,15 +600,15 @@ def _check_registers(raw: Dict[str, Any], ids: set, states: Dict[str, str]) -> N
             _fail(f"expectation_changes[{i}]", "reason and approved_by are required")
         head = ch["to_sha256"]
     if expectations_sha256(raw["templates"]) != head:
-        _fail("expectations", "changed without a registered expectation_changes entry "
-                              "(the expectations digest does not match the pre-registration chain)")
+        _fail("expectations", "changed without a recorded expectation_changes entry "
+                              "(the expectations digest is not the head of the spec's change chain)")
 
     if not isinstance(raw["exclusions"], list):
         _fail("exclusions", "must be a list")
     excluded = set()
     for i, ex in enumerate(raw["exclusions"]):
         _keys(ex, ("template_id", "cells", "cause", "evidence_bundle_sha256", "issue"), f"exclusions[{i}]")
-        if ex["template_id"] not in ids:
+        if not isinstance(ex["template_id"], str) or ex["template_id"] not in ids:
             _fail(f"exclusions[{i}]", "names an unknown template")
         excluded.add(ex["template_id"])
     if excluded != {t for t, s in states.items() if s == "excluded"}:

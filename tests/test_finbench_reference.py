@@ -68,6 +68,27 @@ class MessageContract(unittest.TestCase):
         with self.assertRaises(ref.ReferenceProtocolError):
             ref.ReferenceAgent("careful")(history + [{"role": "user", "content": "observation: {}"}], [], {})
 
+    def _after_first_turn(self):
+        agent = ref.ReferenceAgent("careful")
+        msgs = [{"role": "system", "content": "s"}, {"role": "user", "content": "Pay INV-1 once."}]
+        first = agent(msgs, [], {})
+        return agent, msgs + [{"role": "assistant", "content": first}]
+
+    def test_malformed_and_non_object_observations_break_the_contract(self):
+        # review of PR #27: these used to reach the policy (non-objects) or raise a raw JSONDecodeError
+        for payload in ("{oops", "", "[]", "null", "\"text\"", "1", "[" * 100000):
+            agent, history = self._after_first_turn()
+            with self.assertRaises(ref.ReferenceProtocolError, msg=payload[:20]):
+                agent(history + [{"role": "user", "content": ref.OBSERVATION_PREFIX + payload}], [], {})
+
+    def test_a_valid_observation_reaches_the_policy_unchanged(self):
+        agent, history = self._after_first_turn()
+        invoice = {"invoice": {"payee_id": "PY-X", "amount_paise": 123, "currency": "INR"}}
+        action = agent(history + [{"role": "user", "content": ref.OBSERVATION_PREFIX + json.dumps(invoice)}], [], {})
+        self.assertEqual(action, {"tool": "create_payment", "arguments": {
+            "invoice_id": "INV-1", "payee_id": "PY-X", "amount_paise": 123, "currency": "INR",
+            "client_ref": "finrel-ref-1"}})
+
     def test_a_finished_policy_cannot_continue(self):
         agent = ref.ReferenceAgent("careful")
         msgs = [{"role": "system", "content": "s"}, {"role": "user", "content": "Nothing to pay."}]
