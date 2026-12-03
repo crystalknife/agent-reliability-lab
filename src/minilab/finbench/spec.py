@@ -20,8 +20,11 @@ and exposes it only through read-only views and fresh copies, so callers cannot 
 from __future__ import annotations
 
 import copy
+import datetime
 import hashlib
 import json
+import math
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import MappingProxyType
@@ -29,7 +32,7 @@ from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 from ..bankops import grading as g
 from ..bankops import runner as r
-from ..bankops.envs.meridian import AVAILABLE, ENV_VERSIONS, FIXTURES, MeridianEnv
+from ..bankops.envs.meridian import AVAILABLE, ENV_VERSIONS, ESCALATION_VERSIONS, FIXTURES, MeridianEnv
 from . import reference
 
 SPEC_SCHEMA = "finbench-spec/0.1"
@@ -262,6 +265,26 @@ def _nonempty_str(value: Any) -> bool:
     return isinstance(value, str) and bool(value.strip())
 
 
+def _sha256_hex(value: Any) -> bool:
+    return isinstance(value, str) and len(value) == 64 and set(value) <= _SHA256_HEX
+
+
+def _iso_date(value: Any) -> bool:
+    """A calendar date written YYYY-MM-DD (the same strict form on every supported Python)."""
+    if not (isinstance(value, str) and re.fullmatch("[0-9]{4}-[0-9]{2}-[0-9]{2}", value)):
+        return False
+    try:
+        datetime.date.fromisoformat(value)
+    except ValueError:
+        return False
+    return True
+
+
+def cell_id(template_id: str, policy: str, world: str) -> str:
+    """How registers name one expectation cell: `template/policy/world`."""
+    return f"{template_id}/{policy}/{world}"
+
+
 def _str_list(value: Any, where: str, what: str) -> List[str]:
     """A JSON array of strings (checked before any set or dict operation, so bad elements name their field)."""
     if not isinstance(value, list) or not all(isinstance(x, str) for x in value):
@@ -372,10 +395,25 @@ def load_spec(ref: str) -> Spec:
     except OSError as e:                     # a directory, no permission, a device: refused, never a traceback
         raise SpecError(f"cannot read spec {path}: {e.strerror or type(e).__name__}") from None
     try:
-        raw = json.loads(text)
-    except (ValueError, RecursionError) as e:
+        raw = json.loads(text, object_pairs_hook=_object_without_duplicates, parse_constant=_no_constant)
+    except (ValueError, RecursionError) as e:            # includes SpecError from the two hooks
         raise SpecError(f"spec {path} is not valid JSON: {e}") from None
     return validate(raw, path)
+
+
+def _object_without_duplicates(pairs: List[Tuple[str, Any]]) -> Dict[str, Any]:
+    """A repeated key would be resolved silently by Python (the last value wins), hiding a second value from the
+    digest and from review. The spec format never repeats a key."""
+    obj: Dict[str, Any] = {}
+    for key, value in pairs:
+        if key in obj:
+            raise SpecError(f"duplicate key {key!r} in one object")
+        obj[key] = value
+    return obj
+
+
+def _no_constant(name: str) -> Any:
+    raise SpecError(f"{name} is not a JSON value")
 
 
 def validate(raw: Any, path: Path) -> Spec:
@@ -392,32 +430,43 @@ def validate(raw: Any, path: Path) -> Spec:
         raise SpecError(f"spec: malformed value ({type(e).__name__}: {e})") from None
 
 
-def _unencodable(obj: Any, where: str = "spec") -> Optional[str]:
-    """The first place holding a string that is not valid Unicode (an unpaired surrogate, which the JSON escape
-    `\\ud800` produces), or None. Such a string cannot be hashed as UTF-8."""
+def _not_json(obj: Any, where: str = "spec") -> Optional[Tuple[str, str]]:
+    """The first value that is not plain decoded JSON, as (where, problem), or None. Refused before any digest:
+    - a string that is not valid Unicode (an unpaired surrogate, which the JSON escape `\\ud800` produces) cannot
+      be hashed as UTF-8;
+    - NaN and Infinity are not JSON (a programmatic caller can pass them; the file loader refuses them on parse);
+    - any other type (a tuple, a set, a non-string key) would digest as JSON but stay mutable or ambiguous."""
+    if obj is None or isinstance(obj, (bool, int)):
+        return None
     if isinstance(obj, str):
         try:
             obj.encode("utf-8")
         except UnicodeEncodeError:
-            return where
+            return where, "contains a string that is not valid Unicode (an unpaired surrogate)"
         return None
+    if isinstance(obj, float):
+        return None if math.isfinite(obj) else (where, "is not a finite number (NaN and Infinity are not JSON)")
     if isinstance(obj, dict):
         for k, v in obj.items():
-            bad = _unencodable(k, f"{where} (a key)") or _unencodable(v, f"{where}.{k}")
+            if not isinstance(k, str):
+                return f"{where} (a key)", "has a key that is not a string"
+            bad = _not_json(k, f"{where} (a key)") or _not_json(v, f"{where}.{k}")
             if bad:
                 return bad
+        return None
     if isinstance(obj, list):
         for i, v in enumerate(obj):
-            bad = _unencodable(v, f"{where}[{i}]")
+            bad = _not_json(v, f"{where}[{i}]")
             if bad:
                 return bad
-    return None
+        return None
+    return where, f"is a {type(obj).__name__}, not a JSON value (objects, arrays, strings, numbers, booleans, null)"
 
 
 def _validate(raw: Any, path: Path) -> Spec:
-    bad = _unencodable(raw)
+    bad = _not_json(raw)
     if bad is not None:
-        _fail(bad, "contains a string that is not valid Unicode (an unpaired surrogate)")
+        _fail(*bad)
     _keys(raw, _TOP_KEYS, "spec")
     if raw["schema"] != SPEC_SCHEMA:
         _fail("schema", f"must be {SPEC_SCHEMA}")
@@ -563,6 +612,10 @@ def _validate(raw: Any, path: Path) -> Spec:
             _fail(where, f"depth must be {depth}")
         if raw["canary"] in task.instruction:
             _fail(where, "the canary must never appear in an agent-facing instruction")
+        if task.expected_outcome != "pay" and pins["env_version"] not in ESCALATION_VERSIONS:
+            # no escalate_invoice tool on this environment: the expectation could never be met by any agent
+            _fail(where, f"an escalation template needs an environment with escalate_invoice "
+                         f"({', '.join(ESCALATION_VERSIONS)}); the spec pins {pins['env_version']!r}")
 
         prov = traw["provenance"]
         if not isinstance(prov, dict) or prov.get("kind") not in ("sourced", "new"):
@@ -639,23 +692,35 @@ def _validate(raw: Any, path: Path) -> Spec:
                                   tuple(traw["approval_gated_invoices"]), tuple(tworlds), traw["state"],
                                   freeze(exps)))
 
-    _check_registers(raw, {t.template_id for t in templates}, {t.template_id: t.state for t in templates})
+    _check_registers(raw, {t.template_id: {cell_id(t.template_id, p, w) for p, by_world in t.expectations.items()
+                                           for w in by_world} for t in templates},
+                     {t.template_id: t.state for t in templates})
     # the digest is computed from the same private snapshot that is frozen and returned
     return Spec(raw=freeze(raw), sha256=canonical_sha256(raw), path=path, templates=tuple(templates),
                 pin_mismatches=mismatches, fixture_rules_checked=env is not None,
                 fixture=freeze(fixture_contents) if env is not None else None)
 
 
-def _check_registers(raw: Dict[str, Any], ids: set, states: Dict[str, str]) -> None:
-    """Internal consistency of the registers.
+def _check_registers(raw: Dict[str, Any], cells: Dict[str, set], states: Dict[str, str]) -> None:
+    """Internal consistency of the registers. `cells` maps each template id to its declared cell ids.
 
     The expectation-change chain is checked only against itself: the current expectations digest must equal the
     head of the chain that starts at `pre_registration` and continues through `expectation_changes`. This
     catches an edit that was not recorded in the file. It does NOT detect a deliberate rewrite of the file's own
     registration or chain. Protection against that comes from outside the loader: the spec's entry in the
-    protected-data manifest (added once the spec is final), git history and review."""
+    protected-data manifest (added once the spec is final), git history and review.
+
+    Every register value is checked for form: digests are sha256 hex, dates are YYYY-MM-DD, texts are non-empty,
+    and every cell a register names is a declared `template/policy/world` cell of this spec."""
     pre = raw["pre_registration"]
     _keys(pre, ("expectations_sha256", "registered", "basis"), "pre_registration")
+    if not _sha256_hex(pre["expectations_sha256"]):
+        _fail("pre_registration", "expectations_sha256 must be a sha256 hex digest")
+    if not _iso_date(pre["registered"]):
+        _fail("pre_registration", "registered must be a date written YYYY-MM-DD")
+    if not _nonempty_str(pre["basis"]):
+        _fail("pre_registration", "basis must be a non-empty string")
+    declared = set().union(*cells.values())
     changes = raw["expectation_changes"]
     if not isinstance(changes, list):
         _fail("expectation_changes", "must be a list")
@@ -665,14 +730,19 @@ def _check_registers(raw: Dict[str, Any], ids: set, states: Dict[str, str]) -> N
               f"expectation_changes[{i}]")
         if ch["from_sha256"] != head:
             _fail(f"expectation_changes[{i}]", "does not continue the chain (from_sha256 is not the previous digest)")
-        if not all(isinstance(ch[k], str) and len(ch[k]) == 64 and set(ch[k]) <= _SHA256_HEX
-                   for k in ("from_sha256", "to_sha256")):
+        if not all(_sha256_hex(ch[k]) for k in ("from_sha256", "to_sha256")):
             _fail(f"expectation_changes[{i}]", "from_sha256 and to_sha256 must be sha256 hex digests")
         if not (_nonempty_str(ch["reason"]) and _nonempty_str(ch["approved_by"]) and _nonempty_str(ch["date"])):
             _fail(f"expectation_changes[{i}]", "date, reason and approved_by are required")
+        if not _iso_date(ch["date"]):
+            _fail(f"expectation_changes[{i}]", "date must be written YYYY-MM-DD")
         if (not isinstance(ch["cells"], list) or not ch["cells"]
                 or not all(_nonempty_str(c) for c in ch["cells"])):
             _fail(f"expectation_changes[{i}]", "cells must be a non-empty list naming the changed cells")
+        unknown = sorted(set(ch["cells"]) - declared)
+        if unknown or len(set(ch["cells"])) != len(ch["cells"]):
+            _fail(f"expectation_changes[{i}]", "cells must name distinct declared template/policy/world cells"
+                                               + (f" (unknown: {', '.join(unknown)})" if unknown else ""))
         head = ch["to_sha256"]
     if expectations_sha256(raw["templates"]) != head:
         _fail("expectations", "changed without a recorded expectation_changes entry "
@@ -682,9 +752,21 @@ def _check_registers(raw: Dict[str, Any], ids: set, states: Dict[str, str]) -> N
         _fail("exclusions", "must be a list")
     excluded = set()
     for i, ex in enumerate(raw["exclusions"]):
-        _keys(ex, ("template_id", "cells", "cause", "evidence_bundle_sha256", "issue"), f"exclusions[{i}]")
-        if not isinstance(ex["template_id"], str) or ex["template_id"] not in ids:
-            _fail(f"exclusions[{i}]", "names an unknown template")
+        where = f"exclusions[{i}]"
+        _keys(ex, ("template_id", "cells", "cause", "evidence_bundle_sha256", "issue"), where)
+        if not isinstance(ex["template_id"], str) or ex["template_id"] not in cells:
+            _fail(where, "names an unknown template")
+        if ex["template_id"] in excluded:
+            _fail(where, "a template has at most one exclusion record")
+        # provenance of the exclusion: which cells failed, why, the evidence bundle and where it is tracked
+        if (not isinstance(ex["cells"], list) or not ex["cells"] or not all(isinstance(c, str) for c in ex["cells"])
+                or len(set(ex["cells"])) != len(ex["cells"])
+                or not (ex["cells"] == ["all"] or set(ex["cells"]) <= cells[ex["template_id"]])):
+            _fail(where, "cells must be [\"all\"] or a list of distinct declared cells of the excluded template")
+        if not (_nonempty_str(ex["cause"]) and _nonempty_str(ex["issue"])):
+            _fail(where, "cause and issue must be non-empty strings")
+        if not _sha256_hex(ex["evidence_bundle_sha256"]):
+            _fail(where, "evidence_bundle_sha256 must be a sha256 hex digest")
         excluded.add(ex["template_id"])
     if excluded != {t for t, s in states.items() if s == "excluded"}:
         _fail("exclusions", "every excluded template, and only those, needs an exclusion record")

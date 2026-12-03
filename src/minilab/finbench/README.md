@@ -119,10 +119,20 @@ The loader (`spec.py`) is strict:
   (`0` is not `false`; `12.0` is not `12`).
 - Every task field must have the JSON type of the canonical `TaskSpec` form: for example, the instruction must
   be a string and the pay values must be integers.
-- Strings that are not valid Unicode (unpaired surrogates, which JSON escapes allow) are refused before
-  anything is hashed.
-- An `expectation_changes` entry must give sha256 digests, a date, a reason, an approver and a non-empty list
-  of the cells it changes.
+- The file must be strict JSON: a key repeated within one object (Python would silently keep the last value) and
+  the non-JSON tokens `NaN`, `Infinity` and `-Infinity` are refused.
+- Only plain JSON values are accepted, also from a programmatic caller of `validate()`. Refused before anything is
+  hashed:
+  - strings that are not valid Unicode (unpaired surrogates, which JSON escapes allow);
+  - non-finite numbers;
+  - other types, such as a tuple, a set or a non-string key.
+- Registers are checked for form:
+  - `pre_registration` needs a sha256 digest, a `registered` date (`YYYY-MM-DD`) and a non-empty `basis`;
+  - an `expectation_changes` entry needs sha256 digests, a `YYYY-MM-DD` date, a reason, an approver, and a
+    non-empty list of distinct, declared cells (`template/policy/world`) that it changes;
+  - an exclusion record needs `cells` (`["all"]` or distinct declared cells of the excluded template), a
+    non-empty `cause` and `issue`, and the sha256 of the evidence bundle. A template has at most one record.
+- An escalation template needs an environment that has the `escalate_invoice` tool (environment 0.5).
 - An unreadable path (a directory, no permission) is refused as a `SpecError`, as is invalid JSON. A missing file
   keeps its own "not found" message.
 - No input produces a traceback.
@@ -158,7 +168,9 @@ pass `validate_fault_plan`.
   (computed from the fixture);
 - provenance:
   - *sourced*: copied unchanged from a suite on the pinned environment, with an equal hash;
-  - *new*: origin `finrel-0.1-dev`, budget rule `max_agent_ticks = 6k + 6`;
+  - *new*: origin equal to the spec's own `spec_id` (`finrel-0.1-dev` in the shipped spec; a copy saved as
+    `finrel-local.json` with `spec_id` `finrel-local` uses `finrel-local`), and budget rule
+    `max_agent_ticks = 6k + 6`;
 - its worlds, its admission state (`candidate`, `admitted` or `excluded`), and its pre-registered expectations.
 
 **Payability rules (judged from the pinned fixture, independent of the grader).** A pay template may only

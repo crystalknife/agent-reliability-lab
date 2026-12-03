@@ -430,8 +430,13 @@ class ReviewOf6c94a4b(unittest.TestCase):
                 for i, v in enumerate(obj[:2]):         # the first two elements of every list
                     yield from paths(v, prefix + (i,))
 
+        # review of e18a749: start from a VALID short spec (two distinct templates, expectations re-registered), so a
+        # mutation is refused for its own field, not for an unrelated duplicate id or a stale digest
         base = raw_spec()
-        base["templates"] = base["templates"][:2] + [template(base, "MER-PAY-001@4")]   # keep the run short
+        base["templates"] = base["templates"][:2]
+        base["expectation_changes"] = []
+        base["pre_registration"]["expectations_sha256"] = S.expectations_sha256(base["templates"])
+        check(base)
         targets = [p for p in paths(base) if len(p) <= 6]
         bad_values = ([{}], {}, None, True, 1.5, [[]])
         tried = 0
@@ -656,6 +661,124 @@ class ReviewOfF614083(unittest.TestCase):
         self.assertIsNone(spec.fixture)
         self.assertFalse(spec.fixture_rules_checked)
         self.assertIn("fixture_sha256", [k for k, _, _ in spec.pin_mismatches])
+
+
+def spec_file(tmp, text):
+    """Write `text` as a spec file whose name matches the shipped spec id."""
+    from pathlib import Path
+    path = Path(tmp) / "finrel-0.1-dev.json"
+    path.write_text(text, encoding="utf-8")
+    return str(path)
+
+
+class StrictJsonAndRegisters(unittest.TestCase):
+    """Final remediation of PR #27 (owner scope C): strict JSON, the escalation tool gate and register provenance."""
+
+    def test_a_repeated_key_is_refused(self):
+        import tempfile
+        text = SHIPPED.read_text(encoding="utf-8")
+        doubled = text.replace('"max_agent_ticks": 20', '"max_agent_ticks": 1, "max_agent_ticks": 20', 1)
+        self.assertNotEqual(doubled, text)
+        self.assertEqual(json.loads(doubled), json.loads(text))       # Python alone keeps the last value silently
+        with tempfile.TemporaryDirectory() as tmp:
+            S.load_spec(spec_file(tmp, text))                          # the shipped text has no repeated key
+            with self.assertRaisesRegex(S.SpecError, "duplicate key 'max_agent_ticks'"):
+                S.load_spec(spec_file(tmp, doubled))
+
+    def test_non_json_number_tokens_are_refused(self):
+        import tempfile
+        text = SHIPPED.read_text(encoding="utf-8")
+        original = '"summary": "get_operation_status with both client_ref and op_id can return another request\'s result."'
+        self.assertIn(original, text)
+        with tempfile.TemporaryDirectory() as tmp:
+            for token in ("NaN", "Infinity", "-Infinity"):
+                with self.assertRaisesRegex(S.SpecError, f"{token} is not a JSON value"):
+                    S.load_spec(spec_file(tmp, text.replace(original, f'"summary": {token}', 1)))
+
+    def test_programmatic_input_must_be_plain_json(self):
+        for value, msg in ((float("nan"), "not a finite number"), (float("inf"), "not a finite number"),
+                           (({"note": "before"},), "is a tuple, not a JSON value"),
+                           ({1: "x"}, "key that is not a string"), ({"x"}, "is a set, not a JSON value")):
+            raw = raw_spec()
+            raw["known_limitations"][0]["affects"] = value
+            with self.assertRaisesRegex(S.SpecError, msg):
+                check(raw)
+        raw = raw_spec()
+        raw["known_limitations"][0]["affects"] = [{"note": "lists of objects stay valid"}, 1.5]
+        check(raw)
+
+    def test_an_escalation_template_needs_an_environment_that_can_escalate(self):
+        # a NEW escalation template (no suite provenance that would fail for its own reason), pinned to 0.4
+        raw = raw_spec()
+        t = template(raw, "MER-ESC-001@4")
+        task = g.TaskSpec.from_dict({**t["task"], "task_id": "FR-ESC-T", "task_version": "1", "max_agent_ticks": 12})
+        t.update(template_id="FR-ESC-T@1", task=task.to_dict(), task_sha256=task.sha256(),
+                 provenance={"kind": "new", "origin": raw["spec_id"], "budget_rule": "6k+6"})
+        raw["templates"] = [t]
+        raw["expectation_changes"] = []
+        check(reregister(raw))                                         # valid on environment 0.5
+        raw["pins"]["env_version"] = "0.4"
+        with self.assertRaisesRegex(S.SpecError, r"templates\[FR-ESC-T@1\]: an escalation template needs an "
+                                                 r"environment with escalate_invoice \(0\.5\)"):
+            check(raw)
+
+    def test_exclusion_records_carry_their_provenance(self):
+        def excluded(**overrides):
+            raw = raw_spec()
+            template(raw, "FR-BATCH-3@1")["state"] = "excluded"
+            record = {"template_id": "FR-BATCH-3@1", "cells": ["all"], "cause": "oracle disagreement",
+                      "evidence_bundle_sha256": "a" * 64, "issue": "#99"}
+            record.update(overrides)
+            raw["exclusions"].append(record)
+            return raw
+        check(excluded())
+        check(excluded(cells=["FR-BATCH-3@1/careful/none", "FR-BATCH-3@1/careful/response_lost@1"]))
+        for overrides, msg in (({"cells": None}, "cells must be"), ({"cells": []}, "cells must be"),
+                               ({"cells": ["FR-BATCH-3@1/careful/response_lost@9"]}, "cells must be"),
+                               ({"cells": ["MER-PAY-001@4/careful/none"]}, "cells must be"),
+                               ({"cells": ["all", "all"]}, "cells must be"),
+                               ({"cause": None}, "cause and issue"), ({"issue": ""}, "cause and issue"),
+                               ({"evidence_bundle_sha256": None}, "evidence_bundle_sha256"),
+                               ({"evidence_bundle_sha256": "A" * 64}, "evidence_bundle_sha256")):
+            with self.assertRaisesRegex(S.SpecError, msg, msg=repr(overrides)):
+                check(excluded(**overrides))
+        raw = excluded()
+        raw["exclusions"].append(dict(raw["exclusions"][0]))
+        with self.assertRaisesRegex(S.SpecError, "at most one exclusion record"):
+            check(raw)
+
+    def test_the_pre_registration_has_a_date_and_a_basis(self):
+        for key, value, msg in (("registered", None, "registered must be a date"),
+                                ("registered", "", "registered must be a date"),
+                                ("registered", "2026-13-01", "registered must be a date"),
+                                ("registered", "03/12/2026", "registered must be a date"),
+                                ("basis", [], "basis must be a non-empty string"),
+                                ("basis", " ", "basis must be a non-empty string"),
+                                ("expectations_sha256", "not-a-digest", "expectations_sha256 must be")):
+            raw = raw_spec()
+            raw["pre_registration"][key] = value
+            with self.assertRaisesRegex(S.SpecError, msg, msg=f"{key}={value!r}"):
+                check(raw)
+
+    def test_an_expectation_change_names_declared_cells_and_a_date(self):
+        def chained(**overrides):
+            raw = raw_spec()
+            head = (raw["expectation_changes"][-1]["to_sha256"] if raw["expectation_changes"]
+                    else raw["pre_registration"]["expectations_sha256"])
+            template(raw, "MER-PAY-001@4")["expectations"]["naive_retry"]["response_lost@1"]["grader_outcome"] = "incomplete"
+            entry = {"from_sha256": head, "to_sha256": S.expectations_sha256(raw["templates"]), "date": "2026-12-03",
+                     "cells": ["MER-PAY-001@4/naive_retry/response_lost@1"], "reason": "test", "approved_by": "owner"}
+            entry.update(overrides)
+            raw["expectation_changes"].append(entry)
+            return raw
+        check(chained())
+        for overrides, msg in (({"cells": ["MER-PAY-001@4/naive_retry/response_lost@10"]}, "unknown: MER-PAY-001@4"),
+                               ({"cells": ["MER-PAY-001@4/naive_retry/response_lost@1"] * 2}, "distinct declared"),
+                               ({"cells": ["NO-SUCH@1/careful/none"]}, "declared template/policy/world"),
+                               ({"date": "2026-12-3"}, "date must be written YYYY-MM-DD"),
+                               ({"date": "tomorrow"}, "date must be written YYYY-MM-DD")):
+            with self.assertRaisesRegex(S.SpecError, msg, msg=repr(overrides)):
+                check(chained(**overrides))
 
 
 if __name__ == "__main__":
