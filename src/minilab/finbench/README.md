@@ -44,6 +44,8 @@ In PowerShell, set `$env:PYTHONPATH="src"` first.
   - The run directory is created with mode `0700` (effective on POSIX, ignored on Windows), and files are
     written through the path that was checked. On a shared output tree, access still depends on the parent
     directories' permissions and on who controls them, so use a directory you own.
+  - A local actor who can replace a path component with a link after that check could still redirect the
+    writes. FinRel cannot close this without operating-system no-follow semantics.
 - **Exit codes:**
   - `0`: completed;
   - `1`: started but did not complete. The bundle is incomplete and `summary.json` says why. If `summary.json`
@@ -85,8 +87,11 @@ Write and accounting guarantees:
     pre-episode check and that read is still *executed*, offline with no effect outside the process, but it is
     never *recorded*. Making the engine run on the validated contents needs an API change in
     `src/minilab/bankops/`, which M1 does not modify.
-- **Incomplete bundles.** A bundle without `summary.json` is incomplete. From the bundle alone, a run still in
-  progress cannot be told apart from an abandoned one.
+- **Incomplete bundles.**
+  - A bundle without `summary.json` is incomplete. From the bundle alone, a run still in progress cannot be told
+    apart from an abandoned one.
+  - An incomplete bundle is never resumed or reconciled. A new run writes a fresh bundle, and the old one stays
+    as it is, as evidence of the stop.
 
 ## The spec (`finbench-spec/0.1`)
 
@@ -121,9 +126,11 @@ run executes.
 `run` refuses unless the installed code matches **every** pin; nothing is written. A mismatch is recorded on
 the loaded spec, not hidden. Payability rules are judged only on the pinned fixture.
 
-**Worlds.** Each world is a named fault plan with **at most one** release selector (`tool`, `occurrence`,
-`fault`, and optionally `when` and `commit_delay_ticks`). Occurrences and delays must be real integers:
-`validate_fault_plan` accepts `True`, the loader does not. Every world must also pass `validate_fault_plan`.
+**Worlds.** Each world is a named fault plan with **at most one** selector (`tool`, `occurrence`, `fault`, and
+optionally `when` and `commit_delay_ticks`), and that selector must target `release_payment`. Both rules are
+enforced by the loader: `validate_fault_plan` accepts any write tool, but the loader does not. Occurrences and
+delays must be real integers: `validate_fault_plan` accepts `True`, but the loader does not. Every world must also
+pass `validate_fault_plan`.
 
 **Templates.** Each template has:
 - a canonical `TaskSpec` and its sha256;

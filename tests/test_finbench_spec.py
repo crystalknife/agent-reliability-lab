@@ -563,6 +563,16 @@ class ReviewOfF614083(unittest.TestCase):
             with self.assertRaisesRegex(S.SpecError, msg):
                 check(chained(**overrides))
 
+    def test_worlds_select_the_payment_release_only(self):
+        # validate_fault_plan alone accepts any write tool; the loader enforces the documented release-only rule
+        plan = [{"tool": "create_payment", "occurrence": 1, "fault": "commit_response_lost"}]
+        self.assertTrue(g.validate_fault_plan(plan))
+        raw = raw_spec()
+        raw["worlds"]["response_lost@1"] = plan
+        with self.assertRaisesRegex(S.SpecError, r"worlds\[response_lost@1\]: a FinRel 0.1 world may select "
+                                                 "release_payment only"):
+            check(raw)
+
     def test_the_fixture_is_read_once_per_load(self):
         from unittest import mock
         built = []

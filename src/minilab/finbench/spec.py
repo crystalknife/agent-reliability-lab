@@ -449,6 +449,9 @@ def _validate(raw: Any, path: Path) -> Spec:
             _keys(entry, ("tool", "occurrence", "fault"), where, optional=("when", "commit_delay_ticks"))
             if not all(isinstance(entry[k], str) for k in ("tool", "fault", "when") if k in entry):
                 _fail(where, "tool, fault and when must be strings")
+            if entry["tool"] != "release_payment":
+                # FinRel 0.1 worlds fault the payment release only; validate_fault_plan accepts any write tool
+                _fail(where, "a FinRel 0.1 world may select release_payment only")
             if not (_is_int(entry["occurrence"]) and entry["occurrence"] >= 1):
                 _fail(where, "occurrence must be a positive integer (not a boolean)")
             if "commit_delay_ticks" in entry and not (_is_int(entry["commit_delay_ticks"])
