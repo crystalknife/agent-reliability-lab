@@ -218,11 +218,13 @@ class ReviewOfC1f13d5(EpisodeFixture):
     """CodeRabbit review of PR #29 at c1f13d5: malformed episodes, fault-plan binding, admission provenance."""
 
     def relabel(self, eps, policy, source_world, target_world, seed=1, **overrides):
-        """Put the persisted `source_world` episode at `target_world`'s plan position, claiming that world."""
+        """Put the persisted `source_world` episode at `target_world`'s plan position, forging its whole identity
+        block (world and plan index), so only the fault-plan defences can tell."""
         src = copy.deepcopy(eps[policy][self.index(policy, source_world, seed)])
-        src["finbench"]["world"] = target_world
+        target = self.index(policy, target_world, seed)
+        src["finbench"].update(world=target_world, index=target)
         src.update(overrides)
-        eps[policy][self.index(policy, target_world, seed)] = src
+        eps[policy][target] = src
         return src
 
     # -- finding 1: a malformed persisted episode is a recorded failure, never a crash ---------------------
@@ -368,6 +370,74 @@ class ReviewOfF5d96c9(EpisodeFixture):
         self.assertEqual(record["rejected"], ["MER-PAY-001@4"])
         self.assertIn("persisted 10 episodes, the plan has 9",
                       record["runs"]["careful"]["problem"])
+
+
+class ReviewOf2e4cba1(EpisodeFixture):
+    """CodeRabbit review of PR #29 at 2e4cba1: interrupts while judging, and run provenance."""
+
+    def interrupt_on_call(self, n):
+        from unittest import mock
+        from minilab.finbench import oracle as O
+        real, calls = O.evaluate, []
+
+        def evaluate(*args, **kwargs):
+            calls.append(1)
+            if len(calls) == n:
+                raise KeyboardInterrupt
+            return real(*args, **kwargs)
+        return mock.patch.object(O, "evaluate", evaluate)
+
+    def test_an_interrupt_while_judging_keeps_the_record(self):
+        with self.interrupt_on_call(5):
+            try:
+                record = A.judge(self.spec, copy.deepcopy(self.episodes))
+            except KeyboardInterrupt:
+                self.fail("the interrupt escaped judge(): the admission record would be lost")
+        self.assertTrue(record["interrupted"])
+        d = record["templates"]["MER-PAY-001@4"]
+        self.assertEqual(d["decision"], "rejected")
+        judged = [c for c in d["failing_cells"] if all(f["reason"] != "run_incomplete" for f in c["failures"])]
+        self.assertEqual(judged, [])                            # the 4 cells judged before it passed
+        unjudged = [c for c in d["failing_cells"] if any("not judged" in str(f["detail"]) for f in c["failures"])]
+        self.assertEqual(len(unjudged), d["cells_checked"] - 4)
+
+    def test_the_cli_reports_an_interrupt_while_judging_and_exits_1(self):
+        from unittest import mock
+        out = io.StringIO()
+        with self.interrupt_on_call(2), mock.patch.object(cli, "load_spec", return_value=self.spec), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+            try:
+                code = cli.main(["admit", "--out", str(self.out)])
+            except KeyboardInterrupt:
+                self.fail("the interrupt escaped the CLI: no admission record was written")
+        self.assertEqual(code, 1)
+        self.assertIn("admission interrupted", out.getvalue())
+        self.assertEqual(len(list(self.out.glob("admission-*/admission.json"))), 1)
+
+    def test_an_episode_of_another_run_or_index_is_not_this_cell(self):
+        runs = {p: {"run_id": eps[0]["finbench"]["run_id"]} for p, eps in self.episodes.items()}
+        self.assertEqual(A.judge(self.spec, copy.deepcopy(self.episodes), runs)["rejected"], [])
+        for field, value in (("run_id", "20260101T000000Z-000000"), ("index", 99)):
+            episodes = copy.deepcopy(self.episodes)
+            episodes["careful"][0]["finbench"][field] = value
+            d = A.judge(self.spec, episodes, runs)["templates"]["MER-PAY-001@4"]
+            self.assertEqual(self.reasons(d, "MER-PAY-001@4/careful/none"), ["wrong_episode"], field)
+
+    def test_a_manifest_that_does_not_describe_the_run_rejects_it(self):
+        from unittest import mock
+        real = R.run
+
+        def run(spec, policy, out, **kw):
+            outcome = real(spec, policy, out, **kw)
+            path = outcome.run_dir / "manifest.json"
+            manifest = json.loads(path.read_text(encoding="utf-8"))
+            manifest["spec"]["sha256"] = "0" * 64              # provenance edited after the run
+            path.write_text(json.dumps(manifest), encoding="utf-8")
+            return outcome
+        with mock.patch.object(R, "run", run):
+            record = A.admit(self.spec, self.out)
+        self.assertEqual(record["rejected"], ["MER-PAY-001@4"])
+        self.assertIn("manifest does not describe this run", record["runs"]["careful"]["problem"])
 
 
 class MinimumSlice(unittest.TestCase):

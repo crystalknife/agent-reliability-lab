@@ -27,6 +27,7 @@ For every oracle-policy cell the record keeps the step headroom: tool calls used
 from __future__ import annotations
 
 import hashlib
+import json
 import secrets
 import time
 from dataclasses import dataclass, field
@@ -245,20 +246,30 @@ def judge(spec: Spec, episodes: Dict[str, List[Dict[str, Any]]],
         cells = spec.cells(policy)
         persisted = episodes.get(policy, [])
         run_problem = runs.get(policy, {}).get("problem")
+        run_id = runs.get(policy, {}).get("run_id")       # known when judging a real run (admit)
         for i, c in enumerate(cells):
             v = CellVerdict(c.template_id, policy, c.world, c.seed, c.repeat)
+            by_template[c.template_id].append(v)
+            if interrupted:              # nothing more is judged after an interrupt; the record is still returned
+                v.fail("run_incomplete", "not judged: admission was interrupted")
+                continue
             result = persisted[i] if i < len(persisted) else None
             ident = result.get("finbench") if isinstance(result, dict) else None
             if result is not None and (not isinstance(ident, dict) or (
-                    ident.get("template_id"), ident.get("world"), ident.get("policy"), result.get("seed"),
-                    result.get("repeat")) != (c.template_id, c.world, policy, c.seed, c.repeat)):
-                v.fail("wrong_episode", "the persisted episode at this plan position is another cell")
+                    ident.get("template_id"), ident.get("world"), ident.get("policy"), ident.get("index"),
+                    result.get("seed"), result.get("repeat")) != (c.template_id, c.world, policy, i, c.seed, c.repeat)
+                    or (run_id is not None and ident.get("run_id") != run_id)):
+                v.fail("wrong_episode", "the persisted episode at this plan position is another cell or run")
                 result = None
             if run_problem:
                 v.fail("run_incomplete", run_problem)
             if result is not None or not v.failures:      # a wrong episode is never judged as this cell
-                check_cell(spec, v, result)
-            by_template[c.template_id].append(v)
+                try:
+                    check_cell(spec, v, result)
+                except KeyboardInterrupt:
+                    interrupted = True
+                    v.failures = [{"reason": "run_incomplete", "detail": "not judged: admission was interrupted"}]
+                    v.headroom = v.oracle = None
     templates = {}
     for tid, verdicts in by_template.items():
         failing = [v.as_record() for v in verdicts if v.failures]
@@ -337,7 +348,12 @@ def admit(spec: Spec, out: Optional[Path] = None, *, wall_clock: Callable[[], fl
         digests: Dict[str, Optional[str]] = {"manifest_sha256": None, "episodes_sha256": None}
         records: List[Dict[str, Any]] = []
         try:
-            digests["manifest_sha256"] = hashlib.sha256((outcome.run_dir / "manifest.json").read_bytes()).hexdigest()
+            manifest_bytes = (outcome.run_dir / "manifest.json").read_bytes()
+            digests["manifest_sha256"] = hashlib.sha256(manifest_bytes).hexdigest()
+            # the manifest the gate hashes must describe this run of this spec (checked on the bytes judged)
+            why = _manifest_problem(manifest_bytes, spec, policy, outcome.run_dir.name)
+            if why:
+                problems.append(f"the manifest does not describe this run: {why}")
             data = (outcome.run_dir / "episodes.jsonl").read_bytes()
             digests["episodes_sha256"] = hashlib.sha256(data).hexdigest()
             records, integrity = R.parse_persisted(data)
@@ -355,6 +371,25 @@ def admit(spec: Spec, out: Optional[Path] = None, *, wall_clock: Callable[[], fl
                         "episodes_planned": outcome.episodes_planned, **digests,
                         **({"problem": "; ".join(problems)} if problems else {})}
     return judge(spec, episodes, runs, interrupted=interrupted)
+
+
+def _manifest_problem(data: bytes, spec: Spec, policy: str, run_id: str) -> Optional[str]:
+    """Why a run's manifest does not describe this run of this spec and policy (None = it does)."""
+    try:
+        m = json.loads(data.decode("utf-8"))
+    except (ValueError, RecursionError):
+        return "not valid JSON"
+    if not isinstance(m, dict):
+        return "not a JSON object"
+    plan = [{"index": i, "template_id": c.template_id, "world": c.world, "seed": c.seed, "repeat": c.repeat}
+            for i, c in enumerate(spec.cells(policy))]
+    checks = (("run_id", m.get("run_id"), run_id),
+              ("spec sha256", (m.get("spec") or {}).get("sha256") if isinstance(m.get("spec"), dict) else None,
+               spec.sha256),
+              ("policy", (m.get("agent") or {}).get("policy") if isinstance(m.get("agent"), dict) else None, policy),
+              ("plan", m.get("plan"), plan))
+    wrong = [name for name, got, want in checks if got != want]
+    return ", ".join(wrong) + " differ" if wrong else None
 
 
 def write_record(record: Dict[str, Any], out: Path) -> Path:

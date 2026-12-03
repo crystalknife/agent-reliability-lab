@@ -405,7 +405,13 @@ is not evaluated further. Replay alone cannot catch a relabelled episode, becaus
 episode's own recorded plan; the declared-plan comparison and the oracle's per-call fault check do.
 
 **Interrupts and provenance.** An interrupted policy run stops admission: no later policy is started. Their
-cells are rejected as `run_incomplete`, the record says `interrupted: true`, and the exit code is 1. Each run's
+cells are rejected as `run_incomplete`, the record says `interrupted: true`, and the exit code is 1. A Ctrl+C
+while cells are being judged has the same effect: verdicts already reached are kept, the unjudged cells are
+`run_incomplete` ("not judged"), and the record is still written.
+
+Each episode must carry its own run id and plan index as well as its cell (otherwise `wrong_episode`). The
+manifest bytes the gate hashes must describe this run: run id, spec digest, policy and plan, otherwise the run
+is rejected. Each run's
 `manifest_sha256` and `episodes_sha256` are taken from the very bytes the gate judged (each file is read once),
 and those bytes must hold exactly the policy's planned number of episodes: an extra line rejects the run too.
 Evidence that cannot be read rejects that run's cells; a digest is never silently left empty.
