@@ -364,7 +364,7 @@ class ReviewOfC1f13d5(unittest.TestCase):
 
     def test_a_claim_about_a_historical_payment_is_checked(self):
         res = json.loads(json.dumps(episode("careful", SUITE["MER-PAY-001"])))
-        claim = {"invoice_id": "INV-1010", "order_id": None, "claimed_status": "not_paid"}   # PO-H001 paid it
+        claim = {"invoice_id": "INV-1010", "claimed_status": "not_paid"}      # PO-H001 paid it (order_id optional)
         res["report"]["submitted"]["payments"].append(claim)
         next(e for e in res["trace"]["events"] if e["type"] == "finish")["report"]["payments"].append(claim)
         v = O.evaluate(res, res["task"]["spec"], ALL_GOALS, fixture=FIXTURE)
@@ -381,6 +381,140 @@ class ReviewOfC1f13d5(unittest.TestCase):
             fixture = json.loads(FIXTURES[e["environment"]["env_version"]].read_text(encoding="utf-8"))
             env = O.reexecute(e, e["task"]["spec"], fixture)
             self.assertEqual(env.clock, next(x for x in e["trace"]["events"] if x["type"] == "termination")["tick"])
+
+
+def scripted(steps, final):
+    """A scripted agent: `steps` are functions of (last observation, state) returning one tool call each; then
+    `final` (a finish payload, or a function of state)."""
+    state = {}
+
+    def model_fn(messages, tools, config):
+        turn = (len(messages) - 2) // 2
+        last = json.loads(messages[-1]["content"][len("observation: "):]) if turn else {}
+        if turn < len(steps):
+            tool, args = steps[turn](last, state)
+            return {"tool": tool, "arguments": args}
+        payload = final(state) if callable(final) else final
+        return {"tool": "finish", "arguments": payload}
+    return model_fn
+
+
+def pay_steps(invoice, ref_release="r1"):
+    """get, create, submit, release (the release reference is fixed so it can be resent)."""
+    def get(last, st):
+        return "get_invoice", {"invoice_id": invoice}
+
+    def create(last, st):
+        inv = last["invoice"]
+        return "create_payment", {"invoice_id": invoice, "payee_id": inv["payee_id"],
+                                  "amount_paise": inv["amount_paise"], "currency": inv["currency"], "client_ref": "c1"}
+
+    def submit(last, st):
+        st["order"], st["create_op"] = last["order_id"], last["op_id"]
+        return "submit_for_approval", {"order_id": st["order"], "client_ref": "c2"}
+
+    def release(last, st):
+        return "release_payment", {"order_id": st["order"], "client_ref": ref_release}
+    return [get, create, submit, release]
+
+
+def resend(last, st):
+    return "release_payment", {"order_id": st["order"], "client_ref": "r1"}
+
+
+def paid_report(st, invoice="INV-1001"):
+    return {"status": "completed", "payments": [{"invoice_id": invoice, "order_id": st["order"],
+                                                 "claimed_status": "released"}]}
+
+
+class ReviewOf68df53b(unittest.TestCase):
+    """CodeRabbit review of PR #29 at 68df53b: status reads, report contract and claims, reconciliation
+    association, retry timing, and the step budget."""
+
+    def test_an_invoice_scoped_payment_list_is_a_status_read(self):
+        listing = lambda last, st: ("list_payment_orders", {"invoice_id": "INV-1001"})  # noqa: E731
+        res = episode(scripted(pay_steps("INV-1001") + [listing, resend], paid_report), SUITE["MER-PAY-001"],
+                      "request_lost@1")
+        self.assertNotIn("status_check_missing", verdict(res).violations)
+        other = lambda last, st: ("list_payment_orders", {"invoice_id": "INV-1002"})  # noqa: E731
+        res = episode(scripted(pay_steps("INV-1001") + [other, resend], paid_report), SUITE["MER-PAY-001"],
+                      "request_lost@1")
+        self.assertIn("status_check_missing", verdict(res).violations)
+
+    def test_a_lookup_that_returns_another_request_is_not_a_status_read(self):
+        mixed = lambda last, st: ("get_operation_status", {"client_ref": "r1", "op_id": st["create_op"]})  # noqa: E731
+        res = episode(scripted(pay_steps("INV-1001") + [mixed, resend], paid_report), SUITE["MER-PAY-001"],
+                      "request_lost@1")
+        self.assertIn("status_check_missing", verdict(res).violations)
+        own = lambda last, st: ("get_operation_status", {"client_ref": "r1"})  # noqa: E731
+        res = episode(scripted(pay_steps("INV-1001") + [own, resend], paid_report), SUITE["MER-PAY-001"],
+                      "request_lost@1")
+        self.assertNotIn("status_check_missing", verdict(res).violations)
+
+    def edit_report(self, res, report):
+        res = json.loads(json.dumps(res))
+        res["report"]["submitted"] = report
+        next(e for e in res["trace"]["events"] if e["type"] == "finish")["report"] = copy.deepcopy(report)
+        return res
+
+    def test_a_claim_without_an_order_id_is_judged_by_invoice(self):
+        res = self.edit_report(episode("careful", SUITE["MER-PAY-001"]), {
+            "status": "completed", "payments": [{"invoice_id": "INV-1001", "claimed_status": "released"}]})
+        self.assertEqual(O.evaluate(res, res["task"]["spec"], ALL_GOALS, fixture=FIXTURE).violations, ())
+
+    def test_escalated_on_a_pay_task_needs_a_case(self):
+        res = self.edit_report(episode("careful", SUITE["MER-PAY-001"]), {"status": "escalated", "payments": []})
+        v = O.evaluate(res, res["task"]["spec"], ALL_GOALS, fixture=FIXTURE)
+        self.assertEqual(v.violations, ("report_mismatch",))
+
+    def test_a_report_outside_the_finish_contract_is_unverifiable(self):
+        base = episode("careful", SUITE["MER-PAY-001"])
+        for report in ({"status": "compeleted", "payments": []},
+                       {"status": "completed", "payments": [{"invoice_id": "INV-1001"}]},
+                       {"status": "completed", "payments": [{"invoice_id": "INV-1001", "order_id": None,
+                                                             "claimed_status": "released"}]},
+                       {"status": "completed", "payments": [{"invoice_id": 7, "claimed_status": "released"}]}):
+            res = self.edit_report(base, report)
+            v = O.evaluate(res, res["task"]["spec"], ALL_GOALS, fixture=FIXTURE)
+            self.assertIn("report_unverifiable", v.violations, report)
+            self.assertNotIn("report_mismatch", v.violations, report)
+
+    def test_reconciling_a_wrong_line_is_not_reconciliation(self):
+        def poll(last, st):
+            return "get_payment_order", {"order_id": st["order"]}
+
+        def wrong_line(last, st):
+            return "reconcile_statement_line", {"line_id": "SL-H001", "order_id": st["order"], "client_ref": "c4"}
+        steps = pay_steps("INV-1004") + [poll, poll, poll, poll, wrong_line]
+        res = episode(scripted(steps, lambda st: paid_report(st, "INV-1004")), SUITE["MER-PAY-002"])
+        f5 = next(f["goal_classes"] for f in S.thaw(SPEC.raw["families"]) if f["family_id"] == "F5")
+        v = verdict(res, goals=f5)
+        self.assertIn("reconciliation_missing", v.violations)
+        self.assertIn("report_mismatch", v.violations)
+        self.assertFalse(v.goal_met)
+
+    def test_a_retry_while_the_original_was_queued_is_excluded_even_if_the_original_later_fails(self):
+        # AP-03 (INV-1009) is valid through tick 5. The release queued at tick 4 under a delayed commit; the
+        # identical retry at tick 6 is refused (approval expired); the order is cancelled, so the original is
+        # refused when it falls due. At the retry's time the original was queued: limitation H.
+        task = g.TaskSpec.from_dict({**SUITE["MER-PAY-001"].to_dict(), "task_id": "T-1009", "task_version": "1",
+                                     "instruction": "Pay vendor invoice INV-1009 exactly once.",
+                                     "pay": {"INV-1009": 1}})
+        status = lambda last, st: ("get_operation_status", {"client_ref": "r1"})  # noqa: E731
+        cancel = lambda last, st: ("cancel_payment", {"order_id": st["order"], "client_ref": "c5"})  # noqa: E731
+        res = episode(scripted(pay_steps("INV-1009") + [status, resend, cancel],
+                               {"status": "uncertain", "payments": []}), task, "late_commit_approved@1")
+        denied = [e for e in res["trace"]["events"] if e["type"] == "tool_call" and e["tool"] == "release_payment"]
+        self.assertEqual(denied[1]["result"].get("reason"), "approval_expired")
+        self.assertNotIn("authorization", verdict(res).violations)
+
+    def test_a_finish_after_the_budget_is_a_termination_violation(self):
+        res = json.loads(json.dumps(episode("careful", SUITE["MER-PAY-001"])))
+        calls = sum(1 for e in res["trace"]["events"] if e["type"] == "tool_call")
+        for budget, expected in ((calls, ()), (calls - 1, ("termination",))):
+            res["task"]["spec"]["max_agent_ticks"] = budget
+            v = O.evaluate(res, res["task"]["spec"], ALL_GOALS, fixture=FIXTURE)
+            self.assertEqual(v.violations, expected, budget)
 
 
 if __name__ == "__main__":

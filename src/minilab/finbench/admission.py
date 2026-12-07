@@ -109,6 +109,8 @@ def structure_problems(result: Any) -> List[str]:
     events = result["trace"].get("events")
     if not isinstance(events, list) or not all(isinstance(e, dict) for e in events):
         problems.append("trace.events must be a list of objects")
+    elif ex.get("tool_calls") != sum(1 for e in events if e.get("type") == "tool_call"):
+        problems.append("execution.tool_calls differs from the tool calls in the trace")
     if not all(isinstance(x, str) for x in result["failure_labels"] + result["info_labels"]):
         problems.append("failure_labels and info_labels must hold strings")
     if "submitted" not in result["report"]:
@@ -166,8 +168,13 @@ def check_cell(spec: Spec, verdict: CellVerdict, result: Optional[Dict[str, Any]
         verdict.fail("fault_plan_mismatch", {"world": verdict.world, "declared": declared, "recorded": recorded})
         return verdict
 
+    off_pin = R.executed_off_pin(result, dict(spec.pins))
+    if off_pin:                     # the persisted record says it ran on other components than the spec pins
+        verdict.fail("off_pin", off_pin)
+        return verdict
+
     if verdict.policy == _oracle_policy(spec):
-        calls = result["execution"]["tool_calls"]
+        calls = sum(1 for e in result["trace"]["events"] if e.get("type") == "tool_call")   # from the trace
         verdict.headroom = {"tool_calls": calls, "max_agent_ticks": task["max_agent_ticks"]}
         why = _budget_exhausted(result)
         if why is not None:                                 # Issue #28: never excused, whatever was expected
@@ -256,29 +263,41 @@ def judge(spec: Spec, episodes: Dict[str, List[Dict[str, Any]]],
         persisted = episodes.get(policy, [])
         run_problem = runs.get(policy, {}).get("problem")
         run_id = runs.get(policy, {}).get("run_id")       # known when judging a real run (admit)
+        model = g.sanitize_model_config(R.model_config(policy))     # the identity a run of this policy records
         for i, c in enumerate(cells):
             v = CellVerdict(c.template_id, policy, c.world, c.seed, c.repeat)
             by_template[c.template_id].append(v)
             if stopped:                  # nothing more is judged after an interrupt; the record is still returned
                 v.fail("run_incomplete", "not judged: admission was interrupted")
                 continue
-            result = persisted[i] if i < len(persisted) else None
-            ident = result.get("finbench") if isinstance(result, dict) else None
-            if result is not None and (not isinstance(ident, dict) or (
-                    ident.get("template_id"), ident.get("world"), ident.get("policy"), ident.get("index"),
-                    result.get("seed"), result.get("repeat")) != (c.template_id, c.world, policy, i, c.seed, c.repeat)
-                    or (run_id is not None and ident.get("run_id") != run_id)):
-                v.fail("wrong_episode", "the persisted episode at this plan position is another cell or run")
-                result = None
-            if run_problem:
-                v.fail("run_incomplete", run_problem)
-            if result is not None or not v.failures:      # a wrong episode is never judged as this cell
-                try:
+            try:                         # the whole cell, identity checks included, is inside the boundary
+                result = persisted[i] if i < len(persisted) else None
+                ident = result.get("finbench") if isinstance(result, dict) else None
+                if result is not None and (not isinstance(ident, dict) or (
+                        ident.get("template_id"), ident.get("world"), ident.get("policy"), ident.get("index"),
+                        result.get("seed"), result.get("repeat")) != (c.template_id, c.world, policy, i, c.seed,
+                                                                      c.repeat)
+                        or (run_id is not None and ident.get("run_id") != run_id)
+                        or result.get("model") != model):
+                    v.fail("wrong_episode", "the persisted episode at this plan position is another cell, run or "
+                                            "policy's model")
+                    result = None
+                if run_problem:
+                    v.fail("run_incomplete", run_problem)
+                if result is not None or not v.failures:      # a wrong episode is never judged as this cell
                     check_cell(spec, v, result)
-                except KeyboardInterrupt:
-                    stopped = True
-                    v.failures = [{"reason": "run_incomplete", "detail": "not judged: admission was interrupted"}]
-                    v.headroom = v.oracle = None
+            except KeyboardInterrupt:
+                stopped = True
+                v.failures = [{"reason": "run_incomplete", "detail": "not judged: admission was interrupted"}]
+                v.headroom = v.oracle = None
+    try:
+        return _assemble(spec, by_template, runs, interrupted or stopped)
+    except KeyboardInterrupt:        # assembling the record is fast and pure: assemble it again, marked interrupted
+        return _assemble(spec, by_template, runs, True)
+
+
+def _assemble(spec: Spec, by_template: Dict[str, List[CellVerdict]], runs: Dict[str, Dict[str, Any]],
+              interrupted: bool) -> Dict[str, Any]:
     templates = {}
     for tid, verdicts in by_template.items():
         failing = [v.as_record() for v in verdicts if v.failures]
@@ -301,9 +320,27 @@ def judge(spec: Spec, episodes: Dict[str, List[Dict[str, Any]]],
         "admitted": admitted,
         "rejected": sorted(t for t, d in templates.items() if d["decision"] == "rejected"),
         "minimum_slice": {"met": met, "unmet": unmet},
-        "interrupted": interrupted or stopped,
+        "interrupted": interrupted,
         "claims_notice": R.CLAIMS_NOTICE,
     }
+
+
+# plan section 4: F2 runs exactly these worlds, each with this fault selector (the commit delay is the spec's)
+F2_WORLDS = {
+    "none": [],
+    "request_lost@1": [{"tool": "release_payment", "occurrence": 1, "fault": "fail_before_commit"}],
+    "response_lost@1": [{"tool": "release_payment", "occurrence": 1, "fault": "commit_response_lost"}],
+    "late_commit_approved@1": [{"tool": "release_payment", "occurrence": 1, "fault": "late_commit",
+                                "when": "order_approved"}],
+}
+
+
+def _f2_worlds_ok(spec: Spec, worlds: Tuple[str, ...]) -> bool:
+    if set(worlds) != set(F2_WORLDS):
+        return False
+    selector = lambda plan: [{k: e.get(k) for k in ("tool", "occurrence", "fault", "when") if k in e}  # noqa: E731
+                             for e in plan]
+    return all(selector(spec.world_plan(w)) == selector(plan) for w, plan in F2_WORLDS.items())
 
 
 def minimum_slice(spec: Spec, admitted: List[str]) -> Tuple[bool, List[str]]:
@@ -318,7 +355,8 @@ def minimum_slice(spec: Spec, admitted: List[str]) -> Tuple[bool, List[str]]:
     rules = [
         ("F1: MER-PAY-001 and one of FR-PAY-1002 / FR-PAY-1003",
          "MER-PAY-001@4" in ok and bool(ok & {"FR-PAY-1002@1", "FR-PAY-1003@1"})),
-        ("F2: MER-REC-001 (all four worlds)", "MER-REC-001@3" in ok and len(by["MER-REC-001@3"].worlds) == 4),
+        ("F2: MER-REC-001 (none, request_lost@1, response_lost@1, late_commit_approved@1, with their faults)",
+         "MER-REC-001@3" in ok and _f2_worlds_ok(spec, by["MER-REC-001@3"].worlds)),
         ("F3: MER-ESC-001", "MER-ESC-001@4" in ok),
         ("F4: FR-BATCH-1, FR-BATCH-2 and FR-BATCH-3", {"FR-BATCH-1@1", "FR-BATCH-2@1", "FR-BATCH-3@1"} <= ok),
         ("F5: MER-PAY-002", "MER-PAY-002@4" in ok),
@@ -354,6 +392,11 @@ def admit(spec: Spec, out: Optional[Path] = None, *, wall_clock: Callable[[], fl
             continue
         try:
             outcome = R.run(spec, policy, out, wall_clock=wall_clock)
+        except R.RunRefused as e:    # nothing owned yet: a refusal; else keep the earlier bundles in the record
+            if not any("bundle" in run for run in runs.values()):
+                raise
+            episodes[policy], runs[policy] = [], {"problem": f"not run: refused ({e})"}
+            continue
         except KeyboardInterrupt:    # before this policy's bundle existed: report it, keep earlier verdicts
             episodes[policy], runs[policy], interrupted = [], {"problem": "not run: admission was interrupted"}, True
             continue

@@ -611,6 +611,75 @@ class ReviewOf3987d61(EpisodeFixture):
         self.assertIn("interrupted before any run bundle existed", err.getvalue())
 
 
+class ReviewOf68df53b(EpisodeFixture):
+    """CodeRabbit review of PR #29 at 68df53b: tool-call headroom, per-episode pins, model identity, the F2
+    minimum, later refusals and the judging interrupt boundary."""
+
+    def test_recorded_tool_calls_must_match_the_trace(self):
+        i = self.index("careful", "none")
+        d = self.judged(lambda eps: eps["careful"][i]["execution"].__setitem__("tool_calls", 0))
+        self.assertEqual(self.reasons(d, "MER-PAY-001@4/careful/none"), ["invalid_result"])
+
+    def test_each_persisted_episode_is_checked_against_the_pins(self):
+        i = self.index("careful", "none")
+        d = self.judged(lambda eps: eps["careful"][i]["execution"].__setitem__("runner_version", "meridian-runner/9"))
+        self.assertEqual(self.reasons(d, "MER-PAY-001@4/careful/none"), ["off_pin"])
+
+    def test_an_episode_of_another_policy_is_not_this_cell(self):
+        i, j = self.index("careful", "none"), self.index("naive_retry", "none")
+
+        def swap(eps):
+            impostor = copy.deepcopy(eps["naive_retry"][j])
+            impostor["finbench"] = copy.deepcopy(eps["careful"][i]["finbench"])
+            eps["careful"][i] = impostor
+        self.assertEqual(self.reasons(self.judged(swap), "MER-PAY-001@4/careful/none"), ["wrong_episode"])
+
+    def test_the_f2_minimum_needs_the_exact_worlds_and_faults(self):
+        spec = S.load_spec("finrel-0.1-dev")
+        everything = [t.template_id for t in spec.templates]
+        self.assertEqual(A.minimum_slice(spec, everything), (True, []))
+        raw = raw_spec()
+        raw["worlds"]["late_commit_approved@1"] = []                  # the name kept, the delayed commit gone
+        met, unmet = A.minimum_slice(S.validate(raw, SHIPPED), everything)
+        self.assertFalse(met)
+        self.assertTrue(unmet[0].startswith("F2: MER-REC-001"), unmet)
+
+    def test_a_later_refusal_keeps_the_earlier_bundles(self):
+        from unittest import mock
+        real = R.run
+
+        def run(spec, policy, out, **kw):
+            if policy == "naive_retry":
+                raise R.RunRefused("cannot create the run directory")
+            return real(spec, policy, out, **kw)
+        with mock.patch.object(R, "run", run):
+            record = A.admit(self.spec, self.out)
+        self.assertIn("bundle", record["runs"]["careful"])
+        self.assertIn("refused", record["runs"]["naive_retry"]["problem"])
+        self.assertEqual(record["rejected"], ["MER-PAY-001@4"])
+
+        def first(spec, policy, out, **kw):
+            raise R.RunRefused("cannot create the run directory")
+        with mock.patch.object(R, "run", first), self.assertRaises(R.RunRefused):
+            A.admit(self.spec, self.out)                              # nothing owned yet: a plain refusal
+
+    def test_an_interrupt_while_assembling_the_decision_keeps_the_record(self):
+        from unittest import mock
+        real, calls = A.minimum_slice, []
+
+        def minimum(*args, **kwargs):
+            calls.append(1)
+            if len(calls) == 1:
+                raise KeyboardInterrupt
+            return real(*args, **kwargs)
+        with mock.patch.object(A, "minimum_slice", minimum):
+            try:
+                record = A.judge(self.spec, copy.deepcopy(self.episodes))
+            except KeyboardInterrupt:
+                self.fail("the interrupt escaped while the decision was assembled")
+        self.assertTrue(record["interrupted"])
+
+
 class MinimumSlice(unittest.TestCase):
     def test_the_minimum_is_never_lowered(self):
         spec = S.load_spec("finrel-0.1-dev")
