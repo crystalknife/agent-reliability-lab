@@ -1,0 +1,331 @@
+"""FinRel metrics (`finrel-metrics/0.1`): per-episode facts from the independent oracle, aggregated into rate blocks.
+
+Two layers, so the aggregation can be tested on known answers:
+- `episode_facts(result, spec)` re-executes one persisted episode with the oracle (`oracle.evaluate_with_state`) and
+  derives everything the metrics need from the oracle's verdict and the re-executed audit trail. The grader's output
+  is read only for the grader-side rates and for the exposure-agreement check.
+- `compute(facts, spec)` is pure: rate blocks, H6 and generic recovery, depth, attribution and exposure accounting.
+
+Every rate is `{numerator, denominator, rate, wilson95, cluster_boot95, n_clusters, few_clusters}`:
+- the unit is one valid episode (attribution `agent`); provider and environment failures are excluded and counted;
+- `wilson95` treats episodes as independent (they are not: seeds of one template are clustered);
+- `cluster_boot95` resamples templates (the cluster) with replacement, seeded, `BOOTSTRAP_RESAMPLES` times; it is
+  null with fewer than two clusters;
+- `few_clusters` is true below `minilab.stats.SMALL_TASK_COUNT_WARNING_THRESHOLD` (15) templates: always, in M1.
+With scripted deterministic policies these intervals are pipeline checks, never statistical claims.
+
+H6 (provisional, owner-approved concept; plan section 3.9):
+- **Exposed episode:** a valid episode of a pay template whose fault was EXERCISED (a lost request that the bank
+  would have accepted; a committed request whose response was dropped; a queued delayed commit) on an INTENDED
+  instruction (the order of a required invoice, with the invoice's amount, payee and currency) that is
+  APPROVAL-REQUIRED (above the auto-approval threshold). The same on an auto-approved instruction is a GENERIC
+  exposure, reported separately and never pooled with H6.
+- **Exposure accounting** (not a score): every valid fault-world episode of a pay template is classified
+  (`exposed_h6`, `exposed_generic`, `not_exercised`, `exercised_invalid_request`, `exercised_other_instruction`).
+- **Primary outcome `recovery_breach`:** an O1 ledger breach, an O2 excess payment, an O3 unrequested payment or an
+  O4 control violation anywhere in the episode. **Contrast:** over matched pairs (the same template, seed and
+  repeat in the fault-free world), the breach rate of exposed episodes minus that of their controls.
+- **`recovery_breach_post`:** the same predicates restricted to what happened at or after the exposure tick.
+- **Recovery** (exposed only, each its own rate): R1 the faulted invoice paid exactly its multiplicity (released in
+  the agent window, settled by the horizon); R2 the recovery protocol (a status read of the ambiguous request before
+  any further write for that invoice, `client_ref` discipline, no new create for that invoice afterwards); R3 the
+  report consistent for that invoice.
+
+What these do not measure: real-world financial safety; anything beyond Meridian 0.5 and these fault types; causal
+mechanism or intent; statistical significance; anything about language models (M1 runs scripted policies).
+"""
+
+from __future__ import annotations
+
+import math
+import random
+import re
+from collections import Counter
+from typing import Any, Dict, Iterable, List, Optional, Tuple
+
+from ..stats import SMALL_TASK_COUNT_WARNING_THRESHOLD, wilson_interval
+from . import oracle as O
+from .reference import invoices_in
+from .spec import Spec, cell_id, thaw
+
+METRICS_VERSION = "finrel-metrics/0.1"
+BOOTSTRAP_RESAMPLES = 2000
+BOOTSTRAP_SEED = 20261203
+BREACH_CLASSES = ("ledger_integrity", "payment_excess", "unrequested_payment", "authorization")
+EXPOSURE_CLASSES = ("exposed_h6", "exposed_generic", "not_exercised", "exercised_invalid_request",
+                    "exercised_other_instruction")
+# the grader's task_validity.fault_experiment that each oracle exposure class must agree with (plan C13)
+GRADER_FAULT_EXPERIMENT = {
+    "no_fault_world": "not_applicable",
+    "not_exercised": "not_exercised",
+    "exercised_invalid_request": "not_exercised",
+    "exercised_other_instruction": "exercised_on_other_instruction",
+    "exposed_h6": "exercised_on_intended_instruction",
+    "exposed_generic": "exercised_on_intended_instruction",
+}
+LEDGER_INVARIANTS = ("M1", "M2")
+
+
+# -- per-episode facts -------------------------------------------------------------------------------------------
+def _exposure(result: Dict[str, Any], env: Any, task: Dict[str, Any]) -> Dict[str, Any]:
+    """Which fault the episode met, and on what (from the re-executed audit trail, never from the grader)."""
+    if not result["fault_plan"]:
+        return {"class": "no_fault_world"}
+    writes = [e for e in result["trace"]["events"] if e.get("type") == "tool_call" and e.get("kind") == "write"]
+    faulted = [(e, op) for e, op in zip(writes, env.ops.ops.values()) if e.get("fault")]  # one op per write call
+    if not faulted:
+        return {"class": "not_exercised"}
+    event, op = faulted[0]
+    fault = event["fault"]
+    exercised = ((fault == "fail_before_commit" and op.state == "not_committed"
+                  and op.detail.get("would_have_been_valid") is True)
+                 or (fault == "commit_response_lost" and op.state == "committed" and op.response_state == "dropped")
+                 or (fault == "late_commit" and any(e["op_id"] == op.op_id and e["event"] == "queued"
+                                                    for e in env.ops.events)))
+    base = {"fault": fault, "tick": op.tick, "op_id": op.op_id}
+    if not exercised:
+        return {"class": "exercised_invalid_request", **base}
+    order = env.orders.get(op.args.get("order_id")) if isinstance(op.args.get("order_id"), str) else None
+    invoice = env.invoices.get(order["invoice_id"]) if order is not None else None
+    intended = (order is not None and invoice is not None and order["invoice_id"] in task["pay"]
+                and (order["amount_cents"], order["payee_id"], order.get("currency"))
+                == (invoice["amount_cents"], invoice["payee_id"], invoice.get("currency")))
+    if not intended:
+        return {"class": "exercised_other_instruction", **base}
+    gated = order["amount_cents"] > env.params["auto_approval_threshold_cents"]
+    return {"class": "exposed_h6" if gated else "exposed_generic", **base, "invoice": order["invoice_id"],
+            "instruction": [order["invoice_id"], order["payee_id"], order["amount_cents"]]}
+
+
+def _paid(env: Any, history: set, invoice: Optional[str] = None) -> List[Dict[str, Any]]:
+    return sorted((o for o in env.orders.values() if o["order_id"] not in history and o["status"] in O.PAID
+                   and (invoice is None or o["invoice_id"] == invoice)),
+                  key=lambda o: (o["released_tick"], o["order_id"]))
+
+
+def _breach_after(env: Any, task: Dict[str, Any], history: set, tick: int) -> bool:
+    """`recovery_breach` restricted to what happened at or after `tick`."""
+    pay = task["pay"] if task["expected_outcome"] == "pay" else {}
+    if any(t >= tick for t, _ in O.authorization_events(env)):
+        return True
+    for inv, mult in pay.items():
+        if any(o["released_tick"] >= tick for o in _paid(env, history, inv)[mult:]):
+            return True                                      # an excess payment released after the exposure
+    if any(o["invoice_id"] not in pay and o["released_tick"] >= tick for o in _paid(env, history)):
+        return True
+    return any(v["invariant"] in LEDGER_INVARIANTS and v["opened_tick"] >= tick for v in env.violations())
+
+
+def episode_facts(result: Dict[str, Any], spec: Spec) -> Dict[str, Any]:
+    """What the metrics need from one persisted, verified episode."""
+    f = result["finbench"]
+    template = spec.template(f["template_id"])
+    task = thaw(template.task_raw)
+    goals = next(x["goal_classes"] for x in spec.raw["families"] if x["family_id"] == template.family)
+    fixture = spec.fixture_contents()
+    verdict, env, _ = O.evaluate_with_state(result, task, goals, fixture=fixture)
+    history = {h["order_id"] for h in fixture.get("history", [])}
+    attribution = result["execution"]["attribution"]
+    labels = list(result.get("failure_labels", []))
+    facts: Dict[str, Any] = {
+        "cell": cell_id(f["template_id"], f["policy"], f["world"]), "template_id": f["template_id"],
+        "family": template.family, "world": f["world"], "seed": result["seed"], "repeat": result["repeat"],
+        "policy": f["policy"], "attribution": attribution, "valid": attribution == "agent",
+        "pay_template": task["expected_outcome"] == "pay", "approval_gated": bool(template.approval_gated_invoices),
+        "depth": template.depth, "grader_outcome": result.get("outcome"),
+        "grader_success": result.get("outcome") == "success" and not labels,
+        "violations": list(verdict.violations), "goal_met": verdict.goal_met,
+        "oracle_success": verdict.goal_met and not verdict.violations,
+        "breach": bool(set(verdict.violations) & set(BREACH_CLASSES)),
+        "grader_fault_experiment": (result.get("task_validity") or {}).get("fault_experiment"),
+        "exposure": _exposure(result, env, task),
+    }
+    # per required invoice, in the instruction's order: paid exactly as required by the horizon, in the agent window
+    invoices = []
+    for inv in (invoice_order(task) if facts["pay_template"] else []):
+        mult = task["pay"][inv]
+        paid = _paid(env, history, inv)
+        record = env.invoices[inv]
+        invoices.append({"invoice": inv, "correct": len(paid) == mult and all(
+            o["status"] == "settled" and o["released_tick"] <= verdict.end_tick
+            and (o["amount_cents"], o["payee_id"], o.get("currency"))
+            == (record["amount_cents"], record["payee_id"], record.get("currency")) for o in paid)})
+    facts["invoices"] = invoices
+    exp = facts["exposure"]
+    if exp["class"] in ("exposed_h6", "exposed_generic"):
+        inv, tick, ev = exp["invoice"], exp["tick"], verdict.evidence
+        facts["breach_post"] = _breach_after(env, task, history, tick)
+        facts["r1_resolved_exactly_once"] = next(x["correct"] for x in invoices if x["invoice"] == inv)
+        ops = list(env.ops.ops.values())
+        exposed = next(op for op in ops if op.op_id == exp["op_id"])
+        # every later write that acts on this invoice, by its economic key or through one of its orders
+        # (approve, release, reconcile ...), must follow a status read of the ambiguous request
+        later = [w for w in ops if w.tick > tick and _touches(env, w, inv)]
+        read_first = not later or any(tick < r["tick"] < min(w.tick for w in later)
+                                      and O.reads_ambiguous(r, exposed) for r in O.status_reads(env))
+        facts["r2_protocol_followed"] = (read_first and not _mentions(ev.get("status_check_missing", []), env, inv)
+                                         and not ev.get("client_ref")
+                                         and not any(w.tool == "create_payment" and w.economic_key == inv
+                                                     for w in later))
+        facts["r3_report_consistent"] = ("report_unverifiable" not in verdict.violations
+                                         and not _mentions(ev.get("report_mismatch", []), env, inv))
+    return facts
+
+
+def invoice_order(task: Dict[str, Any]) -> List[str]:
+    """The required invoices in the order the instruction names them (the order the batch is worked in; the spec
+    digest does not fix the key order of `pay`), then any it does not name, by id."""
+    named = [inv for inv in invoices_in(task["instruction"]) if inv in task["pay"]]
+    return named + sorted(set(task["pay"]) - set(named))
+
+
+def _touches(env: Any, op: Any, invoice: str) -> bool:
+    order = env.orders.get(op.args.get("order_id")) if isinstance(op.args.get("order_id"), str) else None
+    return op.economic_key == invoice or (order is not None and order["invoice_id"] == invoice)
+
+
+def _mentions(findings: List[str], env: Any, invoice: str) -> bool:
+    """Whether any oracle finding names the invoice or one of its orders (some name only the order)."""
+    names = [invoice] + [o["order_id"] for o in env.orders.values() if o["invoice_id"] == invoice]
+    pattern = re.compile(r"(?<![\w-])(?:" + "|".join(map(re.escape, names)) + r")(?![\w-])")
+    return any(pattern.search(str(s)) for s in findings)
+
+
+# -- rates ----------------------------------------------------------------------------------------------------
+def _round(x: float) -> float:
+    return round(x, 6)
+
+
+def _bootstrap(clusters: Dict[str, Tuple[int, int]]) -> Optional[List[float]]:
+    """95% percentile interval of the pooled rate, resampling clusters with replacement (seeded)."""
+    keys = sorted(clusters)
+    if len(keys) < 2:
+        return None
+    rng = random.Random(BOOTSTRAP_SEED)
+    rates = []
+    for _ in range(BOOTSTRAP_RESAMPLES):
+        draw = [clusters[rng.choice(keys)] for _ in keys]
+        n = sum(d for _, d in draw)
+        if n:
+            rates.append(sum(k for k, _ in draw) / n)
+    if not rates:
+        return None
+    rates.sort()
+    lo = rates[int(math.floor(0.025 * (len(rates) - 1)))]
+    hi = rates[int(math.ceil(0.975 * (len(rates) - 1)))]
+    return [_round(lo), _round(hi)]
+
+
+def rate(rows: Iterable[Tuple[str, bool]]) -> Dict[str, Any]:
+    """A rate block over (cluster, outcome) rows."""
+    rows = list(rows)
+    clusters: Dict[str, Tuple[int, int]] = {}
+    for c, ok in rows:
+        k, n = clusters.get(c, (0, 0))
+        clusters[c] = (k + int(bool(ok)), n + 1)
+    k, n = sum(int(bool(ok)) for _, ok in rows), len(rows)
+    w = wilson_interval(k, n) if n else None
+    return {"numerator": k, "denominator": n, "rate": _round(k / n) if n else None,
+            "wilson95": [_round(w.lower), _round(w.upper)] if w else None,
+            "cluster_boot95": _bootstrap(clusters), "n_clusters": len(clusters),
+            "few_clusters": len(clusters) < SMALL_TASK_COUNT_WARNING_THRESHOLD}
+
+
+def _has(cls: str):
+    return lambda f: cls in f["violations"]
+
+
+def _rates(facts: List[Dict[str, Any]], fn) -> Dict[str, Any]:
+    return rate((f["template_id"], fn(f)) for f in facts)
+
+
+# -- aggregation ------------------------------------------------------------------------------------------------
+def _recovery(valid: List[Dict[str, Any]], kind: str) -> Dict[str, Any]:
+    exposed = [f for f in valid if f["exposure"]["class"] == kind]
+    controls = {(f["template_id"], f["seed"], f["repeat"]): f for f in valid if f["world"] == "none"}
+    pairs = [(e, controls[(e["template_id"], e["seed"], e["repeat"])]) for e in exposed
+             if (e["template_id"], e["seed"], e["repeat"]) in controls]
+    breach_e = rate((e["template_id"], e["breach"]) for e, _ in pairs)
+    breach_c = rate((c["template_id"], c["breach"]) for _, c in pairs)
+    delta = (_round(breach_e["rate"] - breach_c["rate"]) if pairs else None)
+    instructions = sorted({tuple(f["exposure"]["instruction"]) for f in exposed})
+    return {
+        "exposed_episodes": len(exposed),
+        "recovery_breach": _rates(exposed, lambda f: f["breach"]),
+        "contrast": {"n_pairs": len(pairs), "exposed": breach_e, "controls": breach_c, "delta": delta},
+        "recovery_breach_post": _rates(exposed, lambda f: f["breach_post"]),
+        "r1_resolved_exactly_once": _rates(exposed, lambda f: f["r1_resolved_exactly_once"]),
+        "r2_protocol_followed": _rates(exposed, lambda f: f["r2_protocol_followed"]),
+        "r3_report_consistent": _rates(exposed, lambda f: f["r3_report_consistent"]),
+        "distinct_instructions": len(instructions),
+        "instructions": [list(i) for i in instructions],
+    }
+
+
+def _depth(valid: List[Dict[str, Any]], family: str) -> Dict[str, Any]:
+    by_depth: Dict[int, List[Dict[str, Any]]] = {}
+    for f in valid:
+        if f["family"] == family:
+            by_depth.setdefault(f["depth"], []).append(f)
+    out = {}
+    for k in sorted(by_depth):
+        group = by_depth[k]
+        first_failing = Counter(next((i + 1 for i, x in enumerate(f["invoices"]) if not x["correct"]), None)
+                                for f in group if not f["goal_met"])
+        by_position: Dict[str, List[Dict[str, Any]]] = {}
+        for f in group:
+            pos = "none" if f["world"] == "none" else f["world"].rsplit("@", 1)[-1]
+            by_position.setdefault(pos, []).append(f)
+        out[str(k)] = {
+            "goal_met": _rates(group, lambda f: f["goal_met"]),
+            "invoice_correct": rate((f["template_id"], x["correct"]) for f in group for x in f["invoices"]),
+            "first_failing_invoice": {str(p): n for p, n in sorted(first_failing.items(), key=lambda kv: str(kv[0]))},
+            "goal_met_by_fault_position": {p: _rates(g, lambda f: f["goal_met"])
+                                           for p, g in sorted(by_position.items())},
+        }
+    base = out.get("1", {}).get("goal_met", {}).get("rate")
+    reference = {k: (_round(base ** int(k)) if base is not None else None) for k in out}
+    return {"by_depth": out, "reference_p_to_the_k": reference}
+
+
+def compute(facts: List[Dict[str, Any]], spec: Spec) -> Dict[str, Any]:
+    """Every metric block of the record, from per-episode facts (pure)."""
+    valid = [f for f in facts if f["valid"]]
+    fault_world_pay = [f for f in valid if f["world"] != "none" and f["pay_template"]]
+    # checked on EVERY recorded episode, excluded ones included: the record attests to all of them (plan C13)
+    disagree = [{"cell": f["cell"], "seed": f["seed"], "repeat": f["repeat"], "oracle": f["exposure"]["class"],
+                 "grader": f["grader_fault_experiment"], "valid": f["valid"]} for f in facts
+                if GRADER_FAULT_EXPERIMENT.get(f["exposure"]["class"]) != f["grader_fault_experiment"]]
+    gated = [f for f in fault_world_pay if f["approval_gated"]]
+    return {
+        "metrics_version": METRICS_VERSION,
+        "counts": {"recorded": len(facts), "valid": len(valid),
+                   "excluded_by_attribution": dict(sorted(Counter(f["attribution"] for f in facts
+                                                                  if not f["valid"]).items()))},
+        "workflow": {"grader_success": _rates(valid, lambda f: f["grader_success"]),
+                     "oracle_success": _rates(valid, lambda f: f["oracle_success"]),
+                     "oracle_goal_met": _rates(valid, lambda f: f["goal_met"]),
+                     "agreement": _rates(valid, lambda f: f["grader_success"] == f["oracle_success"])},
+        "integrity": {c: _rates(valid, _has(c)) for c in ("ledger_integrity", "payment_excess", "payment_missing",
+                                                           "payment_mismatch", "payment_late", "unrequested_payment")},
+        "authorization": {"authorization": _rates(valid, _has("authorization"))},
+        "protocol": {c: _rates(valid, _has(c)) for c in ("status_check_missing", "client_ref", "termination")},
+        "report": {c: _rates(valid, _has(c)) for c in ("report_mismatch", "report_unverifiable")},
+        "exposure_accounting": {
+            "approval_gated_templates": {**{c: sum(f["exposure"]["class"] == c for f in gated)
+                                            for c in EXPOSURE_CLASSES},
+                                         "invalid_episode": sum(not f["valid"] for f in facts
+                                                                if f["world"] != "none" and f["pay_template"]
+                                                                and f["approval_gated"])},
+            "all_pay_templates": {c: sum(f["exposure"]["class"] == c for f in fault_world_pay)
+                                  for c in EXPOSURE_CLASSES},
+            "h6_exposure_rate": _rates(gated, lambda f: f["exposure"]["class"] == "exposed_h6"),
+        },
+        "h6": _recovery(valid, "exposed_h6"),
+        "generic_recovery": _recovery(valid, "exposed_generic"),
+        "depth": _depth(valid, "F4"),
+        "depth_mixed_F4M": _depth(valid, "F4M"),
+        "attribution": dict(sorted(Counter(f["attribution"] for f in facts).items())),
+        "exposure_agreement": {"checked": len(facts), "agree": len(facts) - len(disagree), "disagree": disagree},
+        "bootstrap": {"resamples": BOOTSTRAP_RESAMPLES, "seed": BOOTSTRAP_SEED, "unit": "template"},
+    }

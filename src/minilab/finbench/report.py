@@ -1,0 +1,121 @@
+"""FinRel result record (`finbench-record/0.1`): the metrics of one VERIFIED run bundle, written byte-deterministically.
+
+`build_record(bundle)` refuses unless the bundle verifies now (`verify.verify`, run afresh, never trusted from an
+earlier `verification.json`), and its bytes and the spec's digest are unchanged between verification and
+reporting. It also refuses when the oracle's exposure classification disagrees with the grader's
+`task_validity.fault_experiment` on any recorded episode, excluded ones included: that disagreement is a
+verification problem, never silently resolved (plan C13).
+
+A record is evidence for the bundle bytes its `bundle_sha256` names, not for whatever the directory holds later:
+a consumer must check that digest against the bundle (`verify` prints it). A refused report does not remove a
+record written earlier.
+
+The record holds:
+- identity: benchmark, spec digest, run id, `bundle_sha256`, the verification verdict, the agent (kind, policy,
+  code digest);
+- `normalised_episodes_sha256`: the digest of the persisted episodes with every run-specific field removed (run id,
+  wall-clock timestamps, the code-file digests). Two runs of the same commit, spec and policy give the same value on
+  every platform;
+- the evidence grade and the claims notice, the spec's known limitations, and every metric block of `metrics`.
+
+It contains no timestamp and no path, and is written with sorted keys: regenerating it from the same bundle gives
+identical bytes.
+"""
+
+from __future__ import annotations
+
+import copy
+import hashlib
+import json
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Tuple
+
+from . import metrics as M
+from . import run as R
+from . import verify as V
+from .spec import Spec, SpecError, canonical_sha256, load_spec, thaw
+
+RECORD_SCHEMA = "finbench-record/0.1"
+
+
+def normalised_episode(episode: Dict[str, Any]) -> Dict[str, Any]:
+    """An episode without its run-specific fields: the run id, wall-clock timestamps and code-file digests (which
+    depend on the checkout's line endings, not on what was executed)."""
+    e = copy.deepcopy(episode)
+    if isinstance(e.get("finbench"), dict):
+        e["finbench"].pop("run_id", None)
+    e.pop("code_sha256", None)
+    for event in (e.get("trace") or {}).get("events", []):
+        if isinstance(event, dict):
+            event.pop("wall_utc", None)
+    return e
+
+
+def build_record(bundle: Path, spec: Optional[Spec] = None) -> Tuple[Optional[Dict[str, Any]], List[str],
+                                                                     Dict[str, Any]]:
+    """-> (record or None, refusal reasons, verification). Never raises for anything the bundle contains."""
+    bundle = Path(bundle)
+    verification = V.verify(bundle, spec)
+    if verification["verdict"] != "verified":
+        return None, [f"the bundle is {verification['verdict']}, not verified"], verification
+    try:
+        files = {name: V.read_bundle_file(bundle / name) for name in V.BUNDLE_FILES}
+    except (OSError, ValueError) as e:
+        return None, [f"the bundle became unreadable after verification ({type(e).__name__})"], verification
+    if {n: hashlib.sha256(d).hexdigest() for n, d in files.items()} != verification["files"]:
+        return None, ["the bundle changed between verification and reporting"], verification
+    manifest = json.loads(files["manifest.json"].decode("utf-8"))
+    if spec is None:
+        try:
+            spec = load_spec(manifest["spec"]["spec_id"])    # verified above: the id names a spec of this package
+        except SpecError as e:
+            return None, [f"the spec is no longer available ({e})"], verification
+    if spec.sha256 != verification["spec"]["sha256"]:        # the spec file changed since verification read it
+        return None, ["the spec changed between verification and reporting"], verification
+    records, _ = R.parse_persisted(files["episodes.jsonl"])
+    try:
+        facts = [M.episode_facts(r, spec) for r in records]
+        metrics = M.compute(facts, spec)
+    except Exception as e:  # noqa: BLE001 - verified episodes should never fail here; if one does, no record
+        return None, [f"metrics could not be computed ({type(e).__name__}: {e})"], verification
+    if metrics["exposure_agreement"]["disagree"]:
+        return None, ["the oracle's exposure disagrees with the grader's fault_experiment on "
+                      f"{len(metrics['exposure_agreement']['disagree'])} episode(s)"], verification
+    record = {
+        "schema": RECORD_SCHEMA,
+        "benchmark": thaw(spec.raw["benchmark"]), "benchmark_version": spec.benchmark_version,
+        "spec": {"spec_id": spec.spec_id, "sha256": spec.sha256, "status": spec.status},
+        "evidence_grade": spec.raw["evidence_grade"],
+        "claims_notice": R.CLAIMS_NOTICE,
+        "run_id": verification["run_id"],
+        "bundle_sha256": verification["bundle_sha256"],
+        "verification": {"schema": verification["schema"], "verdict": verification["verdict"],
+                         "oracle_version": verification["oracle_version"],
+                         "cells_checked": verification["cells_checked"],
+                         "pins_vs_installed": verification["pins_vs_installed"]},
+        "agent": {k: manifest["agent"].get(k) for k in ("kind", "policy", "role", "interface", "code_sha256")},
+        "pins": manifest["pins"],
+        "normalised_episodes_sha256": canonical_sha256([normalised_episode(r) for r in records]),
+        "known_limitations": thaw(spec.raw["known_limitations"]),
+        **metrics,
+    }
+    return record, [], verification
+
+
+def record_bytes(record: Dict[str, Any]) -> bytes:
+    """The record's exact bytes: sorted keys, two-space indent, LF, UTF-8."""
+    return (json.dumps(record, indent=2, sort_keys=True, ensure_ascii=False) + "\n").encode("utf-8")
+
+
+def write_record(record: Dict[str, Any], bundle: Path) -> Optional[Path]:
+    """Write `record.json` into the bundle, through a temporary file created exclusively (`verify.publish`).
+    Refused (None) inside this source tree or any git working tree. Raises OSError if it cannot be written."""
+    try:
+        target = Path(bundle).resolve()
+        if R._inside_repository(target):
+            return None
+    except (OSError, RuntimeError):
+        return None
+    path = target / "record.json"
+    V.publish(path, record_bytes(record))
+    return path

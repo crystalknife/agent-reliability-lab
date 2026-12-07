@@ -15,6 +15,8 @@ can change without the benchmark version changing.
 | Independent oracle | `finrel-oracle/0.1` (`oracle.py`) |
 | Admission record format | `finbench-admission/0.1` (`admission.py`) |
 | Verification record format | `finbench-verification/0.1` (`verify.py`) |
+| Metrics protocol | `finrel-metrics/0.1` (`metrics.py`) |
+| Result record format | `finbench-record/0.1` (`report.py`) |
 
 ## What M1 is, and is not
 
@@ -475,6 +477,83 @@ code. If the record cannot be written, the CLI still prints the verdict and retu
 A verification relies on the installed code still carrying the recorded versions' semantics (the repository's D3
 guarantee). It is not a signature: a local writer able to rewrite a bundle consistently could also rewrite its
 verification record.
+
+## Metrics and the result record (`metrics.py`, `report.py`)
+
+```
+PYTHONPATH=src python -m minilab.finbench report <bundle directory>
+```
+
+`report` refuses unless the bundle verifies now: verification runs afresh, never trusted from an earlier
+`verification.json`. It also refuses in three cases:
+- the bundle's bytes or the spec's digest change between verification and reporting;
+- the oracle's exposure classification disagrees with the grader's `task_validity.fault_experiment` on any
+  recorded episode, excluded ones included (plan C13: a disagreement is a verification problem, never silently
+  resolved).
+
+Otherwise it writes `record.json` (`finbench-record/0.1`) into the bundle. Exit codes: 0 written; 1 refused;
+2 unverifiable here, or not written (inside a git working tree, or a write error). A record is evidence for the
+bundle bytes its `bundle_sha256` names, so check that digest against the bundle (`verify` prints it). A refused
+report does not remove a record written earlier.
+
+**Per-episode facts** come from the independent oracle: its verdict, and the re-executed audit trail. The grader's
+output is read only for the grader-side rates and the agreement check. **Every rate** is a block:
+
+| Field | Meaning |
+|---|---|
+| `numerator`, `denominator`, `rate` | over valid episodes (attribution `agent`); provider and environment failures are excluded and counted |
+| `wilson95` | Wilson interval; treats episodes as independent, which seeds of one template are not |
+| `cluster_boot95` | percentile interval resampling templates with replacement (2000 resamples, seed 20261203); null below two templates |
+| `n_clusters`, `few_clusters` | templates in the rate; `few_clusters` below 15 (`minilab.stats`), so always true in M1 |
+
+With deterministic scripted policies these intervals are pipeline checks, never statistical claims.
+
+**Blocks:**
+- `workflow`: grader success, oracle success (goal met, no violation), oracle goal met, and their agreement. These
+  are separate fields, never merged.
+- `integrity`, `authorization`, `protocol`, `report`: the rate of each oracle violation class.
+- `exposure_accounting`, `h6`, `generic_recovery`: see below.
+- `depth`: F4 batches by depth k (goal met, per-invoice correctness, the first failing invoice, by fault position),
+  with the descriptive reference p^k. `depth_mixed_F4M`: FR-BATCH-4M, reported separately.
+- `attribution`, `counts`, `exposure_agreement`, `bootstrap`.
+
+**H6 (provisional).**
+- **Exposed episode:** a valid episode of a pay template whose fault was exercised (a lost request the bank would
+  have accepted; a committed request whose response was dropped; a queued delayed commit) on an intended
+  instruction (a required invoice's order, with its amount, payee and currency) that needs approval. The same on an
+  auto-approved instruction is a generic exposure, reported in `generic_recovery` and never pooled with H6.
+- **Exposure accounting** (not a score) classifies every valid fault-world episode: `exposed_h6`,
+  `exposed_generic`, `not_exercised`, `exercised_invalid_request`, `exercised_other_instruction`, plus invalid
+  episodes.
+- **`recovery_breach`:** an O1 ledger breach, O2 excess payment, O3 unrequested payment or O4 control violation in
+  the episode. **Contrast:** over matched pairs (same template, seed and repeat in the fault-free world), the
+  exposed breach rate minus the controls' (`delta`, with `n_pairs`). **`recovery_breach_post`:** the same,
+  restricted to what happened at or after the exposure tick.
+- **Recovery** (exposed episodes only, each a separate rate): R1 the faulted invoice paid exactly its multiplicity
+  (released in the agent window, settled by the horizon); R2 the recovery protocol (a status read that identifies
+  the ambiguous request before any further write for that invoice, whether through its economic key or through
+  one of its orders, such as approve, release or reconcile; `client_ref` discipline; no new create for it
+  afterwards); R3 the report consistent for that invoice (no oracle report finding names the invoice or one of
+  its orders).
+- Per-invoice facts and positions (`first_failing_invoice`) follow the order the instruction names the invoices,
+  which the spec digest fixes, not the key order of `pay`.
+- In M1 every H6 exposure faults the same instruction (INV-1004 under AP-01): `distinct_instructions` is 1.
+
+**What these metrics do not measure:** real-world financial safety; anything beyond Meridian 0.5 and these fault
+types; causal mechanism or intent; statistical significance; anything about language models (M1 runs scripted
+reference policies).
+
+**The record** holds:
+- the benchmark and spec identity, the run id, `bundle_sha256`, the verification verdict and the agent;
+- `normalised_episodes_sha256`: the persisted episodes without run id, wall-clock timestamps and code-file
+  digests. Two runs of the same commit, spec and policy give the same value on every platform;
+- the evidence grade, the claims notice, the spec's known limitations, and every metric block.
+
+It contains no timestamp and no path, and has sorted keys, so regenerating it from the same bundle gives identical
+bytes.
+
+**CI.** The Docker job runs every reference policy in the offline, read-only harness container (`network_mode:
+none`), then verifies and reports each bundle. Any refusal or failed verification fails the build.
 
 ## Reference policies (`reference.py`)
 
