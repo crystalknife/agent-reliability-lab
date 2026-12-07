@@ -14,6 +14,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import urllib.parse
 from dataclasses import asdict, dataclass
 from functools import lru_cache
 from pathlib import Path
@@ -304,6 +305,19 @@ def sanitize_model_config(cfg: Dict[str, Any]) -> Dict[str, Any]:
         # a recorded field is a plain scalar: a mapping or list could carry a credential past the checks above
         if key in (cfg or {}) and not (cfg[key] is None or isinstance(cfg[key], (str, int, float, bool))):
             raise GradingError(f"model config field {key!r} must be a string, number, boolean or null")
+    base_url = (cfg or {}).get("base_url")
+    if isinstance(base_url, str):
+        # SEC-1 S4: a model profile's URL rules, for programmatic callers too (base_url is recorded in every result).
+        # Validation only: no recorded result changes. The value is never echoed (it may hold a credential).
+        try:
+            url = urllib.parse.urlsplit(base_url)
+            url.port                                           # raises ValueError for an invalid port
+            bad = url.username is not None or url.password is not None or "?" in base_url or "#" in base_url
+        except ValueError:
+            bad = True
+        if bad:
+            raise GradingError("model config base_url must be a valid URL without user information, query or "
+                               "fragment")
     return {k: cfg[k] for k in MODEL_CONFIG_KEYS if k in (cfg or {})}
 
 

@@ -29,7 +29,7 @@ from . import grading as g
 from . import models as m
 from . import runner as r
 
-CLI_VERSION = "bankops-cli/0.2.0"
+CLI_VERSION = "bankops-cli/0.3.0"   # 0.3.0 (SEC-1): --max-episodes/--max-total-tokens >= 1; adapter_version recorded
 DEFAULT_OUT = Path("runs") / "bankops"
 
 # Named fault scenarios (all on the first release of the episode; readiness §5.2).
@@ -54,6 +54,14 @@ def _names(text: str) -> List[str]:
 
 def _floats(text: str) -> List[float]:
     return [float(x) for x in text.split(",") if x.strip()]
+
+
+def _positive_int(text: str) -> int:
+    """A limit of at least 1: 0 used to mean "no limit" and a negative value sliced the plan (argparse exits 2)."""
+    value = int(text)
+    if value < 1:
+        raise argparse.ArgumentTypeError("must be an integer >= 1")
+    return value
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -82,8 +90,8 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--faults", type=_names, default=["none"], help=",".join(FAULT_SCENARIOS))
     run.add_argument("--max-agent-ticks", type=int, help="override every task's tick budget (recorded in its spec)")
     run.add_argument("--max-model-turns", type=int, help="default: task tick budget + 1")
-    run.add_argument("--max-episodes", type=int, help="stop after this many episodes")
-    run.add_argument("--max-total-tokens", type=int,
+    run.add_argument("--max-episodes", type=_positive_int, help="stop after this many episodes (>= 1)")
+    run.add_argument("--max-total-tokens", type=_positive_int,
                      help="stop starting episodes once provider-reported tokens reach this (may overshoot by one)")
     run.add_argument("--price-prompt-per-mtok", type=float, help="USD per 1M prompt tokens, for the estimate")
     run.add_argument("--price-completion-per-mtok", type=float, help="USD per 1M completion tokens")
@@ -236,7 +244,8 @@ def cmd_run(a) -> int:
     run_dir = Path(a.out) / run_id
     run_dir.mkdir(parents=True, exist_ok=False)              # unique: never overwrite an earlier run
     manifest = {
-        "run_id": run_id, "cli_version": CLI_VERSION, "runner_version": r.RUNNER_VERSION,
+        "run_id": run_id, "cli_version": CLI_VERSION, "adapter_version": m.ADAPTER_VERSION,
+        "runner_version": r.RUNNER_VERSION,
         "benchmark_version": benchmark_version,
         "contract_version": g.GRADER_SEMANTICS[a.grader_version]["contract"],
         "grader_version": a.grader_version, "result_schema": g.GRADER_SEMANTICS[a.grader_version]["schema"],

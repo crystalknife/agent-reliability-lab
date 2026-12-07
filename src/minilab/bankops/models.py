@@ -29,6 +29,14 @@ _ENV_REF = re.compile(r"^env:([A-Z_][A-Z0-9_]*)$")
 _RETRYABLE = ("rate_limited", "server", "timeout")
 MAX_BODY_SNIPPET = 200
 LOOPBACK_HOSTS = ("127.0.0.1", "localhost", "::1")
+# 0.2.0 (SEC-1): credentials outside printable ASCII are refused; a tool call that carries the credential anywhere is
+# refused before dispatch (it was redacted to "***"); bounded Retry-After, response size and nesting. 0.1.0 = the
+# unversioned adapter before SEC-1. Recorded in the CLI manifest; environment, grader and runner are unchanged.
+ADAPTER_VERSION = "bankops-adapter/0.2.0"
+MAX_RETRY_AFTER_S = 60.0                  # a server-supplied delay above this is clamped to it
+MAX_RESPONSE_BYTES = 4 * 1024 * 1024      # a chat completion is far smaller; a larger body is refused unread
+MAX_RESPONSE_DEPTH = 64                   # JSON nesting a chat completion never needs
+_ASCII_DIGITS = re.compile(r"[0-9]+")     # str.isdigit() also accepts "²", which float() rejects
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -58,8 +66,8 @@ def _redact_decoded(value: Any, secret: Optional[str]) -> Any:
     substring of the raw text, but it is after decoding."""
     if isinstance(value, str):
         return _redact(value, secret)
-    if isinstance(value, (int, float)) and not isinstance(value, bool) and secret and secret in json.dumps(value):
-        return "***"      # a numeric echo of a decimal credential is withheld; other numbers keep their type
+    if (value is None or isinstance(value, (bool, int, float))) and secret and secret in json.dumps(value):
+        return "***"      # a scalar whose JSON text (a number, true, false, null) holds the credential is withheld
     if isinstance(value, dict):
         return {_redact_decoded(k, secret): _redact_decoded(v, secret) for k, v in value.items()}
     if isinstance(value, list):
@@ -67,14 +75,28 @@ def _redact_decoded(value: Any, secret: Optional[str]) -> Any:
     return value
 
 
-def _numeric_echo(value: Any, secret: Optional[str]) -> bool:
-    """Does any number in decoded JSON contain the credential (a decimal key echoed as a JSON number)?"""
+def _echoes(value: Any, secret: Optional[str]) -> bool:
+    """Does decoded JSON carry the credential anywhere: in a string (key or value; a JSON-escaped echo is decoded
+    by now), or in the JSON text of a scalar (a number, true, false or null)?"""
+    if not secret:
+        return False
     if isinstance(value, dict):
-        return any(_numeric_echo(v, secret) for v in value.values())
+        return any(_echoes(k, secret) or _echoes(v, secret) for k, v in value.items())
     if isinstance(value, list):
-        return any(_numeric_echo(v, secret) for v in value)
-    return (isinstance(value, (int, float)) and not isinstance(value, bool) and bool(secret)
-            and secret in json.dumps(value))
+        return any(_echoes(v, secret) for v in value)
+    return secret in (value if isinstance(value, str) else json.dumps(value))
+
+
+def _too_deep(value: Any, limit: int) -> bool:
+    """Is decoded JSON nested deeper than `limit` (iterative: never recurses itself)?"""
+    stack = [(value, 1)]
+    while stack:
+        v, depth = stack.pop()
+        if isinstance(v, (dict, list)):
+            if depth > limit:
+                return True
+            stack.extend((x, depth + 1) for x in (v.values() if isinstance(v, dict) else v))
+    return False
 
 
 # -- typed errors ------------------------------------------------------------
@@ -222,6 +244,10 @@ def resolve_credential(ref: Optional[str]) -> Optional[str]:
     value = os.environ.get(m.group(1))
     if not value:
         raise ConfigError(f"credential {ref} is not set in the environment")
+    if not all("\x21" <= c <= "\x7e" for c in value):
+        # a newline, tab, NUL, DEL, space or non-ASCII character would reach the Authorization header, where
+        # http.client's error message quotes the whole header value: refuse it before any request, naming only ref
+        raise ConfigError(f"credential {ref} contains characters outside printable ASCII (0x21-0x7E); refused")
     return value
 
 
@@ -276,15 +302,15 @@ class OpenAICompatibleAdapter:
 
         try:
             with _opener_for(self.profile.base_url).open(req, timeout=self.profile.timeout_s) as resp:
-                raw = resp.read()
+                raw = resp.read(MAX_RESPONSE_BYTES + 1)          # never reads past the cap
         except urllib.error.HTTPError as e:
             retry_after = None
             ra = e.headers.get("Retry-After") if e.headers else None
-            if ra and ra.strip().isdigit():
-                retry_after = float(ra.strip())
+            if ra and _ASCII_DIGITS.fullmatch(ra.strip()):
+                retry_after = min(float(ra.strip()), MAX_RETRY_AFTER_S)   # "86400" must not stall a run for a day
             cls = _error_for_status(e.code)
             try:
-                detail = snippet(e.read())
+                detail = snippet(e.read(4 * MAX_BODY_SNIPPET))   # only an excerpt is ever used
             except (OSError, http.client.HTTPException):   # e.g. IncompleteRead: keep the status-based error
                 detail = ""
             raise cls(f"HTTP {e.code} from {self.profile.id}: {detail}", status=e.code,
@@ -299,12 +325,17 @@ class OpenAICompatibleAdapter:
             raise TransportError(f"transport failure ({self.profile.id}): {type(e).__name__}") from None
         except OSError as e:  # connection reset, remote disconnect while reading
             raise TransportError(f"transport failure ({self.profile.id}): {type(e).__name__}") from None
+        if len(raw) > MAX_RESPONSE_BYTES:
+            raise MalformedResponseError(f"response from {self.profile.id} exceeds {MAX_RESPONSE_BYTES} bytes")
         try:
             data = json.loads(raw)
-        except ValueError:
+        except (ValueError, RecursionError):
             raise MalformedResponseError(f"non-JSON response from {self.profile.id}: {snippet(raw)!r}") from None
         if not isinstance(data, dict):
             raise MalformedResponseError(f"response from {self.profile.id} is not a JSON object")
+        if _too_deep(data, MAX_RESPONSE_DEPTH):
+            # every later step (redaction, echo checks) walks the response recursively
+            raise MalformedResponseError(f"response from {self.profile.id} is nested deeper than {MAX_RESPONSE_DEPTH}")
         return data, secret
 
     def _request(self, body: Dict[str, Any]):
@@ -376,28 +407,25 @@ class OpenAICompatibleAdapter:
             for call in calls:
                 try:
                     fn = call["function"]
-                    # parse the ORIGINAL text, then redact the decoded strings (keys and values): redacting the raw
-                    # text could corrupt valid JSON (a short key matching a number), and an escaped key
-                    # ("sk-...") only matches after decoding
+                    # parse the ORIGINAL text: an escaped key ("\\u0073k-...") only matches after decoding
                     raw_args = fn.get("arguments")
                     if raw_args is None or raw_args == "":
                         raw_args = "{}"                      # a call with no arguments
                     elif not isinstance(raw_args, str):
                         raise ValueError                     # JSON false, [] or {} natively: not a valid call
-                    decoded = json.loads(raw_args)
-                    args = _redact_decoded(decoded, secret)
+                    args = json.loads(raw_args)
                     if not isinstance(args, dict) or not isinstance(fn["name"], str):
                         raise ValueError                     # a tool call needs a string name and object arguments
-                    echoed = _numeric_echo(decoded, secret)
+                    echoed = bool(secret) and (secret in fn["name"] or _echoes(args, secret))
                 except (KeyError, TypeError, ValueError, AttributeError, RecursionError):   # "function": null; absurd nesting
                     raise InvalidToolCallError(f"invalid tool call from {self.profile.id}") from None
                 if echoed:
-                    # a NUMBER containing the credential: withholding it would change what the bank executes, so the
-                    # response is refused before dispatch (the error names no value)
-                    raise MalformedResponseError(f"tool-call arguments from {self.profile.id} echo the credential; "
+                    # the credential in the name, a key, a value or any JSON scalar: substituting "***" would change
+                    # what the bank executes (and put the substitute in its audit log), so no call of this response
+                    # is dispatched (the error names no value)
+                    raise MalformedResponseError(f"tool calls from {self.profile.id} echo the credential; "
                                                  "not dispatched")
-                # the name is recorded in the trace (and an unknown one in the bank's audit log): redact it too
-                parsed.append({"tool": _redact(fn["name"], secret), "arguments": args})
+                parsed.append({"tool": fn["name"], "arguments": args})
             return parsed[0] if len(parsed) == 1 else {"calls": parsed}
         return {"final": visible if isinstance(visible, str) else ""}
 

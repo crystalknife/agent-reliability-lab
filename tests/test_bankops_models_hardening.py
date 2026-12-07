@@ -128,46 +128,53 @@ class TestFindingsOnTheHardening(unittest.TestCase):
         with mock.patch.object(m, "_OPENER", FakeOpener(body=body)):
             return adapter().complete([{"role": "user", "content": "hi"}], [], {})
 
-    def test_redaction_never_corrupts_valid_tool_arguments(self):
+    def test_valid_tool_arguments_are_never_corrupted(self):
         # CodeRabbit (PR #23, models.py:349): redacting the raw JSON text turned {"amount_minor":1234} into invalid
-        # JSON when the credential was "1234"; the call must still parse, with string occurrences redacted.
-        # (A NUMBER that echoes the credential is refused before dispatch: see TestFullReviewOf5a31428.)
-        call = {"function": {"name": "create_payment", "arguments": json.dumps(
-            {"amount_minor": 5678, "note": "ref 1234", "1234": "x", "nested": [5678, 7]})}}
+        # JSON when the credential was "1234". Arguments are parsed from the original text and never rewritten;
+        # since SEC-1 (S2) a call that carries the credential anywhere is refused instead of redacted.
+        clean = {"function": {"name": "create_payment", "arguments": json.dumps(
+            {"amount_minor": 5678, "note": "ref 5678", "nested": [5678, 7]})}}
         with mock.patch.dict(os.environ, {"ARL_TEST_KEY": "1234"}):
-            out = self.complete({"choices": [{"message": {"tool_calls": [call]}, "finish_reason": "tool_calls"}]})
-        self.assertEqual(out["tool"], "create_payment")
-        self.assertEqual(out["arguments"], {"amount_minor": 5678, "note": "ref ***", "***": "x", "nested": [5678, 7]})
+            out = self.complete({"choices": [{"message": {"tool_calls": [clean]}, "finish_reason": "tool_calls"}]})
+        self.assertEqual(out, {"tool": "create_payment",
+                               "arguments": {"amount_minor": 5678, "note": "ref 5678", "nested": [5678, 7]}})
+        for args in ({"note": "ref 1234"}, {"1234": "x"}):
+            call = {"function": {"name": "create_payment", "arguments": json.dumps(args)}}
+            with mock.patch.dict(os.environ, {"ARL_TEST_KEY": "1234"}):
+                with self.assertRaises(m.MalformedResponseError, msg=args):
+                    self.complete({"choices": [{"message": {"tool_calls": [call]}, "finish_reason": "tool_calls"}]})
 
-    def test_an_echoed_key_in_the_tool_name_is_redacted_and_a_non_string_name_is_invalid(self):
-        # CodeRabbit (PR #23, models.py:352): the name reaches the trace and, as an unknown tool, the audit log
+    def test_an_echoed_key_in_the_tool_name_is_refused_and_a_non_string_name_is_invalid(self):
+        # CodeRabbit (PR #23, models.py:352): the name reaches the trace and, as an unknown tool, the audit log.
+        # SEC-1 (S2): refused before dispatch (no "***" tool name reaches the bank), the whole response with it.
         one = {"function": {"name": KEY, "arguments": "{}"}}
-        out = self.complete({"choices": [{"message": {"tool_calls": [one]}, "finish_reason": "tool_calls"}]})
-        self.assertNotIn(KEY, json.dumps(out))
-        two = [one, {"function": {"name": f"get_{KEY}", "arguments": "{}"}}]
-        out = self.complete({"choices": [{"message": {"tool_calls": two}, "finish_reason": "tool_calls"}]})
-        self.assertNotIn(KEY, json.dumps(out))
-        self.assertEqual(len(out["calls"]), 2)
+        two = [{"function": {"name": "get_invoice", "arguments": "{}"}}, {"function": {"name": f"get_{KEY}",
+                                                                                    "arguments": "{}"}}]
+        for calls in ([one], two):
+            with self.assertRaises(m.MalformedResponseError) as ctx:
+                self.complete({"choices": [{"message": {"tool_calls": calls}, "finish_reason": "tool_calls"}]})
+            self.assertNotIsInstance(ctx.exception, m.InvalidToolCallError)
+            self.assertNotIn(KEY[3:], str(ctx.exception))
         for bad in (None, 7, ["get_invoice"]):
             call = {"function": {"name": bad, "arguments": "{}"}}
             with self.assertRaises(m.InvalidToolCallError):
                 self.complete({"choices": [{"message": {"tool_calls": [call]}, "finish_reason": "tool_calls"}]})
 
-    def test_an_echoed_key_is_redacted_from_every_export(self):
+    def test_an_echoed_key_never_reaches_any_export(self):
         out = self.complete({"choices": [{"message": {"content": f"key {KEY}"}, "finish_reason": "stop"}]})
         self.assertNotIn(KEY, out["final"])
         with self.assertRaises(m.TruncatedResponseError) as ctx:
             self.complete({"choices": [{"message": {"content": f"key {KEY}"}, "finish_reason": "length"}]})
         self.assertNotIn(KEY, ctx.exception.partial_content)
-        call = {"function": {"name": "get_invoice", "arguments": json.dumps({"invoice_id": KEY})}}
-        out = self.complete({"choices": [{"message": {"tool_calls": [call]}, "finish_reason": "tool_calls"}]})
-        self.assertNotIn(KEY, json.dumps(out))
-        # a JSON-escaped key is not a substring of the raw arguments, but it is after decoding
+        # tool calls are refused, never exported (SEC-1 S2); a JSON-escaped key is not a substring of the raw
+        # arguments, but it is after decoding
         escaped = json.dumps({"invoice_id": KEY, KEY: [KEY]}, ensure_ascii=True).replace("sk-", "\\u0073k-")
         self.assertNotIn(KEY, escaped)
-        call = {"function": {"name": "get_invoice", "arguments": escaped}}
-        out = self.complete({"choices": [{"message": {"tool_calls": [call]}, "finish_reason": "tool_calls"}]})
-        self.assertNotIn(KEY, json.dumps(out))
+        for args in (json.dumps({"invoice_id": KEY}), escaped):
+            call = {"function": {"name": "get_invoice", "arguments": args}}
+            with self.assertRaises(m.MalformedResponseError) as ctx:
+                self.complete({"choices": [{"message": {"tool_calls": [call]}, "finish_reason": "tool_calls"}]})
+            self.assertNotIn(KEY[3:], str(ctx.exception))
 
     def test_absurdly_nested_arguments_are_an_invalid_tool_call(self):
         call = {"function": {"name": "get_invoice", "arguments": "[" * 5000 + "0" + "]" * 5000}}
