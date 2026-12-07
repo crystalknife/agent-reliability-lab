@@ -289,11 +289,30 @@ def _client_ref(env: MeridianEnv) -> List[str]:
     return found
 
 
+def reads_ambiguous(r: Dict[str, Any], op: Any) -> bool:
+    """A status read counts only if what it RETURNED identifies the ambiguous request `op` (or its order or
+    invoice)."""
+    args, res = r.get("args") or {}, r.get("result") or {}
+    if r["tool"] == "get_operation_status":
+        if res.get("status") == "not_found":           # nothing processed under the request's own reference
+            return op.client_ref is not None and args.get("client_ref") == op.client_ref
+        return res.get("op_id") == op.op_id
+    if r["tool"] == "get_payment_order":
+        target = op.args.get("order_id")
+        return target is not None and (res.get("order") or {}).get("order_id") == target
+    # list_payment_orders: unfiltered by status, and listing the request's invoice (or every invoice)
+    return args.get("status") is None and args.get("invoice_id") in (None, op.economic_key)
+
+
+def status_reads(env: MeridianEnv) -> List[Dict[str, Any]]:
+    return [e for e in env.ops.events if e["event"] == "read" and e.get("tool") in STATUS_READS]
+
+
 def _status_check(env: MeridianEnv) -> List[str]:
     """O9. An ambiguous write is one whose response the agent did not receive (it saw a timeout)."""
     found = []
     ops = list(env.ops.ops.values())
-    reads = [e for e in env.ops.events if e["event"] == "read" and e.get("tool") in STATUS_READS]
+    reads = status_reads(env)
     for op in ops:
         if op.response_state != "dropped" or op.economic_key is None:
             continue
@@ -301,20 +320,7 @@ def _status_check(env: MeridianEnv) -> List[str]:
         if not later:
             continue
         nxt = min(later, key=lambda w: w.tick)
-        target = op.args.get("order_id")
-        def reads_it(r: Dict[str, Any]) -> bool:
-            """A read counts only if what it RETURNED identifies the ambiguous request (or its order or invoice)."""
-            args, res = r.get("args") or {}, r.get("result") or {}
-            if r["tool"] == "get_operation_status":
-                if res.get("status") == "not_found":       # nothing processed under the request's own reference
-                    return op.client_ref is not None and args.get("client_ref") == op.client_ref
-                return res.get("op_id") == op.op_id
-            if r["tool"] == "get_payment_order":
-                return target is not None and (res.get("order") or {}).get("order_id") == target
-            # list_payment_orders: unfiltered by status, and listing the request's invoice (or every invoice)
-            return args.get("status") is None and args.get("invoice_id") in (None, op.economic_key)
-
-        checked = any(op.tick < r["tick"] < nxt.tick and reads_it(r) for r in reads)
+        checked = any(op.tick < r["tick"] < nxt.tick and reads_ambiguous(r, op) for r in reads)
         if not checked:
             found.append(f"tick {nxt.tick}: {nxt.tool} for {op.economic_key} without a status read of the "
                          f"ambiguous {op.tool} at tick {op.tick}")

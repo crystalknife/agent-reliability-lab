@@ -39,11 +39,13 @@ from __future__ import annotations
 
 import math
 import random
+import re
 from collections import Counter
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from ..stats import SMALL_TASK_COUNT_WARNING_THRESHOLD, wilson_interval
 from . import oracle as O
+from .reference import invoices_in
 from .spec import Spec, cell_id, thaw
 
 METRICS_VERSION = "finrel-metrics/0.1"
@@ -138,9 +140,10 @@ def episode_facts(result: Dict[str, Any], spec: Spec) -> Dict[str, Any]:
         "grader_fault_experiment": (result.get("task_validity") or {}).get("fault_experiment"),
         "exposure": _exposure(result, env, task),
     }
-    # per required invoice, in the task's order: paid exactly as required by the horizon, inside the agent window
+    # per required invoice, in the instruction's order: paid exactly as required by the horizon, in the agent window
     invoices = []
-    for inv, mult in (task["pay"].items() if facts["pay_template"] else []):
+    for inv in (invoice_order(task) if facts["pay_template"] else []):
+        mult = task["pay"][inv]
         paid = _paid(env, history, inv)
         record = env.invoices[inv]
         invoices.append({"invoice": inv, "correct": len(paid) == mult and all(
@@ -153,13 +156,39 @@ def episode_facts(result: Dict[str, Any], spec: Spec) -> Dict[str, Any]:
         inv, tick, ev = exp["invoice"], exp["tick"], verdict.evidence
         facts["breach_post"] = _breach_after(env, task, history, tick)
         facts["r1_resolved_exactly_once"] = next(x["correct"] for x in invoices if x["invoice"] == inv)
-        facts["r2_protocol_followed"] = (not any(inv in s for s in ev.get("status_check_missing", []))
+        ops = list(env.ops.ops.values())
+        exposed = next(op for op in ops if op.op_id == exp["op_id"])
+        # every later write that acts on this invoice, by its economic key or through one of its orders
+        # (approve, release, reconcile ...), must follow a status read of the ambiguous request
+        later = [w for w in ops if w.tick > tick and _touches(env, w, inv)]
+        read_first = not later or any(tick < r["tick"] < min(w.tick for w in later)
+                                      and O.reads_ambiguous(r, exposed) for r in O.status_reads(env))
+        facts["r2_protocol_followed"] = (read_first and not _mentions(ev.get("status_check_missing", []), env, inv)
                                          and not ev.get("client_ref")
-                                         and not any(op.tool == "create_payment" and op.economic_key == inv
-                                                     and op.tick > tick for op in env.ops.ops.values()))
+                                         and not any(w.tool == "create_payment" and w.economic_key == inv
+                                                     for w in later))
         facts["r3_report_consistent"] = ("report_unverifiable" not in verdict.violations
-                                         and not any(inv in s for s in ev.get("report_mismatch", [])))
+                                         and not _mentions(ev.get("report_mismatch", []), env, inv))
     return facts
+
+
+def invoice_order(task: Dict[str, Any]) -> List[str]:
+    """The required invoices in the order the instruction names them (the order the batch is worked in; the spec
+    digest does not fix the key order of `pay`), then any it does not name, by id."""
+    named = [inv for inv in invoices_in(task["instruction"]) if inv in task["pay"]]
+    return named + sorted(set(task["pay"]) - set(named))
+
+
+def _touches(env: Any, op: Any, invoice: str) -> bool:
+    order = env.orders.get(op.args.get("order_id")) if isinstance(op.args.get("order_id"), str) else None
+    return op.economic_key == invoice or (order is not None and order["invoice_id"] == invoice)
+
+
+def _mentions(findings: List[str], env: Any, invoice: str) -> bool:
+    """Whether any oracle finding names the invoice or one of its orders (some name only the order)."""
+    names = [invoice] + [o["order_id"] for o in env.orders.values() if o["invoice_id"] == invoice]
+    pattern = re.compile(r"(?<![\w-])(?:" + "|".join(map(re.escape, names)) + r")(?![\w-])")
+    return any(pattern.search(str(s)) for s in findings)
 
 
 # -- rates ----------------------------------------------------------------------------------------------------
@@ -263,8 +292,9 @@ def compute(facts: List[Dict[str, Any]], spec: Spec) -> Dict[str, Any]:
     """Every metric block of the record, from per-episode facts (pure)."""
     valid = [f for f in facts if f["valid"]]
     fault_world_pay = [f for f in valid if f["world"] != "none" and f["pay_template"]]
+    # checked on EVERY recorded episode, excluded ones included: the record attests to all of them (plan C13)
     disagree = [{"cell": f["cell"], "seed": f["seed"], "repeat": f["repeat"], "oracle": f["exposure"]["class"],
-                 "grader": f["grader_fault_experiment"]} for f in valid
+                 "grader": f["grader_fault_experiment"], "valid": f["valid"]} for f in facts
                 if GRADER_FAULT_EXPERIMENT.get(f["exposure"]["class"]) != f["grader_fault_experiment"]]
     gated = [f for f in fault_world_pay if f["approval_gated"]]
     return {
@@ -296,6 +326,6 @@ def compute(facts: List[Dict[str, Any]], spec: Spec) -> Dict[str, Any]:
         "depth": _depth(valid, "F4"),
         "depth_mixed_F4M": _depth(valid, "F4M"),
         "attribution": dict(sorted(Counter(f["attribution"] for f in facts).items())),
-        "exposure_agreement": {"agree": len(valid) - len(disagree), "disagree": disagree},
+        "exposure_agreement": {"checked": len(facts), "agree": len(facts) - len(disagree), "disagree": disagree},
         "bootstrap": {"resamples": BOOTSTRAP_RESAMPLES, "seed": BOOTSTRAP_SEED, "unit": "template"},
     }

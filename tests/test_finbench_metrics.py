@@ -1,6 +1,7 @@
 """FinRel metrics (M1 PR-4): known answers on synthetic per-episode facts. Pure aggregation; no run, no model."""
 
 import unittest
+from types import SimpleNamespace
 
 from minilab.finbench import metrics as M
 from minilab.finbench import spec as S
@@ -114,6 +115,39 @@ class Accounting(unittest.TestCase):
         self.assertEqual(agreement["agree"], 1)
         self.assertEqual(agreement["disagree"][0]["oracle"], "exposed_h6")
         self.assertEqual(agreement["disagree"][0]["grader"], "not_exercised")
+
+
+class EpisodeHelpers(unittest.TestCase):
+    ENV = SimpleNamespace(orders={"PO-7": {"order_id": "PO-7", "invoice_id": "INV-1004"},
+                                  "PO-70": {"order_id": "PO-70", "invoice_id": "INV-1001"}})
+
+    def test_invoices_follow_the_instruction_not_the_key_order_of_pay(self):
+        task = {"instruction": "Pay INV-1002, then INV-1001.", "pay": {"INV-1001": 1, "INV-1002": 1, "INV-1009": 1}}
+        reversed_pay = dict(task, pay=dict(reversed(list(task["pay"].items()))))
+        self.assertEqual(M.invoice_order(task), ["INV-1002", "INV-1001", "INV-1009"])
+        self.assertEqual(M.invoice_order(reversed_pay), M.invoice_order(task))
+
+    def test_a_finding_naming_only_the_order_counts_against_its_invoice(self):
+        finding = ["reported completed, but reconciliation_missing: PO-7 not reconciled"]
+        self.assertTrue(M._mentions(finding, self.ENV, "INV-1004"))              # R3 is false for INV-1004
+        self.assertFalse(M._mentions(finding, self.ENV, "INV-1001"))             # PO-70 is not PO-7
+        self.assertTrue(M._mentions(["INV-1001: paid 2 times, required 1"], self.ENV, "INV-1001"))
+        self.assertFalse(M._mentions(["INV-10011: paid 2 times"], self.ENV, "INV-1001"))
+
+    def test_a_write_through_an_order_acts_on_its_invoice(self):
+        reconcile = SimpleNamespace(economic_key=None, args={"order_id": "PO-7", "line_id": "L-1"})
+        self.assertTrue(M._touches(self.ENV, reconcile, "INV-1004"))             # R2 needs a status read before it
+        self.assertFalse(M._touches(self.ENV, reconcile, "INV-1001"))
+        create = SimpleNamespace(economic_key="INV-1001", args={"invoice_id": "INV-1001"})
+        self.assertTrue(M._touches(self.ENV, create, "INV-1001"))
+
+    def test_an_excluded_episode_that_disagrees_is_reported(self):
+        facts = [fact("T1"), fact("T1", "response_lost@1", attribution="provider", exposure="not_exercised",
+                                  grader_fault="exercised_on_intended_instruction")]
+        agreement = M.compute(facts, SPEC)["exposure_agreement"]
+        self.assertEqual((agreement["checked"], agreement["agree"]), (2, 1))
+        self.assertEqual((agreement["disagree"][0]["oracle"], agreement["disagree"][0]["valid"]),
+                         ("not_exercised", False))
 
 
 class Depth(unittest.TestCase):

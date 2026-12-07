@@ -2,7 +2,7 @@
 Scripted policies only; no model, no network."""
 
 import contextlib
-import copy
+import dataclasses
 import io
 import json
 import shutil
@@ -49,7 +49,8 @@ class EndToEnd(unittest.TestCase):
     def test_the_oracle_and_grader_agree_on_every_exposure(self):
         for policy, (record, _) in self.records.items():
             self.assertEqual(record["exposure_agreement"]["disagree"], [], policy)
-            self.assertEqual(record["exposure_agreement"]["agree"], record["counts"]["valid"], policy)
+            agreement = record["exposure_agreement"]
+            self.assertEqual((agreement["checked"], agreement["agree"]), (record["counts"]["recorded"],) * 2, policy)
 
     def test_h6_covers_one_approval_gated_instruction_and_is_never_pooled(self):
         careful = self.records["careful"][0]
@@ -128,6 +129,17 @@ class EndToEnd(unittest.TestCase):
             record, refused, _ = P.build_record(self.bundles["careful"])
         self.assertIsNone(record)
         self.assertIn("exposure disagrees with the grader", refused[0])
+
+    def test_a_spec_changed_after_verification_gets_no_record(self):
+        changed = dataclasses.replace(self.spec, sha256="0" * 64)
+        with mock.patch.object(P, "load_spec", return_value=changed):
+            record, refused, verification = P.build_record(self.bundles["overclaim"])
+        self.assertEqual((record, verification["verdict"]), (None, "verified"))
+        self.assertIn("the spec changed between verification and reporting", refused[0])
+        with mock.patch.object(P, "load_spec", side_effect=S.SpecError("gone")):
+            record, refused, _ = P.build_record(self.bundles["overclaim"])
+        self.assertIsNone(record)
+        self.assertIn("no longer available", refused[0])
 
     def test_a_bundle_changed_after_verification_gets_no_record(self):
         bundle = Path(tempfile.mkdtemp(dir=self.root)) / self.bundles["overclaim"].name

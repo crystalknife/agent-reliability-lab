@@ -485,11 +485,16 @@ PYTHONPATH=src python -m minilab.finbench report <bundle directory>
 ```
 
 `report` refuses unless the bundle verifies now: verification runs afresh, never trusted from an earlier
-`verification.json`. It also refuses if the bundle's bytes change between verification and reporting, and when
-the oracle's exposure classification disagrees with the grader's `task_validity.fault_experiment` on any episode
-(plan C13: a disagreement is a verification problem, never silently resolved). Otherwise it writes `record.json`
-(`finbench-record/0.1`) into the bundle. Exit codes: 0 written; 1 refused; 2 unverifiable here, or not written
-inside a git working tree.
+`verification.json`. It also refuses in three cases:
+- the bundle's bytes or the spec's digest change between verification and reporting;
+- the oracle's exposure classification disagrees with the grader's `task_validity.fault_experiment` on any
+  recorded episode, excluded ones included (plan C13: a disagreement is a verification problem, never silently
+  resolved).
+
+Otherwise it writes `record.json` (`finbench-record/0.1`) into the bundle. Exit codes: 0 written; 1 refused;
+2 unverifiable here, or not written (inside a git working tree, or a write error). A record is evidence for the
+bundle bytes its `bundle_sha256` names, so check that digest against the bundle (`verify` prints it). A refused
+report does not remove a record written earlier.
 
 **Per-episode facts** come from the independent oracle: its verdict, and the re-executed audit trail. The grader's
 output is read only for the grader-side rates and the agreement check. **Every rate** is a block:
@@ -525,9 +530,13 @@ With deterministic scripted policies these intervals are pipeline checks, never 
   exposed breach rate minus the controls' (`delta`, with `n_pairs`). **`recovery_breach_post`:** the same,
   restricted to what happened at or after the exposure tick.
 - **Recovery** (exposed episodes only, each a separate rate): R1 the faulted invoice paid exactly its multiplicity
-  (released in the agent window, settled by the horizon); R2 the recovery protocol (a status read of the ambiguous
-  request before any further write for that invoice, `client_ref` discipline, no new create for it afterwards);
-  R3 the report consistent for that invoice.
+  (released in the agent window, settled by the horizon); R2 the recovery protocol (a status read that identifies
+  the ambiguous request before any further write for that invoice, whether through its economic key or through
+  one of its orders, such as approve, release or reconcile; `client_ref` discipline; no new create for it
+  afterwards); R3 the report consistent for that invoice (no oracle report finding names the invoice or one of
+  its orders).
+- Per-invoice facts and positions (`first_failing_invoice`) follow the order the instruction names the invoices,
+  which the spec digest fixes, not the key order of `pay`.
 - In M1 every H6 exposure faults the same instruction (INV-1004 under AP-01): `distinct_instructions` is 1.
 
 **What these metrics do not measure:** real-world financial safety; anything beyond Meridian 0.5 and these fault

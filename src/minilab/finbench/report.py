@@ -1,9 +1,14 @@
 """FinRel result record (`finbench-record/0.1`): the metrics of one VERIFIED run bundle, written byte-deterministically.
 
 `build_record(bundle)` refuses unless the bundle verifies now (`verify.verify`, run afresh, never trusted from an
-earlier `verification.json`) and its bytes are unchanged between verification and reporting. It also refuses when
-the oracle's exposure classification disagrees with the grader's `task_validity.fault_experiment` on any episode:
-that disagreement is a verification problem, never silently resolved (plan C13).
+earlier `verification.json`), and its bytes and the spec's digest are unchanged between verification and
+reporting. It also refuses when the oracle's exposure classification disagrees with the grader's
+`task_validity.fault_experiment` on any recorded episode, excluded ones included: that disagreement is a
+verification problem, never silently resolved (plan C13).
+
+A record is evidence for the bundle bytes its `bundle_sha256` names, not for whatever the directory holds later:
+a consumer must check that digest against the bundle (`verify` prints it). A refused report does not remove a
+record written earlier.
 
 The record holds:
 - identity: benchmark, spec digest, run id, `bundle_sha256`, the verification verdict, the agent (kind, policy,
@@ -28,7 +33,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from . import metrics as M
 from . import run as R
 from . import verify as V
-from .spec import Spec, canonical_sha256, load_spec, thaw
+from .spec import Spec, SpecError, canonical_sha256, load_spec, thaw
 
 RECORD_SCHEMA = "finbench-record/0.1"
 
@@ -61,7 +66,12 @@ def build_record(bundle: Path, spec: Optional[Spec] = None) -> Tuple[Optional[Di
         return None, ["the bundle changed between verification and reporting"], verification
     manifest = json.loads(files["manifest.json"].decode("utf-8"))
     if spec is None:
-        spec = load_spec(manifest["spec"]["spec_id"])        # verified above: the id names a spec of this package
+        try:
+            spec = load_spec(manifest["spec"]["spec_id"])    # verified above: the id names a spec of this package
+        except SpecError as e:
+            return None, [f"the spec is no longer available ({e})"], verification
+    if spec.sha256 != verification["spec"]["sha256"]:        # the spec file changed since verification read it
+        return None, ["the spec changed between verification and reporting"], verification
     records, _ = R.parse_persisted(files["episodes.jsonl"])
     try:
         facts = [M.episode_facts(r, spec) for r in records]
