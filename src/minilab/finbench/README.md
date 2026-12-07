@@ -14,6 +14,7 @@ can change without the benchmark version changing.
 | Reference-policy interface | `finrel-reference/0.1` |
 | Independent oracle | `finrel-oracle/0.1` (`oracle.py`) |
 | Admission record format | `finbench-admission/0.1` (`admission.py`) |
+| Verification record format | `finbench-verification/0.1` (`verify.py`) |
 
 ## What M1 is, and is not
 
@@ -437,6 +438,43 @@ lowered). Exit codes: `0` every template admitted and the minimum met; `1` a rej
 **Shipped decisions.** All 10 templates of `finrel-0.1-dev` are admitted (150 cells), the minimum slice is met,
 and the spec records them as `admitted` (the pre-registered expectations are unchanged). The spec is then
 protected: it is listed in `data-integrity/protected-data.sha256`.
+
+## Verification (`verify.py`, `finbench-verification/0.1`)
+
+```
+PYTHONPATH=src python -m minilab.finbench verify <bundle directory> [--spec ID]
+```
+
+`verify` checks that a run bundle is exactly what its spec, the installed code and its own records say. It treats
+the bundle as untrusted input: anything wrong is a named problem, and nothing it contains makes verification
+crash or pass.
+
+| Check | Problem when it fails |
+|---|---|
+| `manifest.json`, `episodes.jsonl` and `summary.json` exist and are regular files of at most 256 MiB, never a link, pipe or device (each is read once; every check runs on those bytes) | `missing_file`, `unreadable_file` |
+| the spec is the one the manifest records: resolved by the manifest's spec id from this package (a path is never followed), or supplied with `--spec` | `spec_digest_mismatch`, `manifest` |
+| the manifest describes this run (run id = directory name, spec digest, pins, policy, plan) and is the one the runner finalised | `manifest` |
+| exactly the planned number of complete, parseable episode lines | `persistence`, `episode_count` |
+| every episode passes the admission gate's cell checks: identity, structure, fault-plan binding, pins, `validate_result`, the default replay, the oracle's strict re-execution, the pre-registered oracle and grader expectations, the crosswalk | `cell` (with the cell, seed and named reasons) |
+| `summary.json` equals what the persisted episodes give (counts, outcomes, attribution, `grading.aggregate`, manifest digest), with stop reason `completed` | `summary` (with the recorded and recomputed values) |
+
+Verification does not require the installed code to equal the pins: it re-executes under the recorded environment
+and grader versions, and lists pins that differ from the installed code as information (`pins_vs_installed`). If
+the installed code lacks a recorded version, or the spec or its pinned fixture is not available, no episode is
+judged and the verdict is **`unverifiable`**, never `verified`. The checks that need only the spec and the bundle
+(manifest, persistence, episode count) run first, so their problems still fail the bundle.
+
+**Verdict:** `verified` (exit 0), `failed` (exit 1, a named problem) or `unverifiable` (exit 2).
+
+**Record:** `verification.json` is written into the bundle unless the bundle is inside this source tree or a git
+working tree. It is written through a temporary file created exclusively, then renamed, so a link planted in the
+bundle is never followed. It holds the verdict, every problem, `bundle_sha256` (the canonical digest of the three
+files' sha256s; `verification.json` is not part of it), the spec digest and the pins compared with the installed
+code. If the record cannot be written, the CLI still prints the verdict and returns its exit code.
+
+A verification relies on the installed code still carrying the recorded versions' semantics (the repository's D3
+guarantee). It is not a signature: a local writer able to rewrite a bundle consistently could also rewrite its
+verification record.
 
 ## Reference policies (`reference.py`)
 

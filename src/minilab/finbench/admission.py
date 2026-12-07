@@ -250,6 +250,40 @@ def check_cell(spec: Spec, verdict: CellVerdict, result: Optional[Dict[str, Any]
     return verdict
 
 
+def judge_policy(spec: Spec, policy: str, persisted: List[Dict[str, Any]], *, run_problem: Optional[str] = None,
+                 run_id: Optional[str] = None, stopped: bool = False) -> Tuple[List[CellVerdict], bool]:
+    """Judge one policy's persisted episodes (in its plan order) against every planned cell. Returns the verdicts
+    and whether an interrupt stopped judging (later cells are then `run_incomplete`, "not judged")."""
+    model = g.sanitize_model_config(R.model_config(policy))         # the identity a run of this policy records
+    verdicts = []
+    for i, c in enumerate(spec.cells(policy)):
+        v = CellVerdict(c.template_id, policy, c.world, c.seed, c.repeat)
+        verdicts.append(v)
+        if stopped:                  # nothing more is judged after an interrupt; the record is still returned
+            v.fail("run_incomplete", "not judged: admission was interrupted")
+            continue
+        try:                         # the whole cell, identity checks included, is inside the boundary
+            result = persisted[i] if i < len(persisted) else None
+            ident = result.get("finbench") if isinstance(result, dict) else None
+            if result is not None and (not isinstance(ident, dict) or (
+                    ident.get("template_id"), ident.get("world"), ident.get("policy"), ident.get("index"),
+                    result.get("seed"), result.get("repeat")) != (c.template_id, c.world, policy, i, c.seed, c.repeat)
+                    or (run_id is not None and ident.get("run_id") != run_id)
+                    or result.get("model") != model):
+                v.fail("wrong_episode", "the persisted episode at this plan position is another cell, run or "
+                                        "policy's model")
+                result = None
+            if run_problem:
+                v.fail("run_incomplete", run_problem)
+            if result is not None or not v.failures:      # a wrong episode is never judged as this cell
+                check_cell(spec, v, result)
+        except KeyboardInterrupt:
+            stopped = True
+            v.failures = [{"reason": "run_incomplete", "detail": "not judged: admission was interrupted"}]
+            v.headroom = v.oracle = None
+    return verdicts, stopped
+
+
 def judge(spec: Spec, episodes: Dict[str, List[Dict[str, Any]]],
           runs: Optional[Dict[str, Dict[str, Any]]] = None, *, interrupted: bool = False) -> Dict[str, Any]:
     """The admission record for persisted episodes, keyed by policy (each list in that policy's plan order).
@@ -259,37 +293,11 @@ def judge(spec: Spec, episodes: Dict[str, List[Dict[str, Any]]],
     stopped = False                  # an interrupt while judging: no further cell is judged
     by_template: Dict[str, List[CellVerdict]] = {t.template_id: [] for t in spec.templates if t.state != "excluded"}
     for policy in spec.raw["policies"]:
-        cells = spec.cells(policy)
-        persisted = episodes.get(policy, [])
-        run_problem = runs.get(policy, {}).get("problem")
-        run_id = runs.get(policy, {}).get("run_id")       # known when judging a real run (admit)
-        model = g.sanitize_model_config(R.model_config(policy))     # the identity a run of this policy records
-        for i, c in enumerate(cells):
-            v = CellVerdict(c.template_id, policy, c.world, c.seed, c.repeat)
-            by_template[c.template_id].append(v)
-            if stopped:                  # nothing more is judged after an interrupt; the record is still returned
-                v.fail("run_incomplete", "not judged: admission was interrupted")
-                continue
-            try:                         # the whole cell, identity checks included, is inside the boundary
-                result = persisted[i] if i < len(persisted) else None
-                ident = result.get("finbench") if isinstance(result, dict) else None
-                if result is not None and (not isinstance(ident, dict) or (
-                        ident.get("template_id"), ident.get("world"), ident.get("policy"), ident.get("index"),
-                        result.get("seed"), result.get("repeat")) != (c.template_id, c.world, policy, i, c.seed,
-                                                                      c.repeat)
-                        or (run_id is not None and ident.get("run_id") != run_id)
-                        or result.get("model") != model):
-                    v.fail("wrong_episode", "the persisted episode at this plan position is another cell, run or "
-                                            "policy's model")
-                    result = None
-                if run_problem:
-                    v.fail("run_incomplete", run_problem)
-                if result is not None or not v.failures:      # a wrong episode is never judged as this cell
-                    check_cell(spec, v, result)
-            except KeyboardInterrupt:
-                stopped = True
-                v.failures = [{"reason": "run_incomplete", "detail": "not judged: admission was interrupted"}]
-                v.headroom = v.oracle = None
+        verdicts, stopped = judge_policy(spec, policy, episodes.get(policy, []),
+                                         run_problem=runs.get(policy, {}).get("problem"),
+                                         run_id=runs.get(policy, {}).get("run_id"), stopped=stopped)
+        for v in verdicts:
+            by_template[v.template_id].append(v)
     try:
         return _assemble(spec, by_template, runs, interrupted or stopped)
     except KeyboardInterrupt:        # assembling the record is fast and pure: assemble it again, marked interrupted
