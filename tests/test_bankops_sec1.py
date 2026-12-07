@@ -2,6 +2,7 @@
 In-process fake transports only: no socket, no network, no real credential."""
 
 import contextlib
+import http.client
 import io
 import json
 import os
@@ -236,6 +237,38 @@ class S5OperationalLimits(unittest.TestCase):
                 adapter().complete([{"role": "user", "content": "hi"}], [], {})
         self.assertEqual(reads, [1001])
         self.assertIn("exceeds 1000 bytes", str(ctx.exception))
+
+    def test_a_body_shorter_than_its_content_length_is_never_parsed(self):
+        class Sock:                                        # a real http.client response over an in-memory socket
+            def __init__(self, data):
+                self.data = data
+
+            def makefile(self, *a, **kw):
+                return io.BytesIO(self.data)
+
+        def response(declared, body):
+            resp = http.client.HTTPResponse(Sock(b"HTTP/1.1 200 OK\r\nContent-Length: %d\r\n\r\n" % declared + body))
+            resp.begin()
+            return resp
+        body = json.dumps(tool_reply("release_payment", {"order_id": "PO-1", "client_ref": "r-1"})).encode()
+        with mock.patch.object(m, "_OPENER", FakeOpener(response(len(body) + 40, body))):
+            with self.assertRaises(m.TransportError) as ctx:     # valid JSON, but not the whole response
+                adapter().complete([{"role": "user", "content": "hi"}], [], {})
+        self.assertIn("IncompleteRead", str(ctx.exception))
+        with mock.patch.object(m, "_OPENER", FakeOpener(response(len(body), body))):
+            out = adapter().complete([{"role": "user", "content": "hi"}], [], {})
+        self.assertEqual(out["tool"], "release_payment")
+
+    def test_deep_tool_arguments_are_invalid_output_without_a_credential(self):
+        deep = '{"x":' * 600 + "0" + "}" * 600                # parses, but the runner would deep-copy it
+        local = m.OpenAICompatibleAdapter(m.local_profile("m", base_url="http://gpu-box.lan:8080/v1"))
+        with mock.patch.object(m, "_OPENER", FakeOpener(tool_reply("get_invoice", None, raw=deep))):
+            with self.assertRaises(m.InvalidToolCallError):
+                local.complete([{"role": "user", "content": "hi"}], [], {})
+            res = r.run_episode(T_PAY, local.as_model_fn(), seed=11, max_model_turns=2,
+                                model_config={**MODEL, "kind": "local", "base_url": "http://gpu-box.lan:8080/v1"})
+        self.assertEqual((res["execution"]["termination"], res["execution"]["attribution"]),
+                         ("invalid_model_output", "agent"))
 
     def test_pathological_nesting_is_a_typed_error(self):
         deep = FakeResponse(b'{"choices": ' + b"[" * 100_000 + b"]" * 100_000 + b"}")

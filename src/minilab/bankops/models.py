@@ -303,6 +303,9 @@ class OpenAICompatibleAdapter:
         try:
             with _opener_for(self.profile.base_url).open(req, timeout=self.profile.timeout_s) as resp:
                 raw = resp.read(MAX_RESPONSE_BYTES + 1)          # never reads past the cap
+                # read(n), unlike read(), returns a short body WITHOUT IncompleteRead when the server stops before
+                # its declared Content-Length (http.client keeps the undelivered count in `length`)
+                truncated = len(raw) <= MAX_RESPONSE_BYTES and bool(getattr(resp, "length", None))
         except urllib.error.HTTPError as e:
             retry_after = None
             ra = e.headers.get("Retry-After") if e.headers else None
@@ -325,6 +328,8 @@ class OpenAICompatibleAdapter:
             raise TransportError(f"transport failure ({self.profile.id}): {type(e).__name__}") from None
         except OSError as e:  # connection reset, remote disconnect while reading
             raise TransportError(f"transport failure ({self.profile.id}): {type(e).__name__}") from None
+        if truncated:                                           # never parsed, so never dispatched
+            raise TransportError(f"transport failure ({self.profile.id}): IncompleteRead")
         if len(raw) > MAX_RESPONSE_BYTES:
             raise MalformedResponseError(f"response from {self.profile.id} exceeds {MAX_RESPONSE_BYTES} bytes")
         try:
@@ -416,6 +421,8 @@ class OpenAICompatibleAdapter:
                     args = json.loads(raw_args)
                     if not isinstance(args, dict) or not isinstance(fn["name"], str):
                         raise ValueError                     # a tool call needs a string name and object arguments
+                    if _too_deep(args, MAX_RESPONSE_DEPTH):
+                        raise ValueError                     # the runner deep-copies arguments: bound them here
                     echoed = bool(secret) and (secret in fn["name"] or _echoes(args, secret))
                 except (KeyError, TypeError, ValueError, AttributeError, RecursionError):   # "function": null; absurd nesting
                     raise InvalidToolCallError(f"invalid tool call from {self.profile.id}") from None
