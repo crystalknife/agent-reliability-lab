@@ -58,10 +58,13 @@ _OPEN_FLAGS = (os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLO
 def read_bundle_file(path: Path) -> bytes:
     """The bytes of one bundle file: a regular file (never a link, pipe or device) of at most MAX_FILE_BYTES.
     Raises FileNotFoundError, OSError, or ValueError naming what the file is instead."""
-    if not stat.S_ISREG(os.lstat(path).st_mode):
+    before = os.lstat(path)
+    if not stat.S_ISREG(before.st_mode):
         raise ValueError("not a regular file")
     with os.fdopen(os.open(path, _OPEN_FLAGS), "rb") as fh:
-        if not stat.S_ISREG(os.fstat(fh.fileno()).st_mode):          # replaced after the lstat
+        opened = os.fstat(fh.fileno())
+        # the same file the lstat saw: catches a swap for a link where O_NOFOLLOW does not exist (Windows)
+        if not stat.S_ISREG(opened.st_mode) or (opened.st_dev, opened.st_ino) != (before.st_dev, before.st_ino):
             raise ValueError("not a regular file")
         data = fh.read(MAX_FILE_BYTES + 1)
     if len(data) > MAX_FILE_BYTES:
