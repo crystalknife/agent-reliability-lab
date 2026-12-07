@@ -1,0 +1,190 @@
+"""FinRel bundle verification (`finbench-verification/0.1`): is a run bundle exactly what its spec, the installed
+code and its own records say it is?
+
+`verify(bundle)` treats the bundle as untrusted input. It never crashes on it and never passes what it could not
+check:
+- **Files.** `manifest.json`, `episodes.jsonl` and `summary.json` are each read once. `bundle_sha256` is the
+  canonical digest of their three sha256s, and every check below runs on those same bytes. `verification.json`
+  itself is not part of the bundle.
+- **Spec.** The spec is resolved by the manifest's spec id from this package (never from a path the bundle names),
+  or supplied by the caller. Its digest must be the one the manifest records.
+- **Installed code.** Verification does not require the installed code to equal the pins: it re-executes with the
+  recorded environment and grader versions. If the installed code lacks one of them, the verdict is
+  `unverifiable`, never `verified`. Pins that differ from the installed code are reported as information.
+- **Manifest and summary.** The manifest must describe this run of this spec (run id = directory name, spec digest,
+  pins, policy, plan) and be the manifest the runner finalised (the summary records its digest). The summary is
+  recomputed from the persisted episodes (counts, outcomes, attribution, `grading.aggregate`) and must match field
+  by field; its stop reason must be `completed`.
+- **Episodes.** Exactly the planned number of complete, parseable lines. Every episode is judged exactly as the
+  admission gate judges a cell (`admission.judge_policy`): identity, structure, fault-plan binding, pins,
+  `validate_result`, the default replay, the oracle's strict re-execution, the pre-registered oracle and grader
+  expectations, and the crosswalk.
+
+Verdict: `verified` (no problem), `failed` (a named problem), or `unverifiable` (no problem found, but the
+installed code or the spec needed to check the bundle is not available).
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+from collections import Counter
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+
+from ..bankops import grading as g
+from ..bankops.envs.meridian import ENV_VERSIONS
+from . import admission as A
+from . import oracle as O
+from . import run as R
+from .spec import Spec, SpecError, canonical_json, canonical_sha256, load_spec
+
+VERIFICATION_SCHEMA = "finbench-verification/0.1"
+BUNDLE_FILES = ("manifest.json", "episodes.jsonl", "summary.json")
+_SPEC_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")      # an id in this package, never a path
+
+
+def bundle_digest(file_digests: Dict[str, str]) -> str:
+    """The bundle's identity: the canonical digest of its files' sha256s."""
+    return canonical_sha256(file_digests)
+
+
+def verify(bundle: Path, spec: Optional[Spec] = None) -> Dict[str, Any]:
+    """The verification record of a run bundle. Never raises for anything the bundle contains."""
+    bundle = Path(bundle)
+    out: Dict[str, Any] = {"schema": VERIFICATION_SCHEMA, "oracle_version": O.ORACLE_VERSION, "bundle": str(bundle),
+                           "run_id": bundle.name, "bundle_sha256": None, "files": {}, "spec": None, "policy": None,
+                           "verdict": None, "problems": [], "unverifiable": [], "pins_vs_installed": [],
+                           "cells_checked": 0, "claims_notice": R.CLAIMS_NOTICE}
+    try:
+        _verify(bundle, spec, out)
+    except Exception as e:  # noqa: BLE001 - a verification that cannot complete fails; it never passes or crashes
+        out["problems"].append({"check": "verification_error", "detail": f"{type(e).__name__}: {e}"})
+    out["verdict"] = "failed" if out["problems"] else "unverifiable" if out["unverifiable"] else "verified"
+    return out
+
+
+def _problem(out: Dict[str, Any], check: str, detail: Any, **extra: Any) -> None:
+    out["problems"].append({"check": check, "detail": detail, **extra})
+
+
+def _json(data: bytes) -> Any:
+    try:
+        return json.loads(data.decode("utf-8"))
+    except (ValueError, RecursionError):
+        return None
+
+
+def _verify(bundle: Path, spec: Optional[Spec], out: Dict[str, Any]) -> None:
+    files: Dict[str, bytes] = {}
+    for name in BUNDLE_FILES:
+        try:
+            files[name] = (bundle / name).read_bytes()
+        except FileNotFoundError:
+            _problem(out, "missing_file", name)
+        except OSError as e:
+            _problem(out, "unreadable_file", f"{name}: {type(e).__name__}")
+    if len(files) != len(BUNDLE_FILES):
+        return
+    out["files"] = {name: hashlib.sha256(data).hexdigest() for name, data in files.items()}
+    out["bundle_sha256"] = bundle_digest(out["files"])
+
+    manifest, summary = _json(files["manifest.json"]), _json(files["summary.json"])
+    if not isinstance(manifest, dict):
+        _problem(out, "manifest", "manifest.json is not a JSON object")
+        return
+    if not isinstance(summary, dict):
+        _problem(out, "summary", "summary.json is not a JSON object")
+        return
+
+    recorded_spec = manifest.get("spec") if isinstance(manifest.get("spec"), dict) else {}
+    if spec is None:
+        spec_id = recorded_spec.get("spec_id")
+        if not isinstance(spec_id, str) or not _SPEC_ID.fullmatch(spec_id) or spec_id.endswith(".json"):
+            _problem(out, "manifest", "the manifest does not name a spec id of this package")
+            return
+        try:
+            spec = load_spec(spec_id)
+        except SpecError as e:
+            out["unverifiable"].append(f"the spec {spec_id!r} is not available here: {e}")
+            return
+    out["spec"] = {"spec_id": spec.spec_id, "sha256": spec.sha256}
+    if recorded_spec.get("sha256") != spec.sha256:
+        _problem(out, "spec_digest_mismatch", {"manifest": recorded_spec.get("sha256"), "spec": spec.sha256})
+        return
+
+    pins = manifest.get("pins") if isinstance(manifest.get("pins"), dict) else {}
+    if pins.get("env_version") not in ENV_VERSIONS:
+        out["unverifiable"].append(f"environment version {pins.get('env_version')!r} is not installed")
+    if pins.get("grader_version") not in g.GRADER_SEMANTICS:
+        out["unverifiable"].append(f"grader version {pins.get('grader_version')!r} is not installed")
+    out["pins_vs_installed"] = [{"pin": k, "recorded": want, "installed": have} for k, want, have in spec.pin_mismatches]
+    if out["unverifiable"]:
+        return                       # re-execution needs the recorded versions: nothing below could be checked
+
+    agent = manifest.get("agent") if isinstance(manifest.get("agent"), dict) else {}
+    policy = agent.get("policy")
+    if not isinstance(policy, str) or policy not in spec.raw["policies"] or not spec.cells(policy):
+        _problem(out, "manifest", f"the manifest names no policy of this spec with planned cells ({policy!r})")
+        return
+    out["policy"] = policy
+    run_id = bundle.name
+    for found in A._manifest_problems(files["manifest.json"], files["summary.json"], spec, policy, run_id):
+        _problem(out, "manifest", found)
+
+    records, integrity = R.parse_persisted(files["episodes.jsonl"])
+    planned = len(spec.cells(policy))
+    if any(integrity.values()):
+        _problem(out, "persistence", integrity)
+    if len(records) != planned:
+        _problem(out, "episode_count", f"persisted {len(records)} episodes, the plan has {planned}")
+
+    verdicts, _ = A.judge_policy(spec, policy, records, run_id=run_id)
+    out["cells_checked"] = len(verdicts)
+    for v in verdicts:
+        if v.failures:
+            _problem(out, "cell", sorted({f["reason"] for f in v.failures}), cell=v.cell, seed=v.seed,
+                     repeat=v.repeat, failures=v.failures)
+
+    try:
+        aggregate = g.aggregate(records) if records else None
+    except Exception as e:  # noqa: BLE001 - the recorded aggregate cannot be reproduced from these records
+        aggregate = {"error": type(e).__name__}
+    expected = {
+        "schema": R.SUMMARY_SCHEMA, "run_id": run_id, "stop_reason": "completed", "episodes_planned": planned,
+        "episodes_recorded": len(records), "persistence": integrity,
+        "outcomes": dict(sorted(Counter(str(x.get("outcome")) for x in records).items())),
+        "attribution": dict(sorted(Counter(R._attribution(x) for x in records).items())),
+        "aggregate": aggregate, "manifest_sha256": canonical_sha256(manifest), "claims_notice": R.CLAIMS_NOTICE,
+    }
+    for key in sorted(set(expected) | set(summary)):
+        if key not in expected:
+            _problem(out, "summary", f"unexpected field {key!r}")
+        elif canonical_json(summary.get(key)) != canonical_json(expected[key]):
+            _problem(out, "summary", f"{key} differs from what the persisted episodes give",
+                     recorded=summary.get(key), recomputed=expected[key])
+
+
+def write_verification(record: Dict[str, Any], bundle: Path) -> Optional[Path]:
+    """Write `verification.json` into the bundle (atomically). Refused (None) for a bundle inside this source tree
+    or any git working tree: run outputs, and what is written about them, never go there."""
+    try:
+        if R._inside_repository(Path(bundle).resolve()):
+            return None
+    except (OSError, RuntimeError):
+        return None
+    path = Path(bundle) / "verification.json"
+    R._write_json(path, record)
+    return path
+
+
+def problem_lines(record: Dict[str, Any], limit: int = 20) -> List[str]:
+    """Human-readable lines for the first `limit` problems."""
+    lines = []
+    for p in record["problems"][:limit]:
+        where = f" {p['cell']} seed {p['seed']}" if "cell" in p else ""
+        lines.append(f"  {p['check']}{where}: {p['detail']}")
+    if len(record["problems"]) > limit:
+        lines.append(f"  ... and {len(record['problems']) - limit} more (see verification.json)")
+    return lines

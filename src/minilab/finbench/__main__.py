@@ -2,6 +2,7 @@
 
     python -m minilab.finbench run --spec finrel-0.1-dev --agent reference:careful
     python -m minilab.finbench admit --spec finrel-0.1-dev
+    python -m minilab.finbench verify <bundle directory>
 
 `run` exit codes: 0 = the run completed; 1 = the run started but stopped early (its bundle is incomplete);
 2 = refused before anything was written (invalid or unreadable spec, pin mismatch, unknown agent, output inside
@@ -9,6 +10,10 @@ this repository or another git working tree).
 
 `admit` exit codes: 0 = every template admitted and the minimum slice met; 1 = the record was written but a
 template was rejected or the minimum slice is not met; 2 = refused before anything was judged.
+
+`verify` exit codes: 0 = verified; 1 = failed (a named problem); 2 = unverifiable (the installed code or the spec
+needed to check the bundle is not available). `verification.json` is written into the bundle unless the bundle is
+inside this repository or another git working tree.
 """
 
 from __future__ import annotations
@@ -19,6 +24,7 @@ from pathlib import Path
 from typing import List, Optional
 
 from . import admission
+from . import verify as verification
 from .run import DEFAULT_OUT, RunRefused, run
 from .spec import SpecError, load_spec
 
@@ -35,7 +41,31 @@ def build_parser() -> argparse.ArgumentParser:
     ap = sub.add_parser("admit", help="run every declared policy and judge every template (admission gate)")
     ap.add_argument("--spec", default="finrel-0.1-dev", help="spec id (in the package) or path to a spec .json")
     ap.add_argument("--out", type=Path, default=None, help=f"output directory (default {DEFAULT_OUT})")
+    vp = sub.add_parser("verify", help="verify a run bundle against its spec and the installed code")
+    vp.add_argument("bundle", type=Path, help="the run bundle directory (<out>/<run_id>)")
+    vp.add_argument("--spec", default=None, help="spec id or path (default: the spec id the bundle's manifest names)")
     return p
+
+
+def verify_main(a: argparse.Namespace) -> int:
+    spec = None
+    if a.spec is not None:
+        try:
+            spec = load_spec(a.spec)
+        except SpecError as e:
+            print(f"refused: invalid spec: {e}", file=sys.stderr)
+            return 2
+    record = verification.verify(a.bundle, spec)
+    path = verification.write_verification(record, a.bundle)
+    print(f"bundle {record['run_id']}: {record['verdict']} ({record['cells_checked']} cells; "
+          f"bundle sha256 {record['bundle_sha256']})")
+    for line in verification.problem_lines(record):
+        print(line)
+    for reason in record["unverifiable"]:
+        print(f"  unverifiable: {reason}")
+    print(f"verification record: {path}" if path is not None
+          else "verification record not written: the bundle is inside a git working tree or this source tree")
+    return {"verified": 0, "failed": 1}.get(record["verdict"], 2)
 
 
 def admit_main(a: argparse.Namespace) -> int:
@@ -79,6 +109,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     a = build_parser().parse_args(argv)
     if a.command == "admit":
         return admit_main(a)
+    if a.command == "verify":
+        return verify_main(a)
     kind, _, policy = a.agent.partition(":")
     if kind != "reference" or not policy:
         print("refused: --agent must be reference:<policy> (M1 has no model agents)", file=sys.stderr)
