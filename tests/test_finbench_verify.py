@@ -4,8 +4,10 @@ no model, no network."""
 
 import contextlib
 import copy
+import dataclasses
 import io
 import json
+import os
 import shutil
 import tempfile
 import unittest
@@ -19,6 +21,13 @@ from minilab.finbench import spec as S
 from minilab.finbench import verify as V
 
 SHIPPED = S.SPEC_DIR / "finrel-0.1-dev.json"
+
+
+def symlink_or_skip(test, target, link):
+    try:
+        os.symlink(target, link)
+    except (OSError, NotImplementedError) as e:        # Windows without the symlink privilege
+        test.skipTest(f"symlinks unavailable here: {e}")
 
 
 def one_template_spec():
@@ -194,6 +203,48 @@ class TamperedBundles(VerifyCase):
         self.assertEqual((record["verdict"], record["problems"]), ("unverifiable", []))
         self.assertIn("meridian-grader/0.7.0", record["unverifiable"][0])
 
+    def test_problems_found_without_the_recorded_versions_still_fail(self):
+        bundle = self.copy()
+        lines = self.lines(bundle)
+        del lines[3]
+        (bundle / "episodes.jsonl").write_text("".join(lines), encoding="utf-8", newline="\n")
+        installed = {k: v for k, v in g.GRADER_SEMANTICS.items() if k != "meridian-grader/0.7.0"}
+        with mock.patch.dict(g.GRADER_SEMANTICS, installed, clear=True):
+            record = V.verify(bundle, self.spec)
+        self.assertEqual(record["verdict"], "failed")
+        self.assertIn("episode_count", self.checks(record))
+        self.assertTrue(record["unverifiable"])
+        self.assertEqual(record["cells_checked"], 0)                # no episode judged without the grader
+
+    def test_an_unavailable_pinned_fixture_is_unverifiable(self):
+        record = V.verify(self.bundles["careful"], dataclasses.replace(self.spec, fixture=None))
+        self.assertEqual((record["verdict"], record["problems"], record["cells_checked"]), ("unverifiable", [], 0))
+        self.assertIn("pinned fixture", record["unverifiable"][0])
+
+    def test_only_regular_files_of_bounded_size_are_read(self):
+        bundle = self.copy()
+        (bundle / "summary.json").unlink()
+        (bundle / "summary.json").mkdir()
+        record = self.assertFailsWith(bundle, "unreadable_file")
+        self.assertIn("summary.json: not a regular file", [p["detail"] for p in record["problems"]])
+        with mock.patch.object(V, "MAX_FILE_BYTES", 100):
+            record = self.assertFailsWith(self.copy(), "unreadable_file")
+        self.assertIn("episodes.jsonl: larger than 100 bytes", [p["detail"] for p in record["problems"]])
+        bundle = self.copy()
+        outside = self.root / "outside.jsonl"
+        outside.write_bytes((bundle / "episodes.jsonl").read_bytes())
+        (bundle / "episodes.jsonl").unlink()
+        symlink_or_skip(self, outside, bundle / "episodes.jsonl")
+        record = self.assertFailsWith(bundle, "unreadable_file")      # never followed outside the bundle
+        self.assertIn("episodes.jsonl: not a regular file", [p["detail"] for p in record["problems"]])
+
+    def test_verifying_the_current_directory_from_inside_the_bundle(self):
+        bundle = self.copy()
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(bundle)
+        record = V.verify(Path("."), self.spec)
+        self.assertEqual((record["verdict"], record["run_id"]), ("verified", bundle.name), record["problems"][:3])
+
     def test_a_missing_file(self):
         bundle = self.copy()
         (bundle / "summary.json").unlink()
@@ -257,6 +308,34 @@ class CommandLine(VerifyCase):
                 mock.patch.dict(g.GRADER_SEMANTICS, installed, clear=True):
             code, out = self.run_cli(self.copy(), "--spec", "finrel-0.1-dev")
         self.assertEqual(code, 2, out)
+
+    def test_a_record_that_cannot_be_written_keeps_the_verdict(self):
+        code, out = self.run_cli(self.root / "no-such-bundle", "--spec", "finrel-0.1-dev")
+        self.assertEqual(code, 1, out)                                # named problems, not a traceback
+        self.assertIn("missing_file", out)
+        self.assertIn("verification record not written: FileNotFoundError", out)
+        denied = PermissionError(13, "Permission denied")
+        with mock.patch.object(cli, "load_spec", return_value=self.spec), \
+                mock.patch.object(V, "publish", side_effect=denied):
+            code, out = self.run_cli(self.copy(), "--spec", "finrel-0.1-dev")
+        self.assertEqual(code, 0, out)
+        self.assertIn(": verified", out)
+        self.assertIn("not written: PermissionError: Permission denied", out)
+
+    def test_the_record_is_written_through_a_private_temporary_file(self):
+        bundle = self.copy()
+        record = V.verify(bundle, self.spec)
+        with mock.patch.object(V.os, "replace", side_effect=OSError("interrupted")):
+            with self.assertRaises(OSError):
+                V.write_verification(record, bundle)
+        self.assertEqual(sorted(p.name for p in bundle.iterdir()), sorted(V.BUNDLE_FILES))  # nothing left behind
+        victim = self.root / "victim.txt"
+        victim.write_text("untouched", encoding="utf-8")
+        symlink_or_skip(self, victim, bundle / "verification.json.tmp")   # the old predictable temporary name
+        self.assertEqual(V.write_verification(record, bundle), (bundle / "verification.json").resolve())
+        self.assertEqual(victim.read_text(encoding="utf-8"), "untouched")
+        self.assertEqual(json.loads((bundle / "verification.json").read_text(encoding="utf-8"))["verdict"],
+                         "verified")
 
     def test_no_record_is_written_inside_a_working_tree(self):
         bundle = self.copy()

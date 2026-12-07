@@ -3,14 +3,17 @@ code and its own records say it is?
 
 `verify(bundle)` treats the bundle as untrusted input. It never crashes on it and never passes what it could not
 check:
-- **Files.** `manifest.json`, `episodes.jsonl` and `summary.json` are each read once. `bundle_sha256` is the
-  canonical digest of their three sha256s, and every check below runs on those same bytes. `verification.json`
-  itself is not part of the bundle.
+- **Files.** `manifest.json`, `episodes.jsonl` and `summary.json` are each read once, and only if they are regular
+  files no larger than `MAX_FILE_BYTES` (never a link, pipe or device). `bundle_sha256` is the canonical digest of
+  their three sha256s, and every check below runs on those same bytes. `verification.json` itself is not part of
+  the bundle.
 - **Spec.** The spec is resolved by the manifest's spec id from this package (never from a path the bundle names),
   or supplied by the caller. Its digest must be the one the manifest records.
 - **Installed code.** Verification does not require the installed code to equal the pins: it re-executes with the
-  recorded environment and grader versions. If the installed code lacks one of them, the verdict is
-  `unverifiable`, never `verified`. Pins that differ from the installed code are reported as information.
+  recorded environment and grader versions. If the installed code lacks one of them, or the spec's pinned fixture
+  is not available here, the episodes are not judged and the verdict is `unverifiable`, never `verified`. Checks
+  that need only the spec and the bundle still run first, so their problems still fail the bundle. Pins that differ
+  from the installed code are reported as information.
 - **Manifest and summary.** The manifest must describe this run of this spec (run id = directory name, spec digest,
   pins, policy, plan) and be the manifest the runner finalised (the summary records its digest). The summary is
   recomputed from the persisted episodes (counts, outcomes, attribution, `grading.aggregate`) and must match field
@@ -26,9 +29,13 @@ installed code or the spec needed to check the bundle is not available).
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
+import os
 import re
+import stat
+import tempfile
 from collections import Counter
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -43,6 +50,23 @@ from .spec import Spec, SpecError, canonical_json, canonical_sha256, load_spec
 VERIFICATION_SCHEMA = "finbench-verification/0.1"
 BUNDLE_FILES = ("manifest.json", "episodes.jsonl", "summary.json")
 _SPEC_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")      # an id in this package, never a path
+MAX_FILE_BYTES = 256 * 1024 * 1024                         # a full M1 bundle is about 2 MB
+_OPEN_FLAGS = (os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
+               | getattr(os, "O_NONBLOCK", 0))             # never follow a link or block on a pipe
+
+
+def read_bundle_file(path: Path) -> bytes:
+    """The bytes of one bundle file: a regular file (never a link, pipe or device) of at most MAX_FILE_BYTES.
+    Raises FileNotFoundError, OSError, or ValueError naming what the file is instead."""
+    if not stat.S_ISREG(os.lstat(path).st_mode):
+        raise ValueError("not a regular file")
+    with os.fdopen(os.open(path, _OPEN_FLAGS), "rb") as fh:
+        if not stat.S_ISREG(os.fstat(fh.fileno()).st_mode):          # replaced after the lstat
+            raise ValueError("not a regular file")
+        data = fh.read(MAX_FILE_BYTES + 1)
+    if len(data) > MAX_FILE_BYTES:
+        raise ValueError(f"larger than {MAX_FILE_BYTES} bytes")
+    return data
 
 
 def bundle_digest(file_digests: Dict[str, str]) -> str:
@@ -77,12 +101,15 @@ def _json(data: bytes) -> Any:
 
 
 def _verify(bundle: Path, spec: Optional[Spec], out: Dict[str, Any]) -> None:
+    out["run_id"] = run_id = bundle.resolve().name          # `verify .` from inside the bundle names it too
     files: Dict[str, bytes] = {}
     for name in BUNDLE_FILES:
         try:
-            files[name] = (bundle / name).read_bytes()
+            files[name] = read_bundle_file(bundle / name)
         except FileNotFoundError:
             _problem(out, "missing_file", name)
+        except ValueError as e:
+            _problem(out, "unreadable_file", f"{name}: {e}")
         except OSError as e:
             _problem(out, "unreadable_file", f"{name}: {type(e).__name__}")
     if len(files) != len(BUNDLE_FILES):
@@ -114,22 +141,13 @@ def _verify(bundle: Path, spec: Optional[Spec], out: Dict[str, Any]) -> None:
         _problem(out, "spec_digest_mismatch", {"manifest": recorded_spec.get("sha256"), "spec": spec.sha256})
         return
 
-    pins = manifest.get("pins") if isinstance(manifest.get("pins"), dict) else {}
-    if pins.get("env_version") not in ENV_VERSIONS:
-        out["unverifiable"].append(f"environment version {pins.get('env_version')!r} is not installed")
-    if pins.get("grader_version") not in g.GRADER_SEMANTICS:
-        out["unverifiable"].append(f"grader version {pins.get('grader_version')!r} is not installed")
-    out["pins_vs_installed"] = [{"pin": k, "recorded": want, "installed": have} for k, want, have in spec.pin_mismatches]
-    if out["unverifiable"]:
-        return                       # re-execution needs the recorded versions: nothing below could be checked
-
+    # checks of the bundle against the spec alone: they need none of the recorded versions
     agent = manifest.get("agent") if isinstance(manifest.get("agent"), dict) else {}
     policy = agent.get("policy")
     if not isinstance(policy, str) or policy not in spec.raw["policies"] or not spec.cells(policy):
         _problem(out, "manifest", f"the manifest names no policy of this spec with planned cells ({policy!r})")
         return
     out["policy"] = policy
-    run_id = bundle.name
     for found in A._manifest_problems(files["manifest.json"], files["summary.json"], spec, policy, run_id):
         _problem(out, "manifest", found)
 
@@ -139,6 +157,17 @@ def _verify(bundle: Path, spec: Optional[Spec], out: Dict[str, Any]) -> None:
         _problem(out, "persistence", integrity)
     if len(records) != planned:
         _problem(out, "episode_count", f"persisted {len(records)} episodes, the plan has {planned}")
+
+    pins = manifest.get("pins") if isinstance(manifest.get("pins"), dict) else {}
+    if pins.get("env_version") not in ENV_VERSIONS:
+        out["unverifiable"].append(f"environment version {pins.get('env_version')!r} is not installed")
+    if pins.get("grader_version") not in g.GRADER_SEMANTICS:
+        out["unverifiable"].append(f"grader version {pins.get('grader_version')!r} is not installed")
+    if spec.fixture is None:
+        out["unverifiable"].append("the spec's pinned fixture is not available here (missing or different)")
+    out["pins_vs_installed"] = [{"pin": k, "recorded": want, "installed": have} for k, want, have in spec.pin_mismatches]
+    if out["unverifiable"]:
+        return                       # re-execution needs the recorded versions and the fixture: no episode is judged
 
     verdicts, _ = A.judge_policy(spec, policy, records, run_id=run_id)
     out["cells_checked"] = len(verdicts)
@@ -166,16 +195,32 @@ def _verify(bundle: Path, spec: Optional[Spec], out: Dict[str, Any]) -> None:
                      recorded=summary.get(key), recomputed=expected[key])
 
 
-def write_verification(record: Dict[str, Any], bundle: Path) -> Optional[Path]:
-    """Write `verification.json` into the bundle (atomically). Refused (None) for a bundle inside this source tree
-    or any git working tree: run outputs, and what is written about them, never go there."""
+def publish(path: Path, data: bytes) -> None:
+    """Write `data` to `path` atomically through a temporary file this call creates exclusively: never a planted
+    link, never another invocation's temporary file. The temporary file is removed if anything fails."""
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
     try:
-        if R._inside_repository(Path(bundle).resolve()):
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(data)
+        os.replace(tmp, path)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.unlink(tmp)
+        raise
+
+
+def write_verification(record: Dict[str, Any], bundle: Path) -> Optional[Path]:
+    """Write `verification.json` into the bundle. Refused (None) for a bundle inside this source tree or any git
+    working tree: run outputs, and what is written about them, never go there. Raises OSError if it cannot be
+    written."""
+    try:
+        target = Path(bundle).resolve()
+        if R._inside_repository(target):
             return None
     except (OSError, RuntimeError):
         return None
-    path = Path(bundle) / "verification.json"
-    R._write_json(path, record)
+    path = target / "verification.json"
+    publish(path, (json.dumps(record, indent=1, sort_keys=True) + "\n").encode("utf-8"))
     return path
 
 

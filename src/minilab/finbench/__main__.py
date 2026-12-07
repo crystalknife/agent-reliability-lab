@@ -56,15 +56,19 @@ def verify_main(a: argparse.Namespace) -> int:
             print(f"refused: invalid spec: {e}", file=sys.stderr)
             return 2
     record = verification.verify(a.bundle, spec)
-    path = verification.write_verification(record, a.bundle)
+    try:
+        path = verification.write_verification(record, a.bundle)
+        written = (f"verification record: {path}" if path is not None else
+                   "verification record not written: the bundle is inside a git working tree or this source tree")
+    except OSError as e:
+        written = f"verification record not written: {type(e).__name__}: {e.strerror or e}"
     print(f"bundle {record['run_id']}: {record['verdict']} ({record['cells_checked']} cells; "
           f"bundle sha256 {record['bundle_sha256']})")
     for line in verification.problem_lines(record):
         print(line)
     for reason in record["unverifiable"]:
         print(f"  unverifiable: {reason}")
-    print(f"verification record: {path}" if path is not None
-          else "verification record not written: the bundle is inside a git working tree or this source tree")
+    print(written)
     return {"verified": 0, "failed": 1}.get(record["verdict"], 2)
 
 
