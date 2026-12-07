@@ -352,7 +352,11 @@ def admit(spec: Spec, out: Optional[Path] = None, *, wall_clock: Callable[[], fl
             episodes[policy] = []
             runs[policy] = {"problem": "not run: admission was interrupted"}
             continue
-        outcome = R.run(spec, policy, out, wall_clock=wall_clock)
+        try:
+            outcome = R.run(spec, policy, out, wall_clock=wall_clock)
+        except KeyboardInterrupt:    # before this policy's bundle existed: report it, keep earlier verdicts
+            episodes[policy], runs[policy], interrupted = [], {"problem": "not run: admission was interrupted"}, True
+            continue
         interrupted = "interrupted" in outcome.stop_reason
         problems = []
         if outcome.stop_reason != "completed" or not outcome.summary_written:
@@ -409,7 +413,13 @@ def _manifest_problems(manifest: bytes, summary: bytes, spec: Spec, policy: str,
               ("plan", m.get("plan"), plan))
     wrong = [name for name, got, want in checks if got != want]
     found = [f"the manifest does not describe this run: {', '.join(wrong)} differ"] if wrong else []
-    if summ.get("manifest_sha256") != canonical_sha256(m) or summ.get("run_id") != run_id:
+    try:
+        digest = canonical_sha256(m)
+    except UnicodeEncodeError:
+        return found + ["the manifest contains text that is not valid Unicode (an unpaired surrogate)"]
+    except (ValueError, RecursionError, TypeError):
+        return found + ["the manifest is not encodable JSON"]
+    if summ.get("manifest_sha256") != digest or summ.get("run_id") != run_id:
         found.append("the manifest is not the manifest the runner finalised (its summary records another digest)")
     return found
 

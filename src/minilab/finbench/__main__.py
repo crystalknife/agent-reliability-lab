@@ -49,7 +49,11 @@ def admit_main(a: argparse.Namespace) -> int:
     except RunRefused as e:
         print(f"refused: {e}", file=sys.stderr)
         return 2
-    first = next(r for r in record["runs"].values() if "bundle" in r)       # admit ran at least one policy
+    first = next((r for r in record["runs"].values() if "bundle" in r), None)
+    if first is None:                # interrupted before the first run directory existed: nowhere vetted to write
+        print("admission interrupted before any run bundle existed: nothing was judged and no record was written",
+              file=sys.stderr)
+        return 1
     try:
         path = admission.write_record(record, Path(first["bundle"]).parent)
     except KeyboardInterrupt:        # the write is atomic: the record is either complete or absent

@@ -415,10 +415,11 @@ manifest the runner finalised: the runner's `summary.json` records its canonical
 rejected. Bundles are not signed, so a local writer able to rewrite every file of a bundle consistently is out
 of reach; such a writer could equally rewrite the record.
 
-A Ctrl+C while a policy's evidence is being read stops admission the same way, and earlier policies keep their
-verdicts. A Ctrl+C while the record is written leaves it complete or absent (the write is atomic): the CLI
+A Ctrl+C while a policy's evidence is being read, or before a later policy's run directory exists, stops
+admission the same way, and earlier policies keep their verdicts. An interrupt before the first run directory
+exists writes no record (there is no vetted output location yet): the CLI says so and exits 1. A Ctrl+C while the record is written leaves it complete or absent (the write is atomic): the CLI
 says so and exits 1, and the run bundles remain. An episode holding text that is not valid Unicode (an unpaired
-surrogate) is `invalid_result`. A spec with no cells to judge (every template excluded) is refused (exit 2). Each run's
+surrogate) is `invalid_result`; such a manifest rejects its run. A spec with no cells to judge (every template excluded) is refused (exit 2). Each run's
 `manifest_sha256` and `episodes_sha256` are taken from the very bytes the gate judged (each file is read once),
 and those bytes must hold exactly the policy's planned number of episodes: an extra line rejects the run too.
 Evidence that cannot be read rejects that run's cells; a digest is never silently left empty.

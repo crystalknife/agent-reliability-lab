@@ -555,6 +555,62 @@ class ReviewOf8c0cdae(EpisodeFixture):
         self.assertIn("no cells to judge", err.getvalue())
 
 
+class ReviewOf3987d61(EpisodeFixture):
+    """CodeRabbit review of PR #29 at 3987d61: invalid Unicode in a manifest, and an interrupt at the
+    admission-to-runner boundary."""
+
+    def test_invalid_unicode_in_a_manifest_rejects_that_run_not_admission(self):
+        from unittest import mock
+        real = R.run
+
+        def run(spec, policy, out, **kw):
+            outcome = real(spec, policy, out, **kw)
+            path = outcome.run_dir / "manifest.json"
+            text = path.read_text(encoding="utf-8")
+            path.write_text(text.replace('"claims_notice": "', '"claims_notice": "\\ud800', 1), encoding="utf-8")
+            return outcome
+        with mock.patch.object(R, "run", run):
+            try:
+                record = A.admit(self.spec, self.out)
+            except UnicodeEncodeError:
+                self.fail("invalid Unicode in a manifest aborted admission")
+        self.assertEqual(record["rejected"], ["MER-PAY-001@4"])
+        self.assertIn("not valid Unicode", record["runs"]["careful"]["problem"])
+
+    def interrupt_policy(self, victim):
+        from unittest import mock
+        real = R.run
+
+        def run(spec, policy, out, **kw):
+            if policy == victim:
+                raise KeyboardInterrupt          # before this policy's run directory exists
+            return real(spec, policy, out, **kw)
+        return mock.patch.object(R, "run", run)
+
+    def test_an_interrupt_before_a_later_run_starts_returns_the_record(self):
+        with self.interrupt_policy("naive_retry"):
+            try:
+                record = A.admit(self.spec, self.out)
+            except KeyboardInterrupt:
+                self.fail("the interrupt escaped admit()")
+        self.assertTrue(record["interrupted"])
+        self.assertIn("not run", record["runs"]["naive_retry"]["problem"])
+        careful = [c for c in record["templates"]["MER-PAY-001@4"]["failing_cells"] if "/careful/" in c["cell"]]
+        self.assertEqual(careful, [])
+
+    def test_an_interrupt_before_any_run_is_reported_by_the_cli(self):
+        from unittest import mock
+        err = io.StringIO()
+        with self.interrupt_policy("careful"), mock.patch.object(cli, "load_spec", return_value=self.spec), \
+                contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
+            try:
+                code = cli.main(["admit", "--out", str(self.out)])
+            except (KeyboardInterrupt, StopIteration) as e:
+                self.fail(f"{type(e).__name__} escaped the CLI")
+        self.assertEqual(code, 1)
+        self.assertIn("interrupted before any run bundle existed", err.getvalue())
+
+
 class MinimumSlice(unittest.TestCase):
     def test_the_minimum_is_never_lowered(self):
         spec = S.load_spec("finrel-0.1-dev")
