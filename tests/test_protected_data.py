@@ -29,6 +29,11 @@ class TestCompare(unittest.TestCase):
     def test_repository_matches_its_manifest(self):
         self.assertEqual(check.compare(check.recorded(), check.committed()), [])
 
+    def test_the_admitted_finrel_spec_is_protected(self):
+        # FinRel M1 PR-2: once admitted, the spec is final; any change needs a new spec file and version
+        self.assertIn("src/minilab/finbench/specs", check.PROTECTED)
+        self.assertIn("src/minilab/finbench/specs/finrel-0.1-dev.json", check.recorded())
+
 
 if __name__ == "__main__":
     unittest.main()

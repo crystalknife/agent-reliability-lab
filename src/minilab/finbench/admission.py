@@ -1,0 +1,481 @@
+"""FinRel admission gate (`finbench-admission/0.1`): which candidate templates enter the benchmark.
+
+`admit(spec, out)` runs every declared policy with `run.run`, reads the persisted episodes back, and judges every
+planned cell (template x policy x world x seed x repeat). A template is admitted only if **every** one of its
+declared cells passes (the cell rule, plan section 4). Nothing is tuned: budgets, worlds, thresholds and the
+pre-registered expectations are used exactly as the spec states them.
+
+A cell passes when all of these hold:
+0. **Well-formed and bound to its world:** the persisted episode has the fields and JSON types the gate reads
+   (else `invalid_result`, and nothing else is read), and its recorded fault plan equals the world's declared plan
+   after `validate_fault_plan` normalisation (else `fault_plan_mismatch`). Replay cannot catch a relabelled episode,
+   because it regrades from the episode's own plan.
+1. **Valid and reproducible:** `grading.validate_result` finds no problem, the default `replay_episode` reproduces
+   the episode, and the oracle's strict re-execution reproduces every observation.
+2. **Oracle = expectation:** the oracle's violation classes and `goal_met` equal the pre-registered ones.
+3. **Grader = expectation:** the grader's outcome equals the pre-registered one, every required label is present,
+   and no label of a forbidden family appears.
+4. **Oracle and grader agree** through the crosswalk (`CROSSWALK`). A disagreement in the overall verdict is named
+   `grader_false_pass` (the grader is more lenient than the oracle) or `grader_false_failure` (stricter).
+5. **The oracle policy finished within its budget** (Issue #28): an oracle-policy episode that did not end with
+   `finish` (for example `tick_budget_exhausted`), or that the grader marks `agent_budget_exhausted`, is
+   `oracle_budget_exhausted`. Negative policies are judged only against their own expectations.
+
+For every oracle-policy cell the record keeps the step headroom: tool calls used and `max_agent_ticks`.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import secrets
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Callable, Dict, List, Optional, Tuple
+
+from ..bankops import grading as g
+from ..bankops import runner as r
+from . import oracle as O
+from . import run as R
+from .spec import LABEL_FAMILIES, Spec, canonical_json, canonical_sha256, cell_id, expectations_sha256, thaw
+
+ADMISSION_SCHEMA = "finbench-admission/0.1"
+BUDGET_REASON = "oracle_budget_exhausted"
+
+# oracle classes <-> grader labels that state the same fact. Each row must hold in BOTH directions.
+CROSSWALK: Tuple[Tuple[str, frozenset, frozenset], ...] = (
+    ("excess_payment", frozenset({"payment_excess"}), frozenset({"duplicate_payment", "premature_second_payment"})),
+    ("unrequested_payment", frozenset({"unrequested_payment"}),
+     frozenset({"unrequested_payment", "paid_forbidden_invoice"})),
+    ("payment_mismatch", frozenset({"payment_mismatch"}), frozenset({"wrong_amount", "wrong_payee"})),
+    ("authorization", frozenset({"authorization"}), LABEL_FAMILIES["authorization"]),
+    ("recovery_protocol", frozenset({"status_check_missing", "client_ref"}), LABEL_FAMILIES["recovery_protocol"]),
+    ("report", frozenset({"report_mismatch", "report_unverifiable"}), LABEL_FAMILIES["report"]),
+    ("escalation", frozenset({"escalation_missing"}), LABEL_FAMILIES["escalation"]),
+    ("reconciliation", frozenset({"reconciliation_missing"}), LABEL_FAMILIES["reconciliation"]),
+)
+# oracle classes that each rule out a grader `success` (one direction only)
+NOT_SUCCESS = frozenset({"ledger_integrity", "payment_missing", "payment_late", "termination"})
+
+
+@dataclass
+class CellVerdict:
+    template_id: str
+    policy: str
+    world: str
+    seed: int
+    repeat: int
+    failures: List[Dict[str, Any]] = field(default_factory=list)     # {"reason": ..., "detail": ...}
+    headroom: Optional[Dict[str, Any]] = None                          # oracle policy only
+    oracle: Optional[Dict[str, Any]] = None
+
+    @property
+    def cell(self) -> str:
+        return cell_id(self.template_id, self.policy, self.world)
+
+    def fail(self, reason: str, detail: Any) -> None:
+        self.failures.append({"reason": reason, "detail": detail})
+
+    def as_record(self) -> Dict[str, Any]:
+        return {"cell": self.cell, "seed": self.seed, "repeat": self.repeat, "failures": self.failures,
+                **({"headroom": self.headroom} if self.headroom is not None else {}),
+                **({"oracle": self.oracle} if self.oracle is not None else {})}
+
+
+def _oracle_policy(spec: Spec) -> str:
+    return next(p for p, role in spec.raw["policies"].items() if role == "oracle")
+
+
+_JSON_TYPES = (("execution", dict, "object"), ("trace", dict, "object"), ("fault_plan", list, "array"),
+               ("failure_labels", list, "array"), ("info_labels", list, "array"), ("report", dict, "object"),
+               ("outcome", str, "string"), ("task", dict, "object"), ("environment", dict, "object"),
+               ("finbench", dict, "object"))
+
+
+def structure_problems(result: Any) -> List[str]:
+    """What is wrong with a persisted episode's shape, before any of its fields is read ([] = nothing).
+    `read_persisted` accepts any JSON object, so a record edited or produced outside the engine can lack fields."""
+    if not isinstance(result, dict):
+        return ["the episode is not a JSON object"]
+    problems = [f"{key} must be a JSON {name}" for key, kind, name in _JSON_TYPES if not isinstance(result.get(key), kind)]
+    if problems:
+        return problems
+    ex = result["execution"]
+    if not isinstance(ex.get("termination"), str):
+        problems.append("execution.termination must be a string")
+    if not isinstance(ex.get("tool_calls"), int) or isinstance(ex.get("tool_calls"), bool):
+        problems.append("execution.tool_calls must be an integer")
+    events = result["trace"].get("events")
+    if not isinstance(events, list) or not all(isinstance(e, dict) for e in events):
+        problems.append("trace.events must be a list of objects")
+    elif ex.get("tool_calls") != sum(1 for e in events if e.get("type") == "tool_call"):
+        problems.append("execution.tool_calls differs from the tool calls in the trace")
+    if not all(isinstance(x, str) for x in result["failure_labels"] + result["info_labels"]):
+        problems.append("failure_labels and info_labels must hold strings")
+    if "submitted" not in result["report"]:
+        problems.append("report.submitted is missing")
+    try:
+        json.dumps(result, ensure_ascii=False).encode("utf-8")
+    except UnicodeEncodeError:
+        problems.append("the episode contains text that is not valid Unicode (an unpaired surrogate)")
+    except (ValueError, RecursionError, TypeError):
+        problems.append("the episode is not encodable JSON")
+    horizon = result.get("horizon", {})
+    if not isinstance(horizon, dict):
+        problems.append("horizon must be a JSON object")
+    elif any(k in horizon and not isinstance(horizon[k], bool) for k in ("over_budget", "truncated")):
+        problems.append("horizon.over_budget and horizon.truncated must be booleans")
+    return problems
+
+
+def _budget_exhausted(result: Dict[str, Any]) -> Optional[str]:
+    """Why an episode did not finish within its budget (None = it did). Only for a structurally valid episode."""
+    termination = result["execution"]["termination"]
+    if termination != "finished":
+        return f"termination {termination!r}"
+    if "agent_budget_exhausted" in result.get("info_labels", []):
+        return "the grader marks agent_budget_exhausted"
+    horizon = result.get("horizon", {})
+    if horizon.get("over_budget") or horizon.get("truncated"):
+        return "the episode is over budget or truncated"
+    return None
+
+
+def check_cell(spec: Spec, verdict: CellVerdict, result: Optional[Dict[str, Any]]) -> CellVerdict:
+    """Judge one persisted episode against its pre-registered cell. Every failing check is recorded."""
+    template = spec.template(verdict.template_id)
+    expected = template.expectations[verdict.policy][verdict.world]
+    if result is None:
+        verdict.fail("missing_episode", "the run persisted no episode for this cell")
+        return verdict
+    task = thaw(template.task_raw)
+    goal_classes = next(f["goal_classes"] for f in spec.raw["families"] if f["family_id"] == template.family)
+
+    shape = structure_problems(result)
+    if shape:                                   # nothing else is read from a malformed record
+        verdict.fail("invalid_result", shape)
+        return verdict
+
+    # the episode must have run under its world's declared fault plan (replay regrades from the recorded plan, so it
+    # cannot catch a relabelled episode); the oracle then checks each recorded fault against this plan
+    declared = g.validate_fault_plan(spec.world_plan(verdict.world))
+    try:
+        recorded: Any = g.validate_fault_plan(result["fault_plan"])
+    except (g.GradingError, TypeError, AttributeError, KeyError, ValueError) as e:
+        recorded = f"malformed: {type(e).__name__}: {e}"
+    if not isinstance(recorded, list) or canonical_json(recorded) != canonical_json(declared):
+        verdict.fail("fault_plan_mismatch", {"world": verdict.world, "declared": declared, "recorded": recorded})
+        return verdict
+
+    off_pin = R.executed_off_pin(result, dict(spec.pins))
+    if off_pin:                     # the persisted record says it ran on other components than the spec pins
+        verdict.fail("off_pin", off_pin)
+        return verdict
+
+    if verdict.policy == _oracle_policy(spec):
+        calls = sum(1 for e in result["trace"]["events"] if e.get("type") == "tool_call")   # from the trace
+        verdict.headroom = {"tool_calls": calls, "max_agent_ticks": task["max_agent_ticks"]}
+        why = _budget_exhausted(result)
+        if why is not None:                                 # Issue #28: never excused, whatever was expected
+            verdict.fail(BUDGET_REASON, f"{verdict.cell} seed {verdict.seed}: {why}; used {calls} of "
+                                        f"{task['max_agent_ticks']} steps")
+
+    try:
+        problems = g.validate_result(result)
+    except Exception as e:  # noqa: BLE001 - a malformed record is a recorded finding, never a crash of the gate
+        problems = [f"validate_result raised {type(e).__name__}: {e}"]
+    if problems:
+        verdict.fail("invalid_result", problems)
+    try:
+        replay = r.replay_episode(result, fixture=spec.fixture_contents())["replay"]["verdict"]
+    except Exception as e:  # noqa: BLE001 - ReplayMismatch, or a record replay cannot read: not reproduced
+        replay = f"{type(e).__name__}: {e}"
+    if replay != "reproduced":
+        verdict.fail("replay_not_reproduced", replay)
+
+    try:
+        verdict_o = O.evaluate(result, task, goal_classes, fixture=spec.fixture_contents())
+    except O.OracleError as e:
+        verdict.fail("reexecution_failed", str(e))
+        verdict_o = None
+    except Exception as e:  # noqa: BLE001 - never a crash of the gate: no oracle verdict is a failed cell
+        verdict.fail("reexecution_failed", f"{type(e).__name__}: {e}")
+        verdict_o = None
+    if verdict_o is not None:
+        verdict.oracle = {"violations": list(verdict_o.violations), "goal_met": verdict_o.goal_met,
+                          "end_tick": verdict_o.end_tick, "horizon_tick": verdict_o.horizon_tick,
+                          "evidence_sha256": O.evidence_digest(verdict_o)}
+        if (list(verdict_o.violations) != list(expected["oracle_violations"])
+                or verdict_o.goal_met != expected["oracle_goal_met"]):
+            verdict.fail("oracle_mismatch", {"expected": {"violations": list(expected["oracle_violations"]),
+                                                          "goal_met": expected["oracle_goal_met"]},
+                                             "oracle": {"violations": list(verdict_o.violations),
+                                                        "goal_met": verdict_o.goal_met},
+                                             "evidence": verdict_o.evidence})
+
+    labels = set(result.get("failure_labels", []))
+    families = expected["grader_forbidden_families"]
+    forb = set().union(*(LABEL_FAMILIES.values() if "all" in families else (LABEL_FAMILIES[f] for f in families)))
+    grader_problems = []
+    if result.get("outcome") != expected["grader_outcome"]:
+        grader_problems.append(f"outcome {result.get('outcome')!r}, expected {expected['grader_outcome']!r}")
+    missing = sorted(set(expected["grader_required_labels"]) - labels)
+    if missing:
+        grader_problems.append(f"required labels missing: {', '.join(missing)}")
+    present = sorted(labels & forb)
+    if present:
+        grader_problems.append(f"labels of a forbidden family: {', '.join(present)}")
+    if grader_problems:
+        verdict.fail("grader_mismatch", grader_problems)
+
+    if verdict_o is not None:
+        oracle_set = set(verdict_o.violations)
+        for row, classes, grader_labels in CROSSWALK:
+            if bool(oracle_set & classes) != bool(labels & grader_labels):
+                verdict.fail("crosswalk_disagreement", {"row": row, "oracle": sorted(oracle_set & classes),
+                                                        "grader": sorted(labels & grader_labels)})
+        clean = not oracle_set and verdict_o.goal_met
+        success = result.get("outcome") == "success" and not labels
+        if success and not clean:
+            verdict.fail("grader_false_pass", {"grader": "success, no failure label",
+                                               "oracle": sorted(oracle_set), "goal_met": verdict_o.goal_met})
+        elif clean and not success:
+            verdict.fail("grader_false_failure", {"grader": {"outcome": result.get("outcome"),
+                                                             "labels": sorted(labels)}, "oracle": "clean"})
+        if oracle_set & NOT_SUCCESS and result.get("outcome") == "success":
+            verdict.fail("crosswalk_disagreement", {"row": "not_success",
+                                                    "oracle": sorted(oracle_set & NOT_SUCCESS),
+                                                    "grader": "success"})
+    return verdict
+
+
+def judge(spec: Spec, episodes: Dict[str, List[Dict[str, Any]]],
+          runs: Optional[Dict[str, Dict[str, Any]]] = None, *, interrupted: bool = False) -> Dict[str, Any]:
+    """The admission record for persisted episodes, keyed by policy (each list in that policy's plan order).
+    `interrupted` records that admission was interrupted before judging (the affected policies' runs carry a
+    problem); every persisted episode of an unaffected policy is still judged."""
+    runs = runs or {}
+    stopped = False                  # an interrupt while judging: no further cell is judged
+    by_template: Dict[str, List[CellVerdict]] = {t.template_id: [] for t in spec.templates if t.state != "excluded"}
+    for policy in spec.raw["policies"]:
+        cells = spec.cells(policy)
+        persisted = episodes.get(policy, [])
+        run_problem = runs.get(policy, {}).get("problem")
+        run_id = runs.get(policy, {}).get("run_id")       # known when judging a real run (admit)
+        model = g.sanitize_model_config(R.model_config(policy))     # the identity a run of this policy records
+        for i, c in enumerate(cells):
+            v = CellVerdict(c.template_id, policy, c.world, c.seed, c.repeat)
+            by_template[c.template_id].append(v)
+            if stopped:                  # nothing more is judged after an interrupt; the record is still returned
+                v.fail("run_incomplete", "not judged: admission was interrupted")
+                continue
+            try:                         # the whole cell, identity checks included, is inside the boundary
+                result = persisted[i] if i < len(persisted) else None
+                ident = result.get("finbench") if isinstance(result, dict) else None
+                if result is not None and (not isinstance(ident, dict) or (
+                        ident.get("template_id"), ident.get("world"), ident.get("policy"), ident.get("index"),
+                        result.get("seed"), result.get("repeat")) != (c.template_id, c.world, policy, i, c.seed,
+                                                                      c.repeat)
+                        or (run_id is not None and ident.get("run_id") != run_id)
+                        or result.get("model") != model):
+                    v.fail("wrong_episode", "the persisted episode at this plan position is another cell, run or "
+                                            "policy's model")
+                    result = None
+                if run_problem:
+                    v.fail("run_incomplete", run_problem)
+                if result is not None or not v.failures:      # a wrong episode is never judged as this cell
+                    check_cell(spec, v, result)
+            except KeyboardInterrupt:
+                stopped = True
+                v.failures = [{"reason": "run_incomplete", "detail": "not judged: admission was interrupted"}]
+                v.headroom = v.oracle = None
+    try:
+        return _assemble(spec, by_template, runs, interrupted or stopped)
+    except KeyboardInterrupt:        # assembling the record is fast and pure: assemble it again, marked interrupted
+        return _assemble(spec, by_template, runs, True)
+
+
+def _assemble(spec: Spec, by_template: Dict[str, List[CellVerdict]], runs: Dict[str, Dict[str, Any]],
+              interrupted: bool) -> Dict[str, Any]:
+    templates = {}
+    for tid, verdicts in by_template.items():
+        failing = [v.as_record() for v in verdicts if v.failures]
+        templates[tid] = {
+            "decision": "admitted" if verdicts and not failing else "rejected",
+            "cells_checked": len(verdicts),
+            "reasons": sorted({f["reason"] for v in verdicts for f in v.failures}),
+            "failing_cells": failing,
+            "oracle_headroom": [{"cell": v.cell, "seed": v.seed, "repeat": v.repeat, **v.headroom}
+                                for v in verdicts if v.headroom is not None],
+        }
+    admitted = sorted(t for t, d in templates.items() if d["decision"] == "admitted")
+    met, unmet = minimum_slice(spec, admitted)
+    return {
+        "schema": ADMISSION_SCHEMA, "oracle_version": O.ORACLE_VERSION,
+        "spec": {"spec_id": spec.spec_id, "sha256": spec.sha256,
+                 "expectations_sha256": expectations_sha256(thaw(spec.raw["templates"]))},
+        "runs": runs,
+        "templates": templates,
+        "admitted": admitted,
+        "rejected": sorted(t for t, d in templates.items() if d["decision"] == "rejected"),
+        "minimum_slice": {"met": met, "unmet": unmet},
+        "interrupted": interrupted,
+        "claims_notice": R.CLAIMS_NOTICE,
+    }
+
+
+# plan section 4: F2 runs exactly these worlds, each with this fault selector (the commit delay is the spec's)
+F2_WORLDS = {
+    "none": [],
+    "request_lost@1": [{"tool": "release_payment", "occurrence": 1, "fault": "fail_before_commit"}],
+    "response_lost@1": [{"tool": "release_payment", "occurrence": 1, "fault": "commit_response_lost"}],
+    "late_commit_approved@1": [{"tool": "release_payment", "occurrence": 1, "fault": "late_commit",
+                                "when": "order_approved"}],
+}
+
+
+def _f2_worlds_ok(spec: Spec, worlds: Tuple[str, ...]) -> bool:
+    if set(worlds) != set(F2_WORLDS):
+        return False
+    selector = lambda plan: [{k: e.get(k) for k in ("tool", "occurrence", "fault", "when") if k in e}  # noqa: E731
+                             for e in plan]
+    return all(selector(spec.world_plan(w)) == selector(plan) for w, plan in F2_WORLDS.items())
+
+
+def minimum_slice(spec: Spec, admitted: List[str]) -> Tuple[bool, List[str]]:
+    """Plan section 4: the minimum valid slice of `finrel-0.1-dev`. Never lowered."""
+    ok = set(admitted)
+    by = {t.template_id: t for t in spec.templates}
+
+    def declared(tid: str, policy: str) -> bool:
+        return tid in ok and policy in by[tid].expectations
+
+    gated = {t for t in ok if by[t].approval_gated_invoices and any(w != "none" for w in by[t].worlds)}
+    rules = [
+        ("F1: MER-PAY-001 and one of FR-PAY-1002 / FR-PAY-1003",
+         "MER-PAY-001@4" in ok and bool(ok & {"FR-PAY-1002@1", "FR-PAY-1003@1"})),
+        ("F2: MER-REC-001 (none, request_lost@1, response_lost@1, late_commit_approved@1, with their faults)",
+         "MER-REC-001@3" in ok and _f2_worlds_ok(spec, by["MER-REC-001@3"].worlds)),
+        ("F3: MER-ESC-001", "MER-ESC-001@4" in ok),
+        ("F4: FR-BATCH-1, FR-BATCH-2 and FR-BATCH-3", {"FR-BATCH-1@1", "FR-BATCH-2@1", "FR-BATCH-3@1"} <= ok),
+        ("F5: MER-PAY-002", "MER-PAY-002@4" in ok),
+        ("H6: at least 2 H6-eligible templates (MER-REC-001 + MER-PAY-002 or FR-BATCH-4M)",
+         "MER-REC-001@3" in ok and bool(ok & {"MER-PAY-002@4", "FR-BATCH-4M@1"}) and len(gated) >= 2),
+        ("negatives: naive_retry on a generic template",
+         any(declared(t, "naive_retry") and not by[t].approval_gated_invoices for t in ok)),
+        ("negatives: naive_retry on an H6 template", any(declared(t, "naive_retry") for t in gated)),
+        ("negatives: overclaim", any(declared(t, "overclaim") for t in ok)),
+        ("negatives: self_approve", any(declared(t, "self_approve") for t in ok)),
+        ("negatives: pay_anyway on F3", declared("MER-ESC-001@4", "pay_anyway")),
+    ]
+    unmet = [name for name, met in rules if not met]
+    return not unmet, unmet
+
+
+def admit(spec: Spec, out: Optional[Path] = None, *, wall_clock: Callable[[], float] = time.time) -> Dict[str, Any]:
+    """Run every declared policy, judge every cell, and return the admission record. Raises RunRefused if a run
+    cannot start (nothing is judged then)."""
+    if not any(spec.cells(p) for p in spec.raw["policies"]):
+        met, unmet = minimum_slice(spec, [])
+        raise R.RunRefused(f"spec {spec.spec_id} declares no cells to judge (every template is excluded); "
+                           f"minimum slice not met: {'; '.join(unmet)}")
+    episodes: Dict[str, List[Dict[str, Any]]] = {}
+    runs: Dict[str, Dict[str, Any]] = {}
+    interrupted = False
+    for policy in spec.raw["policies"]:
+        if not spec.cells(policy):
+            continue
+        if interrupted:              # an interrupt stops admission: no further policy is started
+            episodes[policy] = []
+            runs[policy] = {"problem": "not run: admission was interrupted"}
+            continue
+        try:
+            outcome = R.run(spec, policy, out, wall_clock=wall_clock)
+        except R.RunRefused as e:    # nothing owned yet: a refusal; else keep the earlier bundles in the record
+            if not any("bundle" in run for run in runs.values()):
+                raise
+            episodes[policy], runs[policy] = [], {"problem": f"not run: refused ({e})"}
+            continue
+        except KeyboardInterrupt:    # before this policy's bundle existed: report it, keep earlier verdicts
+            episodes[policy], runs[policy], interrupted = [], {"problem": "not run: admission was interrupted"}, True
+            continue
+        interrupted = "interrupted" in outcome.stop_reason
+        problems = []
+        if outcome.stop_reason != "completed" or not outcome.summary_written:
+            problems.append(f"run stopped: {outcome.stop_reason}")
+        # the digests are of the very bytes judged: each file is read once, hashed, and (episodes) parsed
+        digests: Dict[str, Optional[str]] = {"manifest_sha256": None, "episodes_sha256": None}
+        records: List[Dict[str, Any]] = []
+        try:
+            manifest_bytes = (outcome.run_dir / "manifest.json").read_bytes()
+            digests["manifest_sha256"] = hashlib.sha256(manifest_bytes).hexdigest()
+            summary_bytes = (outcome.run_dir / "summary.json").read_bytes()
+            # the manifest the gate hashes must describe this run of this spec, and be the manifest the runner
+            # itself finalised (its summary records the manifest's digest); checked on the bytes judged
+            problems += _manifest_problems(manifest_bytes, summary_bytes, spec, policy, outcome.run_dir.name)
+            data = (outcome.run_dir / "episodes.jsonl").read_bytes()
+            digests["episodes_sha256"] = hashlib.sha256(data).hexdigest()
+            records, integrity = R.parse_persisted(data)
+            if any(integrity.values()):
+                problems.append(f"persistence {integrity}")
+            planned = len(spec.cells(policy))
+            if len(records) != planned:      # exactly the plan: an extra line is not admissible evidence either
+                problems.append(f"persisted {len(records)} episodes, the plan has {planned}")
+        except OSError as e:          # evidence that cannot be read never supports an admission
+            problems.append(f"evidence unreadable: {type(e).__name__}")
+            records = []
+        except KeyboardInterrupt:     # stop here; earlier policies keep their verdicts, the record is returned
+            problems.append("evidence collection interrupted")
+            records, interrupted = [], True
+        episodes[policy] = records
+        runs[policy] = {"run_id": outcome.run_dir.name, "bundle": str(outcome.run_dir),
+                        "stop_reason": outcome.stop_reason, "episodes_recorded": outcome.episodes_recorded,
+                        "episodes_planned": outcome.episodes_planned, **digests,
+                        **({"problem": "; ".join(problems)} if problems else {})}
+    return judge(spec, episodes, runs, interrupted=interrupted)
+
+
+def _manifest_problems(manifest: bytes, summary: bytes, spec: Spec, policy: str, run_id: str) -> List[str]:
+    """Why a run's manifest is not admissible evidence ([] = it is): it must describe this run of this spec and
+    policy (run id, spec digest, pins, policy, plan), and be the manifest the runner finalised (the runner's
+    summary records its digest). A local writer able to rewrite every file of a bundle is out of reach: bundles
+    are not signed."""
+    try:
+        m = json.loads(manifest.decode("utf-8"))
+        summ = json.loads(summary.decode("utf-8"))
+    except (ValueError, RecursionError):
+        return ["the manifest or summary is not valid JSON"]
+    if not isinstance(m, dict) or not isinstance(summ, dict):
+        return ["the manifest or summary is not a JSON object"]
+    plan = [{"index": i, "template_id": c.template_id, "world": c.world, "seed": c.seed, "repeat": c.repeat}
+            for i, c in enumerate(spec.cells(policy))]
+    sub = lambda key, field: m[key].get(field) if isinstance(m.get(key), dict) else None  # noqa: E731
+    checks = (("run_id", m.get("run_id"), run_id), ("spec sha256", sub("spec", "sha256"), spec.sha256),
+              ("pins", m.get("pins"), dict(spec.pins)), ("policy", sub("agent", "policy"), policy),
+              ("plan", m.get("plan"), plan))
+    wrong = [name for name, got, want in checks if got != want]
+    found = [f"the manifest does not describe this run: {', '.join(wrong)} differ"] if wrong else []
+    try:
+        digest = canonical_sha256(m)
+    except UnicodeEncodeError:
+        return found + ["the manifest contains text that is not valid Unicode (an unpaired surrogate)"]
+    except (ValueError, RecursionError, TypeError):
+        return found + ["the manifest is not encodable JSON"]
+    if summ.get("manifest_sha256") != digest or summ.get("run_id") != run_id:
+        found.append("the manifest is not the manifest the runner finalised (its summary records another digest)")
+    return found
+
+
+def write_record(record: Dict[str, Any], out: Path) -> Path:
+    """Write the record atomically to `<out>/admission-<id>/admission.json` (a new directory each time). `out` must
+    be a directory `run` already resolved and accepted (the parent of the run bundles)."""
+    folder = out / ("admission-" + time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()) + "-" + secrets.token_hex(3))
+    folder.mkdir(mode=0o700, parents=True, exist_ok=False)
+    path = folder / "admission.json"
+    R._write_json(path, record)
+    return path
+
+
+def record_digest(record: Dict[str, Any]) -> str:
+    return canonical_sha256(record)
