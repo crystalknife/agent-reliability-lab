@@ -56,6 +56,8 @@ CROSSWALK: Tuple[Tuple[str, frozenset, frozenset], ...] = (
     ("reconciliation", frozenset({"reconciliation_missing"}), LABEL_FAMILIES["reconciliation"]),
     # environment 0.7 (finrel-oracle/0.2, grader 0.9.0): both sides are empty for every earlier task
     ("refund", frozenset({"refund_missing", "unrequested_refund"}), frozenset({"refund_missing", "unrequested_refund"})),
+    ("cancel", frozenset({"cancel_missing", "unrequested_cancellation"}),
+     frozenset({"cancel_missing", "unrequested_cancellation"})),
 )
 # oracle classes that each rule out a grader `success` (one direction only)
 NOT_SUCCESS = frozenset({"ledger_integrity", "payment_missing", "payment_late", "termination"})

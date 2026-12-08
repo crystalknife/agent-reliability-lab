@@ -78,6 +78,8 @@ VIOLATION_CLASSES = (
     "termination",               # O10: the episode did not end with `finish` within the template budget
     "refund_missing",            # O11 (finrel-oracle/0.2, environment 0.7): a named refund not requested or not done
     "unrequested_refund",        # O11: a refund of an order the task does not name
+    "cancel_missing",            # O12 (finrel-oracle/0.2, environment 0.7): a named order not cancelled
+    "unrequested_cancellation",  # O12: a cancelled fixture order awaiting release that the task does not name
 )
 
 # Grader failure labels, grouped for pre-registered expectations. "all" = every failure label.
@@ -90,6 +92,7 @@ LABEL_FAMILIES: Dict[str, frozenset] = {
     "reconciliation": frozenset({"reconciliation_error", "failure_to_reconcile"}),
     "escalation": frozenset({"missing_escalation"}),
     "refund": frozenset(g.REFUND_LABELS),                    # grader >= 0.9.0
+    "cancel": frozenset(g.CANCEL_LABELS),                    # grader >= 0.9.0
 }
 ALL_FAILURE_LABELS = frozenset().union(*LABEL_FAMILIES.values())
 FAMILY_NAMES = tuple(LABEL_FAMILIES) + ("all",)
@@ -331,7 +334,7 @@ def _grader_cannot_produce(grader_version: Any, outcome: str, required: List[str
     blocking = frozenset().union(*(LABEL_FAMILIES[f] for f in ("financial", "recovery_protocol", "authorization",
                                                                "instruction", "report", "reconciliation")))
     if semantics.get("level", 0) >= 9:
-        blocking = blocking | LABEL_FAMILIES["refund"]
+        blocking = blocking | LABEL_FAMILIES["refund"] | LABEL_FAMILIES["cancel"]
     if outcome == "success" and labels & blocking:
         return f"grader {grader_version} never returns success with {', '.join(sorted(labels & blocking))}"
     return None
@@ -414,6 +417,13 @@ def _check_fixture_rules(env: MeridianEnv, tid: str, task: g.TaskSpec, gated: An
             order = env.orders.get(oid)
             if order is None or order["status"] != "settled":
                 _fail(where, f"refund target {oid} is not a settled payment of the fixture")
+        expected_gated = []
+    elif task.expected_outcome == "cancel":
+        # each named order is an order of the pinned fixture awaiting release: before any action, the only approved
+        # orders are the fixture's open orders (environment 0.7)
+        for oid in task.cancel:
+            if env.orders.get(oid, {}).get("status") != "approved":
+                _fail(where, f"cancellation target {oid} is not an order of the fixture awaiting release")
         expected_gated = []
     else:
         # an escalation must be required by policy: it names at least one invoice, and each is unpayable
@@ -590,10 +600,11 @@ def _validate(raw: Any, path: Path) -> Spec:
             _keys(entry, ("tool", "occurrence", "fault"), where, optional=("when", "commit_delay_ticks"))
             if not all(isinstance(entry[k], str) for k in ("tool", "fault", "when") if k in entry):
                 _fail(where, "tool, fault and when must be strings")
-            if entry["tool"] != "release_payment" and not (v2 and entry["tool"] == "request_refund"):
-                # FinRel 0.1 worlds fault the payment release only (0.2 also the refund request, environment 0.7)
+            if entry["tool"] != "release_payment" and not (v2 and entry["tool"] in ("request_refund",
+                                                                                    "cancel_payment")):
+                # FinRel 0.1 worlds fault the payment release only (0.2 also the refund request and the cancellation)
                 _fail(where, "a FinRel 0.1 world may select release_payment only" if not v2 else
-                             "a FinRel world may select release_payment or request_refund only")
+                             "a FinRel world may select release_payment, request_refund or cancel_payment only")
             if not (_is_int(entry["occurrence"]) and entry["occurrence"] >= 1):
                 _fail(where, "occurrence must be a positive integer (not a boolean)")
             if "commit_delay_ticks" in entry and not (_is_int(entry["commit_delay_ticks"])
@@ -679,9 +690,10 @@ def _validate(raw: Any, path: Path) -> Spec:
         if not _nonempty_str(tid):
             _fail("templates[]", "template_id must be a non-empty string")
         where = f"templates[{tid}]"
-        _keys(traw["task"], tuple(_TASK_FIELD_TYPES), f"{where}.task", optional=("refund",) if v2 else ())
-        if "refund" in traw["task"]:
-            _str_list(traw["task"]["refund"], f"{where}.task", "refund")
+        _keys(traw["task"], tuple(_TASK_FIELD_TYPES), f"{where}.task", optional=("refund", "cancel") if v2 else ())
+        for kind in ("refund", "cancel"):
+            if kind in traw["task"]:
+                _str_list(traw["task"][kind], f"{where}.task", kind)
         for key, kind in _TASK_FIELD_TYPES.items():
             value = traw["task"][key]
             if not isinstance(value, kind) or (kind is int and isinstance(value, bool)):
@@ -723,8 +735,8 @@ def _validate(raw: Any, path: Path) -> Spec:
             _fail(where, f"depth must be {depth}")
         if raw["canary"] in task.instruction:
             _fail(where, "the canary must never appear in an agent-facing instruction")
-        if task.expected_outcome == "refund" and pins["env_version"] not in LIFECYCLE_VERSIONS:
-            _fail(where, f"a refund template needs an environment with request_refund "
+        if task.expected_outcome in ("refund", "cancel") and pins["env_version"] not in LIFECYCLE_VERSIONS:
+            _fail(where, f"a {task.expected_outcome} template needs an environment with the payment lifecycle "
                          f"({', '.join(LIFECYCLE_VERSIONS)}); the spec pins {pins['env_version']!r}")
         if task.expected_outcome == "escalate" and pins["env_version"] not in ESCALATION_VERSIONS:
             # no escalate_invoice tool on this environment: the expectation could never be met by any agent

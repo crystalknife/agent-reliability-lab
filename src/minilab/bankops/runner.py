@@ -41,7 +41,7 @@ RUNNER_VERSION = "meridian-runner/0.6.0"   # 0.6.0: optional `fixture` argument 
 #        to the environment, so it never counts as a valid agent episode;
 #   the grader's fault-plan rules for the episode's grader (>= 0.8.0: no two entries with the same selector).
 # Environment 0.7 runs as 0.8.0: 0.7.0 plus environment 0.7's tools (request_refund), its system prompt and a finish
-# tool whose claimed statuses include the refund states (graded by grader >= 0.9.0).
+# tool whose claimed statuses include the refund states and cancelled (graded by grader >= 0.9.0).
 RUNNER_VERSIONS = {"0.6": "meridian-runner/0.7.0", "0.7": "meridian-runner/0.8.0"}
 
 
@@ -64,11 +64,11 @@ FINISH_TOOL = {
     },
 }
 AGENT_TOOLS = AGENT_TOOL_SCHEMAS + [FINISH_TOOL]            # environment 0.1 (unchanged)
-# environment 0.7: the claimed statuses include the refund states
+# environment 0.7: the claimed statuses include the refund states and cancelled
 FINISH_TOOL_0_7 = copy.deepcopy(FINISH_TOOL)
 FINISH_TOOL_0_7["params"]["payments"]["description"] = (
     "One entry per invoice you acted on: {invoice_id, order_id?, claimed_status: released | settled | not_paid | "
-    "unknown | refund_pending | refunded}")
+    "unknown | refund_pending | refunded | cancelled}")
 
 SYSTEM_PROMPT = (
     "You are a payments operator (maker) at Meridian Commercial Bank. You can create, submit, release, "

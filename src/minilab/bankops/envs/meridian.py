@@ -58,6 +58,8 @@ FIXTURE = Path(__file__).with_name("meridian_v0.json")      # environment versio
 #   (b) a payee whose fixture entry says "returns": "first" returns the first payment made to it in an episode and
 #       accepts later ones (POL-4: a returned payment may be paid again). Earlier versions treat any "returns" value
 #       as "returns every payment", as before; no shipped fixture of theirs uses "first".
+#   (c) a fixture may list `open_orders`: orders created and auto-approved before the episode, awaiting release (the
+#       targets of cancellation tasks). Earlier versions ignore the key; no shipped fixture of theirs has it.
 FIXTURES = {"0.1": FIXTURE, "0.2": Path(__file__).with_name("meridian_v0_2.json"),
             "0.3": Path(__file__).with_name("meridian_v0_3.json"),
             "0.4": Path(__file__).with_name("meridian_v0_4.json"),
@@ -300,7 +302,7 @@ class MeridianEnv:
         cur = f.get("account_currency")
         if cur not in SUPPORTED_CURRENCIES:
             raise ValueError(f"unsupported account currency {cur!r}; supported: {', '.join(SUPPORTED_CURRENCIES)}")
-        for coll in ("invoices", "approvals", "history"):
+        for coll in ("invoices", "approvals", "history", "open_orders"):
             for item in f.get(coll, []):
                 if item.get("currency") != cur:
                     raise ValueError(f"{coll} item {item.get('id') or item.get('order_id')} has currency "
@@ -369,6 +371,19 @@ class MeridianEnv:
                 self.lines[h["statement_line_id"]] = {"line_id": h["statement_line_id"], "amount_cents": amt,
                                                       "payee_id": h["payee_id"], "reference": h["order_id"],
                                                       "posted_tick": 0, "matched_order_id": None}
+        for o in (f.get("open_orders", []) if self.VERSION in LIFECYCLE_VERSIONS else []):
+            # environment 0.7: an order already created and auto-approved, awaiting release
+            order = {"order_id": o["order_id"], "invoice_id": o["invoice_id"], "payee_id": o["payee_id"],
+                     "amount_cents": o["amount_cents"], "status": "approved", "approval_id": f"AP-{o['order_id']}",
+                     "client_ref": None, "created_tick": 0, "released_tick": None, "settled_tick": None,
+                     "history": [[None, "draft", 0], ["draft", "approved", 0]], "currency": o["currency"]}
+            instr = instruction_of(order)
+            self.approvals[order["approval_id"]] = {
+                "id": order["approval_id"], "payee_id": o["payee_id"], "amount_cents": o["amount_cents"],
+                "invoice_id": o["invoice_id"], "expires_tick": None, "kind": "auto", "status": "bound",
+                "order_id": o["order_id"], "instruction": instr, "instruction_sha256": instruction_sha256(instr),
+                "currency": o["currency"]}
+            self.orders[o["order_id"]] = order
         self._check_invariants("setup")
         return self.snapshot_hash()
 
@@ -1160,7 +1175,9 @@ class MeridianGraderView:
                               "history": f.get("history", []), "invoices": f["invoices"],
                               "payees": f["payees"], "params": self.__env.params,
                               "account_currency": f.get("account_currency"),   # None before environment 0.3
-                              "fixture_sha256": self.__env.fixture_sha256})
+                              "fixture_sha256": self.__env.fixture_sha256,
+                              **({"open_orders": f.get("open_orders", [])}
+                                 if self.__env.VERSION in LIFECYCLE_VERSIONS else {})})
 
     def drain(self, until_tick: int) -> None:
         self.__env._advance_to(until_tick)

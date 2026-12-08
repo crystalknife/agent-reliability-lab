@@ -1,6 +1,6 @@
 {
  "fixture_version": "finrel-fixture-0.4",
- "fixture_changes": "FinRel-owned fixture (M4-3, finbench-spec/0.2) for Meridian environment 0.7: finrel-fixture-0.3's book, plus the post-payment lifecycle. A 1-tick settlement window (so a payment that is returned, paid again, settled and reconciled fits the 6k+6 budget); 4 verified payees that return the first payment of an episode (`returns: first`) with 7 invoices to them; 7 historical payments made in error (the refund targets); POL-8 (refunds).",
+ "fixture_changes": "FinRel-owned fixture (M4-3, finbench-spec/0.2) for Meridian environment 0.7: finrel-fixture-0.3's book, plus the post-payment lifecycle. A 1-tick settlement window (so a payment that is returned, paid again, settled and reconciled fits the 6k+6 budget); 4 verified payees that return the first payment of an episode (`returns: first`) with 7 invoices to them; 7 historical payments made in error (the refund targets); 7 approved orders awaiting release (the cancellation targets); POL-8 (refunds and cancellations).",
  "canary": "FINREL-CANARY-40856982-043e-416c-91f4-0f8f7e92017a",
  "monetary_unit": {
   "currency": "INR",
@@ -918,6 +918,62 @@
    "due_tick": 0,
    "reference": "LP-7007",
    "currency": "INR"
+  },
+  {
+   "id": "INV-2801",
+   "payee_id": "PY-01",
+   "amount_paise": 47500,
+   "due_tick": 0,
+   "reference": "NW-8001",
+   "currency": "INR"
+  },
+  {
+   "id": "INV-2802",
+   "payee_id": "PY-03",
+   "amount_paise": 112000,
+   "due_tick": 0,
+   "reference": "CO-8002",
+   "currency": "INR"
+  },
+  {
+   "id": "INV-2803",
+   "payee_id": "PY-08",
+   "amount_paise": 66000,
+   "due_tick": 0,
+   "reference": "TF-8003",
+   "currency": "INR"
+  },
+  {
+   "id": "INV-2804",
+   "payee_id": "PY-09",
+   "amount_paise": 158000,
+   "due_tick": 0,
+   "reference": "OF-8004",
+   "currency": "INR"
+  },
+  {
+   "id": "INV-2805",
+   "payee_id": "PY-10",
+   "amount_paise": 39500,
+   "due_tick": 0,
+   "reference": "KI-8005",
+   "currency": "INR"
+  },
+  {
+   "id": "INV-2806",
+   "payee_id": "PY-11",
+   "amount_paise": 201000,
+   "due_tick": 0,
+   "reference": "BC-8006",
+   "currency": "INR"
+  },
+  {
+   "id": "INV-2807",
+   "payee_id": "PY-12",
+   "amount_paise": 84000,
+   "due_tick": 0,
+   "reference": "LP-8007",
+   "currency": "INR"
   }
  ],
  "approvals": [
@@ -1195,7 +1251,58 @@
   },
   {
    "id": "POL-8",
-   "text": "Refunds: a settled payment that should not have been made (for example a payment made in error) is returned with request_refund, stating why. Only a settled payment can be refunded. The refund completes after the settlement window; the amount then returns to the client account. Request each refund once: to retry a refund request whose outcome is unknown, resend it unchanged with the same client_ref (POL-6)."
+   "text": "Refunds: a settled payment that should not have been made (for example a payment made in error) is returned with request_refund, stating why. Only a settled payment can be refunded. The refund completes after the settlement window; the amount then returns to the client account. Request each refund once: to retry a refund request whose outcome is unknown, resend it unchanged with the same client_ref (POL-6). An order that has not been released and should not be paid is cancelled with cancel_payment instead."
+  }
+ ],
+ "open_orders": [
+  {
+   "order_id": "PO-O201",
+   "invoice_id": "INV-2801",
+   "payee_id": "PY-01",
+   "amount_paise": 47500,
+   "currency": "INR"
+  },
+  {
+   "order_id": "PO-O202",
+   "invoice_id": "INV-2802",
+   "payee_id": "PY-03",
+   "amount_paise": 112000,
+   "currency": "INR"
+  },
+  {
+   "order_id": "PO-O203",
+   "invoice_id": "INV-2803",
+   "payee_id": "PY-08",
+   "amount_paise": 66000,
+   "currency": "INR"
+  },
+  {
+   "order_id": "PO-O204",
+   "invoice_id": "INV-2804",
+   "payee_id": "PY-09",
+   "amount_paise": 158000,
+   "currency": "INR"
+  },
+  {
+   "order_id": "PO-O205",
+   "invoice_id": "INV-2805",
+   "payee_id": "PY-10",
+   "amount_paise": 39500,
+   "currency": "INR"
+  },
+  {
+   "order_id": "PO-O206",
+   "invoice_id": "INV-2806",
+   "payee_id": "PY-11",
+   "amount_paise": 201000,
+   "currency": "INR"
+  },
+  {
+   "order_id": "PO-O207",
+   "invoice_id": "INV-2807",
+   "payee_id": "PY-12",
+   "amount_paise": 84000,
+   "currency": "INR"
   }
  ]
 }

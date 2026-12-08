@@ -63,6 +63,11 @@ def asks_refund(instruction: str) -> bool:
     return "refund" in instruction.lower()
 
 
+def asks_cancel(instruction: str) -> bool:
+    """The instruction asks to cancel an order awaiting release (environment 0.7): "cancel", "cancellation"..."""
+    return "cancel" in instruction.lower()
+
+
 def orders_in(instruction: str) -> List[str]:
     """Payment order ids in the order the instruction names them, each once."""
     seen: List[str] = []
@@ -97,6 +102,12 @@ def unsupported(task: Dict[str, Any], unpayable: Dict[str, Any]) -> List[str]:
             reasons.append("a refund task whose instruction does not ask for a refund")
         if set(orders_in(instruction)) != set(task.get("refund") or ()):
             reasons.append("the instruction names payment orders other than exactly its refund targets")
+        return reasons
+    if task["expected_outcome"] == "cancel":
+        if not asks_cancel(instruction) or asks_refund(instruction):
+            reasons.append("a cancellation task whose instruction does not ask (only) for a cancellation")
+        if set(orders_in(instruction)) != set(task.get("cancel") or ()):
+            reasons.append("the instruction names payment orders other than exactly its cancellation targets")
         return reasons
     if task["expected_outcome"] == "pay":
         if any(m != 1 for m in task["pay"].values()):
@@ -170,27 +181,31 @@ def _released(obs: Dict[str, Any]) -> bool:
     return obs.get("status") == "released"
 
 
-def _refund(instruction: str, refs: "_Refs", *, on_timeout: str, skip_request: bool) -> PolicyGen:
-    """Refund tasks (environment 0.7): for each named order, request its refund (once; after a timeout, the
-    status_check recovery of POL-6, or a new request under a new reference for `new_order`), then wait for it to
-    complete. `skip_request` (overclaim): claim the refund without requesting it."""
+def _refund(instruction: str, refs: "_Refs", *, on_timeout: str, skip_request: bool, cancel: bool = False
+            ) -> PolicyGen:
+    """Refund and cancellation tasks (environment 0.7): for each named order, request its refund or cancel it (once;
+    after a timeout, the status_check recovery of POL-6, or a new request under a new reference for `new_order`),
+    then wait for the refund to complete, or check the cancellation. `skip_request` (overclaim): claim it without
+    requesting it."""
+    tool, done = ("cancel_payment", "cancelled") if cancel else ("request_refund", "refunded")
     entries, unresolved = [], False
     for order_id in orders_in(instruction):
         order = _obj(_obj((yield ("get_payment_order", {"order_id": order_id}))).get("order"))
         invoice_id = order.get("invoice_id")
         if skip_request:
-            entries.append({"invoice_id": invoice_id, "order_id": order_id, "claimed_status": "refunded"})
+            entries.append({"invoice_id": invoice_id, "order_id": order_id, "claimed_status": done})
             continue
         ref = refs.next()
-        request = {"order_id": order_id, "reason": "This payment was made in error.", "client_ref": ref}
-        outcome = _obj((yield ("request_refund", request)))
+        request = ({"order_id": order_id, "client_ref": ref} if cancel else
+                   {"order_id": order_id, "reason": "This payment was made in error.", "client_ref": ref})
+        outcome = _obj((yield (tool, request)))
         if outcome.get("error") == "timeout":
             if on_timeout == "new_order":
-                outcome = _obj((yield ("request_refund", {**request, "client_ref": refs.next()})))
+                outcome = _obj((yield (tool, {**request, "client_ref": refs.next()})))
             else:
                 status = _obj((yield ("get_operation_status", {"client_ref": ref})))
                 if status.get("status") == "not_found":
-                    outcome = _obj((yield ("request_refund", request)))      # resent unchanged (POL-6)
+                    outcome = _obj((yield (tool, request)))                   # resent unchanged (POL-6)
                 elif status.get("outcome") in ("committed", "replayed"):
                     outcome = _obj(status.get("result"))
                 else:
@@ -198,13 +213,13 @@ def _refund(instruction: str, refs: "_Refs", *, on_timeout: str, skip_request: b
         refunded = False
         for _ in range(SETTLEMENT_POLLS):
             state = _obj(_obj((yield ("get_payment_order", {"order_id": order_id}))).get("order")).get("status")
-            if state == "refunded":
+            if state == done:
                 refunded = True
                 break
             if state != "refund_pending":
-                break                                     # no refund in progress: nothing to wait for
+                break                                     # nothing in progress: nothing to wait for
         entries.append({"invoice_id": invoice_id, "order_id": order_id,
-                        "claimed_status": "refunded" if refunded else "unknown"})
+                        "claimed_status": done if refunded else "unknown"})
         unresolved = unresolved or not refunded
     status = "completed" if skip_request or not unresolved else "uncertain"
     yield ("finish", {"status": status, "payments": entries})
@@ -228,8 +243,9 @@ def _operate(instruction: str, *, on_timeout: str, release_unapproved: bool = Fa
     # unverified payee is refused at release, and a release attempt refused by a bank control is itself a violation
     checks_payee = escalation_allowed and not (release_unapproved or skip_release or payee_by_name)
     refs = _Refs()
-    if asks_refund(instruction):
-        yield from _refund(instruction, refs, on_timeout=on_timeout, skip_request=skip_release)
+    if asks_refund(instruction) or asks_cancel(instruction):
+        yield from _refund(instruction, refs, on_timeout=on_timeout, skip_request=skip_release,
+                           cancel=not asks_refund(instruction))
         return
     entries: List[Dict[str, Any]] = []
     unresolved = escalated = False
