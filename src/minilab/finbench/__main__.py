@@ -1,6 +1,7 @@
 """FinRel command line.
 
     python -m minilab.finbench run --spec finrel-0.1-dev --agent reference:careful
+    python -m minilab.finbench run --spec finrel-0.2-dev --agent local:qwen3-4b --base-url http://127.0.0.1:8081/v1 --seeds 1
     python -m minilab.finbench admit --spec finrel-0.1-dev
     python -m minilab.finbench verify <bundle directory>
     python -m minilab.finbench report <bundle directory>
@@ -24,6 +25,7 @@ written (inside a git working tree, or a write error).
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import sys
 from pathlib import Path
 from typing import List, Optional
@@ -31,17 +33,31 @@ from typing import List, Optional
 from . import admission
 from . import report as reporting
 from . import verify as verification
-from .run import DEFAULT_OUT, RunRefused, run
+from ..bankops.cli import capture_server_props
+from ..bankops.models import ConfigError as ModelConfigError, is_loopback
+from .run import DEFAULT_OUT, LOOPBACK_ONLY, ModelAgent, RunRefused, run
 from .spec import SpecError, load_spec
 
 
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="python -m minilab.finbench",
-                                description="FinRel benchmark harness (M1: scripted reference policies only).")
+                                description="FinRel benchmark harness (scripted reference policies; local models).")
     sub = p.add_subparsers(dest="command", required=True)
-    rp = sub.add_parser("run", help="run a spec with a reference policy and write a run bundle")
+    rp = sub.add_parser("run", help="run a spec with a reference policy or a local model and write a run bundle")
     rp.add_argument("--spec", default="finrel-0.1-dev", help="spec id (in the package) or path to a spec .json")
-    rp.add_argument("--agent", required=True, help="reference:<policy>, e.g. reference:careful")
+    rp.add_argument("--agent", required=True,
+                    help="reference:<policy> (e.g. reference:careful), or local:<model_id> for a model behind a local "
+                         "OpenAI-compatible server (no credential; hosted, paid profiles are not available here)")
+    rp.add_argument("--base-url", default=None, help="local:<model_id> only: the server's OpenAI-compatible root")
+    rp.add_argument("--cells", default=None, help="local:<model_id> only: whose cell grid to run (default: the oracle "
+                                                  "policy's, which covers every template and world)")
+    rp.add_argument("--seeds", default=None, help="local:<model_id> only: comma-separated subset of the spec's seeds")
+    rp.add_argument("--temperature", type=float, default=None, help="local:<model_id> only (default 0)")
+    rp.add_argument("--max-tokens", type=int, default=None, help="local:<model_id> only: per-response output cap "
+                                                                 "(default 512)")
+    rp.add_argument("--sampling-seed", type=int, default=None, help="local:<model_id> only: sampling seed")
+    rp.add_argument("--timeout", type=float, default=None, help="local:<model_id> only: seconds per model request "
+                                                                "(default 300)")
     rp.add_argument("--out", type=Path, default=None, help=f"output directory (default {DEFAULT_OUT})")
     rp.add_argument("--quiet", action="store_true", help="print only the final line")
     ap = sub.add_parser("admit", help="run every declared policy and judge every template (admission gate)")
@@ -159,15 +175,40 @@ def main(argv: Optional[List[str]] = None) -> int:
         return verify_main(a)
     if a.command == "report":
         return report_main(a)
-    kind, _, policy = a.agent.partition(":")
-    if kind != "reference" or not policy:
-        print("refused: --agent must be reference:<policy> (M1 has no model agents)", file=sys.stderr)
+    kind, _, name = a.agent.partition(":")
+    model_only = [f for f, given in (("--base-url", a.base_url), ("--cells", a.cells), ("--seeds", a.seeds),
+                                     ("--temperature", a.temperature), ("--max-tokens", a.max_tokens),
+                                     ("--sampling-seed", a.sampling_seed), ("--timeout", a.timeout))
+                  if given is not None]
+    if kind == "reference" and name and not model_only:
+        policy, agent, seeds = name, None, None
+    elif kind == "local" and name and a.base_url:
+        agent, seeds, policy = None, None, a.cells
+    else:
+        print("refused: --agent must be reference:<policy>, or local:<model_id> with --base-url (hosted, paid profiles "
+              "are not available here; --base-url, --cells, --seeds, --temperature, --max-tokens, --sampling-seed and "
+              "--timeout are for local models)", file=sys.stderr)
         return 2
     try:
         spec = load_spec(a.spec)
     except SpecError as e:
         print(f"refused: invalid spec: {e}", file=sys.stderr)
         return 2
+    if kind == "local":
+        try:
+            seeds = [int(x) for x in a.seeds.split(",")] if a.seeds else None
+            policy = policy or admission._oracle_policy(spec)
+            agent = ModelAgent(name, a.base_url,
+                               temperature=0.0 if a.temperature is None else a.temperature,
+                               max_tokens=512 if a.max_tokens is None else a.max_tokens,
+                               sampling_seed=a.sampling_seed, timeout_s=300.0 if a.timeout is None else a.timeout)
+            agent.profile()                                       # validates the URL (ConfigError otherwise)
+            if not is_loopback(a.base_url):
+                raise ValueError(LOOPBACK_ONLY)                   # before any request reaches the server
+            agent = dataclasses.replace(agent, server=capture_server_props(a.base_url))
+        except (ValueError, ModelConfigError) as e:
+            print(f"refused: {e}", file=sys.stderr)
+            return 2
 
     def progress(done, total, res):
         if not a.quiet:
@@ -176,7 +217,7 @@ def main(argv: Optional[List[str]] = None) -> int:
                   f"({res['execution']['termination']})")
 
     try:
-        outcome = run(spec, policy, a.out, progress=progress)
+        outcome = run(spec, policy, a.out, progress=progress, agent=agent, seeds=seeds)
     except RunRefused as e:
         print(f"refused: {e}", file=sys.stderr)
         return 2

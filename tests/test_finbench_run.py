@@ -597,7 +597,7 @@ class CommandLine(RunCase):
     def test_exit_codes(self):
         code, _, err = self.main("run", "--agent", "openrouter:some-model", "--out", str(self.out))
         self.assertEqual(code, 2)
-        self.assertIn("M1 has no model agents", err)
+        self.assertIn("hosted, paid profiles are not available here", err)
         code, _, err = self.main("run", "--agent", "reference:careful", "--spec", "no-such-spec", "--out", str(self.out))
         self.assertEqual(code, 2)
         self.assertIn("invalid spec", err)
@@ -752,7 +752,9 @@ def network_imports(tree):
 
 
 class NoModelPath(unittest.TestCase):
-    """M1 has no code path to a language model: no adapter, credential or network code in the package."""
+    """The model path is confined (M3): only the runner's ModelAgent (run.py) and the command line (__main__.py) may
+    reach the model adapter; the oracle, reference policies, admission, verification, metrics, report and spec never
+    do, and no FinRel module imports network code itself."""
 
     def test_the_network_guard_sees_both_import_forms(self):
         # review of e18a749: the guard checked `import x` only, so `from urllib.request import urlopen` passed
@@ -767,11 +769,14 @@ class NoModelPath(unittest.TestCase):
         self.assertEqual(model_references(ast.parse("from ..bankops import models")), ["models"])
         self.assertEqual(model_references(ast.parse("from ..bankops import runner")), [])
 
-    def test_the_package_never_touches_the_model_adapter(self):
+    def test_only_the_runner_and_the_cli_reach_the_model_adapter(self):
+        allowed = {"run.py", "__main__.py"}
         for path in PACKAGE.rglob("*.py"):
             tree = ast.parse(path.read_text(encoding="utf-8"))
             self.assertEqual(network_imports(tree), [], path.name)
-            self.assertEqual(model_references(tree), [], path.name)
+            if path.name not in allowed:
+                self.assertEqual(model_references(tree), [], path.name)
+        self.assertTrue(model_references(ast.parse((PACKAGE / "run.py").read_text(encoding="utf-8"))))
 
 
 MODEL_NAMES = ("OpenAICompatibleAdapter", "resolve_credential")

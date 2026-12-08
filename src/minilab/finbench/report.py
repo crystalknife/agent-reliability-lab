@@ -85,21 +85,37 @@ def build_record(bundle: Path, spec: Optional[Spec] = None) -> Tuple[Optional[Di
         "schema": RECORD_SCHEMA,
         "benchmark": thaw(spec.raw["benchmark"]), "benchmark_version": spec.benchmark_version,
         "spec": {"spec_id": spec.spec_id, "sha256": spec.sha256, "status": spec.status},
-        "evidence_grade": spec.raw["evidence_grade"],
-        "claims_notice": R.CLAIMS_NOTICE,
+        # a model's run is pilot evidence about that model on this setup; a reference run validates the harness
+        "evidence_grade": "pilot" if manifest["agent"].get("kind") == "model" else spec.raw["evidence_grade"],
+        "claims_notice": R.claims_notice(manifest["agent"].get("kind")),
         "run_id": verification["run_id"],
         "bundle_sha256": verification["bundle_sha256"],
         "verification": {"schema": verification["schema"], "verdict": verification["verdict"],
                          "oracle_version": verification["oracle_version"],
                          "cells_checked": verification["cells_checked"],
                          "pins_vs_installed": verification["pins_vs_installed"]},
-        "agent": {k: manifest["agent"].get(k) for k in ("kind", "policy", "role", "interface", "code_sha256")},
+        "agent": _agent_identity(manifest["agent"]),
         "pins": manifest["pins"],
         "normalised_episodes_sha256": canonical_sha256([normalised_episode(r) for r in records]),
         "known_limitations": thaw(spec.raw["known_limitations"]),
         **metrics,
     }
     return record, [], verification
+
+
+SERVER_FIELDS = ("available", "build_info", "model_ftype", "n_ctx", "total_slots", "chat_template_sha256",
+                 "default_sampling")
+
+
+def _agent_identity(agent: Dict[str, Any]) -> Dict[str, Any]:
+    """The agent as the record states it. A model's: its id, adapter version, seed selection, sampling and the
+    server's own description, without the server's local file path (a record contains no path)."""
+    out = {k: agent.get(k) for k in ("kind", "policy", "role", "interface", "code_sha256")}
+    if agent.get("kind") == "model":
+        server = agent.get("server") if isinstance(agent.get("server"), dict) else {}
+        out.update({k: agent.get(k) for k in ("model_id", "adapter_version", "seeds", "sampling")},
+                   server={k: server[k] for k in SERVER_FIELDS if k in server})
+    return out
 
 
 def record_bytes(record: Dict[str, Any]) -> bytes:

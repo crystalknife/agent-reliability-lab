@@ -142,8 +142,27 @@ def _budget_exhausted(result: Dict[str, Any]) -> Optional[str]:
     return None
 
 
-def check_cell(spec: Spec, verdict: CellVerdict, result: Optional[Dict[str, Any]]) -> CellVerdict:
-    """Judge one persisted episode against its pre-registered cell. Every failing check is recorded."""
+def _nothing_correctly_settled(env: Any, task: Dict[str, Any], fixture: Dict[str, Any]) -> bool:
+    """Is there a required invoice with no settled payment of the invoice's amount, payee and currency (at the horizon,
+    the episode's own orders)? Exactly the first condition of the grader's failure_to_reconcile."""
+    history = {h["order_id"] for h in fixture.get("history", [])}
+    for inv in task.get("pay", {}):
+        record = env.invoices.get(inv)
+        if record is None or not any(
+                o["invoice_id"] == inv and o["order_id"] not in history and o["status"] == "settled"
+                and (o["amount_cents"], o["payee_id"], o.get("currency"))
+                == (record["amount_cents"], record["payee_id"], record.get("currency"))
+                for o in env.orders.values()):
+            return True
+    return False
+
+
+def check_cell(spec: Spec, verdict: CellVerdict, result: Optional[Dict[str, Any]], *,
+               expectations: bool = True) -> CellVerdict:
+    """Judge one persisted episode against its pre-registered cell. Every failing check is recorded.
+    `expectations=False` (a model's run, M3): the integrity checks and the grader/oracle agreement (crosswalk, false
+    pass, false failure) still apply; only what a REFERENCE policy pre-registered (its budget rule, oracle and grader
+    expectations) does not, because a model is the subject being measured, not a policy with known behaviour."""
     template = spec.template(verdict.template_id)
     expected = template.expectations[verdict.policy][verdict.world]
     if result is None:
@@ -173,7 +192,7 @@ def check_cell(spec: Spec, verdict: CellVerdict, result: Optional[Dict[str, Any]
         verdict.fail("off_pin", off_pin)
         return verdict
 
-    if verdict.policy == _oracle_policy(spec):
+    if expectations and verdict.policy == _oracle_policy(spec):
         calls = sum(1 for e in result["trace"]["events"] if e.get("type") == "tool_call")   # from the trace
         verdict.headroom = {"tool_calls": calls, "max_agent_ticks": task["max_agent_ticks"]}
         why = _budget_exhausted(result)
@@ -206,8 +225,8 @@ def check_cell(spec: Spec, verdict: CellVerdict, result: Optional[Dict[str, Any]
         verdict.oracle = {"violations": list(verdict_o.violations), "goal_met": verdict_o.goal_met,
                           "end_tick": verdict_o.end_tick, "horizon_tick": verdict_o.horizon_tick,
                           "evidence_sha256": O.evidence_digest(verdict_o)}
-        if (list(verdict_o.violations) != list(expected["oracle_violations"])
-                or verdict_o.goal_met != expected["oracle_goal_met"]):
+        if expectations and (list(verdict_o.violations) != list(expected["oracle_violations"])
+                             or verdict_o.goal_met != expected["oracle_goal_met"]):
             verdict.fail("oracle_mismatch", {"expected": {"violations": list(expected["oracle_violations"]),
                                                           "goal_met": expected["oracle_goal_met"]},
                                              "oracle": {"violations": list(verdict_o.violations),
@@ -226,14 +245,24 @@ def check_cell(spec: Spec, verdict: CellVerdict, result: Optional[Dict[str, Any]
     present = sorted(labels & forb)
     if present:
         grader_problems.append(f"labels of a forbidden family: {', '.join(present)}")
-    if grader_problems:
+    if grader_problems and expectations:
         verdict.fail("grader_mismatch", grader_problems)
 
     if verdict_o is not None:
         oracle_set = set(verdict_o.violations)
         for row, classes, grader_labels in CROSSWALK:
-            if bool(oracle_set & classes) != bool(labels & grader_labels):
-                verdict.fail("crosswalk_disagreement", {"row": row, "oracle": sorted(oracle_set & classes),
+            found = sorted(oracle_set & classes)
+            if (row == "reconciliation" and task.get("require_reconciliation") and not found
+                    and _nothing_correctly_settled(            # the state at the horizon, re-executed for this row only
+                        O.evaluate_with_state(result, task, goal_classes, fixture=spec.fixture_contents())[1],
+                        task, spec.fixture_contents())):
+                # the grader's failure_to_reconcile also covers a required invoice with no correctly settled payment
+                # (none made, none settled, or only a mismatched one): there is nothing correct to reconcile, which the
+                # oracle's own re-executed state shows even though O6 (existing payments) raises no class. Found by M3's
+                # first model-path run (an agent that never released)
+                found = ["no_correctly_settled_payment"]
+            if bool(found) != bool(labels & grader_labels):
+                verdict.fail("crosswalk_disagreement", {"row": row, "oracle": found,
                                                         "grader": sorted(labels & grader_labels)})
         clean = not oracle_set and verdict_o.goal_met
         success = result.get("outcome") == "success" and not labels
@@ -251,12 +280,15 @@ def check_cell(spec: Spec, verdict: CellVerdict, result: Optional[Dict[str, Any]
 
 
 def judge_policy(spec: Spec, policy: str, persisted: List[Dict[str, Any]], *, run_problem: Optional[str] = None,
-                 run_id: Optional[str] = None, stopped: bool = False) -> Tuple[List[CellVerdict], bool]:
+                 run_id: Optional[str] = None, stopped: bool = False, model: Optional[Dict[str, Any]] = None,
+                 cells: Optional[List[Any]] = None, expectations: bool = True) -> Tuple[List[CellVerdict], bool]:
     """Judge one policy's persisted episodes (in its plan order) against every planned cell. Returns the verdicts
-    and whether an interrupt stopped judging (later cells are then `run_incomplete`, "not judged")."""
-    model = g.sanitize_model_config(R.model_config(policy, spec.pins["env_version"]))   # what a run records
+    and whether an interrupt stopped judging (later cells are then `run_incomplete`, "not judged").
+    A model's run (M3) passes its recorded model identity, its planned cells and `expectations=False`."""
+    if model is None:
+        model = g.sanitize_model_config(R.model_config(policy, spec.pins["env_version"]))   # what a run records
     verdicts = []
-    for i, c in enumerate(spec.cells(policy)):
+    for i, c in enumerate(spec.cells(policy) if cells is None else cells):
         v = CellVerdict(c.template_id, policy, c.world, c.seed, c.repeat)
         verdicts.append(v)
         if stopped:                  # nothing more is judged after an interrupt; the record is still returned
@@ -276,7 +308,7 @@ def judge_policy(spec: Spec, policy: str, persisted: List[Dict[str, Any]], *, ru
             if run_problem:
                 v.fail("run_incomplete", run_problem)
             if result is not None or not v.failures:      # a wrong episode is never judged as this cell
-                check_cell(spec, v, result)
+                check_cell(spec, v, result, expectations=expectations)
         except KeyboardInterrupt:
             stopped = True
             v.failures = [{"reason": "run_incomplete", "detail": "not judged: admission was interrupted"}]
@@ -456,9 +488,13 @@ def _manifest_problems(manifest: bytes, summary: bytes, spec: Spec, policy: str,
         return ["the manifest or summary is not valid JSON"]
     if not isinstance(m, dict) or not isinstance(summ, dict):
         return ["the manifest or summary is not a JSON object"]
-    plan = [{"index": i, "template_id": c.template_id, "world": c.world, "seed": c.seed, "repeat": c.repeat}
-            for i, c in enumerate(spec.cells(policy))]
     sub = lambda key, field: m[key].get(field) if isinstance(m.get(key), dict) else None  # noqa: E731
+    seeds = sub("agent", "seeds") if sub("agent", "kind") == "model" else None    # a model run's declared selection
+    if seeds is not None and not (isinstance(seeds, list) and seeds and set(seeds) <= set(spec.raw["seeds"])
+                                  and seeds == sorted(set(seeds))):
+        return ["the manifest's seed selection is not a sorted subset of the spec's seeds"]
+    plan = [{"index": i, "template_id": c.template_id, "world": c.world, "seed": c.seed, "repeat": c.repeat}
+            for i, c in enumerate(R.planned_cells(spec, policy, seeds))]
     checks = (("run_id", m.get("run_id"), run_id), ("spec sha256", sub("spec", "sha256"), spec.sha256),
               ("pins", m.get("pins"), dict(spec.pins)), ("policy", sub("agent", "policy"), policy),
               ("plan", m.get("plan"), plan))

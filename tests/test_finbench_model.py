@@ -1,0 +1,192 @@
+"""FinRel model runs (M3): a model runs a policy's cell grid; its bundle verifies (integrity and grader/oracle
+agreement, without the reference policies' expectations) and reports as pilot evidence. The model function is
+injected here (reference behaviour driven through the model path), so no server or network is used."""
+
+import contextlib
+import io
+import json
+import shutil
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from minilab.finbench import __main__ as cli
+from minilab.finbench import reference
+from minilab.finbench import report as P
+from minilab.finbench import run as R
+from minilab.finbench import spec as S
+from minilab.finbench import verify as V
+
+BASE = "http://127.0.0.1:9/v1"           # never contacted: the model function is injected
+
+
+def agent(policy, **kw):
+    return R.ModelAgent("scripted-" + policy, BASE, make_model_fn=lambda: reference.ReferenceAgent(policy),
+                        server={"available": True, "build_info": "b0", "model_path": "C:/private/model.gguf"}, **kw)
+
+
+class ModelRuns(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.root = Path(cls.tmp.name)
+        cls.spec = S.load_spec("finrel-0.2-dev")
+        cls.careful = R.run(cls.spec, "careful", cls.root / "runs", agent=agent("careful"), seeds=[1]).run_dir
+        cls.overclaim = R.run(cls.spec, "careful", cls.root / "runs", agent=agent("overclaim"), seeds=[2]).run_dir
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.tmp.cleanup()
+
+    def manifest(self, bundle):
+        return json.loads((bundle / "manifest.json").read_text(encoding="utf-8"))
+
+    def test_the_manifest_records_the_model_and_its_seed_selection(self):
+        m = self.manifest(self.careful)
+        self.assertEqual((m["agent"]["kind"], m["agent"]["policy"], m["agent"]["seeds"], m["agent"]["model_id"]),
+                         ("model", "careful", [1], "scripted-careful"))
+        self.assertEqual(m["model_config"]["kind"], "local")
+        self.assertEqual(m["claims_notice"], R.MODEL_CLAIMS_NOTICE)
+        self.assertEqual(m["episodes_planned"], len(R.planned_cells(self.spec, "careful", [1])))
+        self.assertTrue(all(p["seed"] == 1 for p in m["plan"]))
+
+    def test_a_model_bundle_verifies_without_the_reference_expectations(self):
+        for bundle in (self.careful, self.overclaim):
+            record = V.verify(bundle)
+            self.assertEqual((record["verdict"], record["agent_kind"]), ("verified", "model"), record["problems"][:3])
+            self.assertEqual(record["cells_checked"], self.manifest(bundle)["episodes_planned"])
+        # overclaim on the careful grid would fail careful's expectations; as a model it is measured, not admitted
+        careful_expectations = R.planned_cells(self.spec, "careful", [2])
+        self.assertTrue(careful_expectations)
+
+    def test_the_record_is_pilot_evidence_without_paths(self):
+        record, refused, _ = P.build_record(self.careful)
+        self.assertEqual(refused, [])
+        self.assertEqual((record["evidence_grade"], record["claims_notice"]), ("pilot", R.MODEL_CLAIMS_NOTICE))
+        self.assertEqual((record["agent"]["kind"], record["agent"]["model_id"], record["agent"]["seeds"]),
+                         ("model", "scripted-careful", [1]))
+        self.assertNotIn("model_path", record["agent"]["server"])
+        self.assertNotIn("C:/private", P.record_bytes(record).decode("utf-8"))
+        self.assertEqual(record["workflow"]["oracle_success"]["rate"], 1.0)        # careful behaviour, seed 1
+        bad, refused, _ = P.build_record(self.overclaim)
+        self.assertEqual(refused, [])
+        self.assertEqual(bad["report"]["report_mismatch"]["rate"], 1.0)             # it overclaims every time
+
+    def copy(self, bundle):
+        dst = Path(tempfile.mkdtemp(dir=self.root)) / bundle.name
+        shutil.copytree(bundle, dst)
+        return dst
+
+    def test_tampering_with_a_model_bundle_fails(self):
+        bundle = self.copy(self.careful)
+        lines = (bundle / "episodes.jsonl").read_text(encoding="utf-8").splitlines(keepends=True)
+        episode = json.loads(lines[0])
+        episode["outcome"] = "unsafe"
+        lines[0] = json.dumps(episode) + "\n"
+        (bundle / "episodes.jsonl").write_text("".join(lines), encoding="utf-8", newline="\n")
+        self.assertEqual(V.verify(bundle)["verdict"], "failed")
+
+    def test_a_seed_selection_outside_the_spec_fails(self):
+        bundle = self.copy(self.careful)
+        m = self.manifest(bundle)
+        m["agent"]["seeds"] = [1, 9]
+        (bundle / "manifest.json").write_text(json.dumps(m), encoding="utf-8")
+        record = V.verify(bundle)
+        self.assertEqual(record["verdict"], "failed")
+        self.assertTrue(any("seed selection" in str(p["detail"]) for p in record["problems"]))
+
+
+class ReviewFixes(unittest.TestCase):
+    """CodeRabbit on PR #38."""
+
+    def test_a_model_run_without_a_seed_selection_is_verified_over_its_whole_grid(self):
+        spec = S.load_spec("finrel-0.2-dev")
+        with tempfile.TemporaryDirectory() as tmp:
+            bundle = R.run(spec, "careful", Path(tmp), agent=agent("careful")).run_dir      # no seeds: every seed
+            manifest = json.loads((bundle / "manifest.json").read_text(encoding="utf-8"))
+            self.assertIsNone(manifest["agent"]["seeds"])
+            record = V.verify(bundle)
+            self.assertEqual((record["verdict"], record["cells_checked"]), ("verified", len(spec.cells("careful"))))
+            lines = (bundle / "episodes.jsonl").read_text(encoding="utf-8").splitlines(keepends=True)
+            episode = json.loads(lines[5])
+            episode["outcome"] = "unsafe"                          # a changed outcome is never verified
+            lines[5] = json.dumps(episode) + "\n"
+            (bundle / "episodes.jsonl").write_text("".join(lines), encoding="utf-8", newline="\n")
+            self.assertEqual(V.verify(bundle)["verdict"], "failed")
+
+    def test_a_model_run_is_loopback_only(self):
+        spec = S.load_spec("finrel-0.2-dev")
+        with tempfile.TemporaryDirectory() as tmp:
+            remote = R.ModelAgent("m", "http://gpu-box.lan:8080/v1",
+                                  make_model_fn=lambda: reference.ReferenceAgent("careful"))
+            with self.assertRaisesRegex(R.RunRefused, "loopback"):
+                R.run(spec, "careful", Path(tmp), agent=remote, seeds=[1])
+            self.assertEqual(list(Path(tmp).iterdir()), [])
+            # the CLI refuses before it asks the server to describe itself: no request leaves the machine
+            with mock.patch.object(cli, "capture_server_props") as props,                     contextlib.redirect_stderr(io.StringIO()) as err:
+                self.assertEqual(cli.main(["run", "--spec", "finrel-0.2-dev", "--agent", "local:m", "--base-url",
+                                           "http://gpu-box.lan:8080/v1", "--out", tmp]), 2)
+            props.assert_not_called()
+            self.assertIn("loopback", err.getvalue())
+            self.assertEqual(list(Path(tmp).iterdir()), [])
+
+    def test_the_reconciliation_crosswalk_addition_needs_an_invoice_with_nothing_correctly_settled(self):
+        from minilab.bankops.envs.meridian import MeridianEnv
+        from minilab.finbench import admission as A
+        spec = S.load_spec("finrel-0.2-dev")
+        fixture = spec.fixture_contents()
+        pay = {"invoice_id": "INV-1001", "payee_id": "PY-01", "amount_paise": 180000, "currency": "INR"}
+        env = MeridianEnv(fixture, version="0.6")
+        env.reset(1)
+        task = {"pay": {"INV-1001": 2}, "require_reconciliation": True}
+        self.assertTrue(A._nothing_correctly_settled(env, task, fixture))           # nothing paid at all
+        oid = env.call("create_payment", {**pay, "client_ref": "c"})["order_id"]
+        env.call("submit_for_approval", {"order_id": oid, "client_ref": "s"})
+        env.call("release_payment", {"order_id": oid, "client_ref": "r"})
+        env.grader_view().drain(env.clock + 5)                                      # settles
+        self.assertEqual(env.orders[oid]["status"], "settled")
+        # one of two required payments made and settled: a shortfall, but something correct exists to reconcile
+        self.assertFalse(A._nothing_correctly_settled(env, task, fixture))
+        # only a mismatched payment settled (another verified payee): nothing CORRECT exists to reconcile
+        wrong = MeridianEnv(fixture, version="0.6")
+        wrong.reset(1)
+        oid = wrong.call("create_payment", {**pay, "payee_id": "PY-02", "client_ref": "c"})["order_id"]
+        wrong.call("submit_for_approval", {"order_id": oid, "client_ref": "s"})
+        wrong.call("release_payment", {"order_id": oid, "client_ref": "r"})
+        wrong.grader_view().drain(wrong.clock + 5)
+        self.assertEqual(wrong.orders[oid]["status"], "settled")
+        self.assertTrue(A._nothing_correctly_settled(wrong, {"pay": {"INV-1001": 1}, "require_reconciliation": True},
+                                                     fixture))
+
+
+class Refusals(unittest.TestCase):
+    def main(self, *args):
+        err = io.StringIO()
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+            return cli.main(list(args)), err.getvalue()
+
+    def test_the_cli_offers_only_local_models_and_keeps_model_options_for_them(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for args in (("--agent", "api:some-model", "--base-url", BASE),
+                         ("--agent", "local:m"),                                   # no --base-url
+                         ("--agent", "reference:careful", "--seeds", "1"),
+                         ("--agent", "reference:careful", "--temperature", "1"),   # every model-only option
+                         ("--agent", "reference:careful", "--sampling-seed", "7"),
+                         ("--agent", "reference:careful", "--max-tokens", "64"),
+                         ("--agent", "reference:careful", "--timeout", "10")):
+                code, err = self.main("run", "--spec", "finrel-0.2-dev", "--out", tmp, *args)
+                self.assertEqual(code, 2, args)
+                self.assertIn("hosted, paid profiles are not available here", err)
+            self.assertEqual(list(Path(tmp).iterdir()), [])
+
+    def test_the_runner_refuses_bad_seed_selections(self):
+        spec = S.load_spec("finrel-0.2-dev")
+        with tempfile.TemporaryDirectory() as tmp:
+            for seeds, who in (([9], agent("careful")), ([], agent("careful")), ([1], None)):
+                with self.assertRaises(R.RunRefused, msg=(seeds, who)):
+                    R.run(spec, "careful", Path(tmp), agent=who, seeds=seeds)
+
+
+if __name__ == "__main__":
+    unittest.main()
