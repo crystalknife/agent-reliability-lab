@@ -2,7 +2,7 @@
 
 **Status 2026-12-08:**
 - **SEC-1 is complete** (adapter security, the prerequisite for any paid call), and **M2** added environment 0.6 / grader 0.8.0 / suite 0.6, where issue #25's validity defects are fixed. A new pilot should use suite 0.6 (below).
-- **Stage 0 on FinRel:** local-model runs (`--agent local:<model>`, loopback only) were added by PR #38 (M3-3). The Stage 0 run of Qwen3-4B on `finrel-0.2-dev` uses its reviewed revision (commit `c61671c`) and is in progress. A first attempt (commit `6e1d32a`) was stopped at 24 of 32 episodes when the machine ran low on memory; it cannot be verified (incomplete) and is not used (`docs/roadmap/DECISIONS.md` R6). Its report will be linked here.
+- **Stage 0 on FinRel:** local-model runs (`--agent local:<model>`, loopback only) were added by PR #38 (M3-3). Stage 0 of Qwen3-4B on `finrel-0.2-dev`: three attempts on this machine (commits `6e1d32a`, `c61671c`, `9527cdb`) were each stopped by Claude Code's memory-pressure reaper (at 24, 28 and 24 of 32 episodes), so no complete, verifiable bundle exists yet. Two findings hold already: every episode the attempts share is byte-identical across them (tool calls, bank responses, outcome, token counts), so the setup is deterministic; and the episode cut off when the server was stopped was attributed to the provider (a transport error), never to the agent. The run is pending a full run in the owner's terminal (`docs/experiments/FINREL-STAGE0-STATUS.md`). Its report will be linked here (`docs/roadmap/DECISIONS.md` R6).
 - **Paid stages:** still need the owner's approval of model and budget (R7).
 
 **Status (2026-11-18, updated after the second local pilot):**

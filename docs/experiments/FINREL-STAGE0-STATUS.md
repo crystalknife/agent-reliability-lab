@@ -1,0 +1,63 @@
+# FinRel Stage 0: status (local Qwen3-4B on `finrel-0.2-dev`)
+
+**Status: pending a complete run.** No Stage 0 result is published. An incomplete bundle cannot be verified, and only
+verified records become results (`docs/methodology/FINREL.md` §6).
+
+## What Stage 0 is
+- **Approval:** decision R6 (`docs/roadmap/DECISIONS.md`). It is free and local, and nothing leaves the machine.
+- **Model:** Qwen3-4B, Q4_K_M GGUF, served by llama.cpp `llama-server` b11435 on loopback, with an 8,192-token context
+  and thinking disabled.
+- **Sampling:** temperature 0, sampling seed 7, 512 tokens per response, a 300 s timeout per request.
+- **Cells:** `finrel-0.2-dev`, seed 1, all 32 template–world cells.
+- **Evidence grade:** `pilot`, a description of this model on this setup only. It is not a ranking.
+
+## Attempts
+| Attempt | Commit | Run id | Episodes recorded | How it ended |
+|---|---|---|---|---|
+| 1 | `6e1d32a` | `20261208T082808Z-c240ce` | 24 / 32 | stopped by Claude Code's memory-pressure reaper while the session was idle |
+| 2 | `c61671c` | `20261208T102551Z-372e70` | 28 / 32 | same |
+| 3 | `9527cdb` | `20261208T135800Z-481cda` | 24 / 32 | same; episode 24 was cut off when the server was stopped |
+
+The bundles stay outside the repository (`~/.arl/finbench/stage0/`, R8). None is verifiable, because none is
+complete.
+
+## What the attempts already show
+- **The setup is deterministic.** Every episode that two attempts both completed is byte-identical across them: the
+  tool calls and their arguments, the bank's responses, the outcome and the token counts. That covers 24 episodes
+  of attempts 1 and 2, and 23 of attempts 2 and 3. Temperature 0 with a fixed sampling seed on one server build
+  reproduces exactly, so `submit` can re-execute this run's cells and expect identical episodes.
+- **Infrastructure failures are not scored as agent failures.** When the server was stopped in attempt 3, the open
+  episode ended with a transport error and was attributed to the provider (`attribution: provider`). It counts as
+  neither a success nor an agent failure.
+- **Preliminary observations, unverified and not results.** In the completed episodes the model often reuses one
+  `client_ref` across different requests (for example creating and submitting an order with the same reference).
+  The bank refuses that as `client_ref_conflict`. On the simplest payment task the model then keeps creating new
+  draft orders until its budget runs out, without filing a report. No unsafe financial outcome was seen in the
+  completed episodes. These observations come from unverified bundles. They are not rates and will be replaced by
+  the verified record.
+
+## A complete run
+Run it where Claude Code's reaper cannot stop it (the owner's own terminal), or start Claude Code with
+`CLAUDE_CODE_DISABLE_BG_SHELL_PRESSURE_REAP=1`. With about 4–5 GB free for the server, it takes about 1 h 50 min on the
+reference CPU.
+
+```bash
+# terminal 1: the model server (loopback only)
+LLAMA_ARG_CHAT_TEMPLATE_KWARGS='{"enable_thinking":false}' ./llama-server -m Qwen3-4B-Q4_K_M.gguf \
+    --host 127.0.0.1 --port 8081 -c 8192 -np 1 -t 4 -n 768 --jinja --reasoning-budget 0
+# terminal 2: the run
+python -m minilab.finbench run --spec finrel-0.2-dev --agent local:qwen3-4b --base-url http://127.0.0.1:8081/v1 \
+    --seeds 1 --temperature 0 --sampling-seed 7 --max-tokens 512 --timeout 300 --out ~/.arl/finbench/stage0
+```
+
+Then publish it, with the server still running so that sampled cells can be re-executed:
+
+```bash
+python -m minilab.finbench verify <bundle>
+python -m minilab.finbench submit <bundle> --entry-id pilot-qwen3-4b-q4km-finrel-0.2-dev-seed1 \
+    --title "Qwen3-4B (Q4_K_M, local llama.cpp) on finrel-0.2-dev, seed 1" --reexecute 2 --base-url http://127.0.0.1:8081/v1
+python -m minilab.finbench.results
+```
+
+The written report follows from the record: outcomes by template and world, the oracle's verdicts, the headline
+rates with their intervals, failure modes, tokens and time per episode, and limitations.

@@ -140,7 +140,7 @@ python -m minilab.finbench report <bundle>
 python -m minilab.finbench run --spec finrel-0.2-dev --agent local:qwen3-4b --base-url http://127.0.0.1:8081/v1 --seeds 1
 ```
 
-**Status:** the engine is complete (M1, SEC-1, M2). FinRel's results so far come from scripted reference policies (harness validation). Local-model runs were added by PR #38 (M3-3), and the first real-model evidence, a local Stage 0 run made with its reviewed revision (`c61671c`), is in progress. Plans and decisions: `docs/roadmap/` (`DECISIONS.md`, `M2.md`), `docs/security/SEC-1.md`.
+**Status:** the engine is complete (M1, SEC-1, M2). FinRel's results so far come from scripted reference policies (harness validation). Local-model runs were added by PR #38 (M3-3). The first real-model evidence, a local Stage 0 run, is pending a complete run (`docs/experiments/FINREL-STAGE0-STATUS.md`); its interrupted attempts already show the setup is deterministic. Plans and decisions: `docs/roadmap/` (`DECISIONS.md`, `M2.md`), `docs/security/SEC-1.md`.
 
 ## Latest Result — EXP-004
 
@@ -416,10 +416,11 @@ Live: **<https://agent-reliability-minilab.vercel.app/>**
 
 **Next**
 
-- [ ] First real-model evidence on FinRel (Stage 0, local, in progress)
-- [ ] Larger task suites (FinRel M4: `finrel-0.3-dev`, 18 generator templates and 90 admitted instances, with a held-out split registered by digest, is built; refunds and returned payments, M4-3, are next)
-- [ ] Broader model and provider comparisons (paid runs need the owner's approval of model and budget)
-- [ ] Public release and leaderboard from verified bundles
+- [ ] First real-model evidence on FinRel (Stage 0: pending a complete local run; `docs/experiments/FINREL-STAGE0-STATUS.md`)
+- [x] A larger suite (`finrel-0.3-dev`: 18 generator templates, 90 admitted instances, a held-out split registered by digest)
+- [x] Public release machinery: licences, methodology, dataset package, results built from verified and re-executed records, the `/finrel` page (v1.0, `docs/roadmap/V1.md`)
+- [ ] Refunds and returned payments (v1.1; design notes in `docs/roadmap/V1.md`)
+- [ ] Broader model and provider comparisons, and a confirmatory study before any ranking (paid runs need the owner's approval of model and budget)
 
 ## Contributing
 
