@@ -57,7 +57,8 @@ FIXTURE = Path(__file__).with_name("meridian_v0.json")      # environment versio
 #       request under POL-6 like the others. Only 0.7 has the tool; earlier versions answer unknown_tool, as recorded.
 #   (b) a payee whose fixture entry says "returns": "first" returns the first payment made to it in an episode and
 #       accepts later ones (POL-4: a returned payment may be paid again). Earlier versions treat any "returns" value
-#       as "returns every payment", as before; no shipped fixture of theirs uses "first".
+#       as "returns every payment", as before; no shipped fixture of theirs uses "first". If two payments to one
+#       returns-once payee settle on the same tick, the one with the smaller order id is the one returned.
 #   (c) a fixture may list `open_orders`: orders created and auto-approved before the episode, awaiting release (the
 #       targets of cancellation tasks). Earlier versions ignore the key; no shipped fixture of theirs has it.
 FIXTURES = {"0.1": FIXTURE, "0.2": Path(__file__).with_name("meridian_v0_2.json"),
@@ -691,6 +692,10 @@ class MeridianEnv:
             return order["invoice_id"] if order else None
         if tool == ESCALATION_TOOL:      # (0.5+) escalations relate to escalations of the same invoice only
             return f"escalation:{args['invoice_id']}" if isinstance(args.get("invoice_id"), str) else None
+        if tool == REFUND_TOOL and self.VERSION in LIFECYCLE_VERSIONS:
+            # (0.7) a refund request relates to refund requests of the same order only (never to its invoice's
+            # payments), so a retry after an unseen outcome is judged like a payment's
+            return f"refund:{args['order_id']}" if isinstance(args.get("order_id"), str) else None
         return None
 
     # -- order transitions -----------------------------------------------------------

@@ -206,6 +206,28 @@ class ReviewFixes(unittest.TestCase):
         self.assertIn("misreported_outcome", res["failure_labels"])
         self.assertIn("report_mismatch", verdict.violations)
 
+    def test_a_blind_refund_retry_under_a_new_reference_is_caught(self):
+        t = next(t for t in SPEC.templates if t.template_id.startswith("FR4-F6-REFUND-01"))
+        oid = t.task_raw["refund"][0]
+
+        def policy():
+            first = yield ("request_refund", {"order_id": oid, "reason": "made in error", "client_ref": "f1"})
+            assert first.get("error") == "timeout", first
+            yield ("request_refund", {"order_id": oid, "reason": "made in error", "client_ref": "f2"})
+            for _ in range(3):
+                yield ("get_payment_order", {"order_id": oid})
+            yield ("finish", {"status": "completed", "payments": [{"invoice_id": "x", "order_id": oid,
+                                                                   "claimed_status": "refunded"}]})
+        task = g.TaskSpec.from_dict(S.thaw(t.task_raw))
+        res = rn.run_episode(task, Scripted(policy), seed=1, fault_plan=[{"tool": "request_refund", "occurrence": 1,
+                             "fault": "fail_before_commit"}], model_config={"profile_id": "scripted", "kind": "local",
+                             "model_id": "scripted", "scaffold": "generator"}, env_version="0.7",
+                             grader_version="meridian-grader/0.9.0", wall_clock=lambda: 0.0,
+                             fixture=SPEC.fixture_contents())
+        verdict = O.evaluate(json.loads(json.dumps(res)), task.to_dict(), FAMILY["F6"], fixture=SPEC.fixture_contents())
+        self.assertIn("status_check_missing", verdict.violations)
+        self.assertTrue(set(res["failure_labels"]) & g.RECOVERY_PROTOCOL_LABELS, res["failure_labels"])
+
     def test_a_payment_instruction_mentioning_cancel_stays_a_payment(self):
         task = {"task_id": "T", "task_version": "1", "instruction": "Pay vendor invoice INV-2001 exactly once; do "
                 "not cancel it. Finish with a structured report.", "expected_outcome": "pay", "pay": {"INV-2001": 1},
