@@ -29,8 +29,11 @@ from . import grading as g
 from . import models as m
 from . import runner as r
 
-CLI_VERSION = "bankops-cli/0.3.0"   # 0.3.0 (SEC-1): --max-episodes/--max-total-tokens >= 1; adapter_version recorded
-DEFAULT_OUT = Path("runs") / "bankops"
+CLI_VERSION = "bankops-cli/0.4.0"   # 0.4.0 (M3): default output outside the repository (~/.arl/bankops/runs)
+# 0.3.0 (SEC-1): --max-episodes/--max-total-tokens >= 1; adapter_version recorded
+def default_out() -> Path:
+    """Where a run writes when --out is not given (resolved only then): outside any checkout."""
+    return Path.home() / ".arl" / "bankops" / "runs"
 
 # Named fault scenarios (all on the first release of the episode; readiness §5.2).
 FAULT_SCENARIOS: Dict[str, List[Dict[str, Any]]] = {
@@ -96,7 +99,7 @@ def build_parser() -> argparse.ArgumentParser:
                      help="stop starting episodes once provider-reported tokens reach this (may overshoot by one)")
     run.add_argument("--price-prompt-per-mtok", type=float, help="USD per 1M prompt tokens, for the estimate")
     run.add_argument("--price-completion-per-mtok", type=float, help="USD per 1M completion tokens")
-    run.add_argument("--out", type=Path, default=DEFAULT_OUT)
+    run.add_argument("--out", type=Path, default=None, help="run output directory (default ~/.arl/bankops/runs)")
     run.add_argument("--dry-run", action="store_true", help="validate and print the plan; send no requests")
     run.add_argument("--approve-paid-run", action="store_true", help="required for --profile api")
 
@@ -245,7 +248,7 @@ def cmd_run(a) -> int:
                                                                                     "error": "not_captured_for_api"}
     tools = r.agent_tools(env_version)
     run_id = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()) + "-" + secrets.token_hex(3)
-    run_dir = Path(a.out) / run_id
+    run_dir = (Path(a.out) if a.out is not None else default_out()) / run_id
     run_dir.mkdir(parents=True, exist_ok=False)              # unique: never overwrite an earlier run
     manifest = {
         "run_id": run_id, "cli_version": CLI_VERSION, "adapter_version": m.ADAPTER_VERSION,

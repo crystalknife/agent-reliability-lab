@@ -50,7 +50,7 @@ Remove `--dry-run` to execute.
 ## Outputs
 Each run writes `<out>/<UTC timestamp>-<random>/`, containing `manifest.json`, `episodes.jsonl`, `summary.json` and `review_queue.json`.
 
-`runs/` is **not** git-ignored, so write run outputs outside the repository (`--out`) or never stage them.
+By default the CLI writes to `~/.arl/bankops/runs` (CLI 0.4.0), outside any checkout, and `runs/` is git-ignored. Write run outputs outside the repository (`--out`).
 
 Re-grade any stored episode:
 ```python

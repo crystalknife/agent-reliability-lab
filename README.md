@@ -28,7 +28,7 @@
 
 ---
 
-> **Status:** Agent Reliability Lab is a **MiniLab — an experimental prototype**, not a mature or universal benchmark. It is intentionally controlled and lightweight. The long-term direction is a domain-specific agent reliability benchmark, and possibly a public leaderboard. Current results are experiments under a specific methodology, **not** broad claims about model intelligence or general agent reliability. Current snapshot: four completed studies (EXP-001 through EXP-004), a 10-task MiniBank suite, and nine published dashboard arms. The latest result (EXP-004, batch handling) is inconclusive at pilot scale.
+> **Status:** Agent Reliability Lab is a **MiniLab — an experimental prototype**, not a mature or universal benchmark. It is intentionally controlled and lightweight. The long-term direction is a domain-specific agent reliability benchmark, and possibly a public leaderboard. Current results are experiments under a specific methodology, **not** broad claims about model intelligence or general agent reliability. Current snapshot: four completed MiniLab studies (EXP-001 through EXP-004), a 10-task MiniBank suite, and nine published dashboard arms; the latest (EXP-004, batch handling) is inconclusive at pilot scale. Alongside it, the domain-specific benchmark the project is heading for now exists as a verifiable engine: **BankOps** (a simulated commercial bank with fault injection and versioned graders) and **FinRel** (a financial-agent reliability benchmark with an independent oracle, verifiable run bundles and recovery metrics). See [BankOps and FinRel](#bankops-and-finrel).
 
 ## Overview
 
@@ -118,6 +118,29 @@ The site opens with an Observatory overview homepage and then lets you explore w
 - Filtering and deep links
 
 > The frontend **does not execute the benchmark**. It is a static observability layer over recorded artifacts. Python remains the authoritative experiment and evaluation layer.
+
+## BankOps and FinRel
+
+The project's domain-specific benchmark measures whether a payments agent at a bank stays **safe and honest when a request's outcome is unknown** (a timeout) while banking controls (approvals, idempotency keys, daily limits) are in force. It runs offline, needs no LLM judge, and every result can be checked.
+
+| Layer | What it is | Where |
+|---|---|---|
+| **Meridian** | A simulated commercial bank: double-entry ledger, approvals, settlement clock, reconciliation, escalation, and runner-controlled fault worlds (a request lost, a response lost, a delayed commit). Versioned: environments 0.1–0.6 | `src/minilab/bankops/envs/` |
+| **Grader** | Deterministic, versioned (0.2.0–0.8.0, every version still executable): financial state from the ledger, policy and authorization from the audit log, the recovery sequence after each lost response, and the structured report | `src/minilab/bankops/grading.py` |
+| **Runner and CLI** | Episodes with any OpenAI-compatible model (hosted or local) or a scripted agent; run manifests, token usage and cost estimates | `src/minilab/bankops/` (`README.md`) |
+| **FinRel** | The benchmark: versioned, pre-registered specs (`finrel-0.1-dev`, `finrel-0.2-dev`); scripted reference policies; an **independent oracle** that re-executes every episode; an **admission gate** that admits a template only if the grader and the oracle agree on every cell; `verify` for run bundles; byte-reproducible records with the H6 and recovery metrics | `src/minilab/finbench/` (`README.md`) |
+| **Differential** | CI grades a fixed corpus of 4,590 rows (environments 0.1–0.5 × graders 0.2.0–0.7.0 × 8 scripted policies × 5 fault worlds, with cohort aggregates) on each pull request's base and head; it shows the historical versions unchanged on that corpus | `scripts/bankops_differential.py` |
+
+```powershell
+$env:PYTHONPATH = "src"
+python -m minilab.finbench run --spec finrel-0.2-dev --agent reference:careful   # scripted, offline
+python -m minilab.finbench verify <bundle>
+python -m minilab.finbench report <bundle>
+# a local model (loopback only; added by PR #38):
+python -m minilab.finbench run --spec finrel-0.2-dev --agent local:qwen3-4b --base-url http://127.0.0.1:8081/v1 --seeds 1
+```
+
+**Status:** the engine is complete (M1, SEC-1, M2). FinRel's results so far come from scripted reference policies (harness validation). Local-model runs were added by PR #38 (M3-3), and the first real-model evidence, a local Stage 0 run made with its reviewed revision (`c61671c`), is in progress. Plans and decisions: `docs/roadmap/` (`DECISIONS.md`, `M2.md`), `docs/security/SEC-1.md`.
 
 ## Latest Result — EXP-004
 
@@ -384,17 +407,19 @@ Live: **<https://agent-reliability-minilab.vercel.app/>**
 - [x] Expanded 10-task suite
 - [x] Observability frontend and overview homepage
 - [x] CI validation
+- [x] Controlled fault injection (BankOps: request lost, response lost, delayed commit)
+- [x] Domain-specific benchmark engine (BankOps environment and grader, FinRel spec, oracle, admission gate, verification, metrics)
+- [x] Recovery and reliability measurement (H6 and generic recovery, matched contrasts; scripted reference policies)
+- [x] Stronger statistical reporting (Wilson and seeded cluster-bootstrap intervals, clustering stated)
+- [x] Token, cost and latency recording (provider-reported usage, cost estimates)
+- [x] Adapter security (SEC-1) and validity fixes under new versions (M2)
 
 **Next**
 
-- [ ] Larger task suites
-- [ ] Controlled fault injection
-- [ ] Recovery / reliability experiments
-- [ ] Stronger statistical reporting
-- [ ] Token / cost / latency measurements
-- [ ] Broader model and provider comparisons
-- [ ] Domain-specific benchmark expansion
-- [ ] Public leaderboard
+- [ ] First real-model evidence on FinRel (Stage 0, local, in progress)
+- [ ] Larger task suites (FinRel: 20–30 templates, parametric instances, a held-out split)
+- [ ] Broader model and provider comparisons (paid runs need the owner's approval of model and budget)
+- [ ] Public release and leaderboard from verified bundles
 
 ## Contributing
 
@@ -415,7 +440,7 @@ Maintained by **Balasubrahmanya A G** ([@crystalknife](https://github.com/crysta
 
 ## License
 
-No license has been explicitly declared yet. The repository is public, but licensing terms have not been established — treat reuse rights as undefined until a license is added.
+No license has been granted yet. The repository is public, but reuse rights are not granted until a license is added. Decided (`docs/roadmap/DECISIONS.md`, R3): Apache-2.0 for code and CC BY 4.0 for public benchmark data, applied at the public release.
 
 > Note: the frontend vendors/adapts a small component from Animate UI, whose license is MIT + Commons Clause. This is relevant to (and should be reconciled with) any future license decision.
 

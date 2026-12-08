@@ -515,7 +515,7 @@ Tested on eight episode types (recovery with reconciliation, premature payment, 
   - `--dry-run` sends nothing.
   - `--profile api` is refused without `--approve-paid-run`, and a missing credential is refused by reference name.
   - Secrets are never printed or written. A test sets a sentinel key, checks it reached the server's `Authorization` header, and scans stdout, stderr and every run file for it.
-- **Run directory** `runs/bankops/<UTC-timestamp>-<random>/` (created with `exist_ok=False`): `manifest.json`, `episodes.jsonl` (appended per episode), `summary.json`, `review_queue.json`. Details in `BANKOPS_REAL_MODEL_PILOT_PROTOCOL.md` §4.
+- **Run directory** `runs/bankops/<UTC-timestamp>-<random>/` (since CLI 0.4.0 the default is `~/.arl/bankops/runs/<UTC-timestamp>-<random>/`, outside the repository) (created with `exist_ok=False`): `manifest.json`, `episodes.jsonl` (appended per episode), `summary.json`, `review_queue.json`. Details in `BANKOPS_REAL_MODEL_PILOT_PROTOCOL.md` §4.
 - **Repeats** are part of episode identity (`episode_id …|rep=k`, result key `repeat`) and of replay.
 - **Token usage** comes from the provider when reported: per model turn and summed per episode (`execution.usage`). Turns without usage are counted separately. Latency is not recorded (it would break reproducibility).
 - **Attribution in the summary:** counts by `provider` / `agent` / `environment` and by termination (tested with a 5xx, an invalid tool call and a false success claim in one run).

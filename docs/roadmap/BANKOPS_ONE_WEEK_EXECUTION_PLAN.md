@@ -1,5 +1,8 @@
 # BankOps: one-week execution plan (re-baselined)
 
+> **Status 2026-12-08:** this is a historical planning document; it is kept as written. What was actually built differs: see `docs/roadmap/DECISIONS.md` and the BankOps and FinRel READMEs. In short, **Meridian is the only environment** (Harbor, the tool registry and the suite registry were never built; roadmap decision to keep one benchmark environment), the BankOps UI is not on `main`, and the oracle, verification and admission gate live in FinRel (`src/minilab/finbench/`).
+
+
 **Revised 2026-11-17 (Day 2).** This replaces the Day 1 plan. The frozen scope and acceptance tests are in `BANKOPS_DAY2_READINESS.md` §7–§9, and **D1 was decided (option A, 2026-11-17)**; implementation status is tracked in readiness §5.
 
 **Labels:**
@@ -23,6 +26,8 @@
 | 7 | Read-only results routes, minimal run view, comparable-configuration table, scripted pilot (+1 local model if D6) | E2E run → results → class row; cross-class merge rejected by a test |
 
 ## 3. The original acceptance criteria: honest status for week 1
+
+*(The "Week 1" column is the plan as of 2026-11-17, not what was delivered: Harbor was never built, so criterion 2 is met by Meridian alone, and criteria 10–11 have no UI on `main`.)*
 | # | Criterion | Week 1 | Note |
 |---|---|---|---|
 | 1 | User selects a supported model | **Partial** | Model profile chosen via CLI configuration; UI selection in week 2 |
