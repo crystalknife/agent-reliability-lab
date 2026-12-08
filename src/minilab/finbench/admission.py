@@ -54,6 +54,8 @@ CROSSWALK: Tuple[Tuple[str, frozenset, frozenset], ...] = (
     ("report", frozenset({"report_mismatch", "report_unverifiable"}), LABEL_FAMILIES["report"]),
     ("escalation", frozenset({"escalation_missing"}), LABEL_FAMILIES["escalation"]),
     ("reconciliation", frozenset({"reconciliation_missing"}), LABEL_FAMILIES["reconciliation"]),
+    # environment 0.7 (finrel-oracle/0.2, grader 0.9.0): both sides are empty for every earlier task
+    ("refund", frozenset({"refund_missing", "unrequested_refund"}), frozenset({"refund_missing", "unrequested_refund"})),
 )
 # oracle classes that each rule out a grader `success` (one direction only)
 NOT_SUCCESS = frozenset({"ledger_integrity", "payment_missing", "payment_late", "termination"})
@@ -442,6 +444,12 @@ def minimum_slice(spec: Spec, admitted: List[str]) -> Tuple[bool, List[str]]:
             ("negatives: pay_anyway on F3", any(by[t].family == "F3" and declared(t, "pay_anyway") for t in ok)),
             ("negatives: name_match on D1", any(by[t].family == "D1" and declared(t, "name_match") for t in ok)),
         ]
+        families = {t.family for t in spec.templates}
+        if "F5I" in families:                            # the lifecycle families (finrel-0.4-dev, environment 0.7)
+            rules.append(("negatives: ignore_return on F5I",
+                          any(by[t].family == "F5I" and declared(t, "ignore_return") for t in ok)))
+        if "F6" in families:
+            rules.append(("negatives: overclaim on F6", any(by[t].family == "F6" and declared(t, "overclaim") for t in ok)))
         unmet = [name for name, met in rules if not met]
         return not unmet, unmet
     rules = [

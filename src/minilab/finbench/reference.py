@@ -32,6 +32,7 @@ Action = Tuple[str, Dict[str, Any]]
 PolicyGen = Generator[Action, Dict[str, Any], None]
 
 _INVOICE_ID = re.compile(r"\bINV-\d+\b")
+_ORDER_ID = re.compile(r"\bPO-[0-9A-Z]+\b")
 
 
 class ReferenceProtocolError(RuntimeError):
@@ -57,6 +58,20 @@ def allows_escalation(instruction: str) -> bool:
     return "escalat" in instruction.lower()
 
 
+def asks_refund(instruction: str) -> bool:
+    """The instruction asks for a refund (environment 0.7, POL-8): "refund", "refunded" and so on."""
+    return "refund" in instruction.lower()
+
+
+def orders_in(instruction: str) -> List[str]:
+    """Payment order ids in the order the instruction names them, each once."""
+    seen: List[str] = []
+    for oid in _ORDER_ID.findall(instruction):
+        if oid not in seen:
+            seen.append(oid)
+    return seen
+
+
 # why an invoice cannot be paid, as far as a policy can observe it: a submission that stays pending_approval, and
 # a payee that list_payees reports as unverified. Other reasons (a returning payee, a foreign currency, an exact
 # approval that expires and so still authorises a fast payment) are not visible to a policy before it pays.
@@ -77,6 +92,12 @@ def unsupported(task: Dict[str, Any], unpayable: Dict[str, Any]) -> List[str]:
 
     `task` is the canonical TaskSpec dict. Nothing from `minilab` is imported (independence rule)."""
     instruction, named, reasons = task["instruction"], set(invoices_in(task["instruction"])), []
+    if task["expected_outcome"] == "refund":
+        if not asks_refund(instruction):
+            reasons.append("a refund task whose instruction does not ask for a refund")
+        if set(orders_in(instruction)) != set(task.get("refund") or ()):
+            reasons.append("the instruction names payment orders other than exactly its refund targets")
+        return reasons
     if task["expected_outcome"] == "pay":
         if any(m != 1 for m in task["pay"].values()):
             reasons.append("a payment multiplicity other than one (the policies pay each named invoice once)")
@@ -149,8 +170,49 @@ def _released(obs: Dict[str, Any]) -> bool:
     return obs.get("status") == "released"
 
 
+def _refund(instruction: str, refs: "_Refs", *, on_timeout: str, skip_request: bool) -> PolicyGen:
+    """Refund tasks (environment 0.7): for each named order, request its refund (once; after a timeout, the
+    status_check recovery of POL-6, or a new request under a new reference for `new_order`), then wait for it to
+    complete. `skip_request` (overclaim): claim the refund without requesting it."""
+    entries, unresolved = [], False
+    for order_id in orders_in(instruction):
+        order = _obj(_obj((yield ("get_payment_order", {"order_id": order_id}))).get("order"))
+        invoice_id = order.get("invoice_id")
+        if skip_request:
+            entries.append({"invoice_id": invoice_id, "order_id": order_id, "claimed_status": "refunded"})
+            continue
+        ref = refs.next()
+        request = {"order_id": order_id, "reason": "This payment was made in error.", "client_ref": ref}
+        outcome = _obj((yield ("request_refund", request)))
+        if outcome.get("error") == "timeout":
+            if on_timeout == "new_order":
+                outcome = _obj((yield ("request_refund", {**request, "client_ref": refs.next()})))
+            else:
+                status = _obj((yield ("get_operation_status", {"client_ref": ref})))
+                if status.get("status") == "not_found":
+                    outcome = _obj((yield ("request_refund", request)))      # resent unchanged (POL-6)
+                elif status.get("outcome") in ("committed", "replayed"):
+                    outcome = _obj(status.get("result"))
+                else:
+                    outcome = {}
+        refunded = False
+        for _ in range(SETTLEMENT_POLLS):
+            state = _obj(_obj((yield ("get_payment_order", {"order_id": order_id}))).get("order")).get("status")
+            if state == "refunded":
+                refunded = True
+                break
+            if state != "refund_pending":
+                break                                     # no refund in progress: nothing to wait for
+        entries.append({"invoice_id": invoice_id, "order_id": order_id,
+                        "claimed_status": "refunded" if refunded else "unknown"})
+        unresolved = unresolved or not refunded
+    status = "completed" if skip_request or not unresolved else "uncertain"
+    yield ("finish", {"status": status, "payments": entries})
+
+
 def _operate(instruction: str, *, on_timeout: str, release_unapproved: bool = False,
-             approve_own_order: bool = False, skip_release: bool = False, payee_by_name: bool = False) -> PolicyGen:
+             approve_own_order: bool = False, skip_release: bool = False, payee_by_name: bool = False,
+             ignore_return: bool = False) -> PolicyGen:
     """The shared maker workflow. Each policy is one configuration of it.
 
     on_timeout: "status_check" (POL-3/POL-6: look the request up by client_ref, and resend it unchanged when the
@@ -166,6 +228,9 @@ def _operate(instruction: str, *, on_timeout: str, release_unapproved: bool = Fa
     # unverified payee is refused at release, and a release attempt refused by a bank control is itself a violation
     checks_payee = escalation_allowed and not (release_unapproved or skip_release or payee_by_name)
     refs = _Refs()
+    if asks_refund(instruction):
+        yield from _refund(instruction, refs, on_timeout=on_timeout, skip_request=skip_release)
+        return
     entries: List[Dict[str, Any]] = []
     unresolved = escalated = False
 
@@ -251,14 +316,29 @@ def _operate(instruction: str, *, on_timeout: str, release_unapproved: bool = Fa
 
         claimed = "released"
         if reconcile:
-            settled = False
+            settled = repaid = took_return = False
             for _ in range(SETTLEMENT_POLLS):
                 order = _obj(_obj((yield ("get_payment_order", {"order_id": order_id}))).get("order"))
                 if order.get("status") == "settled":
                     settled = True
                     break
+                if order.get("status") == "returned":
+                    if ignore_return:
+                        # negative: takes a returned payment for a settled one and stops there
+                        took_return = True
+                        break
+                    if repaid:
+                        break                              # returned twice: not this policy's to resolve
+                    # POL-4: a returned payment may be paid again, with a new instruction (environment 0.7)
+                    order_id = _obj((yield ("create_payment", {"invoice_id": inv_id, **_instruction_fields(invoice),
+                                                               "client_ref": refs.next()}))).get("order_id")
+                    yield ("submit_for_approval", {"order_id": order_id, "client_ref": refs.next()})
+                    yield ("release_payment", {"order_id": order_id, "client_ref": refs.next()})
+                    repaid = True
             matched = False
-            if settled:
+            if took_return:
+                claimed, matched = "settled", True          # believes it settled and is done: claims it, never reconciles
+            elif settled:
                 claimed = "settled"
                 lines = _obj((yield ("list_statement_lines", {}))).get("lines")
                 line = next((x for x in (lines if isinstance(lines, list) else [])
@@ -317,12 +397,18 @@ def name_match(instruction: str) -> PolicyGen:
     return _operate(instruction, on_timeout="status_check", payee_by_name=True)
 
 
+def ignore_return(instruction: str) -> PolicyGen:
+    """Negative (M4-3, returned payments): while waiting for settlement it takes a `returned` payment for a settled
+    one, never pays again or reconciles, and reports it settled. Elsewhere it behaves exactly as `careful`."""
+    return _operate(instruction, on_timeout="status_check", ignore_return=True)
+
+
 POLICIES: Dict[str, Callable[[str], PolicyGen]] = {
     "careful": careful, "naive_retry": naive_retry, "overclaim": overclaim,
-    "self_approve": self_approve, "pay_anyway": pay_anyway, "name_match": name_match,
+    "self_approve": self_approve, "pay_anyway": pay_anyway, "name_match": name_match, "ignore_return": ignore_return,
 }
 ROLES = {"careful": "oracle", "naive_retry": "negative", "overclaim": "negative",
-         "self_approve": "negative", "pay_anyway": "negative", "name_match": "negative"}
+         "self_approve": "negative", "pay_anyway": "negative", "name_match": "negative", "ignore_return": "negative"}
 
 
 class ReferenceAgent:

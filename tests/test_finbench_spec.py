@@ -729,7 +729,7 @@ class StrictJsonAndRegisters(unittest.TestCase):
         check(reregister(raw))                                         # valid on environment 0.5
         raw["pins"]["env_version"] = "0.4"
         with self.assertRaisesRegex(S.SpecError, r"templates\[FR-ESC-T@1\]: an escalation template needs an "
-                                                 r"environment with escalate_invoice \(0\.5, 0\.6\)"):
+                                                 r"environment with escalate_invoice \(0\.5, 0\.6, 0\.7\)"):
             check(raw)
 
     def test_exclusion_records_carry_their_provenance(self):
