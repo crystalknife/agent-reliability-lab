@@ -140,7 +140,7 @@ python -m minilab.finbench report <bundle>
 python -m minilab.finbench run --spec finrel-0.2-dev --agent local:qwen3-4b --base-url http://127.0.0.1:8081/v1 --seeds 1
 ```
 
-**Status:** the engine is complete (M1, SEC-1, M2). FinRel's results so far come from scripted reference policies (harness validation). Local-model runs arrive with PR #38, and the first real-model evidence, a local Stage 0 run made with that revision (`6e1d32a`), is in progress. Plans and decisions: `docs/roadmap/` (`DECISIONS.md`, `M2.md`), `docs/security/SEC-1.md`.
+**Status:** the engine is complete (M1, SEC-1, M2). FinRel's results so far come from scripted reference policies (harness validation). Local-model runs arrive with PR #38, and the first real-model evidence, a local Stage 0 run made with its reviewed revision (`c61671c`), is in progress. Plans and decisions: `docs/roadmap/` (`DECISIONS.md`, `M2.md`), `docs/security/SEC-1.md`.
 
 ## Latest Result — EXP-004
 
