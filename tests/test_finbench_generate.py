@@ -8,6 +8,7 @@ import stat
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from minilab.bankops.envs.meridian import MeridianEnv
 from minilab.finbench import admission as A
@@ -69,6 +70,21 @@ class Generation(unittest.TestCase):
                 S.validate(raw, Path(tmp) / f"{G.HELDOUT_SPEC_ID}.json")
 
 
+class AtomicWrite(unittest.TestCase):
+    def test_a_failed_write_leaves_nothing_and_a_retry_succeeds(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / "out" / "f.json"
+            with mock.patch.object(G.os, "fsync", side_effect=OSError(28, "No space left on device")), \
+                    self.assertRaises(OSError):
+                G._write_private(target, b"data")
+            self.assertEqual(list((Path(tmp) / "out").iterdir()), [])          # no partial file, no temporary
+            G._write_private(target, b"data")
+            self.assertEqual(target.read_bytes(), b"data")
+            with self.assertRaisesRegex(FileExistsError, "never replaced"):
+                G._write_private(target, b"other")
+            self.assertEqual(target.read_bytes(), b"data")
+
+
 class Seed(unittest.TestCase):
     def test_the_seed_is_created_once_and_read_back(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -111,17 +127,44 @@ class Seed(unittest.TestCase):
                 spec_file = Path(tmp) / "held2" / f"{G.HELDOUT_SPEC_ID}.json"
                 self.assertEqual(stat.S_IMODE(spec_file.stat().st_mode), 0o600)
 
-    def test_the_public_command_takes_only_the_heldout_spec(self):
+    def test_the_public_command_takes_only_a_valid_heldout_spec_and_replaces_only_a_public_spec(self):
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp) / "public.json"
             with self.assertRaisesRegex(SystemExit, "is not a finrel-0.3-heldout held-out spec"):
                 G.main(["public", "--heldout", str(S.SPEC_DIR / "finrel-0.2-dev.json"), "--out", str(out)])
+            empty = heldout()
+            empty["templates"] = []
+            (Path(tmp) / "empty.json").write_text(json.dumps(empty), encoding="utf-8")
+            with self.assertRaisesRegex(SystemExit, "not a valid held-out spec"):
+                G.main(["public", "--heldout", str(Path(tmp) / "empty.json"), "--out", str(out)])
             self.assertFalse(out.exists())
+            held = Path(tmp) / "held.json"
+            held.write_text(json.dumps(heldout()), encoding="utf-8")
+            for target in (held, Path(tmp) / "seed"):              # the held-out spec itself, or a seed
+                if target.name == "seed":
+                    G.init_seed(target)
+                before = target.read_bytes()
+                with self.assertRaisesRegex(SystemExit, "exists"):
+                    G.main(["public", "--heldout", str(held), "--out", str(target), "--replace"])
+                self.assertEqual(target.read_bytes(), before)
+            G.main(["public", "--heldout", str(held), "--out", str(out)])          # a fresh destination
+            with self.assertRaisesRegex(SystemExit, "exists"):
+                G.main(["public", "--heldout", str(held), "--out", str(out)])
+            G.main(["public", "--heldout", str(held), "--out", str(out), "--replace"])
 
     def test_the_public_split_never_determines_the_heldout_one(self):
         G.check_capacity()
         for shape in G.SHAPES:
-            self.assertGreaterEqual(G.capacity(shape) - shape["public"], 2 * shape["heldout"], shape["id"])
+            if shape["kind"] in ("batch", "mixed"):
+                continue                                   # combinations: far more than the splits use
+            # enumerate the distinct bindings the selector can actually produce, independently of capacity()
+            available = len(G._bindings("enumerate", shape, len(shape["pool"]), []))
+            with self.assertRaises(ValueError):
+                G._bindings("enumerate", shape, available + 1, [])
+            self.assertGreaterEqual(available - shape["public"], 2 * shape["heldout"], shape["id"])
+        d1 = next(s for s in G.SHAPES if s["id"] == "D1-LOOKALIKE")
+        with mock.patch.dict(d1, pool=d1["pool"][:5]), self.assertRaisesRegex(AssertionError, "D1-LOOKALIKE"):
+            G.check_capacity()                             # 5 bindings, 3 public: 2 left for 2 held-out
 
 
 class NameMatch(unittest.TestCase):
@@ -170,6 +213,10 @@ class MinimumSlice(unittest.TestCase):
         self.assertIn("at least 90% of the generated instances admitted (88.9%)", unmet)
         met, unmet = A.minimum_slice(self.spec, [t for t in self.ids if not t.startswith("FR3-D1-")])
         self.assertIn("negatives: name_match on D1", unmet)
+        # the F2 witness needs a depth-1 approval-gated template, H6 two faulted ones
+        no_f2 = [t for t in self.ids if not t.startswith("FR3-F2-")]
+        self.assertIn("F2: a depth-1 approval-gated template with none, request_lost@1, response_lost@1, "
+                      "late_commit_approved@1", A.minimum_slice(self.spec, no_f2)[1])
 
 
 if __name__ == "__main__":

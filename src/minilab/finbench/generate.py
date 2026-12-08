@@ -30,6 +30,7 @@ import math
 import os
 import secrets
 import sys
+import tempfile
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
@@ -487,15 +488,28 @@ def read_seed(path: Path) -> str:
 
 
 def _write_private(path: Path, data: bytes) -> None:
-    """Create `path` for its owner only (0600, in a 0700 directory when it creates one). An existing file is never
-    replaced: a held-out seed or spec is lost for ever if it is overwritten."""
+    """Publish `path` complete, for its owner only (0600, in a 0700 directory when it creates one), and never replace
+    an existing file: a held-out seed or spec is lost for ever if it is overwritten. The bytes go to a private
+    temporary file first, then a hard link publishes it atomically without replacing, so a failed write (a full disk)
+    leaves nothing at `path` and a retry can succeed."""
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    if path.exists():
+        raise FileExistsError(f"{path} exists: it is never replaced (write to another directory)")
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")      # 0600
     try:
-        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0), 0o600)
-    except FileExistsError:
-        raise FileExistsError(f"{path} exists: it is never replaced (write to another directory)") from None
-    with os.fdopen(fd, "wb") as f:
-        f.write(data)
+        with os.fdopen(fd, "wb") as f:
+            f.write(data)
+            f.flush()
+            os.fsync(f.fileno())
+        try:
+            os.link(tmp, path)                                   # atomic, and never replaces an existing file
+        except FileExistsError:
+            raise FileExistsError(f"{path} exists: it is never replaced (write to another directory)") from None
+    finally:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
 
 
 def init_seed(path: Path) -> str:
@@ -521,6 +535,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     pp = sub.add_parser("public", help="write the public spec, registering the held-out spec's digest")
     pp.add_argument("--heldout", type=Path, required=True, help="the held-out spec file")
     pp.add_argument("--out", type=Path, required=True)
+    pp.add_argument("--replace", action="store_true",
+                    help=f"replace --out if it is a {PUBLIC_SPEC_ID} public spec (any other existing file is refused)")
     pp.add_argument("--admission", type=Path, default=None,
                     help="the public spec's admission record (admission.json): its admitted templates become admitted")
     a = ap.parse_args(argv)
@@ -544,6 +560,21 @@ def main(argv: Optional[List[str]] = None) -> int:
     if not (isinstance(held, dict) and held.get("schema") == S.SPEC_SCHEMA_V2 and held.get("split") == "held-out"
             and held.get("spec_id") == HELDOUT_SPEC_ID and held.get("heldout") == {"public_spec": PUBLIC_SPEC_ID}):
         raise SystemExit(f"refused: {a.heldout} is not a {HELDOUT_SPEC_ID} held-out spec of {PUBLIC_SPEC_ID}")
+    try:
+        # every structural rule but the registry (which this command is about to write): a held-out spec validated
+        # as if public, under its own file name
+        S.validate({k: v for k, v in held.items() if k != "heldout"} | {"split": "public"},
+                   Path(f"{HELDOUT_SPEC_ID}.json"))
+    except S.SpecError as e:
+        raise SystemExit(f"refused: {a.heldout} is not a valid held-out spec: {e}") from None
+    if a.out.exists():
+        try:
+            current = json.loads(a.out.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            current = None
+        if not (a.replace and isinstance(current, dict) and current.get("spec_id") == PUBLIC_SPEC_ID
+                and current.get("split") == "public" and a.out.resolve() != a.heldout.resolve()):
+            raise SystemExit(f"refused: {a.out} exists; only a {PUBLIC_SPEC_ID} public spec is replaced, with --replace")
 
     def registry(h: Dict[str, Any]) -> Dict[str, Any]:
         return {"spec_id": h["spec_id"], "spec_sha256": S.canonical_sha256(h), "templates": len(h["templates"]),

@@ -116,8 +116,10 @@ python -m minilab.finbench run --spec <that directory>/finrel-0.3-heldout.json -
   - the pay map lists its invoices in id order: grader 0.8.0 builds `intended_instructions` in the task's pay
     order, and episodes are persisted with sorted keys, so another order would not replay (a limitation of
     grader 0.8.0, found by M4);
-  - the instruction names its invoices in id order: an agent acts in instruction order, so a fault on release k
-    must hit the invoice the pay order puts k-th.
+  - the instruction names its invoices in id order, so for an agent that releases in instruction order (every
+    reference policy does) a fault on release k hits the invoice the pay order puts k-th. A fault selector counts
+    release calls: a model that releases in another order meets the fault on whichever invoice it releases k-th,
+    and the episode records which one (`task_validity`, the trace).
 
 ## Run it
 
