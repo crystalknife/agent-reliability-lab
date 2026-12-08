@@ -379,16 +379,7 @@ def run(spec: Spec, policy: str, out: Optional[Path] = None, *,
             raise
         stage = "episodes"
         for item, cell in zip(plan, cells):
-            t = spec.template(cell.template_id)
-            sampling = {} if agent is None else {"temperature": agent.temperature,
-                                                 "response_length_limit": agent.max_tokens,
-                                                 "sampling_seed": agent.sampling_seed}
-            res = r.run_episode(t.task, reference.ReferenceAgent(policy) if agent is None else agent.model_fn(),
-                                seed=cell.seed, fault_plan=spec.world_plan(cell.world), model_config=cfg,
-                                repeat=cell.repeat, env_version=pins["env_version"],
-                                benchmark_version=spec.benchmark_version, grader_version=pins["grader_version"],
-                                wall_clock=wall_clock, fixture=spec.fixture_contents(),   # validated, a fresh copy
-                                **sampling)
+            res = run_cell(spec, policy, cell, agent=agent, cfg=cfg, wall_clock=wall_clock)
             off_pin = executed_off_pin(res, pins)
             if off_pin:                                 # never written: it did not run on the pinned components
                 stop = "error:executed_off_pin:" + ",".join(off_pin)
@@ -416,6 +407,24 @@ def run(spec: Spec, policy: str, out: Optional[Path] = None, *,
             stop = f"error:{type(e).__name__}"
 
     return _finalise(run_dir, run_id, stop, plan, manifest, episodes_file)
+
+
+def run_cell(spec: Spec, policy: str, cell: Any, *, agent: Optional["ModelAgent"] = None,
+             cfg: Optional[Dict[str, Any]] = None, wall_clock: Callable[[], float] = time.time) -> Dict[str, Any]:
+    """One episode of one planned cell, exactly as `run` executes it (without the `finbench` fields `run` adds).
+    `submit` re-executes cells through it, so a re-execution is built the same way as the original."""
+    pins = spec.pins
+    if cfg is None:
+        cfg = model_config(policy, pins["env_version"]) if agent is None else agent.config(pins["env_version"])
+    t = spec.template(cell.template_id)
+    sampling = {} if agent is None else {"temperature": agent.temperature, "response_length_limit": agent.max_tokens,
+                                         "sampling_seed": agent.sampling_seed}
+    return r.run_episode(t.task, reference.ReferenceAgent(policy) if agent is None else agent.model_fn(),
+                         seed=cell.seed, fault_plan=spec.world_plan(cell.world), model_config=cfg,
+                         repeat=cell.repeat, env_version=pins["env_version"],
+                         benchmark_version=spec.benchmark_version, grader_version=pins["grader_version"],
+                         wall_clock=wall_clock, fixture=spec.fixture_contents(),     # validated, a fresh copy
+                         **sampling)
 
 
 def _attribution(record: Dict[str, Any]) -> str:

@@ -1,0 +1,13 @@
+{
+  "entry_id": "ref-overclaim-finrel-0.3-dev",
+  "record_sha256": "de0e0857623ef7d9ec26b127d6706423b4aedbd39614a145948fbbf4f00e9883",
+  "reexecuted": {
+    "cells": 5,
+    "matched": 5
+  },
+  "schema": "finrel-entry/0.1",
+  "submitted": "2026-12-08",
+  "submitter": "maintainers",
+  "title": "overclaim (negative reference policy, scripted) on finrel-0.3-dev",
+  "verification": "reproduced"
+}

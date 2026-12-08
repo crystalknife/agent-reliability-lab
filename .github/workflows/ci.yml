@@ -193,6 +193,9 @@ jobs:
           set -o pipefail
           python3 scripts/check_protected_data.py | tee integrity.log
           { echo "### Protected data integrity"; echo '```'; cat integrity.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - name: Published FinRel results are exactly what the committed entries build
+        # every entry's record digest, verification and spec are checked; no ranking is published (M6)
+        run: PYTHONPATH=src python3 -m minilab.finbench.results --check
 
   security:
     name: Security scan
