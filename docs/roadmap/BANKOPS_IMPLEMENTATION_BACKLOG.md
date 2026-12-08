@@ -6,7 +6,7 @@
 | B-01 adapter | **Done** (`models.py`), hardened by SEC-1 (adapter 0.3.0) |
 | B-02 ledger and events | **Done** (`ledger.py`: double-entry ledger, operation lifecycle, audit log) |
 | B-04 Meridian, B-05 fault worlds | **Done**, and extended: environments 0.1–0.6, request lost, response lost, delayed commit |
-| B-09 grader, B-11 runner | **Done**: graders 0.2.0–0.8.0, runner and CLI |
+| B-09 grader, B-11 runner | **Done**: graders 0.2.0–0.9.0, runner and CLI |
 | B-10 grader validation | **Done** differently: FinRel's independent oracle and admission gate, plus the CI differential |
 | B-08 suites and tasks | **Partly**: BankOps suites 0.1–0.6 (4 tasks); FinRel specs with 10 admitted templates (families F1–F5) |
 | B-14 batches | **Partly**: FinRel depth-k batches (k = 1–3) and a mixed batch; refunds not built |

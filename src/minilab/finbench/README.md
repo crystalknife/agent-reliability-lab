@@ -13,7 +13,7 @@ can change without the benchmark version changing.
 | Run manifest / summary format | `finbench-run/0.1`, `finbench-summary/0.1` |
 | Benchmark version recorded in every episode | the spec's: `finrel/0.1-dev` to `finrel/0.4-dev` |
 | Reference-policy interface | `finrel-reference/0.1` |
-| Independent oracle | `finrel-oracle/0.1` (`oracle.py`) |
+| Independent oracle | `finrel-oracle/0.2` (`oracle.py`; 0.1 until M4-3, which added O11 and O12) |
 | Admission record format | `finbench-admission/0.1` (`admission.py`) |
 | Verification record format | `finbench-verification/0.1` (`verify.py`) |
 | Metrics protocol | `finrel-metrics/0.1` (`metrics.py`) |
