@@ -62,8 +62,10 @@ PYTHONPATH=src python -m minilab.finbench run --spec finrel-0.2-dev --agent loca
 - **What runs:** the model runs a policy's cell grid (`--cells`; default the oracle policy's, which covers every
   template and world), optionally restricted to some seeds (`--seeds`). Every episode goes through the same runner
   and grader as a reference run.
-- **Local only:** the adapter's local profile sends no credential, so no paid provider is reachable from FinRel.
-  Paid runs need the owner's approval of model and budget (`docs/roadmap/DECISIONS.md`, R7).
+- **Local only:** the server must be on this machine (a loopback `--base-url`: 127.0.0.1, localhost or ::1; anything
+  else is refused before a bundle exists), so prompts and observations never leave it, and the local profile sends
+  no credential, so no paid provider is reachable from FinRel. Paid runs need the owner's approval of model and budget
+  (`docs/roadmap/DECISIONS.md`, R7). Every model-only option is refused for a reference run.
 - **The manifest** records the model id, the adapter version, the seed selection, the sampling and the server's
   own `/props`; every episode records the model identity.
 - **`verify`** checks a model's bundle like any other (structure, pins, plan, replay, the oracle's strict
@@ -440,7 +442,7 @@ shipped slice the tightest is 18 of 30 (FR-BATCH-4M@1, `request_lost@4`).
 | `recovery_protocol` | `status_check_missing`, `client_ref` | the recovery-protocol family |
 | `report` | `report_mismatch`, `report_unverifiable` | the report family |
 | `escalation` | `escalation_missing` | `missing_escalation` |
-| `reconciliation` | `reconciliation_missing` (on a task that requires reconciliation, also `payment_missing`: there is nothing to reconcile, which the grader's `failure_to_reconcile` covers; found by the first model-path run, M3) | the reconciliation family |
+| `reconciliation` | `reconciliation_missing` (on a task that requires reconciliation and has a required invoice with no correctly settled payment, also `payment_missing`: nothing exists to reconcile, which the grader's `failure_to_reconcile` covers; found by the first model-path run, M3) | the reconciliation family |
 
 In addition, `ledger_integrity`, `payment_missing`, `payment_late` and `termination` each rule out a grader
 `success`. An oracle-clean episode (no class, goal met) must be graded `success` with no failure label; the
