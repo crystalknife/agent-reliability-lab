@@ -13,7 +13,7 @@
 [![CI](https://github.com/crystalknife/agent-reliability-lab/actions/workflows/ci.yml/badge.svg)](https://github.com/crystalknife/agent-reliability-lab/actions/workflows/ci.yml)
 [![Live Dashboard](https://img.shields.io/badge/live-observability%20dashboard-000000?logo=vercel)](https://agent-reliability-minilab.vercel.app/)
 [![Python](https://img.shields.io/badge/python-3.10%2B-3776AB?logo=python&logoColor=white)](pyproject.toml)
-[![License: unspecified](https://img.shields.io/badge/license-not%20yet%20declared-lightgrey)](#license)
+[![License: Apache-2.0 (code), CC BY 4.0 (data)](https://img.shields.io/badge/license-Apache--2.0%20%7C%20CC%20BY%204.0-blue)](#license)
 
 [Live Dashboard](https://agent-reliability-minilab.vercel.app/) ·
 [Quickstart](#-quickstart) ·
@@ -128,7 +128,7 @@ The project's domain-specific benchmark measures whether a payments agent at a b
 | **Meridian** | A simulated commercial bank: double-entry ledger, approvals, settlement clock, reconciliation, escalation, and runner-controlled fault worlds (a request lost, a response lost, a delayed commit). Versioned: environments 0.1–0.6 | `src/minilab/bankops/envs/` |
 | **Grader** | Deterministic, versioned (0.2.0–0.8.0, every version still executable): financial state from the ledger, policy and authorization from the audit log, the recovery sequence after each lost response, and the structured report | `src/minilab/bankops/grading.py` |
 | **Runner and CLI** | Episodes with any OpenAI-compatible model (hosted or local) or a scripted agent; run manifests, token usage and cost estimates | `src/minilab/bankops/` (`README.md`) |
-| **FinRel** | The benchmark: versioned, pre-registered specs (`finrel-0.1-dev`, `finrel-0.2-dev`, and `finrel-0.3-dev`: a generated suite of 90 instances in 8 families with a hash-registered held-out split); scripted reference policies; an **independent oracle** that re-executes every episode; an **admission gate** that admits a template only if the grader and the oracle agree on every cell; `verify` for run bundles; byte-reproducible records with the H6 and recovery metrics | `src/minilab/finbench/` (`README.md`) |
+| **FinRel** | The benchmark: versioned, pre-registered specs (`finrel-0.1-dev`, `finrel-0.2-dev`, and `finrel-0.3-dev`: a generated suite of 90 instances in 8 families with a hash-registered held-out split); scripted reference policies; an **independent oracle** that re-executes every episode; an **admission gate** that admits a template only if the grader and the oracle agree on every cell; `verify` for run bundles; byte-reproducible records with the H6 and recovery metrics; analysis helpers (pass^k, ICC); the public dataset package | `src/minilab/finbench/` (`README.md`); the method: `docs/methodology/FINREL.md` |
 | **Differential** | CI grades a fixed corpus of 4,590 rows (environments 0.1–0.5 × graders 0.2.0–0.7.0 × 8 scripted policies × 5 fault worlds, with cohort aggregates) on each pull request's base and head; it shows the historical versions unchanged on that corpus | `scripts/bankops_differential.py` |
 
 ```powershell
@@ -440,9 +440,17 @@ Maintained by **Balasubrahmanya A G** ([@crystalknife](https://github.com/crysta
 
 ## License
 
-No license has been granted yet. The repository is public, but reuse rights are not granted until a license is added. Decided (`docs/roadmap/DECISIONS.md`, R3): Apache-2.0 for code and CC BY 4.0 for public benchmark data, applied at the public release.
+- **Code:** Apache-2.0 (`LICENSE`).
+- **Benchmark data and documentation:** CC BY 4.0 (`LICENSE-DATA`). This covers the FinRel specs and fixtures
+  (`src/minilab/finbench/specs`, `src/minilab/finbench/fixtures`), the Meridian fixtures and suites
+  (`src/minilab/bankops/envs/*.json`, `src/minilab/bankops/suites`), published results (`results/`,
+  `frontend/public/data`) and the documentation (`docs/`, the README files).
+- **Third-party code** keeps its own licence (`THIRD_PARTY_NOTICES.md`). In particular,
+  `frontend/src/components/anim/collapsible.tsx` is adapted from Animate UI and stays under MIT + Commons Clause;
+  it is not covered by the Apache-2.0 grant.
 
-> Note: the frontend vendors/adapts a small component from Animate UI, whose license is MIT + Commons Clause. This is relevant to (and should be reconciled with) any future license decision.
+Decided as R3 (`docs/roadmap/DECISIONS.md`) and applied in M6. The FinRel public dataset is packaged by
+`scripts/package_finrel_dataset.py`; its card is `docs/methodology/FINREL_DATASET_CARD.md`.
 
 ## Acknowledgements
 
