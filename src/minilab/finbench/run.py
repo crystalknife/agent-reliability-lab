@@ -409,6 +409,15 @@ def run(spec: Spec, policy: str, out: Optional[Path] = None, *,
     return _finalise(run_dir, run_id, stop, plan, manifest, episodes_file)
 
 
+def local_server(base_url: str) -> Dict[str, Any]:
+    """The description (`/props`) of a local model server, for a caller that is not the CLI (`submit`). Loopback only:
+    a remote URL is refused before any request leaves the machine."""
+    if not m.is_loopback(base_url):
+        raise RunRefused(LOOPBACK_ONLY)
+    from ..bankops.cli import capture_server_props
+    return capture_server_props(base_url)
+
+
 def run_cell(spec: Spec, policy: str, cell: Any, *, agent: Optional["ModelAgent"] = None,
              cfg: Optional[Dict[str, Any]] = None, wall_clock: Callable[[], float] = time.time) -> Dict[str, Any]:
     """One episode of one planned cell, exactly as `run` executes it (without the `finbench` fields `run` adds).
