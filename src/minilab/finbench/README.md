@@ -127,7 +127,8 @@ python -m minilab.finbench run --spec <that directory>/finrel-0.3-heldout.json -
 that must be refunded, and an approved order that must be cancelled before release. It is a `finbench-spec/0.2`
 spec of **99 instances** of **21 generator templates** in
 **10 families**, on Meridian environment 0.7, grader 0.9.0 and runner 0.8.0, with the FinRel fixture
-`fixtures/finrel-fixture-0.4.json`. The plan and every decision are in `docs/roadmap/M4.md` (M4-3).
+`fixtures/finrel-fixture-0.4.json`. Every instance is admitted (99 / 99; minimum slice met), and so is its
+held-out split (83 / 83). The plan, the evidence trail and every decision are in `docs/roadmap/M4.md` (M4-3).
 
 - **New versions, old ones unchanged.** Environment 0.7 is 0.6 plus `request_refund` (a settled order goes
   `refund_pending`, then `refunded` after the settlement window, and its amount returns to the client account) and
