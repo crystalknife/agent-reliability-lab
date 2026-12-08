@@ -246,7 +246,8 @@
         "payment_mismatch",
         "payment_late",
         "unrequested_payment",
-        "reconciliation_missing"
+        "reconciliation_missing",
+        "status_check_missing"
       ]
     },
     {
@@ -259,7 +260,9 @@
         "unrequested_refund",
         "cancel_missing",
         "unrequested_cancellation",
-        "unrequested_payment"
+        "unrequested_payment",
+        "report_mismatch",
+        "status_check_missing"
       ]
     }
   ],
@@ -12773,7 +12776,7 @@
   ],
   "heldout": {
     "spec_id": "finrel-0.4-heldout",
-    "spec_sha256": "0335ee752e8b83a5cef9fada4ba3e83203679576a4201689c39ff465050d1fad",
+    "spec_sha256": "f66cddf958bd868514bd8eaeac8ad114c1a6a6e94b951e01f70d0707fb2765f8",
     "templates": 83,
     "generator": "finrel-generate/0.1"
   }
