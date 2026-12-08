@@ -120,7 +120,7 @@ class Pins(unittest.TestCase):
 
     def test_an_uninstalled_grader_is_a_mismatch(self):
         raw = raw_spec()
-        raw["pins"]["grader_version"] = "meridian-grader/0.8.0"
+        raw["pins"]["grader_version"] = "meridian-grader/9.9.9"       # 0.8.0 is installed since M2
         self.assertIn("grader_version", [k for k, _, _ in check(raw).pin_mismatches])
 
     def test_every_pin_is_required(self):
@@ -729,7 +729,7 @@ class StrictJsonAndRegisters(unittest.TestCase):
         check(reregister(raw))                                         # valid on environment 0.5
         raw["pins"]["env_version"] = "0.4"
         with self.assertRaisesRegex(S.SpecError, r"templates\[FR-ESC-T@1\]: an escalation template needs an "
-                                                 r"environment with escalate_invoice \(0\.5\)"):
+                                                 r"environment with escalate_invoice \(0\.5, 0\.6\)"):
             check(raw)
 
     def test_exclusion_records_carry_their_provenance(self):

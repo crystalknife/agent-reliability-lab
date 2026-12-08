@@ -142,8 +142,9 @@ class TestRunOutputs(CliCase):
         self.assertEqual(manifest["grader_version"], "meridian-grader/0.5.0")
         self.assertEqual([e["grader_version"] for e in episodes], ["meridian-grader/0.5.0"])
         r.replay_episode(episodes[0])
-        self.assertEqual(cli.build_parser().parse_args(["run", "--profile", "local", "--model-id", "m"]).grader_version,
-                         cli.g.GRADER_VERSION)                         # default: the current grader
+        # default: chosen by the suite's environment (M2): 0.7.0 on environments 0.1-0.5, 0.8.0 on 0.6
+        self.assertIsNone(cli.build_parser().parse_args(["run", "--profile", "local", "--model-id", "m"]).grader_version)
+        self.assertEqual(cli.g.default_grader_version(cli.g.load_suite()["env_version"]), cli.g.GRADER_VERSION)
 
     def test_run_ids_are_unique(self):
         for _ in range(2):

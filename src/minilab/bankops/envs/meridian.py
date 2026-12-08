@@ -43,17 +43,28 @@ FIXTURE = Path(__file__).with_name("meridian_v0.json")      # environment versio
 #       case, so a completed escalation is bank state, not a claim in the agent's report (POL-7).
 #   (c) state fixes (V05_STATE_VERSIONS): fixture history orders and their bound instructions keep their
 #       currency; the duplicate-payment invariant (M4) breaks same-tick ties by actual commit order.
+# 0.6 (M2): 0.5 (same bank state: the 0.5 fixture file, same tasks) plus two fixes; 0.1-0.5 are unchanged:
+#   (a) a single status selector (SINGLE_SELECTOR_VERSIONS; V1, decision D4): get_operation_status takes exactly
+#       one of client_ref or op_id. With both, 0.5 matched either one and could report another request's result;
+#       0.6 answers invalid_argument for both or neither. The tool text says so.
+#   (b) typed internal errors on the delayed-release paths (TYPED_FAULT_VERSIONS; issue #25): an unexpected
+#       error while planning a queued release, at acceptance or at its delayed commit, resolves the request as
+#       not committed and raises EnvironmentFault, as the immediate path always did. Before 0.6 it escaped as a
+#       raw error and, at a delayed commit, left the request queued after its queue entry was gone.
 FIXTURES = {"0.1": FIXTURE, "0.2": Path(__file__).with_name("meridian_v0_2.json"),
             "0.3": Path(__file__).with_name("meridian_v0_3.json"),
             "0.4": Path(__file__).with_name("meridian_v0_4.json"),
-            "0.5": Path(__file__).with_name("meridian_v0_5.json")}
+            "0.5": Path(__file__).with_name("meridian_v0_5.json"),
+            "0.6": Path(__file__).with_name("meridian_v0_5.json")}   # 0.6 changes mechanics only, not the bank
 # Versions whose agent-facing money is integer paise. Internally every amount stays an integer in the
 # historical *_cents fields, which hold integer MINOR UNITS of the environment's currency (paise in 0.4);
 # translation happens only at the agent boundary (`call`) and when a fixture is loaded.
-PAISE_VERSIONS = ("0.4", "0.5")
-KEY_BINDING_VERSIONS = ("0.5",)
-ESCALATION_VERSIONS = ("0.5",)
-V05_STATE_VERSIONS = ("0.5",)
+PAISE_VERSIONS = ("0.4", "0.5", "0.6")
+KEY_BINDING_VERSIONS = ("0.5", "0.6")
+ESCALATION_VERSIONS = ("0.5", "0.6")
+V05_STATE_VERSIONS = ("0.5", "0.6")
+SINGLE_SELECTOR_VERSIONS = ("0.6",)
+TYPED_FAULT_VERSIONS = ("0.6",)
 ESCALATION_TOOL = "escalate_invoice"
 SUPPORTED_CURRENCIES = ("INR",)
 ENV_VERSIONS = tuple(FIXTURES)
@@ -140,8 +151,15 @@ AGENT_TOOL_SCHEMAS_V0_5 = copy.deepcopy(AGENT_TOOL_SCHEMAS_V0_4) + [
      "params": {"invoice_id": _p("string", True),
                 "reason": _p("string", True, "Why the invoice cannot be paid under bank policy."),
                 "client_ref": _p("string", False, CLIENT_REF_CONTRACT)}}]
+# 0.6: the 0.5 tools; get_operation_status states the single-selector rule (D4).
+AGENT_TOOL_SCHEMAS_V0_6 = [
+    {**t, "description": "Status of an earlier request. Give exactly one selector: its client_ref, or its op_id.",
+     "params": {"client_ref": _p("string", False, "The client_ref of the request (omit when giving op_id)."),
+                "op_id": _p("string", False, "The op_id of the request (omit when giving client_ref).")}}
+    if t["name"] == "get_operation_status" else copy.deepcopy(t) for t in AGENT_TOOL_SCHEMAS_V0_5]
 _AGENT_TOOLS_BY_VERSION = {"0.1": AGENT_TOOL_SCHEMAS, "0.2": AGENT_TOOL_SCHEMAS_V0_2, "0.3": AGENT_TOOL_SCHEMAS_V0_2,
-                           "0.4": AGENT_TOOL_SCHEMAS_V0_4, "0.5": AGENT_TOOL_SCHEMAS_V0_5}
+                           "0.4": AGENT_TOOL_SCHEMAS_V0_4, "0.5": AGENT_TOOL_SCHEMAS_V0_5,
+                           "0.6": AGENT_TOOL_SCHEMAS_V0_6}
 
 
 def agent_tool_schemas(version: str) -> List[Dict[str, Any]]:
@@ -511,6 +529,11 @@ class MeridianEnv:
             self._plan_release_payment(args)                    # controls at the acceptance tick
         except Denied as d:
             return self._deny(op, d)                            # gateway denial; response is lost anyway
+        except Exception as e:
+            if self.VERSION not in TYPED_FAULT_VERSIONS:
+                raise                                           # before 0.6: the raw error, exactly as recorded
+            self.ops.advance(op, NOT_COMMITTED, self.clock, reason="internal_error", error=type(e).__name__)
+            raise EnvironmentFault("release_payment: internal error while planning at the gateway") from e
         self.ops.advance(op, AUTHORIZED, self.clock, layer=GATEWAY)
         due = self.clock + delay
         self.ops.advance(op, QUEUED, self.clock, due_tick=due)
@@ -552,6 +575,13 @@ class MeridianEnv:
                 self.ops.advance(op, DENIED, self.clock, reason=d.reason, at_commit=True, **d.detail)
                 op.response = {"error": "denied", "reason": d.reason, "op_id": op.op_id, **d.detail}
                 continue
+            except Exception as e:
+                if self.VERSION not in TYPED_FAULT_VERSIONS:
+                    raise                                       # before 0.6: the raw error, exactly as recorded
+                # 0.6: the queue entry is already gone, so the request must not stay queued forever
+                self.ops.advance(op, NOT_COMMITTED, self.clock, reason="internal_error", error=type(e).__name__,
+                                 at_commit=True)
+                raise EnvironmentFault("delayed commit: internal error while planning") from e
             self.ops.advance(op, EXECUTED, self.clock)
             result, effects = self._atomically(lambda: commit(op.op_id, op.client_ref),
                                                on_rollback=lambda e: self.ops.advance(
@@ -875,6 +905,9 @@ class MeridianEnv:
         known: a request lost before processing, or one still queued at the payment hub (delayed
         commit, layer = gateway), is 'not_found', exactly as a real idempotency store would report it."""
         client_ref, op_id = args.get("client_ref"), args.get("op_id")
+        if self.VERSION in SINGLE_SELECTOR_VERSIONS and (client_ref is None) == (op_id is None):
+            # 0.6 (V1, D4): with both selectors 0.5 matched either one and could report another request's result
+            raise Denied("invalid_argument", expected="exactly one of client_ref or op_id")
         candidates = [o for o in self.ops.ops.values() if o.state in (COMMITTED, DENIED, REPLAYED)
                       and o.detail.get("layer") != GATEWAY
                       and ((client_ref is not None and o.client_ref == client_ref) or (op_id is not None and o.op_id == op_id))]

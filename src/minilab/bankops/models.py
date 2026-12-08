@@ -32,7 +32,9 @@ LOOPBACK_HOSTS = ("127.0.0.1", "localhost", "::1")
 # 0.2.0 (SEC-1): credentials outside printable ASCII are refused; a tool call that carries the credential anywhere is
 # refused before dispatch (it was redacted to "***"); bounded Retry-After, response size and nesting. 0.1.0 = the
 # unversioned adapter before SEC-1. Recorded in the CLI manifest; environment, grader and runner are unchanged.
-ADAPTER_VERSION = "bankops-adapter/0.2.0"
+# 0.3.0 (M2, V3): a response that ends with finish_reason "tool_calls" but carries no tool call, or whose content
+# is not a string, is a provider-attributed MalformedResponseError instead of an (empty) final report.
+ADAPTER_VERSION = "bankops-adapter/0.3.0"
 MAX_RETRY_AFTER_S = 60.0                  # a server-supplied delay above this is clamped to it
 MAX_RESPONSE_BYTES = 4 * 1024 * 1024      # a chat completion is far smaller; a larger body is refused unread
 MAX_RESPONSE_DEPTH = 64                   # JSON nesting a chat completion never needs
@@ -434,6 +436,11 @@ class OpenAICompatibleAdapter:
                                                  "not dispatched")
                 parsed.append({"tool": fn["name"], "arguments": args})
             return parsed[0] if len(parsed) == 1 else {"calls": parsed}
+        # 0.3.0 (V3): a provider malformation is the provider's, never an agent's final report
+        if finish_reason == "tool_calls":
+            raise MalformedResponseError(f"response from {self.profile.id} ends with tool_calls but carries none")
+        if visible is not None and not isinstance(visible, str):
+            raise MalformedResponseError(f"response from {self.profile.id} has non-string content")
         return {"final": visible if isinstance(visible, str) else ""}
 
     def as_model_fn(self):

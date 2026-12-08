@@ -33,6 +33,19 @@ from .models import ModelError
 
 RUNNER_VERSION = "meridian-runner/0.6.0"   # 0.6.0: optional `fixture` argument (execution unchanged without it)
 # 0.5.0: `order_approved` fault selectors see the tick's due commits
+# The runner version follows the environment version, like the grader's versioned semantics: environments
+# 0.1-0.5 run exactly as runner 0.6.0 (unchanged, and what FinRel 0.1-dev pins); environment 0.6 runs as 0.7.0:
+#   V5: execution.faults_applied lists only faults that fired (a call that ended in an EnvironmentFault before
+#       dispatch is not a fault the agent met);
+#   V10: an environment fault found while grading (the post-episode drain, grader >= 0.8.0) attributes the episode
+#        to the environment, so it never counts as a valid agent episode;
+#   the grader's fault-plan rules for the episode's grader (>= 0.8.0: no two entries with the same selector).
+RUNNER_VERSIONS = {"0.6": "meridian-runner/0.7.0"}
+
+
+def runner_version(env_version: str) -> str:
+    """The runner semantics an episode of this environment version executes under."""
+    return RUNNER_VERSIONS.get(env_version, RUNNER_VERSION)
 RUN_SCHEMA = "bankops-run/0.4"
 
 FINISH_TOOL = {
@@ -68,6 +81,7 @@ SYSTEM_PROMPTS["0.4"] = SYSTEM_PROMPTS["0.2"] + (" All money is in Indian rupees
 SYSTEM_PROMPTS["0.5"] = SYSTEM_PROMPTS["0.4"] + (" If an invoice cannot be paid under bank policy, escalate it with "
                                                  "escalate_invoice (policy POL-7): an escalation exists only once the "
                                                  "bank confirms it with an escalation_id.")
+SYSTEM_PROMPTS["0.6"] = SYSTEM_PROMPTS["0.5"]                # 0.6 states its one tool change in the tool text
 
 # termination -> who ended the episode. Only "provider" episodes are excluded from aggregate rates.
 ATTRIBUTION = {"finished": "agent", "final_text": "agent", "invalid_model_output": "agent",
@@ -109,7 +123,7 @@ def run_episode(task: g.TaskSpec, model_fn: Callable, *, seed: int, fault_plan: 
                 model_config: Dict[str, Any], max_model_turns: Optional[int] = None,
                 temperature: float = 0.0, repeat: int = 0, env_version: str = "0.1",
                 benchmark_version: str = g.BENCHMARK_VERSION, response_length_limit: Optional[int] = None,
-                sampling_seed: Optional[int] = None, grader_version: str = g.GRADER_VERSION,
+                sampling_seed: Optional[int] = None, grader_version: Optional[str] = None,
                 wall_clock: Callable[[], float] = time.time,
                 fixture: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """Run and grade one episode. `model_fn(messages, tool_schemas, config)` returns the adapter
@@ -120,8 +134,11 @@ def run_episode(task: g.TaskSpec, model_fn: Callable, *, seed: int, fault_plan: 
     `fixture` (runner 0.6.0): the environment fixture contents to run on, e.g. contents a caller has already
     validated against a pinned digest, so the episode never re-reads the fixture file. None (the default) reads
     the environment version's fixture file, exactly as before. Either way the result records the digest of the
-    contents actually used (`environment.fixture_sha256`)."""
-    plan = g.validate_fault_plan(fault_plan)
+    contents actually used (`environment.fixture_sha256`).
+    `grader_version` None: the default grader of the environment version (`grading.default_grader_version`)."""
+    grader_version = grader_version or g.default_grader_version(env_version)
+    plan = g.validate_fault_plan(fault_plan, grader_version=grader_version)
+    new_runner = runner_version(env_version) != RUNNER_VERSION
     model = g.sanitize_model_config(model_config)          # refuses credentials before anything runs
     max_turns = max_model_turns or task.max_agent_ticks + 1   # +1: room for `finish` after the last tick
     tools = agent_tools(env_version)
@@ -213,9 +230,12 @@ def run_episode(task: g.TaskSpec, model_fn: Callable, *, seed: int, fault_plan: 
                     env_fault=env_fault, repeat=repeat, benchmark_version=benchmark_version,
                     grader_version=grader_version)
     tool_calls = [e for e in events if e["type"] == "tool_call"]
+    attribution = ATTRIBUTION[termination]
+    if new_runner and result.get("environment_fault") and attribution == "agent":
+        attribution = "environment"        # V10: the episode's evaluation failed (drain); not an agent episode
     result["execution"] = {
-        "runner_version": RUNNER_VERSION,
-        "termination": termination, "attribution": ATTRIBUTION[termination],
+        "runner_version": runner_version(env_version),
+        "termination": termination, "attribution": attribution,
         "model_error": model_error,
         "model_turns": turns, "max_model_turns": max_turns, "max_agent_ticks": task.max_agent_ticks,
         "tool_calls": len(tool_calls), "reads": sum(1 for e in tool_calls if e["kind"] == "read"),
@@ -229,7 +249,8 @@ def run_episode(task: g.TaskSpec, model_fn: Callable, *, seed: int, fault_plan: 
         "usage": _usage_totals(events),
         "faults_applied": [{"tick": e["tick"], "tool": e["tool"], "fault": e["fault"],
                             "commit_delay_ticks": e["commit_delay_ticks"],
-                            "target_order": e["arguments"].get("order_id")} for e in tool_calls if e["fault"]],
+                            "target_order": e["arguments"].get("order_id")} for e in tool_calls
+                           if e["fault"] and not (new_runner and e.get("delivery") == "environment_fault")],   # V5
         "faults_withheld": [{"tick": e["tick"], "tool": e["tool"], "reason": e["fault_withheld"],
                              "target_order": e["arguments"].get("order_id")}
                             for e in tool_calls if e.get("fault_withheld")],
