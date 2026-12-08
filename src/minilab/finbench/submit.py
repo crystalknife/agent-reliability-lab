@@ -50,11 +50,12 @@ def _model_agent(manifest: Dict[str, Any], base_url: Optional[str]) -> Any:
         raise SubmissionRefused("re-executing a model run needs --base-url (the same local server)")
     # the run's own request settings (model_config is what every episode recorded), so a re-execution is the same
     cfg = manifest.get("model_config") or {}
-    missing = [k for k in ("temperature", "response_length_limit", "sampling_seed", "timeout_s") if k not in cfg]
+    missing = [k for k in ("temperature", "timeout_s") if k not in cfg]
     if missing:
         raise SubmissionRefused(f"the manifest's model_config lacks {', '.join(missing)}")
+    # optional settings the runner omits when unset (no --sampling-seed; no length cap): absent means None
     model = R.ModelAgent(agent["model_id"], base_url, temperature=cfg["temperature"],
-                         max_tokens=cfg["response_length_limit"], sampling_seed=cfg["sampling_seed"],
+                         max_tokens=cfg.get("response_length_limit"), sampling_seed=cfg.get("sampling_seed"),
                          timeout_s=cfg["timeout_s"])
     try:
         now = R.local_server(base_url)                      # loopback only; the run module owns the model path
