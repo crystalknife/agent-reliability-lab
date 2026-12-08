@@ -79,6 +79,11 @@ class Submission(unittest.TestCase):
         with mock.patch.object(R, "local_server", return_value=dict(server, model_path="/m/b.gguf")), \
                 self.assertRaisesRegex(SUB.SubmissionRefused, "not the one the run recorded"):
             SUB._model_agent(manifest, local)                                  # another model file
+        unseeded = json.loads(json.dumps(manifest))                     # no --sampling-seed, no length cap
+        del unseeded["model_config"]["sampling_seed"], unseeded["model_config"]["response_length_limit"]
+        with mock.patch.object(R, "local_server", return_value=dict(server)):
+            agent = SUB._model_agent(unseeded, local)
+        self.assertEqual((agent.sampling_seed, agent.max_tokens, agent.timeout_s), (None, None, 10.0))
         unrecorded = json.loads(json.dumps(manifest))
         unrecorded["agent"]["server"] = {"available": False}
         with mock.patch.object(R, "local_server", return_value=dict(server)), \
