@@ -44,8 +44,11 @@ Each template runs in several **worlds**: fault-free (`none`), or with one fault
 `late_commit_approved@1` (the commit lands six ticks later). A fault selector counts release calls.
 
 The current suite, `finrel-0.3-dev`, has 90 instances of 18 generator templates on a FinRel-owned fixture. Instances
-are generated deterministically (`finrel-generate/0.1`); instances of one generator template share their structure
-and are analysed as a cluster.
+are generated deterministically (`finrel-generate/0.1`). Instances of one generator template share their structure.
+The record's metrics (`finrel-metrics/0.1`) cluster by template id, which in `finrel-0.3-dev` is each instance (90
+clusters). Their cluster-bootstrap intervals therefore treat instances of one generator template as independent and
+can be too narrow; `minilab.finbench.analysis` also reports the intraclass correlation by generator template.
+Clustering the record's metrics by generator template would be a new metrics version.
 
 ## 3. Agents
 
