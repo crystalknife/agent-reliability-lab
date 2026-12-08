@@ -258,7 +258,8 @@ jobs:
           docker run --rm -v arl_harness-out:/out --entrypoint python "arl-harness:$GIT_SHA" -m minilab.metrics --results /out/results.jsonl
       - name: FinRel run, verify and report in the harness container (no network)
         # every reference policy each shipped spec declares (finrel-0.1-dev: environment 0.5 / grader 0.7.0;
-        # finrel-0.2-dev: environment 0.6 / grader 0.8.0, M2; finrel-0.3-dev: the generated suite, M4), then each
+        # finrel-0.2-dev: environment 0.6 / grader 0.8.0, M2; finrel-0.3-dev: the generated suite, M4;
+        # finrel-0.4-dev: the payment lifecycle on environment 0.7 / grader 0.9.0, M4-3), then each
         # bundle verified and reported; any failure fails CI
         run: |
           docker compose run --rm --entrypoint sh harness -c '
@@ -272,6 +273,7 @@ jobs:
             run_spec finrel-0.1-dev careful naive_retry overclaim self_approve pay_anyway
             run_spec finrel-0.2-dev careful naive_retry overclaim self_approve pay_anyway
             run_spec finrel-0.3-dev careful naive_retry overclaim self_approve pay_anyway name_match
+            run_spec finrel-0.4-dev careful naive_retry overclaim self_approve pay_anyway name_match ignore_return
             for bundle in /out/finbench/*/; do
               python -m minilab.finbench verify "$bundle"
               python -m minilab.finbench report "$bundle"

@@ -10,6 +10,7 @@ and nothing else. The method is described in `docs/methodology/FINREL.md` of the
 | `specs/finrel-0.1-dev.json` | 10 templates on Meridian environment 0.5, grader 0.7.0 (M1) |
 | `specs/finrel-0.2-dev.json` | the same 10 templates on environment 0.6, grader 0.8.0 (M2) |
 | `specs/finrel-0.3-dev.json` | 90 generated instances of 18 generator templates in 8 families, on environment 0.6, grader 0.8.0 and the FinRel fixture (M4) |
+| `specs/finrel-0.4-dev.json` | 99 generated instances of 21 generator templates in 10 families (adding returned payments, refunds and cancellations), on environment 0.7, grader 0.9.0 and the FinRel fixture 0.4 (M4-3) |
 | `fixtures/` | the environment fixtures the specs pin (each checked against its spec's `fixture_sha256`) |
 | `SHA256SUMS` | the SHA-256 of every file |
 
@@ -19,11 +20,13 @@ run by the `minilab.finbench` package of the source repository at the pinned ver
 
 ## Splits
 - **Public:** this archive.
-- **Held-out:** `finrel-0.3-dev` registers a held-out spec (77 instances) by digest only (`heldout` in the spec). It
-  is generated from a secret seed, disjoint from the public instances, and never published.
+- **Held-out:** `finrel-0.3-dev` and `finrel-0.4-dev` each register a held-out spec (77 and 83 instances) by digest
+  only (`heldout` in the spec). They are generated from a secret seed, disjoint from every public instance, and
+  never published.
 
 ## Canary
-Each spec carries a `canary` string (`FINREL-CANARY-...`); `finrel-0.3-dev`'s fixture carries it too. If you train
+Each spec carries a `canary` string (`FINREL-CANARY-...`); the FinRel fixtures of `finrel-0.3-dev` and
+`finrel-0.4-dev` carry theirs too. If you train
 models, please exclude any document that contains a FinRel canary, and report it if you find one in a corpus.
 
 ## Intended use

@@ -12,8 +12,16 @@ published results and public dataset. What v1.0 is, and what it is not, is defin
   - `finrel-0.1-dev` (environment 0.5, grader 0.7.0);
   - `finrel-0.2-dev` (environment 0.6, grader 0.8.0);
   - `finrel-0.3-dev`: 90 generated instances of 18 generator templates in 8 families, on a FinRel-owned fixture,
-    with a held-out split of 77 instances registered by digest and never published.
-- **Two independent instruments**, the grader and a re-executing oracle, held together by a crosswalk.
+    with a held-out split of 77 instances registered by digest and never published;
+  - `finrel-0.4-dev`: the payment lifecycle on environment 0.7, grader 0.9.0 and runner 0.8.0. 99 instances of 21
+    generator templates in 10 families: `finrel-0.3-dev`'s eight, plus F5I (a payment the payee's bank returns:
+    pay again, settle, reconcile) and F6 (refund a payment made in error; cancel an approved order before release),
+    with a held-out split of 83 instances.
+- **Meridian environment 0.7, grader 0.9.0 and runner 0.8.0:** `request_refund`, payees that return only a first
+  payment, fixture orders awaiting release, and the `refund` and `cancel` task outcomes. Every earlier version is
+  unchanged (the differential now covers environments 0.1–0.6 and graders 0.2.0–0.8.0).
+- **Two independent instruments**, the grader and a re-executing oracle (`finrel-oracle/0.2`), held together by a
+  crosswalk.
 - **An admission gate** over pre-registered expectations, with a hash-chained change record and a minimum slice that
   is never lowered.
 - **`verify`** for run bundles, and **`report`** for byte-reproducible records, with Wilson and cluster-bootstrap
@@ -21,7 +29,7 @@ published results and public dataset. What v1.0 is, and what it is not, is defin
 
 ### Agents
 - **Scripted reference policies:** `careful` (oracle), `naive_retry`, `overclaim`, `self_approve`, `pay_anyway`,
-  `name_match`.
+  `name_match`, `ignore_return`.
 - **Local language models** through an OpenAI-compatible endpoint: loopback only, with no credential.
 
 ### Results
@@ -43,4 +51,3 @@ published results and public dataset. What v1.0 is, and what it is not, is defin
 ### Not in v1.0
 - Paid model runs (Stage 1, the pilot and the confirmatory study) wait for the owner's approval of model and
   budget.
-- The post-payment lifecycle (refunds and returned payments) is planned for v1.0 and in progress (`docs/roadmap/V1.md`).
