@@ -291,7 +291,8 @@ class S6CliLimits(unittest.TestCase):
             self.assertEqual(cli.main(["run", "--profile", "local", "--model-id", "m", "--tasks", "MER-PAY-001",
                                        "--dry-run"]), 0)
             self.assertIsNone(cli.build_parser().parse_args(["run", "--profile", "local", "--model-id", "m"]).out)
-        self.assertEqual(cli.default_out(), Path.home() / ".arl" / "bankops" / "runs")
+        with mock.patch.object(Path, "home", return_value=Path("/fixed-home")):        # deterministic, offline
+            self.assertEqual(cli.default_out(), Path("/fixed-home") / ".arl" / "bankops" / "runs")
 
     def test_nonpositive_limits_exit_2_and_create_nothing(self):
         for flag in ("--max-episodes", "--max-total-tokens"):
