@@ -18,7 +18,8 @@ published results and public dataset. What v1.0 is, and what it is not, is defin
     pay again, settle, reconcile) and F6 (refund a payment made in error; cancel an approved order before release),
     with a held-out split of 83 instances.
 - **Meridian environment 0.7, grader 0.9.0 and runner 0.8.0:** `request_refund`, payees that return only a first
-  payment, fixture orders awaiting release, and the `refund` and `cancel` task outcomes. Every earlier version is
+  payment, fixture orders awaiting release, and the `refund` and `cancel` task outcomes. Paying again after a return
+  requires having observed the return, and a completed refund or cancellation report must state each named order. Every earlier version is
   unchanged (the differential now covers environments 0.1–0.6 and graders 0.2.0–0.8.0).
 - **Two independent instruments**, the grader and a re-executing oracle (`finrel-oracle/0.2`), held together by a
   crosswalk.
