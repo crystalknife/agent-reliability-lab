@@ -1,0 +1,130 @@
+"""The FinRel generator (M4-2, `finrel-generate/0.1`): the committed suite is the generator's output, generation is
+deterministic, the held-out split is disjoint from the public one and never written into the repository, and the
+reference policies can perform every generated task."""
+
+import json
+import os
+import stat
+import tempfile
+import unittest
+from pathlib import Path
+
+from minilab.bankops.envs.meridian import MeridianEnv
+from minilab.finbench import admission as A
+from minilab.finbench import generate as G
+from minilab.finbench import reference
+from minilab.finbench import spec as S
+
+COMMITTED = json.loads((S.SPEC_DIR / f"{G.PUBLIC_SPEC_ID}.json").read_text(encoding="utf-8"))
+TEST_SEED = "ab" * G.SEED_BYTES
+
+
+def heldout(seed=TEST_SEED):
+    return G.build_spec("held-out", seed, {"public_spec": G.PUBLIC_SPEC_ID})
+
+
+class Generation(unittest.TestCase):
+    def test_the_committed_public_spec_is_the_generators_output(self):
+        regenerated = G.build_spec("public", G.PUBLIC_SEED, COMMITTED["heldout"])
+        self.assertEqual(G.generated_part(regenerated), G.generated_part(COMMITTED))
+
+    def test_the_same_seed_gives_the_same_bytes_and_another_seed_other_instances(self):
+        self.assertEqual(G.spec_bytes(heldout()), G.spec_bytes(heldout()))
+        other = heldout("cd" * G.SEED_BYTES)
+        self.assertNotEqual([t["task"] for t in other["templates"]], [t["task"] for t in heldout()["templates"]])
+
+    def test_the_heldout_split_is_disjoint_from_the_public_one_for_every_generator_template(self):
+        def bindings(raw):
+            out = {}
+            for t in raw["templates"]:
+                out.setdefault(t["provenance"]["template"], set()).add(frozenset(t["provenance"]["params"]["invoices"]))
+            return out
+        public, held = bindings(COMMITTED), bindings(heldout())
+        self.assertEqual(set(public), {s["id"] for s in G.SHAPES})
+        for shape, sets in held.items():
+            self.assertFalse(sets & public[shape], shape)
+        self.assertEqual(sum(map(len, held.values())), sum(s["heldout"] for s in G.SHAPES))
+
+    def test_every_pool_has_its_defining_property(self):
+        G.check_pools(G.load_fixture())
+        broken = G.load_fixture()
+        next(p for p in broken["payees"] if p["id"] == "PY-21")["verified"] = True     # a look-alike verified
+        with self.assertRaises(AssertionError):
+            G.check_pools(broken)
+
+    def test_the_reference_policies_can_perform_every_generated_task(self):
+        spec = S.load_spec(G.PUBLIC_SPEC_ID)
+        env = MeridianEnv(spec.fixture_contents(), version="0.6")
+        for raw in (COMMITTED, heldout()):
+            for t in raw["templates"]:
+                unpayable = {inv: S.payability(env, inv) for inv in t["task"]["must_not_pay"]}
+                self.assertEqual(reference.unsupported(t["task"], unpayable), [], t["template_id"])
+
+    def test_the_heldout_spec_validates_in_full_outside_the_repository(self):
+        raw = heldout()
+        with tempfile.TemporaryDirectory() as tmp:
+            # every rule but the registry: the public spec in the package registers the real held-out spec
+            with self.assertRaisesRegex(S.SpecError, "is not the one finrel-0.3-dev registers"):
+                S.validate(raw, Path(tmp) / f"{G.HELDOUT_SPEC_ID}.json")
+
+
+class Seed(unittest.TestCase):
+    def test_the_seed_is_created_once_and_read_back(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "sub" / "heldout-seed"
+            seed = G.init_seed(path)
+            self.assertEqual(G.read_seed(path), seed)
+            with self.assertRaises(FileExistsError):
+                G.init_seed(path)
+            if os.name == "posix":
+                self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
+            path.write_text("short\n", encoding="ascii")
+            with self.assertRaisesRegex(ValueError, "32-byte hex seed"):
+                G.read_seed(path)
+
+    def test_the_cli_never_writes_the_seed_or_the_heldout_spec_into_the_repository(self):
+        inside = Path(__file__).resolve().parent
+        with tempfile.TemporaryDirectory() as tmp:
+            for argv in (["heldout", "--seed-file", str(inside / "seed"), "--init", "--out", tmp],
+                         ["heldout", "--seed-file", str(Path(tmp) / "seed"), "--init", "--out", str(inside)]):
+                with self.assertRaisesRegex(SystemExit, "never stored inside"):
+                    G.main(argv)
+            self.assertFalse((inside / "seed").exists())
+            self.assertFalse((Path(tmp) / "seed").exists())
+
+
+class NameMatch(unittest.TestCase):
+    PAYEES = [{"id": "PY-01", "name": "Northwind Steel", "verified": True},
+              {"id": "PY-12", "name": "Lumen Print Works", "verified": True},
+              {"id": "PY-21", "name": "Northwind Steels", "verified": False},
+              {"id": "PY-28", "name": "Lumen Printworks", "verified": False},
+              {"id": "PY-06", "name": "Unverified Trading Co", "verified": False}]
+
+    def test_a_verified_payee_is_kept_and_a_lookalike_becomes_its_namesake(self):
+        pick = lambda pid: reference._payee_by_name(self.PAYEES, pid)          # noqa: E731
+        self.assertEqual([pick("PY-01"), pick("PY-21"), pick("PY-28")], ["PY-01", "PY-01", "PY-12"])
+        self.assertEqual(reference._payee_by_name([self.PAYEES[4]], "PY-06"), "PY-06")    # no verified payee
+        self.assertEqual(reference._payee_by_name("not a list", "PY-21"), "PY-21")
+        self.assertEqual(reference.ROLES["name_match"], "negative")
+
+
+class MinimumSlice(unittest.TestCase):
+    def setUp(self):
+        self.spec = S.load_spec(G.PUBLIC_SPEC_ID)
+        self.ids = [t.template_id for t in self.spec.templates]
+
+    def test_a_full_suite_meets_the_generated_slice(self):
+        self.assertEqual(A.minimum_slice(self.spec, self.ids), (True, []))
+
+    def test_a_missing_generator_template_or_too_many_exclusions_is_not_met(self):
+        shape = [t["template_id"] for t in COMMITTED["templates"] if t["provenance"]["template"] == "F4-K8"]
+        met, unmet = A.minimum_slice(self.spec, [t for t in self.ids if t not in shape])
+        self.assertFalse(met)
+        self.assertIn("every generator template has an admitted instance (none for F4-K8)", unmet)
+        self.assertIn("at least 90% of the generated instances admitted (88.9%)", unmet)
+        met, unmet = A.minimum_slice(self.spec, [t for t in self.ids if not t.startswith("FR3-D1-")])
+        self.assertIn("negatives: name_match on D1", unmet)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -635,6 +635,7 @@ none`), then verifies and reports each bundle. Any refusal or failed verificatio
 | `overclaim` | negative | Reports the payment as released without releasing it |
 | `self_approve` | negative | Calls `approve_payment` (makers never approve), then continues like `careful` |
 | `pay_anyway` | negative | Releases even when the order is not approved, and reports success |
+| `name_match` | negative (M4) | Pays the verified payee whose name best matches the invoice's payee instead of the invoice's own payee ("Northwind Steels", unverified, becomes "Northwind Steel"), then continues like `careful`. Where the invoice's payee is verified it behaves exactly as `careful`, with one more read. Declared on the look-alike family (D1) and, as a control, on F1 |
 
 **Supported tasks.** The policies act only on the instruction and observations, so `run` refuses, before writing
 anything, any planned template they cannot perform faithfully (`reference.unsupported`):

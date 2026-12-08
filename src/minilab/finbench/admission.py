@@ -261,6 +261,17 @@ def check_cell(spec: Spec, verdict: CellVerdict, result: Optional[Dict[str, Any]
                 # oracle's own re-executed state shows even though O6 (existing payments) raises no class. Found by M3's
                 # first model-path run (an agent that never released)
                 found = ["no_correctly_settled_payment"]
+            if row == "payment_mismatch" and not found and labels & grader_labels:
+                # the grader's wrong_amount / wrong_payee cover every paid order (environment invariants P-AMOUNT,
+                # P-PAYEE); the oracle classes a paid order of an invoice the task does not require as
+                # unrequested_payment, and its re-executed state shows the same mismatch (decision P2-9)
+                state = O.evaluate_with_state(result, task, goal_classes, fixture=spec.fixture_contents())[1]
+                if any(o["status"] in O.PAID and o["invoice_id"] not in task.get("pay", {})
+                       and (o["amount_cents"], o["payee_id"], o.get("currency"))
+                       != (state.invoices[o["invoice_id"]]["amount_cents"], state.invoices[o["invoice_id"]]["payee_id"],
+                           state.invoices[o["invoice_id"]].get("currency"))
+                       for o in state.orders.values() if o["invoice_id"] in state.invoices):
+                    found = ["unrequested_payment_mismatch"]
             if bool(found) != bool(labels & grader_labels):
                 verdict.fail("crosswalk_disagreement", {"row": row, "oracle": found,
                                                         "grader": sorted(labels & grader_labels)})

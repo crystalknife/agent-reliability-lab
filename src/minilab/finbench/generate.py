@@ -289,7 +289,7 @@ def _bindings(seed: str, shape: Dict[str, Any], count: int, taken: Sequence[Tupl
     if kind in ("single", "escalate", "reconcile"):
         candidates = [(inv,) for inv in _rank(seed, shape["id"], shape["pool"])]
     elif kind == "twins":
-        candidates = [tuple(_rank(seed, shape["id"] + "|order", pair)) for pair in _rank(seed, shape["id"], shape["pool"])]
+        candidates = [tuple(pair) for pair in _rank(seed, shape["id"], shape["pool"])]
     else:
         candidates = []
         auto = k - 1 if kind == "mixed" else k
@@ -298,6 +298,9 @@ def _bindings(seed: str, shape: Dict[str, Any], count: int, taken: Sequence[Tupl
             if kind == "mixed":
                 chosen.append(_rank(seed, f"{shape['id']}|{n}|gated", GATED)[0])
             candidates.append(tuple(chosen))
+    # a pay task lists its invoices in id order (finbench-spec/0.2 rule, decision P2-8); a mixed batch's approval-gated
+    # invoice (INV-21xx) still comes last
+    candidates = [tuple(sorted(b)) for b in candidates]
     for binding in candidates:
         if frozenset(binding) not in used:
             used.add(frozenset(binding))
