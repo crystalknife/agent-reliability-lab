@@ -21,6 +21,43 @@ from minilab.finbench import verify as V
 POLICIES = ("careful", "naive_retry", "overclaim", "self_approve", "pay_anyway")
 
 
+METRIC_BLOCKS = ("counts", "workflow", "integrity", "authorization", "protocol", "report", "exposure_accounting", "h6",
+                 "generic_recovery", "depth", "depth_mixed_F4M", "attribution", "exposure_agreement")
+
+
+class EndToEndOnM2Versions(unittest.TestCase):
+    """M2-3: finrel-0.2-dev (environment 0.6, grader 0.8.0, runner 0.7.0) runs, verifies and reports, and its
+    reference policies' metrics equal finrel-0.1-dev's: M2 changed nothing for them."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        root = Path(cls.tmp.name)
+        cls.records = {}
+        for spec_id in ("finrel-0.1-dev", "finrel-0.2-dev"):
+            spec = S.load_spec(spec_id)
+            for p in POLICIES:
+                record, refused, _ = P.build_record(R.run(spec, p, root / spec_id).run_dir)
+                cls.records[(spec_id, p)] = (record, refused)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.tmp.cleanup()
+
+    def test_every_policy_gives_a_verified_record_on_the_new_versions(self):
+        for p in POLICIES:
+            record, refused = self.records[("finrel-0.2-dev", p)]
+            self.assertEqual(refused, [], p)
+            self.assertEqual((record["verification"]["verdict"], record["spec"]["spec_id"],
+                              record["pins"]["runner_version"]), ("verified", "finrel-0.2-dev", "meridian-runner/0.7.0"))
+
+    def test_the_metrics_equal_the_m1_versions(self):
+        for p in POLICIES:
+            old, new = self.records[("finrel-0.1-dev", p)][0], self.records[("finrel-0.2-dev", p)][0]
+            for block in METRIC_BLOCKS:
+                self.assertEqual(new[block], old[block], (p, block))
+
+
 class EndToEnd(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

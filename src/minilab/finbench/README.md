@@ -7,10 +7,10 @@ can change without the benchmark version changing.
 | What | Identifier |
 |---|---|
 | Benchmark (public) | FinRel, id `finrel` |
-| Spec file | `specs/finrel-0.1-dev.json` (spec id `finrel-0.1-dev`) |
+| Spec files | `specs/finrel-0.1-dev.json` (M1: environment 0.5, grader 0.7.0, runner 0.6.0) and `specs/finrel-0.2-dev.json` (M2: environment 0.6, grader 0.8.0, runner 0.7.0) |
 | Spec format | `finbench-spec/0.1` |
 | Run manifest / summary format | `finbench-run/0.1`, `finbench-summary/0.1` |
-| Benchmark version recorded in every episode | `finrel/0.1-dev` |
+| Benchmark version recorded in every episode | `finrel/0.1-dev` or `finrel/0.2-dev` (the spec's) |
 | Reference-policy interface | `finrel-reference/0.1` |
 | Independent oracle | `finrel-oracle/0.1` (`oracle.py`) |
 | Admission record format | `finbench-admission/0.1` (`admission.py`) |
@@ -32,6 +32,26 @@ slice:
 
 Known limitations of those versions (issue #25) are listed in the spec's `known_limitations`, each with its
 impact on M1. None is worked around silently.
+
+## M2: `finrel-0.2-dev`, the same slice on the fixed versions
+
+`finrel-0.2-dev` pins Meridian environment 0.6, grader `meridian-grader/0.8.0` and runner `meridian-runner/0.7.0`,
+where issue #25's V1–V10 are fixed or moot (`src/minilab/bankops/README.md`, M2). Everything else is the M1 slice:
+- the same 10 templates, with tasks byte-identical to the 0.1-dev tasks (the sourced ones now cite suite 0.6);
+- the same bank (the fixture digest is unchanged) and the same worlds, seeds and policies;
+- **finrel-0.1-dev's expectations carried over unchanged** (the same expectations digest), registered for the new
+  versions before any result on them existed. That is a falsifiable prediction that M2's changes reach no
+  reference-policy cell (the basis is in `pre_registration.basis`).
+
+The prediction held: the admission gate admits all 10 templates (150 cells, minimum slice met) on the new
+versions, and every reference policy's metric blocks equal its finrel-0.1-dev blocks
+(`tests/test_finbench_e2e.py::EndToEndOnM2Versions`). The spec is protected data, like 0.1-dev. Only V4 (replay
+strictness, covered by FinRel's strict re-execution) and limitation H remain as limitations. Decision record:
+`docs/roadmap/M2.md`.
+
+```
+PYTHONPATH=src python -m minilab.finbench run --spec finrel-0.2-dev --agent reference:careful
+```
 
 ## Run it
 

@@ -254,7 +254,7 @@ def judge_policy(spec: Spec, policy: str, persisted: List[Dict[str, Any]], *, ru
                  run_id: Optional[str] = None, stopped: bool = False) -> Tuple[List[CellVerdict], bool]:
     """Judge one policy's persisted episodes (in its plan order) against every planned cell. Returns the verdicts
     and whether an interrupt stopped judging (later cells are then `run_incomplete`, "not judged")."""
-    model = g.sanitize_model_config(R.model_config(policy))         # the identity a run of this policy records
+    model = g.sanitize_model_config(R.model_config(policy, spec.pins["env_version"]))   # what a run records
     verdicts = []
     for i, c in enumerate(spec.cells(policy)):
         v = CellVerdict(c.template_id, policy, c.world, c.seed, c.repeat)

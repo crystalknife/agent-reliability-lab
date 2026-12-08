@@ -134,7 +134,8 @@ def installed_pins(env_version: Any, grader_version: Any, env: Optional[Meridian
     """What the installed code provides for the given environment and grader versions. None = not installed.
     `env`: an environment already built for `env_version` (its fixture digest is of the contents it loaded)."""
     out: Dict[str, Optional[str]] = {k: None for k in PIN_KEYS}
-    out["runner_version"] = r.RUNNER_VERSION
+    # the runner semantics episodes of this environment version execute under (0.6.0 for environments 0.1-0.5)
+    out["runner_version"] = r.runner_version(env_version) if isinstance(env_version, str) else r.RUNNER_VERSION
     if isinstance(env_version, str) and env_version in ENV_VERSIONS:
         if env is None:
             env = MeridianEnv(version=env_version)
