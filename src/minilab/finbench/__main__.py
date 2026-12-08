@@ -34,8 +34,8 @@ from . import admission
 from . import report as reporting
 from . import verify as verification
 from ..bankops.cli import capture_server_props
-from ..bankops.models import ConfigError as ModelConfigError
-from .run import DEFAULT_OUT, ModelAgent, RunRefused, run
+from ..bankops.models import ConfigError as ModelConfigError, is_loopback
+from .run import DEFAULT_OUT, LOOPBACK_ONLY, ModelAgent, RunRefused, run
 from .spec import SpecError, load_spec
 
 
@@ -203,6 +203,8 @@ def main(argv: Optional[List[str]] = None) -> int:
                                max_tokens=512 if a.max_tokens is None else a.max_tokens,
                                sampling_seed=a.sampling_seed, timeout_s=300.0 if a.timeout is None else a.timeout)
             agent.profile()                                       # validates the URL (ConfigError otherwise)
+            if not is_loopback(a.base_url):
+                raise ValueError(LOOPBACK_ONLY)                   # before any request reaches the server
             agent = dataclasses.replace(agent, server=capture_server_props(a.base_url))
         except (ValueError, ModelConfigError) as e:
             print(f"refused: {e}", file=sys.stderr)

@@ -9,6 +9,7 @@ import shutil
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from minilab.finbench import __main__ as cli
 from minilab.finbench import reference
@@ -121,6 +122,13 @@ class ReviewFixes(unittest.TestCase):
                                   make_model_fn=lambda: reference.ReferenceAgent("careful"))
             with self.assertRaisesRegex(R.RunRefused, "loopback"):
                 R.run(spec, "careful", Path(tmp), agent=remote, seeds=[1])
+            self.assertEqual(list(Path(tmp).iterdir()), [])
+            # the CLI refuses before it asks the server to describe itself: no request leaves the machine
+            with mock.patch.object(cli, "capture_server_props") as props,                     contextlib.redirect_stderr(io.StringIO()) as err:
+                self.assertEqual(cli.main(["run", "--spec", "finrel-0.2-dev", "--agent", "local:m", "--base-url",
+                                           "http://gpu-box.lan:8080/v1", "--out", tmp]), 2)
+            props.assert_not_called()
+            self.assertIn("loopback", err.getvalue())
             self.assertEqual(list(Path(tmp).iterdir()), [])
 
     def test_the_reconciliation_crosswalk_addition_needs_an_invoice_with_nothing_correctly_settled(self):

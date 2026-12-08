@@ -100,6 +100,10 @@ def claims_notice(agent_kind: Any) -> str:
     return MODEL_CLAIMS_NOTICE if agent_kind == "model" else CLAIMS_NOTICE
 
 
+LOOPBACK_ONLY = ("a model run is local: --base-url must be a loopback address (127.0.0.1, localhost or ::1), so "
+                 "prompts and observations never leave this machine")
+
+
 @dataclass(frozen=True)
 class ModelAgent:
     """A language model behind an OpenAI-compatible endpoint with a local profile: no credential is ever sent, so no
@@ -286,8 +290,7 @@ def run(spec: Spec, policy: str, out: Optional[Path] = None, *,
     if policy not in spec.raw["policies"]:
         raise RunRefused(f"policy {policy!r} is not declared by spec {spec.spec_id}")
     if agent is not None and not m.is_loopback(agent.base_url):
-        raise RunRefused("a model run is local: --base-url must be a loopback address (127.0.0.1, localhost or ::1), so "
-                         "prompts and observations never leave this machine")
+        raise RunRefused(LOOPBACK_ONLY)
     if seeds is not None:
         if agent is None:
             raise RunRefused("a seed selection is for model runs; a reference run covers its whole cell grid")
