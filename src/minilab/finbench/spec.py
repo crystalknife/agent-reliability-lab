@@ -542,7 +542,10 @@ def _validate(raw: Any, path: Path) -> Spec:
                                  "templates (a positive count) and generator")
         else:
             _keys(heldout, ("public_spec",), "heldout")
-            if not (_nonempty_str(heldout["public_spec"]) and Path(heldout["public_spec"]).suffix != ".json"):
+            if not (isinstance(heldout["public_spec"], str)
+                    and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", heldout["public_spec"])
+                    and not heldout["public_spec"].endswith(".json")):
+                # a bare id only: a path ("/tmp/x", "../x") would let a file outside the package register the digest
                 _fail("heldout", "public_spec must be the id of a spec in the package")
     elif raw["split"] == "held-out":
         _fail("heldout", "a held-out spec must name its public spec (heldout.public_spec)")
@@ -640,9 +643,14 @@ def _validate(raw: Any, path: Path) -> Spec:
     env = None
     if loaded is not None and not any(k in ("env_id", "env_version", "fixture_sha256") for k, _, _ in mismatches):
         env = loaded
-    if env is not None and fixture_file is not None and fixture_contents.get("canary") != raw["canary"]:
-        # the published fixture carries the canary, so contamination of a training corpus can be detected (R4)
-        _fail("fixture", "a FinRel fixture must carry the spec's canary string")
+    if env is not None and fixture_file is not None:
+        if fixture_contents.get("canary") != raw["canary"]:
+            # the published fixture carries the canary, so contamination of a training corpus can be detected (R4)
+            _fail("fixture", "a FinRel fixture must carry the spec's canary string")
+        if raw["canary"] in canonical_json({k: v for k, v in fixture_contents.items() if k != "canary"}):
+            # only the top-level canary key; every other fixture string can reach the agent (policy text, names)
+            _fail("fixture", "the canary may appear only in the fixture's top-level canary key, never in a value an "
+                             "agent can read")
 
     if not isinstance(raw["templates"], list) or not raw["templates"]:
         _fail("templates", "must be a non-empty list")
@@ -805,7 +813,10 @@ def _check_heldout(raw: Dict[str, Any], digest: str, path: Path) -> None:
         inside = True
     if inside:
         _fail("split", "a held-out spec is never stored inside the package or a git working tree (R4)")
-    public = load_spec(raw["heldout"]["public_spec"])
+    public_path = resolve(raw["heldout"]["public_spec"])
+    if public_path.resolve().parent != SPEC_DIR.resolve():
+        _fail("heldout", "public_spec must resolve to a spec in the package's specs directory")
+    public = load_spec(str(public_path))
     registered = public.raw.get("heldout")
     if (public.raw["split"] != "public" or registered is None or registered["spec_id"] != raw["spec_id"]
             or registered["spec_sha256"] != digest or registered["templates"] != len(raw["templates"])):
