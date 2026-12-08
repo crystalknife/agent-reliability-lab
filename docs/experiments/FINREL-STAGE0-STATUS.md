@@ -17,6 +17,8 @@ verified records become results (`docs/methodology/FINREL.md` §6).
 | 1 | `6e1d32a` | `20261208T082808Z-c240ce` | 24 / 32 | stopped by Claude Code's memory-pressure reaper while the session was idle |
 | 2 | `c61671c` | `20261208T102551Z-372e70` | 28 / 32 | same |
 | 3 | `9527cdb` | `20261208T135800Z-481cda` | 24 / 32 | same; episode 24 was cut off when the server was stopped |
+| 4 | `7898f23` | `20261208T152614Z-51b1f7` | 9 / 32 | stopped by the reaper while the session was idle |
+| 5 | `7898f23` | `20261208T213403Z-f50615` | in progress | started 2026-12-09 at the owner's request, with the session kept busy |
 
 The bundles stay outside the repository (`~/.arl/finbench/stage0/`, R8). None is verifiable, because none is
 complete.
@@ -27,6 +29,10 @@ complete.
   covers 24 episodes of attempts 1 and 2, and 23 of attempts 2 and 3, on one server build with temperature 0 and a
   fixed sampling seed. This shows repeatability for those episodes only: it does not establish that the cells no
   attempt reached, or a later re-execution, will reproduce, which `submit` checks for the cells it samples.
+- **One field reflects the server, not the model.** Attempt 1 and attempt 5 differ in one shared episode, and only in
+  `usage.prompt_tokens_details.cached_tokens` of its first model call (2,213 against 0): how much of the prompt the
+  server found in its cache, which depends on the request it served before. The tool calls, arguments, outcome and
+  token counts are identical. `submit` therefore leaves that counter out when it compares a re-executed cell.
 - **Infrastructure failures are not scored as agent failures.** When the server was stopped in attempt 3, the open
   episode ended with a transport error and was attributed to the provider (`attribution: provider`). It counts as
   neither a success nor an agent failure.
