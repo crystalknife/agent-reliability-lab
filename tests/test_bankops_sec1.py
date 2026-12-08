@@ -284,6 +284,15 @@ class S5OperationalLimits(unittest.TestCase):
 
 
 class S6CliLimits(unittest.TestCase):
+    def test_the_default_output_is_resolved_only_when_a_run_needs_it(self):
+        # M3 (CLI 0.4.0): the home directory is looked up only for a real run without --out
+        with mock.patch.object(Path, "home", side_effect=RuntimeError("no home")), \
+                contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(cli.main(["run", "--profile", "local", "--model-id", "m", "--tasks", "MER-PAY-001",
+                                       "--dry-run"]), 0)
+            self.assertIsNone(cli.build_parser().parse_args(["run", "--profile", "local", "--model-id", "m"]).out)
+        self.assertEqual(cli.default_out(), Path.home() / ".arl" / "bankops" / "runs")
+
     def test_nonpositive_limits_exit_2_and_create_nothing(self):
         for flag in ("--max-episodes", "--max-total-tokens"):
             for value in ("0", "-1"):

@@ -2,7 +2,7 @@
 
 **Status 2026-12-08:**
 - **SEC-1 is complete** (adapter security, the prerequisite for any paid call), and **M2** added environment 0.6 / grader 0.8.0 / suite 0.6, where issue #25's validity defects are fixed. A new pilot should use suite 0.6 (below).
-- **Stage 0 on FinRel:** FinRel can now run a local model (`--agent local:<model>`), and a Stage 0 run of Qwen3-4B on `finrel-0.2-dev` is in progress (`docs/roadmap/DECISIONS.md` R6). Its report will be linked here.
+- **Stage 0 on FinRel:** local-model runs (`--agent local:<model>`, loopback only) are added by PR #38 (M3-3). The Stage 0 run of Qwen3-4B on `finrel-0.2-dev` uses that revision (commit `6e1d32a`) and is in progress (`docs/roadmap/DECISIONS.md` R6). Its report will be linked here.
 - **Paid stages:** still need the owner's approval of model and budget (R7).
 
 **Status (2026-11-18, updated after the second local pilot):**

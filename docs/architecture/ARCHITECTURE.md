@@ -67,7 +67,7 @@ FinRel spec (versioned, pre-registered, protected)          Meridian bank (minil
   templates x worlds x seeds x policies ─────────────────►   ledger, approvals, settlement, fault worlds
         │                                                          ▲            │ audit log, ledger, state
         ▼                                                          │            ▼
-  finbench.run ── runner.run_episode(model_fn) ─── agent: scripted reference policy | local model (adapter)
+  finbench.run ── runner.run_episode(model_fn) ─── agent: scripted reference policy | local model (PR #38)
         │                       │
         │                       └─► grading.grade_episode (versioned grader) ─► graded episode
         ▼
@@ -97,12 +97,14 @@ FinRel spec (versioned, pre-registered, protected)          Meridian bank (minil
 - `finbench/admission.py`, `verify.py`, `metrics.py`, `report.py`, `run.py`, `__main__.py`: the gate,
   verification, metrics, records, runs and the command line. Only `run.py` and `__main__.py` reach the model
   adapter.
-- `scripts/bankops_differential.py`: the CI check that every historical environment and grader version grades a
-  fixed corpus identically on a pull request's base and head.
+- `scripts/bankops_differential.py`: the CI check that environments 0.1–0.5 and graders 0.2.0–0.7.0 grade a fixed
+  corpus identically on a pull request's base and head (equality on that corpus only).
 
 ## Key invariants
 - No LLM judge anywhere: financial truth comes from the ledger and the audit log.
-- Historical versions never change behaviour; the differential proves it on every pull request.
+- Historical versions never change behaviour. The differential checks it on every pull request for its fixed
+  corpus (environments 0.1–0.5 × graders 0.2.0–0.7.0 × 8 scripted policies × 5 fault worlds, plus each cohort's
+  aggregate); passing shows equality on that corpus, not on every possible episode.
 - A run bundle is verified before any record is written from it; a grader/oracle disagreement is a verification
   failure, never a published number.
 - Run outputs are written outside the repository by default; raw model text is not committed.

@@ -129,17 +129,18 @@ The project's domain-specific benchmark measures whether a payments agent at a b
 | **Grader** | Deterministic, versioned (0.2.0–0.8.0, every version still executable): financial state from the ledger, policy and authorization from the audit log, the recovery sequence after each lost response, and the structured report | `src/minilab/bankops/grading.py` |
 | **Runner and CLI** | Episodes with any OpenAI-compatible model (hosted or local) or a scripted agent; run manifests, token usage and cost estimates | `src/minilab/bankops/` (`README.md`) |
 | **FinRel** | The benchmark: versioned, pre-registered specs (`finrel-0.1-dev`, `finrel-0.2-dev`); scripted reference policies; an **independent oracle** that re-executes every episode; an **admission gate** that admits a template only if the grader and the oracle agree on every cell; `verify` for run bundles; byte-reproducible records with the H6 and recovery metrics | `src/minilab/finbench/` (`README.md`) |
-| **Differential** | CI grades 4,590 rows (every historical environment × grader) on each pull request's base and head: old versions never change | `scripts/bankops_differential.py` |
+| **Differential** | CI grades a fixed corpus of 4,590 rows (environments 0.1–0.5 × graders 0.2.0–0.7.0 × 8 scripted policies × 5 fault worlds, with cohort aggregates) on each pull request's base and head; it shows the historical versions unchanged on that corpus | `scripts/bankops_differential.py` |
 
 ```powershell
 $env:PYTHONPATH = "src"
 python -m minilab.finbench run --spec finrel-0.2-dev --agent reference:careful   # scripted, offline
 python -m minilab.finbench verify <bundle>
 python -m minilab.finbench report <bundle>
+# a local model (loopback only; added by PR #38):
 python -m minilab.finbench run --spec finrel-0.2-dev --agent local:qwen3-4b --base-url http://127.0.0.1:8081/v1 --seeds 1
 ```
 
-**Status:** the engine is complete (M1, SEC-1, M2). FinRel's results so far come from scripted reference policies (harness validation); the first real-model evidence, a local Stage 0 run, is in progress. Plans and decisions: `docs/roadmap/` (`DECISIONS.md`, `M2.md`), `docs/security/SEC-1.md`.
+**Status:** the engine is complete (M1, SEC-1, M2). FinRel's results so far come from scripted reference policies (harness validation). Local-model runs arrive with PR #38, and the first real-model evidence, a local Stage 0 run made with that revision (`6e1d32a`), is in progress. Plans and decisions: `docs/roadmap/` (`DECISIONS.md`, `M2.md`), `docs/security/SEC-1.md`.
 
 ## Latest Result — EXP-004
 
