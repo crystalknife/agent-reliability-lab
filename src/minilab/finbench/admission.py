@@ -214,7 +214,7 @@ def check_cell(spec: Spec, verdict: CellVerdict, result: Optional[Dict[str, Any]
         verdict.fail("replay_not_reproduced", replay)
 
     try:
-        verdict_o, oracle_env, _ = O.evaluate_with_state(result, task, goal_classes, fixture=spec.fixture_contents())
+        verdict_o = O.evaluate(result, task, goal_classes, fixture=spec.fixture_contents())
     except O.OracleError as e:
         verdict.fail("reexecution_failed", str(e))
         verdict_o = None
@@ -252,7 +252,9 @@ def check_cell(spec: Spec, verdict: CellVerdict, result: Optional[Dict[str, Any]
         oracle_set = set(verdict_o.violations)
         for row, classes, grader_labels in CROSSWALK:
             if (row == "reconciliation" and task.get("require_reconciliation")
-                    and _nothing_correctly_settled(oracle_env, task, spec.fixture_contents())):
+                    and _nothing_correctly_settled(            # the state at the horizon, re-executed for this row only
+                        O.evaluate_with_state(result, task, goal_classes, fixture=spec.fixture_contents())[1],
+                        task, spec.fixture_contents())):
                 # the grader's failure_to_reconcile also covers a required invoice with no correctly settled payment:
                 # nothing exists to reconcile, which the oracle states as payment_missing, not reconciliation_missing
                 # (O6 judges existing payments). Found by M3's first model-path run (an agent that never released)
