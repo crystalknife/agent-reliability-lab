@@ -419,7 +419,7 @@ Live: **<https://agent-reliability-minilab.vercel.app/>**
 - [ ] First real-model evidence on FinRel (Stage 0: pending a complete local run; `docs/experiments/FINREL-STAGE0-STATUS.md`)
 - [x] A larger suite (`finrel-0.3-dev`: 18 generator templates, 90 admitted instances, a held-out split registered by digest)
 - [x] Public release machinery: licences, methodology, dataset package, results built from verified and re-executed records, the `/finrel` page (v1.0, `docs/roadmap/V1.md`)
-- [ ] Refunds and returned payments (v1.1; design notes in `docs/roadmap/V1.md`)
+- [ ] Refunds and returned payments (planned for v1.0, in progress; design notes in `docs/roadmap/V1.md`)
 - [ ] Broader model and provider comparisons, and a confirmatory study before any ranking (paid runs need the owner's approval of model and budget)
 
 ## Contributing

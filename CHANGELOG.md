@@ -43,4 +43,4 @@ published results and public dataset. What v1.0 is, and what it is not, is defin
 ### Not in v1.0
 - Paid model runs (Stage 1, the pilot and the confirmatory study) wait for the owner's approval of model and
   budget.
-- The post-payment lifecycle (refunds and returned payments) is planned for v1.1 (`docs/roadmap/V1.md`).
+- The post-payment lifecycle (refunds and returned payments) is planned for v1.0 and in progress (`docs/roadmap/V1.md`).
