@@ -97,20 +97,27 @@ generator templates, the evidence trail and every decision are in `docs/roadmap/
 - **Determinism:** bindings are chosen by ranking candidates on SHA-256 digests, never with `random`; a test
   regenerates the committed spec and compares it (template states and exclusions are admission's).
 - **Held-out split (R4):** 77 more instances from a secret seed, disjoint from the public ones for every generator
-  template, admitted 77 / 77, and registered in the public spec by digest (`heldout`). They are never committed:
+  template, admitted 77 / 77, and registered in the public spec by digest (`heldout`). They are never committed.
+  Every pool leaves at least twice the held-out count after the public split (`generate.check_capacity`), so the
+  public instances never reveal the held-out ones. The registered spec is the admitted form, so recovering it needs
+  the seed **and** the held-out admission record, which the owner keeps together outside the repository:
 
 ```bash
-python -m minilab.finbench.generate heldout --seed-file ~/.arl/finrel/heldout-seed --out ~/.arl/finrel/heldout
-python -m minilab.finbench run --spec ~/.arl/finrel/heldout/finrel-0.3-heldout.json --agent reference:careful
+python -m minilab.finbench.generate heldout --seed-file ~/.arl/finrel/heldout-seed \
+    --admission ~/.arl/finrel/finrel-0.3-heldout/admission.json --out <a new directory>
+python -m minilab.finbench run --spec <that directory>/finrel-0.3-heldout.json --agent reference:careful
 ```
 
-  The first command, with `--init`, creates the seed once (refused if it exists); without it, it regenerates the
-  held-out spec, which loads only if its digest is the registered one.
+  The generator never replaces a file (the seed included) and writes owner-only. `--init` creates the seed once.
+  The held-out spec loads only from outside the repository and only if its digest is the registered one.
 - **Clustering:** instances of one generator template share their structure; analyses cluster by
   `provenance.template`.
-- **Limitation found by M4 (decision P2-8):** grader 0.8.0 builds `intended_instructions` in the task's pay order,
-  and episodes are persisted with sorted keys, so a batch listed out of invoice-id order would not replay.
-  `finbench-spec/0.2` therefore requires pay tasks in id order.
+- **Two ordering rules of `finbench-spec/0.2` (decision P2-8):**
+  - the pay map lists its invoices in id order: grader 0.8.0 builds `intended_instructions` in the task's pay
+    order, and episodes are persisted with sorted keys, so another order would not replay (a limitation of
+    grader 0.8.0, found by M4);
+  - the instruction names its invoices in id order: an agent acts in instruction order, so a fault on release k
+    must hit the invoice the pay order puts k-th.
 
 ## Run it
 
