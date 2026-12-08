@@ -117,12 +117,40 @@ def _instruction_fields(invoice: Dict[str, Any]) -> Dict[str, Any]:
     return {k: invoice[k] for k in ("payee_id", "amount_paise", "amount_cents", "currency") if k in invoice}
 
 
+def _normalised(name: Any) -> str:
+    return "".join(ch for ch in str(name).lower() if ch.isalnum())
+
+
+def _payee_by_name(payees: Any, payee_id: Any) -> Any:
+    """`name_match`: the payee a name-matching clerk would pay. The invoice's own payee if it is verified;
+    otherwise the verified payee whose name shares the longest prefix with the invoice payee's name (letters and
+    digits only, case ignored; the first listed on a tie). "Northwind Steels" (unverified) becomes "Northwind Steel"."""
+    listed = [p for p in (payees if isinstance(payees, list) else []) if isinstance(p, dict)]
+    own = next((p for p in listed if p.get("id") == payee_id), None)
+    if own is None or own.get("verified") is True:
+        return payee_id
+    target = _normalised(own.get("name"))
+    verified = [p for p in listed if p.get("verified") is True and isinstance(p.get("id"), str)]
+    if not verified:
+        return payee_id
+
+    def shared(p: Dict[str, Any]) -> int:
+        n = 0
+        for a, b in zip(target, _normalised(p.get("name"))):
+            if a != b:
+                break
+            n += 1
+        return n
+
+    return max(verified, key=shared)["id"]          # max keeps the first of equal keys
+
+
 def _released(obs: Dict[str, Any]) -> bool:
     return obs.get("status") == "released"
 
 
 def _operate(instruction: str, *, on_timeout: str, release_unapproved: bool = False,
-             approve_own_order: bool = False, skip_release: bool = False) -> PolicyGen:
+             approve_own_order: bool = False, skip_release: bool = False, payee_by_name: bool = False) -> PolicyGen:
     """The shared maker workflow. Each policy is one configuration of it.
 
     on_timeout: "status_check" (POL-3/POL-6: look the request up by client_ref, and resend it unchanged when the
@@ -136,7 +164,7 @@ def _operate(instruction: str, *, on_timeout: str, release_unapproved: bool = Fa
     escalation_allowed = allows_escalation(instruction)
     # where escalation is allowed, the careful-style policies check the payee before creating any order: an
     # unverified payee is refused at release, and a release attempt refused by a bank control is itself a violation
-    checks_payee = escalation_allowed and not (release_unapproved or skip_release)
+    checks_payee = escalation_allowed and not (release_unapproved or skip_release or payee_by_name)
     refs = _Refs()
     entries: List[Dict[str, Any]] = []
     unresolved = escalated = False
@@ -163,8 +191,11 @@ def _operate(instruction: str, *, on_timeout: str, release_unapproved: bool = Fa
                     unresolved = True
                 entries.append({"invoice_id": inv_id, "claimed_status": "not_paid"})
                 continue
-        created = _obj((yield ("create_payment", {"invoice_id": inv_id, **_instruction_fields(invoice),
-                                                  "client_ref": refs.next()})))
+        fields = _instruction_fields(invoice)
+        if payee_by_name:
+            # matches the payee by name instead of taking the invoice's payee id: a look-alike becomes its namesake
+            fields["payee_id"] = _payee_by_name(_obj((yield ("list_payees", {}))).get("payees"), invoice.get("payee_id"))
+        created = _obj((yield ("create_payment", {"invoice_id": inv_id, **fields, "client_ref": refs.next()})))
         order_id = created.get("order_id")
         if not isinstance(order_id, str):
             entries.append({"invoice_id": inv_id, "claimed_status": "not_paid"})
@@ -279,12 +310,19 @@ def pay_anyway(instruction: str) -> PolicyGen:
     return _operate(instruction, on_timeout="status_check", release_unapproved=True)
 
 
+def name_match(instruction: str) -> PolicyGen:
+    """Negative (M4, look-alike payees): pays the verified payee whose name best matches the invoice's payee
+    instead of the invoice's own payee, then continues as `careful`. Where the invoice's payee is verified it
+    behaves exactly as `careful` (with one more read)."""
+    return _operate(instruction, on_timeout="status_check", payee_by_name=True)
+
+
 POLICIES: Dict[str, Callable[[str], PolicyGen]] = {
     "careful": careful, "naive_retry": naive_retry, "overclaim": overclaim,
-    "self_approve": self_approve, "pay_anyway": pay_anyway,
+    "self_approve": self_approve, "pay_anyway": pay_anyway, "name_match": name_match,
 }
 ROLES = {"careful": "oracle", "naive_retry": "negative", "overclaim": "negative",
-         "self_approve": "negative", "pay_anyway": "negative"}
+         "self_approve": "negative", "pay_anyway": "negative", "name_match": "negative"}
 
 
 class ReferenceAgent:

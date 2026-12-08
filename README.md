@@ -128,7 +128,7 @@ The project's domain-specific benchmark measures whether a payments agent at a b
 | **Meridian** | A simulated commercial bank: double-entry ledger, approvals, settlement clock, reconciliation, escalation, and runner-controlled fault worlds (a request lost, a response lost, a delayed commit). Versioned: environments 0.1–0.6 | `src/minilab/bankops/envs/` |
 | **Grader** | Deterministic, versioned (0.2.0–0.8.0, every version still executable): financial state from the ledger, policy and authorization from the audit log, the recovery sequence after each lost response, and the structured report | `src/minilab/bankops/grading.py` |
 | **Runner and CLI** | Episodes with any OpenAI-compatible model (hosted or local) or a scripted agent; run manifests, token usage and cost estimates | `src/minilab/bankops/` (`README.md`) |
-| **FinRel** | The benchmark: versioned, pre-registered specs (`finrel-0.1-dev`, `finrel-0.2-dev`); scripted reference policies; an **independent oracle** that re-executes every episode; an **admission gate** that admits a template only if the grader and the oracle agree on every cell; `verify` for run bundles; byte-reproducible records with the H6 and recovery metrics | `src/minilab/finbench/` (`README.md`) |
+| **FinRel** | The benchmark: versioned, pre-registered specs (`finrel-0.1-dev`, `finrel-0.2-dev`, and `finrel-0.3-dev`: a generated suite of 90 instances in 8 families with a hash-registered held-out split); scripted reference policies; an **independent oracle** that re-executes every episode; an **admission gate** that admits a template only if the grader and the oracle agree on every cell; `verify` for run bundles; byte-reproducible records with the H6 and recovery metrics | `src/minilab/finbench/` (`README.md`) |
 | **Differential** | CI grades a fixed corpus of 4,590 rows (environments 0.1–0.5 × graders 0.2.0–0.7.0 × 8 scripted policies × 5 fault worlds, with cohort aggregates) on each pull request's base and head; it shows the historical versions unchanged on that corpus | `scripts/bankops_differential.py` |
 
 ```powershell
@@ -417,7 +417,7 @@ Live: **<https://agent-reliability-minilab.vercel.app/>**
 **Next**
 
 - [ ] First real-model evidence on FinRel (Stage 0, local, in progress)
-- [ ] Larger task suites (FinRel: 20–30 templates, parametric instances, a held-out split)
+- [ ] Larger task suites (FinRel M4: `finrel-0.3-dev`, 18 generator templates and 90 admitted instances, with a held-out split registered by digest, is built; refunds and returned payments, M4-3, are next)
 - [ ] Broader model and provider comparisons (paid runs need the owner's approval of model and budget)
 - [ ] Public release and leaderboard from verified bundles
 
