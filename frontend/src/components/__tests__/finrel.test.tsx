@@ -37,6 +37,9 @@ describe("finrel results", () => {
     for (const spec of Object.keys(data.specs)) expect(document.body.textContent).toContain(spec);
     for (const e of data.entries) expect(document.body.textContent).toContain(e.title);
     expect(document.body.textContent).toContain("not ranked");
+    // a shipped suite without published entries says so (finrel-0.1-dev has none)
+    const empty = Object.keys(data.specs).filter((s) => !data.entries.some((e: { spec_id: string }) => e.spec_id === s));
+    if (empty.length) expect(document.body.textContent).toContain("No published entries for this suite.");
   });
 
   it("refuses a file that carries a ranking, and formats rates with their interval", () => {
