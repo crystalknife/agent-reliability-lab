@@ -52,6 +52,18 @@ class Submission(unittest.TestCase):
             SUB.submit(self.bundle, "drift", "careful", reexecute_n=2, out=self.tmp / "results-b")
         self.assertFalse((self.tmp / "results-b" / "drift").exists())
 
+    def test_the_servers_prompt_cache_counter_is_not_compared_but_token_counts_are(self):
+        usage = {"completion_tokens": 17, "prompt_tokens": 2217, "prompt_tokens_details": {"cached_tokens": 2213}}
+        recorded = {"trace": {"events": [{"type": "model_call", "usage": usage, "wall_utc": "t1"}]}}
+        warm = json.loads(json.dumps(recorded))
+        warm["trace"]["events"][0]["usage"]["prompt_tokens_details"]["cached_tokens"] = 0
+        warm["trace"]["events"][0]["wall_utc"] = "t2"
+        self.assertEqual(SUB.comparable(warm), SUB.comparable(recorded))
+        longer = json.loads(json.dumps(warm))
+        longer["trace"]["events"][0]["usage"]["completion_tokens"] = 18
+        self.assertNotEqual(SUB.comparable(longer), SUB.comparable(recorded))
+        self.assertEqual(recorded["trace"]["events"][0]["usage"]["prompt_tokens_details"], {"cached_tokens": 2213})
+
     def test_a_tampered_bundle_is_refused(self):
         copy = self.tmp / "tampered"
         shutil.copytree(self.bundle, copy)

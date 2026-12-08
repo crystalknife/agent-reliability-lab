@@ -5,7 +5,7 @@
 1. The bundle is verified and its record built afresh (`report.build_record`); an unverified bundle is refused.
 2. **Re-execution (spot check):** N planned cells, chosen deterministically from the bundle's digest, are run again
    through `run.run_cell`, exactly as the run executed them. Each new episode must equal the recorded one once the
-   run-specific fields are removed (`report.normalised_episode`). A reference policy is re-run in process. A local
+   run-specific fields are removed (`report.normalised_episode`, and the server's prompt-cache counter). A reference policy is re-run in process. A local
    model is re-run only against the same server (a loopback `--base-url` whose description matches the recorded
    one) and the same sampling; a deterministic setup (temperature 0, a sampling seed) reproduces exactly.
 3. The entry is written to `results/finrel/<entry-id>/`: `record.json` (the record's exact bytes) and `entry.json`
@@ -72,6 +72,19 @@ def _model_agent(manifest: Dict[str, Any], base_url: Optional[str]) -> Any:
     return model
 
 
+def comparable(episode: Dict[str, Any]) -> Dict[str, Any]:
+    """`report.normalised_episode` without the server's prompt-cache counter. `cached_tokens` says how much of a
+    prompt the server found in its cache, which depends on the request it served before (for an episode's first
+    call, the previous cell's), not on what the model was given or produced: the prompt and completion token
+    counts stay compared."""
+    e = P.normalised_episode(episode)
+    for event in (e.get("trace") or {}).get("events", []):
+        details = event.get("usage", {}).get("prompt_tokens_details") if isinstance(event, dict) and             isinstance(event.get("usage"), dict) else None
+        if isinstance(details, dict):
+            details.pop("cached_tokens", None)
+    return e
+
+
 def reexecute(bundle: Path, spec: Spec, n: int, base_url: Optional[str] = None) -> Dict[str, Any]:
     """Re-run `n` sampled cells and compare them with the recorded episodes. Raises SubmissionRefused on a mismatch."""
     manifest = json.loads((bundle / "manifest.json").read_text(encoding="utf-8"))
@@ -87,7 +100,7 @@ def reexecute(bundle: Path, spec: Spec, n: int, base_url: Optional[str] = None) 
     for i in chosen:
         res = R.run_cell(spec, policy, cells[i], agent=agent)
         res["finbench"] = dict(records[i]["finbench"])          # the same run id and plan index as the original
-        if P.normalised_episode(res) != P.normalised_episode(records[i]):
+        if comparable(res) != comparable(records[i]):
             mismatched.append(records[i].get("episode_id"))
     if mismatched:
         raise SubmissionRefused(f"{len(mismatched)} of {len(chosen)} re-executed cell(s) differ from the bundle: "
