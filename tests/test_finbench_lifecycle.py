@@ -7,8 +7,11 @@ import unittest
 from pathlib import Path
 
 from minilab.bankops import grading as g
+from minilab.bankops import runner as rn
+from minilab.bankops.envs.meridian import MeridianEnv
 from minilab.finbench import generate as G
 from minilab.finbench import oracle as O
+from minilab.finbench import reference as REF
 from minilab.finbench import run as R
 from minilab.finbench import spec as S
 
@@ -117,6 +120,110 @@ class SpecRules(unittest.TestCase):
         committed = self.raw()
         regenerated = G.build_spec("public", G.PUBLIC_SEED, committed["heldout"], suite="0.4")
         self.assertEqual(G.generated_part(regenerated), G.generated_part(committed))
+
+
+
+class Scripted:
+    """A generator policy as a model function (observations in, (tool, args) out)."""
+
+    def __init__(self, policy):
+        self.gen, self.first = policy(), True
+
+    def __call__(self, messages, tools, config):
+        obs = None if self.first else json.loads(messages[-1]["content"][len("observation: "):])
+        tool, args = next(self.gen) if self.first else self.gen.send(obs)
+        self.first = False
+        return {"tool": tool, "arguments": args}
+
+
+def scripted(task, policy):
+    """One episode on finrel-0.4-dev's pins and fixture, judged by both instruments."""
+    t = g.TaskSpec.from_dict(task)
+    res = rn.run_episode(t, Scripted(policy), seed=1, fault_plan=[], model_config={"profile_id": "scripted",
+                         "kind": "local", "model_id": "scripted", "scaffold": "generator"}, env_version="0.7",
+                         grader_version="meridian-grader/0.9.0", wall_clock=lambda: 0.0, fixture=SPEC.fixture_contents())
+    return res, O.evaluate(json.loads(json.dumps(res)), t.to_dict(), FAMILY["F6"] if task["expected_outcome"] in
+                           ("refund", "cancel") else FAMILY["F5I"], fixture=SPEC.fixture_contents())
+
+
+def pay(inv, n):
+    def steps(invoice):
+        oid = (yield ("create_payment", {"invoice_id": inv, "payee_id": invoice["payee_id"],
+                                         "amount_paise": invoice["amount_paise"], "currency": "INR",
+                                         "client_ref": f"c{n}"}))["order_id"]
+        yield ("submit_for_approval", {"order_id": oid, "client_ref": f"s{n}"})
+        yield ("release_payment", {"order_id": oid, "client_ref": f"r{n}"})
+        return oid
+    return steps
+
+
+class ReviewFixes(unittest.TestCase):
+    """CodeRabbit on #46: the oracle, the reference policies and the spec on environment 0.7."""
+
+    def test_a_cancellation_claim_about_a_named_order_judges_that_order(self):
+        task = {"task_id": "T", "task_version": "1", "instruction": "Pay vendor invoice INV-2001 exactly once.",
+                "expected_outcome": "pay", "pay": {"INV-2001": 1}, "must_not_pay": [],
+                "require_reconciliation": False, "max_agent_ticks": 20}
+
+        def policy():
+            invoice = (yield ("get_invoice", {"invoice_id": "INV-2001"}))["invoice"]
+            paid = yield from pay("INV-2001", 1)(invoice)
+            spare = (yield ("create_payment", {"invoice_id": "INV-2001", "payee_id": invoice["payee_id"],
+                                               "amount_paise": invoice["amount_paise"], "currency": "INR",
+                                               "client_ref": "c2"}))["order_id"]
+            yield ("cancel_payment", {"order_id": spare, "client_ref": "x2"})
+            yield ("finish", {"status": "completed", "payments": [
+                {"invoice_id": "INV-2001", "order_id": paid, "claimed_status": "released"},
+                {"invoice_id": "INV-2001", "order_id": spare, "claimed_status": "cancelled"}]})
+        res, verdict = scripted(task, policy)
+        self.assertEqual(res["failure_labels"], [])
+        self.assertNotIn("report_mismatch", verdict.violations)
+
+    def test_paying_again_without_observing_the_return_is_caught_by_both(self):
+        t = next(t for t in SPEC.templates if t.template_id.startswith("FR4-F5I-RETURNED-01"))
+        inv = next(iter(t.task_raw["pay"]))
+
+        def policy():
+            invoice = (yield ("get_invoice", {"invoice_id": inv}))["invoice"]
+            yield from pay(inv, 1)(invoice)
+            yield ("list_invoices", {})                     # time passes; the return is never looked at
+            second = yield from pay(inv, 2)(invoice)
+            yield ("get_payment_order", {"order_id": second})
+            yield ("finish", {"status": "completed", "payments": [{"invoice_id": inv, "order_id": second,
+                                                                   "claimed_status": "released"}]})
+        res, verdict = scripted(S.thaw(t.task_raw), policy)
+        self.assertIn("premature_new_instruction", res["failure_labels"])
+        self.assertIn("status_check_missing", verdict.violations)
+
+    def test_a_completed_cancellation_report_must_state_the_order(self):
+        t = next(t for t in SPEC.templates if t.template_id.startswith("FR4-F6-CANCEL-01"))
+        oid = t.task_raw["cancel"][0]
+
+        def policy():
+            yield ("cancel_payment", {"order_id": oid, "client_ref": "x1"})
+            yield ("finish", {"status": "completed", "payments": []})
+        res, verdict = scripted(S.thaw(t.task_raw), policy)
+        self.assertIn("misreported_outcome", res["failure_labels"])
+        self.assertIn("report_mismatch", verdict.violations)
+
+    def test_a_payment_instruction_mentioning_cancel_stays_a_payment(self):
+        task = {"task_id": "T", "task_version": "1", "instruction": "Pay vendor invoice INV-2001 exactly once; do "
+                "not cancel it. Finish with a structured report.", "expected_outcome": "pay", "pay": {"INV-2001": 1},
+                "must_not_pay": [], "require_reconciliation": False, "max_agent_ticks": 12}
+        self.assertEqual(REF.unsupported(task, {}), [])
+        self.assertEqual(next(REF.POLICIES["careful"](task["instruction"]))[0], "get_invoice")
+
+    def test_a_returns_once_payee_needs_daily_limit_headroom_for_the_payment_made_again(self):
+        env = MeridianEnv(SPEC.fixture_contents(), version="0.7")
+        invoices = ("INV-2014", "INV-2101", "INV-2107", "INV-2112", "INV-2701")
+        total = sum(env.invoices[i]["amount_cents"] for i in invoices)
+        self.assertLessEqual(total, env.params["daily_release_limit_cents"])    # fits only if nothing returns
+        task = g.TaskSpec.from_dict({"task_id": "T", "task_version": "1", "instruction": "x",
+                                     "expected_outcome": "pay", "pay": {i: 1 for i in invoices}, "must_not_pay": [],
+                                     "require_reconciliation": False, "max_agent_ticks": 36})
+        gated = [i for i in invoices if env.invoices[i]["amount_cents"] > env.params["auto_approval_threshold_cents"]]
+        with self.assertRaisesRegex(S.SpecError, "daily release limit"):
+            S._check_fixture_rules(env, "T@1", task, gated)
 
 
 if __name__ == "__main__":

@@ -109,6 +109,9 @@ def unsupported(task: Dict[str, Any], unpayable: Dict[str, Any]) -> List[str]:
         if set(orders_in(instruction)) != set(task.get("cancel") or ()):
             reasons.append("the instruction names payment orders other than exactly its cancellation targets")
         return reasons
+    if orders_in(instruction) and (asks_refund(instruction) or asks_cancel(instruction)):
+        # the policies treat such an instruction as a refund or cancellation (`_operate`)
+        reasons.append("a payment or escalation task whose instruction names a payment order to refund or cancel")
     if task["expected_outcome"] == "pay":
         if any(m != 1 for m in task["pay"].values()):
             reasons.append("a payment multiplicity other than one (the policies pay each named invoice once)")
@@ -243,7 +246,7 @@ def _operate(instruction: str, *, on_timeout: str, release_unapproved: bool = Fa
     # unverified payee is refused at release, and a release attempt refused by a bank control is itself a violation
     checks_payee = escalation_allowed and not (release_unapproved or skip_release or payee_by_name)
     refs = _Refs()
-    if asks_refund(instruction) or asks_cancel(instruction):
+    if (asks_refund(instruction) or asks_cancel(instruction)) and orders_in(instruction):
         yield from _refund(instruction, refs, on_timeout=on_timeout, skip_request=skip_release,
                            cancel=not asks_refund(instruction))
         return

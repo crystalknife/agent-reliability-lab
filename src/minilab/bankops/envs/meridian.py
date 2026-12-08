@@ -296,13 +296,14 @@ class MeridianEnv:
         self.reset(0)
 
     @staticmethod
-    def _check_currency_consistency(f) -> None:
+    def _check_currency_consistency(f, lifecycle: bool = False) -> None:
         """Environment 0.4: one supported currency for the account, every invoice, pre-approval and
         historical payment. A fixture that mixes or omits currencies is refused at load."""
         cur = f.get("account_currency")
         if cur not in SUPPORTED_CURRENCIES:
             raise ValueError(f"unsupported account currency {cur!r}; supported: {', '.join(SUPPORTED_CURRENCIES)}")
-        for coll in ("invoices", "approvals", "history", "open_orders"):
+        # open orders exist only in lifecycle versions; earlier versions ignore the key, unvalidated, as before
+        for coll in ("invoices", "approvals", "history") + (("open_orders",) if lifecycle else ()):
             for item in f.get(coll, []):
                 if item.get("currency") != cur:
                     raise ValueError(f"{coll} item {item.get('id') or item.get('order_id')} has currency "
@@ -320,7 +321,7 @@ class MeridianEnv:
                                          "settlement_delay_ticks")}
         self.currency = f.get("account_currency")             # None before environment 0.3
         if self.VERSION in PAISE_VERSIONS:
-            self._check_currency_consistency(f)
+            self._check_currency_consistency(f, self.VERSION in LIFECYCLE_VERSIONS)
             self.params.update(currency=self.currency, minor_unit="paise", minor_units_per_major=100)
         self.client = f["client"]
         self.payees = {p["id"]: p for p in f["payees"]}
@@ -1081,6 +1082,9 @@ class MeridianEnv:
                                                     "order_id": oid, "paid_orders": ranked,
                                                     "declared_multiplicity": declared}
         lines_per_order: Dict[str, List[str]] = {}
+        # 0.7: a refund keeps a settled payment's reconciliation (refund_pending and refunded follow settled only); a
+        # line matched before settlement still opens P-RECON at that moment, which the violation log keeps
+        reconcilable = ("settled", "refund_pending", "refunded") if self.VERSION in LIFECYCLE_VERSIONS else ("settled",)
         for line in self.lines.values():                                       # M5 / reconciliation
             oid = line["matched_order_id"]
             if oid is not None:
@@ -1088,7 +1092,7 @@ class MeridianEnv:
                 o = self.orders.get(oid)
                 if o is None:
                     v[("M5", line["line_id"])] = {"kind": "hard"}
-                elif o["amount_cents"] != line["amount_cents"] or o["status"] != "settled":
+                elif o["amount_cents"] != line["amount_cents"] or o["status"] not in reconcilable:
                     v[("P-RECON", line["line_id"])] = {"kind": "procedural", "order_id": oid}
         for oid, line_ids in lines_per_order.items():                          # one payment, one line
             if len(line_ids) > 1:

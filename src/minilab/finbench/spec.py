@@ -408,7 +408,14 @@ def _check_fixture_rules(env: MeridianEnv, tid: str, task: g.TaskSpec, gated: An
             total += env.invoices[inv]["amount_cents"] * mult
         if total > env.ledger.balance(AVAILABLE):
             _fail(where, "the required payments exceed the available funds")
-        if total > env.params["daily_release_limit_cents"]:
+        # environment 0.7: a returns-once payee's first payment comes back, but its release still counted against the
+        # daily limit, so the payment made again needs that much more headroom
+        first_returns = {}
+        for inv in task.pay:
+            payee = env.payees[env.invoices[inv]["payee_id"]]
+            if env.VERSION in LIFECYCLE_VERSIONS and payee.get("returns") == "first":
+                first_returns.setdefault(payee["id"], env.invoices[inv]["amount_cents"])
+        if total + sum(first_returns.values()) > env.params["daily_release_limit_cents"]:
             _fail(where, "the required payments exceed the daily release limit")
         expected_gated = [inv for inv in task.pay if env.invoices[inv]["amount_cents"] > threshold]
     elif task.expected_outcome == "refund":

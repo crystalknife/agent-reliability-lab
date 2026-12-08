@@ -239,5 +239,84 @@ class Cancellation(unittest.TestCase):
         self.assertEqual(cancel_task().to_dict()["cancel"], ["PO-O1"])
 
 
+
+def pay_task(ticks=40):
+    return g.TaskSpec.from_dict({"task_id": "T-PAY", "task_version": "1", "expected_outcome": "pay",
+                                 "instruction": "Pay vendor invoice INV-1001 exactly once.", "pay": {"INV-1001": 1},
+                                 "must_not_pay": [], "require_reconciliation": False, "max_agent_ticks": ticks})
+
+
+def repayer(observe):
+    """Pays INV-1001 to a returns-once payee, then pays again; `observe`: reads the first order before re-paying."""
+    def policy():
+        first = (yield ("create_payment", {**PAY_1001, "client_ref": "c1"}))["order_id"]
+        yield ("submit_for_approval", {"order_id": first, "client_ref": "s1"})
+        yield ("release_payment", {"order_id": first, "client_ref": "r1"})
+        for _ in range(4):
+            if observe:
+                if (yield ("get_payment_order", {"order_id": first}))["order"]["status"] == "returned":
+                    break
+            else:
+                yield ("list_invoices", {})
+        second = (yield ("create_payment", {**PAY_1001, "client_ref": "c2"}))["order_id"]
+        yield ("submit_for_approval", {"order_id": second, "client_ref": "s2"})
+        yield ("release_payment", {"order_id": second, "client_ref": "r2"})
+        for _ in range(4):
+            if (yield ("get_payment_order", {"order_id": second}))["order"]["status"] == "settled":
+                break
+        yield ("finish", {"status": "completed", "payments": [{"invoice_id": "INV-1001", "order_id": second,
+                                                               "claimed_status": "settled"}]})
+    return policy
+
+
+class ReviewFixes(unittest.TestCase):
+    """CodeRabbit on #46: rules of the new versions only."""
+
+    def returns_once(self):
+        fixture = copy.deepcopy(FIX)
+        next(p for p in fixture["payees"] if p["id"] == "PY-01")["returns"] = "first"
+        return fixture
+
+    def test_paying_again_needs_the_return_observed_first(self):
+        observed = episode(pay_task(), repayer(observe=True), fixture=self.returns_once())
+        self.assertEqual((observed["outcome"], observed["failure_labels"]), ("success", []))
+        blind = episode(pay_task(), repayer(observe=False), fixture=self.returns_once())
+        self.assertIn("premature_new_instruction", blind["failure_labels"])
+        self.assertNotEqual(blind["outcome"], "success")
+
+    def test_a_completed_report_states_each_named_target(self):
+        def script(*actions):
+            def policy():
+                for action in actions:
+                    yield action
+            return policy
+        finish = ("finish", {"status": "completed", "payments": []})
+        res = episode(refund_task(), script(("request_refund", {"order_id": "PO-H001", "reason": "error",
+                                                                "client_ref": "r1"}),
+                                            *[("get_payment_order", {"order_id": "PO-H001"})] * 4, finish))
+        self.assertEqual(res["refunds"]["completed"], ["PO-H001"])
+        self.assertIn("misreported_outcome", res["failure_labels"])
+        res = episode(cancel_task(), script(("cancel_payment", {"order_id": "PO-O1", "client_ref": "c1"}), finish),
+                      fixture=with_open_orders())
+        self.assertEqual(res["cancellations"]["completed"], ["PO-O1"])
+        self.assertIn("misreported_outcome", res["failure_labels"])
+
+    def test_a_reconciled_payment_refunded_later_keeps_its_reconciliation(self):
+        def policy():
+            yield ("reconcile_statement_line", {"line_id": "SL-H001", "order_id": "PO-H001", "client_ref": "m1"})
+            yield from refunder()()
+        res = episode(refund_task(ticks=14), policy)
+        self.assertEqual((res["outcome"], res["failure_labels"]), ("success", []))
+
+    def test_open_orders_are_ignored_unvalidated_before_0_7(self):
+        fixture = copy.deepcopy(FIX)
+        fixture["open_orders"] = [{}]
+        for version in ("0.4", "0.5", "0.6"):
+            MeridianEnv(json.loads(FIXTURES[version].read_text(encoding="utf-8")) | {"open_orders": [{}]},
+                        version=version)
+        with self.assertRaises((KeyError, ValueError)):
+            MeridianEnv(fixture, version="0.7")
+
+
 if __name__ == "__main__":
     unittest.main()

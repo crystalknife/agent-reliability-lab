@@ -599,7 +599,7 @@ def _build_lifecycle(cfg: Dict[str, Any], split: str, spec_id: str, templates: L
         "observed results.",
         "The tasks were designed by the benchmark's authors around the bank's documented controls and these reference "
         "policies; a model's failure modes outside them are not covered.",
-        base["disclosures"][2],
+        base["disclosures"][2].replace("Meridian environment 0.6", f"Meridian environment {cfg['env']}"),
         "Pinned to Meridian environment 0.7 (0.6 plus refunds, returns-once payees and orders awaiting release), grader "
         "0.9.0 and runner 0.8.0. "
         "The fixture's settlement window is 1 tick, so a returned payment can be paid again, settled and reconciled "

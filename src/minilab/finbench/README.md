@@ -137,7 +137,7 @@ held-out split (83 / 83). The plan, the evidence trail and every decision are in
   expected outcomes (`TaskSpec.refund` and `TaskSpec.cancel`, omitted from the canonical task when empty, so no
   earlier task digest changes), the labels `refund_missing`, `unrequested_refund`, `cancel_missing` and
   `unrequested_cancellation`, and the `refunds` and `cancellations` result blocks. The differential
-  harness shows every earlier environment × grader pair unchanged.
+  harness shows every earlier environment × grader pair unchanged on its fixed corpus.
 - **The fixture:** `finrel-fixture-0.3`'s book with a 1-tick settlement window (a returned payment can be paid
   again, settled and reconciled within the 6k+6 budget), 4 returns-once payees with 7 invoices, 7 historical
   payments made in error (the refund targets), 7 approved orders awaiting release (the cancellation targets),
