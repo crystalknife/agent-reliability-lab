@@ -100,9 +100,10 @@ FinRel spec (versioned, pre-registered, protected)          Meridian bank (minil
   verification, metrics, records, runs and the command line. Only `run.py` and `__main__.py` reach the model
   adapter.
 - `finbench/generate.py`: the deterministic instance generator of `finrel-0.3-dev` and its held-out split (M4).
-- `finbench/submit.py`, `results.py`: published results. A verified bundle becomes an entry only after sampled
-  cells re-execute identically; the results builder checks every entry and writes the static file the frontend
-  reads (M6).
+- `finbench/submit.py`, `results.py`: published results. A verified bundle becomes an entry marked `reproduced`
+  when its sampled cells re-execute identically (`--reexecute N`, N >= 1, the default 5), or `verified` when it was
+  submitted with `--reexecute 0` (verification only, no re-execution). Every entry states which, and the results
+  page shows it. The results builder checks every entry and writes the static file the frontend reads (M6).
 - `finbench/analysis.py`: pass^k and intraclass correlations over bundles of one setup (M5).
 - `scripts/package_finrel_dataset.py`: the deterministic public dataset archive (M6).
 - `scripts/bankops_differential.py`: the CI check that environments 0.1–0.5 and graders 0.2.0–0.7.0 grade a fixed

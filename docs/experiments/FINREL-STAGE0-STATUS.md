@@ -22,10 +22,11 @@ The bundles stay outside the repository (`~/.arl/finbench/stage0/`, R8). None is
 complete.
 
 ## What the attempts already show
-- **The setup is deterministic.** Every episode that two attempts both completed is byte-identical across them: the
-  tool calls and their arguments, the bank's responses, the outcome and the token counts. That covers 24 episodes
-  of attempts 1 and 2, and 23 of attempts 2 and 3. Temperature 0 with a fixed sampling seed on one server build
-  reproduces exactly, so `submit` can re-execute this run's cells and expect identical episodes.
+- **The episodes compared were identical.** Every episode that two attempts both completed is byte-identical
+  across them: the tool calls and their arguments, the bank's responses, the outcome and the token counts. That
+  covers 24 episodes of attempts 1 and 2, and 23 of attempts 2 and 3, on one server build with temperature 0 and a
+  fixed sampling seed. This shows repeatability for those episodes only: it does not establish that the cells no
+  attempt reached, or a later re-execution, will reproduce, which `submit` checks for the cells it samples.
 - **Infrastructure failures are not scored as agent failures.** When the server was stopped in attempt 3, the open
   episode ended with a transport error and was attributed to the provider (`attribution: provider`). It counts as
   neither a success nor an agent failure.
@@ -59,5 +60,7 @@ python -m minilab.finbench submit <bundle> --entry-id pilot-qwen3-4b-q4km-finrel
 python -m minilab.finbench.results
 ```
 
-The written report follows from the record: outcomes by template and world, the oracle's verdicts, the headline
-rates with their intervals, failure modes, tokens and time per episode, and limitations.
+The written report follows from two sources. The record gives the outcomes, the oracle's verdicts and the headline
+rates with their intervals. Per-episode measurements are not in the record: tokens come from each episode's
+`execution.usage` in the bundle's `episodes.jsonl`, and wall time from the first and last `wall_utc` of its trace
+events. The bundle stays outside the repository (R8); only these aggregates are reported.

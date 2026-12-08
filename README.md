@@ -140,7 +140,7 @@ python -m minilab.finbench report <bundle>
 python -m minilab.finbench run --spec finrel-0.2-dev --agent local:qwen3-4b --base-url http://127.0.0.1:8081/v1 --seeds 1
 ```
 
-**Status:** the engine is complete (M1, SEC-1, M2). FinRel's results so far come from scripted reference policies (harness validation). Local-model runs were added by PR #38 (M3-3). The first real-model evidence, a local Stage 0 run, is pending a complete run (`docs/experiments/FINREL-STAGE0-STATUS.md`); its interrupted attempts already show the setup is deterministic. Plans and decisions: `docs/roadmap/` (`DECISIONS.md`, `M2.md`), `docs/security/SEC-1.md`.
+**Status:** the engine is complete (M1, SEC-1, M2). FinRel's results so far come from scripted reference policies (harness validation). Local-model runs were added by PR #38 (M3-3). The first real-model evidence, a local Stage 0 run, is pending a complete run (`docs/experiments/FINREL-STAGE0-STATUS.md`); in its interrupted attempts, every episode two attempts both completed was identical (24 and 23 episodes), which shows repeatability for those episodes, not for the cells no attempt reached. Plans and decisions: `docs/roadmap/` (`DECISIONS.md`, `M2.md`), `docs/security/SEC-1.md`.
 
 ## Latest Result — EXP-004
 

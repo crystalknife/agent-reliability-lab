@@ -29,8 +29,10 @@ published results and public dataset. What v1.0 is, and what it is not, is defin
 - `frontend/public/data/finrel-results.json`, built and checked in CI, and the `/finrel` page.
 - **No ranking:** every entry carries its evidence grade (`harness_validation` or `pilot`). Models are not ranked
   before a pre-registered confirmatory study.
-- **Stage 0 (local Qwen3-4B on `finrel-0.2-dev`):** pending a complete run. Three interrupted attempts show the setup
-  is deterministic (`docs/experiments/FINREL-STAGE0-STATUS.md`); the pilot entry is added when a full run verifies.
+- **Stage 0 (local Qwen3-4B on `finrel-0.2-dev`):** pending a complete run. In three interrupted attempts, every
+  episode two attempts both completed was identical (24 and 23 episodes; `docs/experiments/FINREL-STAGE0-STATUS.md`).
+  The pilot entry is added once a complete run passes `submit` (verification, the recorded server, and sampled
+  re-execution).
 
 ### Release artefacts
 - `LICENSE` (Apache-2.0, code), `LICENSE-DATA` (CC BY 4.0, benchmark data and documentation), and
