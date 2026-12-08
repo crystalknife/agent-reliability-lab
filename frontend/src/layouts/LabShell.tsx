@@ -4,6 +4,7 @@ import { cn } from "../lib/cn";
 const LINKS = [
   { to: "/", label: "Home", end: true },
   { to: "/dashboard", label: "Dashboard", end: true },
+  { to: "/finrel", label: "FinRel", end: true },
   { to: "/live", label: "Live runs", end: false },
 ];
 
