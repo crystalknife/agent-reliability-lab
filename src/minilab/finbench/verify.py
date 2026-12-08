@@ -151,11 +151,34 @@ def _verify(bundle: Path, spec: Optional[Spec], out: Dict[str, Any]) -> None:
         _problem(out, "manifest", f"the manifest names no policy of this spec with planned cells ({policy!r})")
         return
     out["policy"] = policy
-    for found in A._manifest_problems(files["manifest.json"], files["summary.json"], spec, policy, run_id):
+    kind = agent.get("kind")
+    out["agent_kind"] = kind
+    out["claims_notice"] = R.claims_notice(kind)
+    if kind not in ("reference", "model"):
+        _problem(out, "manifest", f"the manifest names no known agent kind ({kind!r})")
+        return
+    manifest_problems = A._manifest_problems(files["manifest.json"], files["summary.json"], spec, policy, run_id)
+    for found in manifest_problems:
         _problem(out, "manifest", found)
+    model = None
+    if kind == "model":
+        # a model's run (M3): its declared seed selection and its recorded model identity; the reference policies'
+        # pre-registered expectations do not apply to it, every integrity check and the grader/oracle agreement do
+        seeds = agent.get("seeds")                       # None = every seed, as the runner records it
+        if seeds is not None and not (isinstance(seeds, list) and seeds and set(seeds) <= set(spec.raw["seeds"])):
+            _problem(out, "manifest", "the model run's seed selection is not a subset of the spec's seeds")
+            return
+        cells = R.planned_cells(spec, policy, seeds)
+        try:
+            model = g.sanitize_model_config(manifest.get("model_config"))
+        except (g.GradingError, AttributeError, TypeError) as e:
+            _problem(out, "manifest", f"the recorded model identity is not a valid model config: {e}")
+            return
+    else:
+        cells = spec.cells(policy)
 
     records, integrity = R.parse_persisted(files["episodes.jsonl"])
-    planned = len(spec.cells(policy))
+    planned = len(cells)
     if any(integrity.values()):
         _problem(out, "persistence", integrity)
     if len(records) != planned:
@@ -172,7 +195,8 @@ def _verify(bundle: Path, spec: Optional[Spec], out: Dict[str, Any]) -> None:
     if out["unverifiable"]:
         return                       # re-execution needs the recorded versions and the fixture: no episode is judged
 
-    verdicts, _ = A.judge_policy(spec, policy, records, run_id=run_id)
+    verdicts, _ = A.judge_policy(spec, policy, records, run_id=run_id, model=model, cells=list(cells),
+                                 expectations=kind != "model")
     out["cells_checked"] = len(verdicts)
     for v in verdicts:
         if v.failures:
@@ -188,7 +212,8 @@ def _verify(bundle: Path, spec: Optional[Spec], out: Dict[str, Any]) -> None:
         "episodes_recorded": len(records), "persistence": integrity,
         "outcomes": dict(sorted(Counter(str(x.get("outcome")) for x in records).items())),
         "attribution": dict(sorted(Counter(R._attribution(x) for x in records).items())),
-        "aggregate": aggregate, "manifest_sha256": canonical_sha256(manifest), "claims_notice": R.CLAIMS_NOTICE,
+        "aggregate": aggregate, "manifest_sha256": canonical_sha256(manifest),
+        "claims_notice": R.claims_notice(kind),
     }
     for key in sorted(set(expected) | set(summary)):
         if key not in expected:
