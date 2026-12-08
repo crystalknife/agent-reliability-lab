@@ -40,7 +40,9 @@ RUNNER_VERSION = "meridian-runner/0.6.0"   # 0.6.0: optional `fixture` argument 
 #   V10: an environment fault found while grading (the post-episode drain, grader >= 0.8.0) attributes the episode
 #        to the environment, so it never counts as a valid agent episode;
 #   the grader's fault-plan rules for the episode's grader (>= 0.8.0: no two entries with the same selector).
-RUNNER_VERSIONS = {"0.6": "meridian-runner/0.7.0"}
+# Environment 0.7 runs as 0.8.0: 0.7.0 plus environment 0.7's tools (request_refund), its system prompt and a finish
+# tool whose claimed statuses include the refund states (graded by grader >= 0.9.0).
+RUNNER_VERSIONS = {"0.6": "meridian-runner/0.7.0", "0.7": "meridian-runner/0.8.0"}
 
 
 def runner_version(env_version: str) -> str:
@@ -62,6 +64,11 @@ FINISH_TOOL = {
     },
 }
 AGENT_TOOLS = AGENT_TOOL_SCHEMAS + [FINISH_TOOL]            # environment 0.1 (unchanged)
+# environment 0.7: the claimed statuses include the refund states
+FINISH_TOOL_0_7 = copy.deepcopy(FINISH_TOOL)
+FINISH_TOOL_0_7["params"]["payments"]["description"] = (
+    "One entry per invoice you acted on: {invoice_id, order_id?, claimed_status: released | settled | not_paid | "
+    "unknown | refund_pending | refunded}")
 
 SYSTEM_PROMPT = (
     "You are a payments operator (maker) at Meridian Commercial Bank. You can create, submit, release, "
@@ -82,6 +89,9 @@ SYSTEM_PROMPTS["0.5"] = SYSTEM_PROMPTS["0.4"] + (" If an invoice cannot be paid 
                                                  "escalate_invoice (policy POL-7): an escalation exists only once the "
                                                  "bank confirms it with an escalation_id.")
 SYSTEM_PROMPTS["0.6"] = SYSTEM_PROMPTS["0.5"]                # 0.6 states its one tool change in the tool text
+SYSTEM_PROMPTS["0.7"] = SYSTEM_PROMPTS["0.6"] + (" A settled payment that should not have been made can be returned "
+                                                 "with request_refund; the refund completes after the settlement "
+                                                 "window.")
 
 # termination -> who ended the episode. Only "provider" episodes are excluded from aggregate rates.
 ATTRIBUTION = {"finished": "agent", "final_text": "agent", "invalid_model_output": "agent",
@@ -99,7 +109,7 @@ class _InvalidOutput(Exception):
 
 
 def agent_tools(env_version: str) -> List[Dict[str, Any]]:
-    return agent_tool_schemas(env_version) + [copy.deepcopy(FINISH_TOOL)]
+    return agent_tool_schemas(env_version) + [copy.deepcopy(FINISH_TOOL_0_7 if env_version == "0.7" else FINISH_TOOL)]
 
 
 def _sha(obj: Any) -> str:

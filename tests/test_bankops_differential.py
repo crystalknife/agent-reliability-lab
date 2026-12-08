@@ -1,5 +1,6 @@
 """The BankOps differential harness (scripts/bankops_differential.py): its comparison, and its corpus inputs.
-The full corpus (4,560 episodes) runs in CI on the base and head trees; here only fast pieces of it."""
+The full corpus (environments 0.1-0.6 x graders 0.2.0-0.8.0) runs in CI on the base and head trees; here only fast
+pieces of it."""
 
 import importlib.util
 import json
@@ -67,9 +68,10 @@ class Compare(unittest.TestCase):
 
 class Corpus(unittest.TestCase):
     def test_the_corpus_covers_every_historical_version(self):
-        self.assertEqual(set(D.HISTORICAL_SUITES), {v for v in ENV_VERSIONS if v <= "0.5"})
+        # every version but the newest (environment 0.7, grader 0.9.0: new semantics with their own tests)
+        self.assertEqual(set(D.HISTORICAL_SUITES), {v for v in ENV_VERSIONS if v <= "0.6"})
         self.assertEqual(set(D.HISTORICAL_GRADERS),
-                         {v for v in g.GRADER_SEMANTICS if g.GRADER_SEMANTICS[v]["level"] <= 7})
+                         {v for v in g.GRADER_SEMANTICS if g.GRADER_SEMANTICS[v]["level"] <= 8})
         for env, suite in D.HISTORICAL_SUITES.items():
             self.assertEqual(g.load_suite(suite)["env_version"], env)
 
