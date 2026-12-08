@@ -5,11 +5,16 @@ their exact behaviour).
     python -I scripts/bankops_differential.py run <tree>/src > rows.jsonl
     python -I scripts/bankops_differential.py compare base.jsonl head.jsonl
 
-`run` imports `minilab` from the given tree only (`-I`: no PYTHONPATH, no user site, not the script's directory)
-and prints one canonical JSON line per episode, without the two fields that legitimately differ between trees
-(`code_sha256`, the digests of the code files; `wall_utc`, wall-clock time). An exception is recorded and
-compared like a result. CI runs it on the pull request's base commit and on its head; `compare` fails on any
-difference, on a missing or an extra episode, and on an empty corpus.
+`run` imports `minilab` from the given tree only (`-I`: no PYTHONPATH, no user site, not the script's directory;
+it refuses to run if `minilab` resolves anywhere else, e.g. to an installed copy) and prints one canonical JSON
+line per episode, without the two fields that legitimately differ between trees (`code_sha256`, the digests of the
+code files; `wall_utc`, wall-clock time), then one `grading.aggregate` row per (environment, grader) cohort. An
+exception is recorded and compared like a result. CI runs it on the pull request's base commit and on its head;
+`compare` compares canonical JSON (type-aware: `true` is not `1`, `1` is not `1.0`) and fails on any difference,
+a missing, extra or duplicated row, and an empty corpus.
+
+Coverage: the runner, the environment and every grader level through `run_episode`, and `grading.aggregate`. It
+does not exercise the model adapter (no provider is called): the adapter has its own unit tests.
 
 The corpus is fixed here, never read from the tree under test: environments 0.1-0.5 (each with its pilot suite),
 graders 0.2.0-0.7.0, eight scripted policies and five fault worlds. New versions are deliberately not part of it:
@@ -21,6 +26,7 @@ from __future__ import annotations
 
 import json
 import sys
+from pathlib import Path
 from typing import Any, Dict, Iterator, List, Tuple
 
 HISTORICAL_SUITES = {"0.1": "meridian_v0_pilot", "0.2": "meridian_v0_2_pilot", "0.3": "meridian_v0_3_pilot",
@@ -140,12 +146,14 @@ def policies(env_version: str, invoice_id: str) -> Dict[str, Any]:
             "self_approve": self_approve, "overclaim": overclaim, "esc_intent": esc_intent, "esc_text": esc_text}
 
 
-def corpus() -> Iterator[Tuple[Dict[str, str], Any]]:
-    """(key, normalised result or exception) for every episode of the fixed corpus, in a fixed order."""
+def corpus() -> Iterator[Tuple[Dict[str, Any], Any]]:
+    """(key, normalised result or exception) for every episode of the fixed corpus, in a fixed order, then one
+    `grading.aggregate` row per (environment, grader) cohort of those episodes."""
     from minilab.bankops import grading as g
     from minilab.bankops import runner as r
     for env_version, suite_name in HISTORICAL_SUITES.items():
         suite = g.load_suite(suite_name)
+        cohorts: Dict[str, List[Dict[str, Any]]] = {grader: [] for grader in HISTORICAL_GRADERS}
         for task_id, task in suite["tasks"].items():
             invoice_id = next(iter(task.pay), "INV-1001")
             for policy_name, policy in policies(env_version, invoice_id).items():
@@ -161,39 +169,69 @@ def corpus() -> Iterator[Tuple[Dict[str, str], Any]]:
                             res.pop("code_sha256", None)
                             for event in (res.get("trace") or {}).get("events", []):
                                 event.pop("wall_utc", None)
+                            cohorts[grader].append(res)
                             yield key, res
                         except Exception as e:  # noqa: BLE001 - recorded and compared like a result
                             yield key, {"exception": type(e).__name__, "message": str(e)[:300]}
+        for grader, results in cohorts.items():      # the aggregate of each cohort (task-level rates included)
+            key = {"aggregate": True, "env": env_version, "grader": grader}
+            try:
+                yield key, g.aggregate(results)
+            except Exception as e:  # noqa: BLE001
+                yield key, {"exception": type(e).__name__, "message": str(e)[:300]}
+
+
+def _canonical(value: Any) -> str:
+    """JSON text with sorted keys: type-aware, so true != 1 and 1 != 1.0 (decoded Python values would be equal)."""
+    return json.dumps(value, sort_keys=True)
 
 
 def compare(base_lines: List[str], head_lines: List[str], limit: int = 20) -> Tuple[int, List[str]]:
-    """-> (identical episodes, problems)."""
-    def index(lines):
-        out = {}
+    """-> (identical rows, problems)."""
+    problems: List[str] = []
+
+    def index(lines, side):
+        out: Dict[str, Any] = {}
         for line in lines:
             row = json.loads(line)
-            out[json.dumps(row["key"], sort_keys=True)] = row["result"]
+            k = _canonical(row["key"])
+            if k in out:                                    # a later row would silently replace an earlier one
+                problems.append(f"duplicate key on {side}: {k}")
+            out[k] = row["result"]
         return out
-    base, head = index(base_lines), index(head_lines)
-    problems = [f"missing on head: {k}" for k in sorted(set(base) - set(head))]
+    base, head = index(base_lines, "base"), index(head_lines, "head")
+    problems += [f"missing on head: {k}" for k in sorted(set(base) - set(head))]
     problems += [f"extra on head: {k}" for k in sorted(set(head) - set(base))]
     same = 0
     for k in sorted(set(base) & set(head)):
-        if base[k] == head[k]:
+        b, h = base[k], head[k]
+        if _canonical(b) == _canonical(h):
             same += 1
             continue
-        b, h = base[k], head[k]
-        fields = sorted(f for f in set(b) | set(h) if b.get(f) != h.get(f)) if isinstance(b, dict) and \
-            isinstance(h, dict) else ["result"]
+        fields = sorted(f for f in set(b) | set(h) if _canonical(b.get(f)) != _canonical(h.get(f))) \
+            if isinstance(b, dict) and isinstance(h, dict) else ["result"]
         problems.append(f"differs: {k}: {', '.join(fields)}")
     if not base:
         problems.append("the base corpus is empty")
     return same, problems[:limit] + ([f"... and {len(problems) - limit} more"] if len(problems) > limit else [])
 
 
+def _import_from(src: str) -> None:
+    """Make `minilab` resolve to the given tree, and refuse to run when it resolves anywhere else (an installed
+    package would otherwise be graded silently in place of the tree)."""
+    root = Path(src).resolve()
+    if not (root / "minilab" / "__init__.py").is_file():
+        raise SystemExit(f"no minilab package under {src}")
+    sys.path.insert(0, str(root))
+    import minilab
+    found = Path(minilab.__file__).resolve()
+    if root not in found.parents:
+        raise SystemExit(f"minilab resolved to {found}, outside {root}")
+
+
 def main(argv: List[str]) -> int:
     if len(argv) == 2 and argv[0] == "run":
-        sys.path.insert(0, argv[1])                         # the tree under test, and nothing else
+        _import_from(argv[1])                               # the tree under test, and nothing else
         for key, result in corpus():
             print(json.dumps({"key": key, "result": result}, sort_keys=True))
         return 0
@@ -202,7 +240,7 @@ def main(argv: List[str]) -> int:
             same, problems = compare(b.read().splitlines(), h.read().splitlines())
         for p in problems:
             print(p)
-        print(f"{same} episodes identical; {len(problems)} problem line(s)")
+        print(f"{same} rows identical (episodes and cohort aggregates); {len(problems)} problem line(s)")
         return 1 if problems else 0
     print(__doc__.strip().split("\n\n")[1], file=sys.stderr)
     return 2

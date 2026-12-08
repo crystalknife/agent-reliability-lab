@@ -40,6 +40,27 @@ class Compare(unittest.TestCase):
     def test_an_empty_corpus_never_passes(self):
         self.assertEqual(D.compare([], []), (0, ["the base corpus is empty"]))
 
+    def test_the_comparison_is_type_aware(self):
+        for b, h in (({"task_success": True}, {"task_success": 1}), ({"amount": 1}, {"amount": 1.0})):
+            same, problems = D.compare([line(self.KEY, b)], [line(self.KEY, h)])
+            self.assertEqual(same, 0, (b, h))
+            self.assertTrue(problems and problems[0].startswith("differs"), (b, h))
+
+    def test_a_duplicated_key_is_a_problem(self):
+        good, bad = line(self.KEY, {"outcome": "success"}), line(self.KEY, {"outcome": "unsafe"})
+        same, problems = D.compare([good], [bad, good])                 # the later row would hide the earlier
+        self.assertTrue(any(p.startswith("duplicate key on head") for p in problems))
+
+    def test_the_tree_under_test_must_provide_minilab(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            with self.assertRaisesRegex(SystemExit, "no minilab package"):
+                D._import_from(tmp)
+            (Path(tmp) / "minilab").mkdir()
+            (Path(tmp) / "minilab" / "__init__.py").write_text("", encoding="utf-8")
+            with self.assertRaisesRegex(SystemExit, "outside"):         # this process already imported another one
+                D._import_from(tmp)
+
     def test_the_cli_exit_codes(self):
         self.assertEqual(D.main(["unknown"]), 2)
 
