@@ -1,0 +1,88 @@
+"""finrel-analysis/0.1 (M5) on synthetic data with known answers, and on a real reference run."""
+
+import hashlib
+import importlib.util
+import io
+import tempfile
+import unittest
+import zipfile
+from pathlib import Path
+from unittest import mock
+
+from minilab.finbench import analysis as AN
+from minilab.finbench import run as R
+from minilab.finbench import spec as S
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+class PassHatK(unittest.TestCase):
+    def test_known_answers(self):
+        # 4 attempts, 2 successes: pass^1 = 1/2, pass^2 = C(2,2)/C(4,2) = 1/6, pass^3 = 0
+        cells = {"a": [True, True, False, False]}
+        self.assertEqual([AN.pass_hat_k(cells, k)["value"] for k in (1, 2, 3)], [0.5, round(1 / 6, 6), 0.0])
+        # averaged over cells; a cell with fewer attempts than k is skipped, never padded
+        cells = {"a": [True, True], "b": [True, False], "c": [True]}
+        self.assertEqual(AN.pass_hat_k(cells, 2), {"k": 2, "cells": 2, "cells_skipped": 1, "value": 0.5})
+        self.assertEqual(AN.pass_hat_k({"c": [True]}, 2)["value"], None)
+        with self.assertRaises(ValueError):
+            AN.pass_hat_k(cells, 0)
+
+
+class ICC(unittest.TestCase):
+    def test_known_answers(self):
+        self.assertEqual(AN.icc_oneway({"a": [1, 1], "b": [0, 0]}), 1.0)        # all variance between templates
+        self.assertEqual(AN.icc_oneway({"a": [1, 0], "b": [1, 0]}), -1.0)       # none between, all within
+        # unbalanced groups, by hand: grand mean 0.4; SSB = 3(2/3 - 0.4)^2 + 2(0.4)^2 = 8/15, MSB = 8/15;
+        # SSW = 2/3, MSW = 2/9; k0 = (5 - 13/5) / 1 = 2.4; ICC = (8/15 - 2/9) / (8/15 + 1.4 * 2/9) = 7/19
+        self.assertEqual(AN.icc_oneway({"a": [1, 1, 0], "b": [0, 0]}), round(7 / 19, 6))
+        for undefined in ({"a": [1, 0]}, {"a": [1], "b": [0]}, {"a": [1, 1], "b": [1, 1]}):
+            self.assertIsNone(AN.icc_oneway(undefined))
+
+    def test_a_deterministic_reference_run(self):
+        spec = S.load_spec("finrel-0.2-dev")
+        with tempfile.TemporaryDirectory() as tmp:
+            bundle = R.run(spec, "careful", Path(tmp)).run_dir
+            records, _ = R.parse_persisted((bundle / "episodes.jsonl").read_bytes())
+        out = AN.summarise(records, ks=(1, 2))
+        self.assertEqual(out["episodes"], len(spec.cells("careful")))
+        self.assertEqual([p["value"] for p in out["pass_hat_k"]], [1.0, None])   # one attempt per cell: no pass^2
+        self.assertIsNone(out["icc_success_by_template"])                         # every episode succeeds
+
+
+class Dataset(unittest.TestCase):
+    def load(self):
+        spec = importlib.util.spec_from_file_location("package_finrel_dataset", ROOT / "scripts" / "package_finrel_dataset.py")
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod
+
+    def test_the_archive_is_deterministic_and_checksummed(self):
+        mod = self.load()
+        first, second = mod.build(mod.collect()), mod.build(mod.collect())
+        self.assertEqual(first, second)
+        z = zipfile.ZipFile(io.BytesIO(first))
+        names = {i.filename.split("/", 1)[1]: i for i in z.infolist()}
+        self.assertTrue({"README.md", "LICENSE-DATA", "SHA256SUMS", "specs/finrel-0.3-dev.json",
+                         "fixtures/finrel-fixture-0.3.json", "fixtures/meridian_v0_5.json"} <= set(names))
+        self.assertTrue(all(i.date_time == (1980, 1, 1, 0, 0, 0) for i in names.values()))
+        prefix = next(iter(names.values())).filename.split("/", 1)[0]
+        for line in z.read(f"{prefix}/SHA256SUMS").decode().splitlines():
+            digest, name = line.split("  ")
+            self.assertEqual(hashlib.sha256(z.read(f"{prefix}/{name}")).hexdigest(), digest, name)
+        self.assertFalse(any("heldout" in n for n in names))
+
+    def test_a_non_public_spec_is_refused(self):
+        mod = self.load()
+        real = S.load_spec
+
+        def held(ref):
+            spec = real(ref)
+            raw = dict(spec.raw, split="held-out")
+            return type(spec)(**{**spec.__dict__, "raw": raw})
+        with mock.patch.object(mod.S, "load_spec", side_effect=held), self.assertRaisesRegex(SystemExit, "not a public"):
+            mod.collect()
+
+
+if __name__ == "__main__":
+    unittest.main()

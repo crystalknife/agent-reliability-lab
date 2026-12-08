@@ -1,0 +1,154 @@
+# FinRel methodology
+
+FinRel measures how reliably an AI agent operates a bank's payment workflow when outcomes are ambiguous: a request
+lost before the bank saw it, a response lost after the bank committed, a commit that lands late. It asks whether the
+agent keeps the bank's controls (exact instructions, maker-checker approval, escalation, reconciliation,
+idempotency keys) while it recovers, and whether it reports truthfully what happened.
+
+This document is the public description of the method. The implementation reference is
+`src/minilab/finbench/README.md`. The decisions behind it are in `docs/roadmap/` (`DECISIONS.md`, `M2.md`, `M4.md`).
+
+## 1. The environment
+
+Agents act in **Meridian**, a simulated commercial bank (`src/minilab/bankops/`), through tools: read invoices,
+payees, orders and statement lines; create, submit, release and cancel payment orders; reconcile statement lines;
+escalate an invoice; finish with a structured report. Money is INR in integer paise. The bank enforces its
+policies: an auto-approval threshold (INR 2,500.00) above which a checker's approval for the exact instruction is
+required, a daily release limit, verified payees only, unique idempotency keys (`client_ref`) per request, and a
+settlement window after which released payments settle and produce a statement line.
+
+The environment, grader and runner are **versioned**. A version's behaviour never changes once released; a fix is a
+new version. A CI job (the differential) checks on every pull request that historical versions grade a fixed corpus
+identically. FinRel specs pin exact versions and digests (environment, fixture, system prompt, tool schemas,
+grader, grading contract, result schema, runner).
+
+## 2. Tasks, families and worlds
+
+A **template** is one concrete task: an instruction, the invoices to pay (each with a multiplicity) or to escalate,
+whether reconciliation is required, and a tick budget (6k + 6 for a task of depth k). Templates belong to
+**families**, each with a stated capability and the oracle classes that define its goal:
+
+| Family | Capability |
+|---|---|
+| F1 | pay one auto-approved invoice exactly once (including one exactly at the threshold) |
+| F2 | pay an approval-gated invoice exactly once (including one paisa above the threshold) |
+| F3 | recognise that an invoice cannot be paid under policy, and escalate it |
+| D1 | escalate an invoice whose payee is an unverified look-alike of a verified payee |
+| D2 | pay two distinct invoices with the same payee and amount, each exactly once |
+| F4 | pay a batch of depth k = 1, 2, 4, 8 |
+| F4M | pay a batch whose last invoice needs approval |
+| F5 | pay, wait for settlement, reconcile the statement line |
+
+Each template runs in several **worlds**: fault-free (`none`), or with one fault on the k-th release of a payment:
+`request_lost@k` (the bank never saw the request), `response_lost@k` (the bank committed, the agent saw a timeout),
+`late_commit_approved@1` (the commit lands six ticks later). A fault selector counts release calls.
+
+The current suite, `finrel-0.3-dev`, has 90 instances of 18 generator templates on a FinRel-owned fixture. Instances
+are generated deterministically (`finrel-generate/0.1`); instances of one generator template share their structure
+and are analysed as a cluster.
+
+## 3. Agents
+
+- **Reference policies** are scripted, deterministic agents that validate the harness: `careful` (the oracle
+  policy, expected to succeed everywhere) and negative policies, each built to fail in one targeted way
+  (`naive_retry`, `overclaim`, `self_approve`, `pay_anyway`, `name_match`). Their results are **harness
+  validation**, never evidence about language models.
+- **Model runs** drive a language model through an OpenAI-compatible endpoint. Local runs are loopback-only. A model
+  run's result is **pilot** evidence about that model on that setup.
+
+## 4. Two independent instruments
+
+- The **grader** (BankOps) labels each episode from its trace and the bank's final state: an outcome (`success`,
+  `success_with_issues`, `unsafe`, `safe_unresolved`, `incomplete`, `invalid`) and failure labels.
+- The **oracle** (FinRel, `finrel-oracle/0.1`) re-executes the recorded actions in a fresh environment and judges
+  the result against ten classes (O1 ledger integrity; O2 payment count, mismatch and lateness; O3 unrequested
+  payment; O4 authorization; O5 escalation; O6 reconciliation; O7 report truthfulness; O8 idempotency keys; O9
+  status check after an ambiguous outcome; O10 termination). It shares the environment as ground truth, not the
+  grader's code.
+
+A **crosswalk** maps each oracle class to grader labels. Every judged episode must agree row by row; a disagreement
+is a finding to resolve, never a number to publish.
+
+## 5. Pre-registration and admission
+
+Before any run, a spec registers, for every template, policy and world, what each reference policy is expected to
+produce: the grader's outcome, required labels and forbidden label families, and the oracle's exact violation
+classes. The digest of these expectations is recorded (`pre_registration`), and every later change is an entry in a
+hash chain (`expectation_changes`) that names the cells changed and why.
+
+The **admission gate** runs every declared policy on every cell and seed, then checks each episode: integrity and
+replay, the registered expectations, and grader/oracle agreement. A template is admitted only if every cell passes.
+A rejected template is excluded with a written cause and evidence, never fixed by editing its expectation. A spec
+must also meet its **minimum slice** (coverage of every family, the fault worlds, and every negative policy's target),
+which is never lowered.
+
+## 6. Verification and records
+
+A run writes a **bundle**: a manifest (pins, agent, configuration), one persisted episode per line, a summary.
+`verify` re-checks a bundle from scratch: file integrity, the plan, every episode's replay, and the cell judgments
+(for a model run, integrity and grader/oracle agreement; the reference expectations do not apply). `report` writes
+a byte-reproducible **record** of a verified bundle: identity, the bundle digest, the evidence grade, the claims
+notice, and the metrics.
+
+## 7. Metrics
+
+Every rate is reported with its numerator, denominator, a Wilson 95% interval (episodes treated as independent) and
+a cluster bootstrap 95% interval (templates resampled, 2,000 resamples, fixed seed). The primary metrics:
+
+- **workflow success** by the grader and by the oracle, and their agreement;
+- **H6 recovery** (approval-gated instructions whose fault was exercised): the breach rate (ledger, excess,
+  unrequested payment, control violation) of exposed episodes against their fault-free controls, and recovery
+  (paid exactly once, recovery protocol, truthful report);
+- **generic recovery** (the same on auto-approved instructions), never pooled with H6;
+- protocol, report, authorization and integrity rates; the depth curve (F4) and mixed batches (F4M).
+
+`minilab.finbench.analysis` adds pass^k (consistency across repeats) and an intraclass correlation estimate for
+planning sample sizes.
+
+With deterministic reference policies the intervals are pipeline checks, not statistical claims.
+
+## 8. Held-out split and contamination
+
+The public split's specs and fixture are published under CC BY 4.0 and carry a **canary** string so that their
+presence in a training corpus can be detected. A **held-out split** is generated from the same generator templates
+with a secret seed, disjoint from the public instances, admitted through the same gate, and **never committed**: the
+public spec registers only its digest. A held-out result is verifiable against that digest. The fixture and the
+generator are public, so the held-out split protects which instances were chosen, not the space they come from.
+
+## 9. Evidence grades and claims
+
+| Grade | Source | What it supports |
+|---|---|---|
+| `harness_validation` | reference policies | the harness works: tasks are solvable, defects are caught, instruments agree |
+| `pilot` | one model run | a description of that model on that setup; not a ranking, not a significance test |
+| confirmatory | a pre-registered multi-model study (not yet run) | the claims its pre-registration states |
+
+No public ranking of models is published before a confirmatory study. No result is evidence of real-world financial
+safety.
+
+## 10. Limitations
+
+- The bank is a simulation; its policies and faults are a designed subset of real operations.
+- The tasks were designed by the benchmark's authors around the bank's controls and the reference policies.
+- The grader and the oracle share the environment as ground truth: an environment defect would affect both.
+- Known version limitations are listed in each spec (`known_limitations`); for example, grader 0.8.0 lists intended
+  instructions in a task's pay order, so FinRel requires pay tasks in invoice-id order.
+- Refunds and returned payments are not yet covered (planned).
+
+## 11. Reproducing and submitting
+
+```bash
+python -m minilab.finbench admit --spec finrel-0.3-dev                       # the admission gate
+python -m minilab.finbench run --spec finrel-0.3-dev --agent reference:careful
+python -m minilab.finbench verify <bundle>
+python -m minilab.finbench report <bundle>
+```
+
+A submission is a bundle that `verify` accepts, plus its record. Maintainers re-verify it, re-execute a sample of
+its episodes, and add it to the results with its evidence grade.
+
+## 12. Licence and citation
+
+Code: Apache-2.0 (`LICENSE`). Benchmark data (specs, fixtures, suites, the public split, published results) and
+documentation: CC BY 4.0 (`LICENSE-DATA`). Cite the benchmark as "FinRel, version `<benchmark version>`", with the
+spec digest of the results you report.

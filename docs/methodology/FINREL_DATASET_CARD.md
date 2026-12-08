@@ -1,0 +1,42 @@
+# FinRel public dataset
+
+**FinRel** is a benchmark of AI-agent reliability in a simulated bank's payment workflow under ambiguous outcomes
+(lost requests, lost responses, late commits). This archive is its **public split**: the specs, the fixtures they pin,
+and nothing else. The method is described in `docs/methodology/FINREL.md` of the source repository.
+
+## Contents
+| Path | What it is |
+|---|---|
+| `specs/finrel-0.1-dev.json` | 10 templates on Meridian environment 0.5, grader 0.7.0 (M1) |
+| `specs/finrel-0.2-dev.json` | the same 10 templates on environment 0.6, grader 0.8.0 (M2) |
+| `specs/finrel-0.3-dev.json` | 90 generated instances of 18 generator templates in 8 families, on environment 0.6, grader 0.8.0 and the FinRel fixture (M4) |
+| `fixtures/` | the environment fixtures the specs pin (each checked against its spec's `fixture_sha256`) |
+| `SHA256SUMS` | the SHA-256 of every file |
+
+Every spec contains its templates (task, family, worlds), the pre-registered expectations of the reference policies,
+the registration digest and change chain, exclusions, known limitations and disclosures. The specs are loaded and
+run by the `minilab.finbench` package of the source repository at the pinned versions.
+
+## Splits
+- **Public:** this archive.
+- **Held-out:** `finrel-0.3-dev` registers a held-out spec (77 instances) by digest only (`heldout` in the spec). It
+  is generated from a secret seed, disjoint from the public instances, and never published.
+
+## Canary
+Each spec carries a `canary` string (`FINREL-CANARY-...`); `finrel-0.3-dev`'s fixture carries it too. If you train
+models, please exclude any document that contains a FinRel canary, and report it if you find one in a corpus.
+
+## Intended use
+Evaluating how agents keep a bank's controls and report truthfully when a payment's outcome is ambiguous, with
+results verified by the repository's `verify` and reported with their evidence grade.
+
+## Out of scope
+Claims about real-world financial safety; claims about a model beyond the pinned environment, faults and setup;
+model rankings without a pre-registered confirmatory study. The bank, its customers and its payees are fictional.
+
+## Licence
+CC BY 4.0 (`LICENSE-DATA`). The code that runs the benchmark is Apache-2.0 in the source repository.
+
+## Citation
+FinRel, benchmark version `<version>`, with the SHA-256 of the spec you used (`python -m minilab.finbench verify`
+prints it for a run).
