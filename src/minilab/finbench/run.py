@@ -54,7 +54,11 @@ Behaviour:
 - **Output path.** The output path is resolved once; the safety check and every write use that resolved path.
 - **Bundle state.** A bundle without `summary.json` is incomplete. From the bundle alone, a run still in
   progress cannot be told apart from an abandoned one.
-- **Models.** In M1 only scripted reference policies exist. There is no code path to a language model.
+- **Agents.** A scripted reference policy (`reference:<policy>`), or (M3) a language model behind a local
+  OpenAI-compatible endpoint (`ModelAgent`: no credential, so no paid provider). A model runs a policy's cell grid,
+  optionally restricted to some seeds; its manifest records the model, the adapter version and the server's own
+  description, and its bundle is verified like any other, except against the reference policies' pre-registered
+  expectations (`verify`).
 """
 
 from __future__ import annotations
@@ -67,10 +71,11 @@ import time
 from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from .. import run_manifest
 from ..bankops import grading as g
+from ..bankops import models as m
 from ..bankops import runner as r
 from ..bankops.envs.meridian import MeridianEnv
 from . import reference
@@ -85,6 +90,54 @@ _PACKAGE_PARENT = Path(__file__).resolve().parents[2]
 REPO_ROOT: Optional[Path] = _PACKAGE_PARENT.parent if _PACKAGE_PARENT.name == "src" else None
 CLAIMS_NOTICE = ("Harness validation with scripted reference policies (not language models). Not a model result, "
                  "not evidence of real-world financial safety, and no statistical claim.")
+MODEL_CLAIMS_NOTICE = ("Pilot with one language model on one local setup: descriptive only. Not evidence of real-world "
+                       "financial safety, not a model ranking or comparison, and no statistical claim.")
+MODEL_INTERFACE = "openai-compatible chat completions (minilab.bankops.models)"
+
+
+def claims_notice(agent_kind: Any) -> str:
+    """The claims notice a run of this agent kind records (reference runs keep the M1 notice exactly)."""
+    return MODEL_CLAIMS_NOTICE if agent_kind == "model" else CLAIMS_NOTICE
+
+
+@dataclass(frozen=True)
+class ModelAgent:
+    """A language model behind an OpenAI-compatible endpoint with a local profile: no credential is ever sent, so no
+    paid provider is reachable from here (M3). `make_model_fn` (tests) builds the per-episode model function; None
+    builds the bankops adapter for `base_url`."""
+    model_id: str
+    base_url: str
+    temperature: float = 0.0
+    max_tokens: Optional[int] = 512
+    sampling_seed: Optional[int] = None
+    timeout_s: float = 300.0
+    server: Optional[Dict[str, Any]] = None
+    make_model_fn: Optional[Callable[[], Callable]] = None
+
+    def profile(self) -> "m.ModelProfile":
+        return m.local_profile(self.model_id, base_url=self.base_url, timeout_s=self.timeout_s, max_retries=0)
+
+    def model_fn(self) -> Callable:
+        if self.make_model_fn is not None:
+            return self.make_model_fn()
+        return m.OpenAICompatibleAdapter(self.profile()).as_model_fn()
+
+    def config(self, env_version: str) -> Dict[str, Any]:
+        """The model identity every episode records (the bankops CLI's fields)."""
+        profile = self.profile()
+        cfg = {"profile_id": profile.id, "kind": profile.kind, "base_url": profile.base_url,
+               "model_id": profile.model_id, "scaffold": f"{r.runner_version(env_version)} finish-tool",
+               "temperature": self.temperature, "timeout_s": profile.timeout_s, "max_retries": profile.max_retries}
+        if self.max_tokens is not None:
+            cfg["response_length_limit"] = self.max_tokens
+        if self.sampling_seed is not None:
+            cfg["sampling_seed"] = self.sampling_seed
+        return cfg
+
+
+def planned_cells(spec: Spec, policy: str, seeds: Optional[Sequence[int]] = None) -> List[Any]:
+    """A policy's cells in the spec's fixed order, restricted to `seeds` (None = every seed)."""
+    return [c for c in spec.cells(policy) if seeds is None or c.seed in seeds]
 
 
 class RunRefused(Exception):
@@ -221,8 +274,10 @@ def unsupported_templates(spec: Spec, cells: List[Any]) -> Dict[str, List[str]]:
 
 def run(spec: Spec, policy: str, out: Optional[Path] = None, *,
         wall_clock: Callable[[], float] = time.time,
-        progress: Optional[Callable[[int, int, Dict[str, Any]], None]] = None) -> RunOutcome:
-    """`progress(done, total, episode)` receives a detached copy of each persisted episode."""
+        progress: Optional[Callable[[int, int, Dict[str, Any]], None]] = None,
+        agent: Optional[ModelAgent] = None, seeds: Optional[Sequence[int]] = None) -> RunOutcome:
+    """`progress(done, total, episode)` receives a detached copy of each persisted episode. `agent`: a model runs
+    `policy`'s cell grid instead of the reference policy; `seeds` (model runs only) restricts the grid."""
     if spec.pin_mismatches:
         raise RunRefused("the installed code does not match the spec's pins: " + "; ".join(
             f"{k} pinned {want!r}, installed {have!r}" for k, want, have in spec.pin_mismatches))
@@ -230,10 +285,16 @@ def run(spec: Spec, policy: str, out: Optional[Path] = None, *,
         raise RunRefused("the spec's fixture rules could not be checked against the pinned fixture")
     if policy not in spec.raw["policies"]:
         raise RunRefused(f"policy {policy!r} is not declared by spec {spec.spec_id}")
-    cells = spec.cells(policy)
+    if seeds is not None:
+        if agent is None:
+            raise RunRefused("a seed selection is for model runs; a reference run covers its whole cell grid")
+        if not seeds or not set(seeds) <= set(spec.raw["seeds"]):
+            raise RunRefused(f"seeds must be a non-empty subset of the spec's seeds {list(spec.raw['seeds'])}")
+        seeds = sorted(set(seeds))
+    cells = planned_cells(spec, policy, seeds)
     if not cells:
         raise RunRefused(f"spec {spec.spec_id} declares no cells for policy {policy!r}")
-    unsupported = unsupported_templates(spec, cells)
+    unsupported = unsupported_templates(spec, cells) if agent is None else {}    # a model attempts anything
     if unsupported:
         raise RunRefused("the reference policies cannot perform these templates faithfully: " + "; ".join(
             f"{tid}: {', '.join(reasons)}" for tid, reasons in unsupported.items()))
@@ -253,7 +314,7 @@ def run(spec: Spec, policy: str, out: Optional[Path] = None, *,
 
     run_id = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()) + "-" + secrets.token_hex(3)
     run_dir = out / run_id
-    cfg = model_config(policy, spec.pins["env_version"])
+    cfg = model_config(policy, spec.pins["env_version"]) if agent is None else agent.config(spec.pins["env_version"])
     pins = spec.pins                                        # one copy, used for the manifest and every episode
     plan = [{"index": i, "template_id": c.template_id, "world": c.world, "seed": c.seed, "repeat": c.repeat}
             for i, c in enumerate(cells)]
@@ -264,15 +325,21 @@ def run(spec: Spec, policy: str, out: Optional[Path] = None, *,
             "spec": {"spec_id": spec.spec_id, "schema": spec.raw["schema"], "sha256": spec.sha256,
                      "status": spec.status, "evidence_grade": spec.raw["evidence_grade"], "split": spec.raw["split"]},
             "pins": dict(pins),
-            "agent": {"kind": "reference", "policy": policy, "role": spec.raw["policies"][policy],
-                      "interface": reference.INTERFACE, "code_sha256": loaded_agent_code_sha256()},
+            "agent": ({"kind": "reference", "policy": policy, "role": spec.raw["policies"][policy],
+                       "interface": reference.INTERFACE, "code_sha256": loaded_agent_code_sha256()} if agent is None else
+                      {"kind": "model", "policy": policy, "role": "subject (the cell grid of this policy)",
+                       "interface": MODEL_INTERFACE, "code_sha256": None, "model_id": agent.model_id,
+                       "adapter_version": m.ADAPTER_VERSION, "seeds": seeds,
+                       "sampling": {"temperature": agent.temperature, "max_tokens": agent.max_tokens,
+                                    "seed": agent.sampling_seed},
+                       "server": agent.server if agent.server is not None else {"available": False}}),
             "model_config": g.sanitize_model_config(cfg),
             "plan": plan, "episodes_planned": len(plan),
             # every episode runs on copies of the fixture contents validated at load time (never re-read from disk)
             "fixture": {"source": "validated spec snapshot", "sha256": pins["fixture_sha256"]},
             "provenance": {"code_sha256": g.code_digests(), "minilab_source": run_manifest.source_manifest(),
                            "git": run_manifest.git_state()},
-            "claims_notice": CLAIMS_NOTICE,
+            "claims_notice": claims_notice(None if agent is None else "model"),
         }
     except OSError as e:          # provenance that cannot be read is refused, never replaced by an unverified value
         raise RunRefused(f"cannot read the run's provenance (agent code or package sources): "
@@ -307,11 +374,15 @@ def run(spec: Spec, policy: str, out: Optional[Path] = None, *,
         stage = "episodes"
         for item, cell in zip(plan, cells):
             t = spec.template(cell.template_id)
-            res = r.run_episode(t.task, reference.ReferenceAgent(policy), seed=cell.seed,
-                                fault_plan=spec.world_plan(cell.world), model_config=cfg, repeat=cell.repeat,
-                                env_version=pins["env_version"], benchmark_version=spec.benchmark_version,
-                                grader_version=pins["grader_version"], wall_clock=wall_clock,
-                                fixture=spec.fixture_contents())     # the validated contents, a fresh copy
+            sampling = {} if agent is None else {"temperature": agent.temperature,
+                                                 "response_length_limit": agent.max_tokens,
+                                                 "sampling_seed": agent.sampling_seed}
+            res = r.run_episode(t.task, reference.ReferenceAgent(policy) if agent is None else agent.model_fn(),
+                                seed=cell.seed, fault_plan=spec.world_plan(cell.world), model_config=cfg,
+                                repeat=cell.repeat, env_version=pins["env_version"],
+                                benchmark_version=spec.benchmark_version, grader_version=pins["grader_version"],
+                                wall_clock=wall_clock, fixture=spec.fixture_contents(),   # validated, a fresh copy
+                                **sampling)
             off_pin = executed_off_pin(res, pins)
             if off_pin:                                 # never written: it did not run on the pinned components
                 stop = "error:executed_off_pin:" + ",".join(off_pin)
@@ -411,7 +482,7 @@ def _finalise(run_dir: Path, run_id: str, stop: str, plan: List[Dict[str, Any]],
                 Counter(_attribution(x) for x in records).items())),
             "aggregate": aggregate,
             "manifest_sha256": canonical_sha256(manifest),
-            "claims_notice": CLAIMS_NOTICE,
+            "claims_notice": claims_notice(manifest["agent"].get("kind")),
         }
         _write_json(summary_path, summary)
         return RunOutcome(run_dir, stop, len(plan), recorded)
