@@ -16,6 +16,8 @@ const TrialPage = React.lazy(() =>
   import("./pages/pages").then((m) => ({ default: m.TrialPage })));
 const HomePage = React.lazy(() =>
   import("./pages/Home").then((m) => ({ default: m.HomePage })));
+const FinRelPage = React.lazy(() =>
+  import("./pages/FinRel").then((m) => ({ default: m.FinRelPage })));
 const LiveOverviewPage = React.lazy(() =>
   import("./live/LivePages").then((m) => ({ default: m.LiveOverviewPage })));
 const LiveRunPage = React.lazy(() =>
@@ -38,6 +40,7 @@ export function App() {
             <Route path="/experiments/:id/tasks/:taskId" element={<TaskPage />} />
             <Route path="/experiments/:id/trials" element={<TrialsPage />} />
             <Route path="/experiments/:id/trials/:runId" element={<TrialPage />} />
+            <Route path="/finrel" element={<FinRelPage />} />
             <Route path="/live" element={<LiveOverviewPage />} />
             <Route path="/live/runs/:id" element={<LiveRunPage />} />
             <Route path="*" element={<DashboardPage />} />

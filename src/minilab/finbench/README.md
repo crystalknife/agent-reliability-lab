@@ -121,6 +121,27 @@ python -m minilab.finbench run --spec <that directory>/finrel-0.3-heldout.json -
     release calls: a model that releases in another order meets the fault on whichever invoice it releases k-th,
     and the episode records which one (`task_validity`, the trace).
 
+## Publishing results (M6)
+
+A published entry is a verified run's record, committed under `results/finrel/<entry-id>/` with its metadata:
+
+```bash
+python -m minilab.finbench submit <bundle> --entry-id ref-careful-finrel-0.3-dev --title "careful on finrel-0.3-dev"
+python -m minilab.finbench.results           # rebuild frontend/public/data/finrel-results.json
+```
+
+- `submit` refuses a bundle that does not verify. It re-executes `--reexecute` cells (default 5), chosen
+  deterministically from the bundle's digest, through the same code path as `run` (`run.run_cell`). Every new
+  episode must equal the recorded one once the run-specific fields are removed. A model run is re-executed only
+  against the same local server (`--base-url`, loopback, the recorded server description). The entry says
+  `reproduced` (cells matched) or `verified` (`--reexecute 0`), and is never replaced.
+- Only the record is published: raw episodes, and any model text, stay in the bundle (R8).
+- `results` checks every entry (the record's SHA-256, its canonical bytes, a verified bundle, a shipped spec with
+  the same digest) and writes one static JSON for the frontend: the shipped specs and every entry with its evidence
+  grade, verification and headline metrics. It contains **no ranking** (`ranking: null`), only a notice. CI runs
+  `python -m minilab.finbench.results --check`.
+- `python -m minilab.finbench.analysis <bundle> ...` reports pass^k and the ICC of success by template.
+
 ## Run it
 
 ```

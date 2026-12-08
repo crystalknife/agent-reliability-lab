@@ -69,7 +69,28 @@ def build_parser() -> argparse.ArgumentParser:
     pp = sub.add_parser("report", help="write the metrics record of a verified run bundle (record.json)")
     pp.add_argument("bundle", type=Path, help="the run bundle directory (<out>/<run_id>)")
     pp.add_argument("--spec", default=None, help="spec id or path (default: the spec id the bundle's manifest names)")
+    sp = sub.add_parser("submit", help="publish a verified bundle as a results entry (re-executes sampled cells)")
+    sp.add_argument("bundle", type=Path, help="the run bundle directory (<out>/<run_id>)")
+    sp.add_argument("--entry-id", required=True, help="lower-case id, e.g. ref-careful-finrel-0.3-dev")
+    sp.add_argument("--title", required=True)
+    sp.add_argument("--reexecute", type=int, default=5, help="cells to re-execute and compare (0: verify only)")
+    sp.add_argument("--base-url", default=None, help="a model run's local server, to re-execute its cells")
+    sp.add_argument("--submitter", default="maintainers")
+    sp.add_argument("--date", default=None, help="YYYY-MM-DD (default: today, UTC)")
+    sp.add_argument("--out", type=Path, default=None, help="results directory (default: results/finrel)")
     return p
+
+
+def submit_main(a: argparse.Namespace) -> int:
+    from . import submit as SUB
+    try:
+        target = SUB.submit(a.bundle, a.entry_id, a.title, reexecute_n=a.reexecute, base_url=a.base_url,
+                            submitter=a.submitter, date=a.date, out=a.out or SUB.RESULTS_DIR)
+    except (SUB.SubmissionRefused, ModelConfigError, OSError, ValueError) as e:
+        print(f"refused: {e}", file=sys.stderr)
+        return 2
+    print(f"entry {target}")
+    return 0
 
 
 def report_main(a: argparse.Namespace) -> int:
@@ -175,6 +196,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         return verify_main(a)
     if a.command == "report":
         return report_main(a)
+    if a.command == "submit":
+        return submit_main(a)
     kind, _, name = a.agent.partition(":")
     model_only = [f for f, given in (("--base-url", a.base_url), ("--cells", a.cells), ("--seeds", a.seeds),
                                      ("--temperature", a.temperature), ("--max-tokens", a.max_tokens),
