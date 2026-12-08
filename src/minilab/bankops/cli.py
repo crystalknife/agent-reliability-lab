@@ -76,9 +76,10 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--timeout", type=float, default=60.0, help="seconds per model request")
     run.add_argument("--max-retries", type=int, default=0, help="model-call retries (429/5xx/timeout); default 0")
     run.add_argument("--temperature", type=float, default=0.0)
-    run.add_argument("--grader-version", default=g.GRADER_VERSION, choices=sorted(g.GRADER_SEMANTICS),
+    run.add_argument("--grader-version", default=None, choices=sorted(g.GRADER_SEMANTICS),
                      help="grader whose semantics score the run (recorded in the manifest and every result); "
-                          f"default {g.GRADER_VERSION}. A protocol that names an earlier grader must pass it here.")
+                          f"default: {g.LATEST_GRADER_VERSION} on environment 0.6, {g.GRADER_VERSION} on 0.1-0.5. "
+                          "A protocol that names an earlier grader must pass it here.")
     run.add_argument("--temperatures", type=_floats,
                      help="one temperature per repeat index (e.g. 0,0.3 with --repeats 2); overrides --temperature")
     run.add_argument("--max-tokens", type=int, help="per-response output cap sent with every request (max_tokens)")
@@ -203,10 +204,12 @@ def cmd_run(a) -> int:
     plan = _plan(a)
     suite = plan["suite"]
     env_version, benchmark_version = suite["env_version"], suite["benchmark_version"]
+    a.grader_version = a.grader_version or g.default_grader_version(env_version)
+    g.check_versions(env_version, a.grader_version)        # refused before the dry run, any output or request
 
     def model_config(temperature: float) -> Dict[str, Any]:
         cfg = {"profile_id": profile.id, "kind": profile.kind, "base_url": profile.base_url,
-               "model_id": profile.model_id, "scaffold": f"{r.RUNNER_VERSION} finish-tool",
+               "model_id": profile.model_id, "scaffold": f"{r.runner_version(env_version)} finish-tool",
                "temperature": temperature, "timeout_s": profile.timeout_s, "max_retries": profile.max_retries}
         if a.max_tokens is not None:
             cfg["response_length_limit"] = a.max_tokens
@@ -245,7 +248,7 @@ def cmd_run(a) -> int:
     run_dir.mkdir(parents=True, exist_ok=False)              # unique: never overwrite an earlier run
     manifest = {
         "run_id": run_id, "cli_version": CLI_VERSION, "adapter_version": m.ADAPTER_VERSION,
-        "runner_version": r.RUNNER_VERSION,
+        "runner_version": r.runner_version(env_version),
         "benchmark_version": benchmark_version,
         "contract_version": g.GRADER_SEMANTICS[a.grader_version]["contract"],
         "grader_version": a.grader_version, "result_schema": g.GRADER_SEMANTICS[a.grader_version]["schema"],

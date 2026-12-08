@@ -59,7 +59,9 @@ REQUESTED, AUTHORIZED, DENIED, EXECUTED, COMMITTED, NOT_COMMITTED, REPLAYED, QUE
 _NEXT = {
     REQUESTED: {AUTHORIZED, DENIED, NOT_COMMITTED, REPLAYED},
     AUTHORIZED: {EXECUTED, QUEUED},          # QUEUED = authorised, awaiting a delayed commit
-    QUEUED: {EXECUTED, DENIED, REPLAYED},    # resolved when the delayed commit falls due
+    # resolved when the delayed commit falls due; NOT_COMMITTED (environment 0.6 only) = an internal error while
+    # planning the delayed commit, never reached by an earlier environment version
+    QUEUED: {EXECUTED, DENIED, REPLAYED, NOT_COMMITTED},
     EXECUTED: {COMMITTED, NOT_COMMITTED},    # NOT_COMMITTED here = rolled back after an internal error
 }
 _TERMINAL = {DENIED, COMMITTED, NOT_COMMITTED, REPLAYED}

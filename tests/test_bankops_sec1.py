@@ -307,15 +307,19 @@ class S6CliLimits(unittest.TestCase):
                              "--out", str(Path(tmp) / "runs")])
             manifest = json.loads(next((Path(tmp) / "runs").iterdir()).joinpath("manifest.json").read_text("utf-8"))
         self.assertEqual(code, 0)
-        self.assertEqual((manifest["adapter_version"], manifest["cli_version"]),
-                         ("bankops-adapter/0.2.0", "bankops-cli/0.3.0"))
+        # SEC-1 introduced adapter 0.2.0 and CLI 0.3.0; M2 moved the adapter on to 0.3.0 (V3)
+        self.assertEqual((manifest["adapter_version"], manifest["cli_version"]), (m.ADAPTER_VERSION, cli.CLI_VERSION))
+        self.assertEqual(cli.CLI_VERSION, "bankops-cli/0.3.0")
 
 
 class Acceptance(unittest.TestCase):
     def test_runner_grader_and_environment_versions_are_unchanged(self):
+        # what SEC-1 must not change: every historical version (M2 adds environment 0.6 and grader 0.8.0 beside them)
         self.assertEqual(r.RUNNER_VERSION, "meridian-runner/0.6.0")
+        self.assertEqual([r.runner_version(v) for v in ("0.1", "0.2", "0.3", "0.4", "0.5")],
+                         ["meridian-runner/0.6.0"] * 5)
         self.assertEqual(g.GRADER_VERSION, "meridian-grader/0.7.0")
-        self.assertEqual(ENV_VERSIONS, ("0.1", "0.2", "0.3", "0.4", "0.5"))
+        self.assertEqual(ENV_VERSIONS[:5], ("0.1", "0.2", "0.3", "0.4", "0.5"))
 
     def test_the_finrel_spec_still_passes_its_pin_check(self):
         self.assertEqual(finbench_spec.load_spec("finrel-0.1-dev").pin_mismatches, ())
