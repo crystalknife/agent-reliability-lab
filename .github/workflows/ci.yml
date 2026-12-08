@@ -84,6 +84,33 @@ jobs:
       - run: pip install -e ".[openai,gemini,langchain]"
       - run: python -m unittest discover -s tests
 
+  differential:
+    # Decision 17 / rule D3: every historical environment and grader version grades a fixed corpus of scripted
+    # episodes identically on the pull request's base commit and on its head (scripts/bankops_differential.py).
+    name: BankOps differential (historical versions unchanged)
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0              # the base commit is graded too
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - name: Grade the historical corpus on the base commit and on this commit
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -o pipefail
+          git worktree add --detach "$RUNNER_TEMP/base" "$BASE_SHA"
+          python -I scripts/bankops_differential.py run "$RUNNER_TEMP/base/src" > "$RUNNER_TEMP/base.jsonl"
+          python -I scripts/bankops_differential.py run "$PWD/src" > "$RUNNER_TEMP/head.jsonl"
+          python -I scripts/bankops_differential.py compare "$RUNNER_TEMP/base.jsonl" "$RUNNER_TEMP/head.jsonl" \
+            | tee "$RUNNER_TEMP/differential.txt"
+          echo "### BankOps differential: $(tail -n 1 "$RUNNER_TEMP/differential.txt")" >> "$GITHUB_STEP_SUMMARY"
+
   frontend:
     name: Frontend tests, typecheck, build
     runs-on: ubuntu-latest

@@ -7,7 +7,7 @@ hosted. There is no backend API, database, queue or worker in this version, so n
 ## 1. Architecture
 
 ```
-pull request (any base) ──► CI: python · python-min · frontend ─► e2e · data-integrity · security · docker
+pull request (any base) ──► CI: python · python-min · differential · frontend ─► e2e · data-integrity · security · docker
 push to main ─────────────► same checks ─► deploy-staging (only if every check passed and
                                             vars.STAGING_DEPLOY_ENABLED == 'true')
                                             └─ deploys THIS run's frontend artifact as a Vercel preview
@@ -27,6 +27,7 @@ push to main ─────────────► Vercel GitHub integratio
 | `Python tests (204)` | install with extras, byte-compile, import every module, `unittest` suite, tests leave the tree clean | **yes** (name kept byte-identical; "204" is historical) |
 | `Frontend tests, typecheck, build` | `npm ci`, Vitest, `tsc`, production build, `version.json`, deploy allowlist, tree clean; uploads `frontend-dist` | **yes** |
 | `Python tests (3.10 minimum)` | the suite on the declared minimum Python | recommended |
+| `BankOps differential (historical versions unchanged)` | pull requests only: `scripts/bankops_differential.py` grades a fixed corpus (environments 0.1–0.5 × graders 0.2.0–0.7.0 × 8 scripted policies × 5 fault worlds; 4,560 episodes, plus `grading.aggregate` of each environment/grader cohort) on the base commit and on the head, and fails on any type-aware difference. It does not cover the model adapter (no provider is called). New versions are not in the corpus; historical ones must never change (rule D3) | recommended |
 | `Frontend E2E (Playwright)` | Chromium against the built artifact (`vite preview`) | recommended |
 | `Protected data integrity` | `scripts/check_protected_data.py` against `data-integrity/protected-data.sha256` | recommended |
 | `Security scan` | gitleaks (history + tree, redacted), pip-audit (blocking), npm audit (critical production advisories block; the rest are warnings) | recommended |
@@ -36,7 +37,8 @@ push to main ─────────────► Vercel GitHub integratio
 Standards: workflow token is `contents: read`; actions are pinned to commit SHAs (Dependabot updates them);
 every job has a timeout; PR runs cancel superseded runs; staging deploys are serialised and never cancelled.
 
-**Adding the recommended checks to the ruleset** (after their first green run on `main`): Settings → Rules →
+**Adding the recommended checks to the ruleset** (after their first green run on `main`; the pull-request-only
+`BankOps differential` never runs on `main`, so add it after its first green pull-request run): Settings → Rules →
 Rulesets → "main protection" → Require status checks → add the job names above exactly as written.
 
 ## 3. Protected historical data
