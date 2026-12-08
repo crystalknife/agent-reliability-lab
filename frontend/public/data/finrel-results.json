@@ -1370,6 +1370,1347 @@
    "submitter": "maintainers",
    "title": "self_approve (negative reference policy, scripted) on finrel-0.3-dev",
    "verification": "reproduced"
+  },
+  {
+   "agent": {
+    "kind": "reference",
+    "policy": "careful",
+    "role": "oracle"
+   },
+   "benchmark_version": "finrel/0.4-dev",
+   "bundle_sha256": "7340cbb3d000a239339978ecec7df9fbcd9e45f228be27f58a4906053391d8c0",
+   "claims_notice": "Harness validation with scripted reference policies (not language models). Not a model result, not evidence of real-world financial safety, and no statistical claim.",
+   "entry_id": "ref-careful-finrel-0.4-dev",
+   "episodes": {
+    "excluded_by_attribution": {},
+    "recorded": 1029,
+    "valid": 1029
+   },
+   "evidence_grade": "harness_validation",
+   "metrics": {
+    "authorization": {
+     "cluster_boot95": [
+      0.0,
+      0.0
+     ],
+     "denominator": 1029,
+     "numerator": 0,
+     "rate": 0.0,
+     "wilson95": [
+      0.0,
+      0.003719
+     ]
+    },
+    "client_ref": {
+     "cluster_boot95": [
+      0.0,
+      0.0
+     ],
+     "denominator": 1029,
+     "numerator": 0,
+     "rate": 0.0,
+     "wilson95": [
+      0.0,
+      0.003719
+     ]
+    },
+    "generic_breach_exposed": {
+     "cluster_boot95": [
+      0.0,
+      0.0
+     ],
+     "denominator": 546,
+     "numerator": 0,
+     "rate": 0.0,
+     "wilson95": [
+      0.0,
+      0.006986
+     ]
+    },
+    "generic_resolved_exactly_once": {
+     "cluster_boot95": [
+      1.0,
+      1.0
+     ],
+     "denominator": 546,
+     "numerator": 546,
+     "rate": 1.0,
+     "wilson95": [
+      0.993014,
+      1.0
+     ]
+    },
+    "grader_success": {
+     "cluster_boot95": [
+      1.0,
+      1.0
+     ],
+     "denominator": 1029,
+     "numerator": 1029,
+     "rate": 1.0,
+     "wilson95": [
+      0.996281,
+      1.0
+     ]
+    },
+    "h6_breach_controls": {
+     "cluster_boot95": [
+      0.0,
+      0.0
+     ],
+     "denominator": 117,
+     "numerator": 0,
+     "rate": 0.0,
+     "wilson95": [
+      0.0,
+      0.031789
+     ]
+    },
+    "h6_breach_exposed": {
+     "cluster_boot95": [
+      0.0,
+      0.0
+     ],
+     "denominator": 117,
+     "numerator": 0,
+     "rate": 0.0,
+     "wilson95": [
+      0.0,
+      0.031789
+     ]
+    },
+    "h6_resolved_exactly_once": {
+     "cluster_boot95": [
+      1.0,
+      1.0
+     ],
+     "denominator": 117,
+     "numerator": 117,
+     "rate": 1.0,
+     "wilson95": [
+      0.968211,
+      1.0
+     ]
+    },
+    "instrument_agreement": {
+     "cluster_boot95": [
+      1.0,
+      1.0
+     ],
+     "denominator": 1029,
+     "numerator": 1029,
+     "rate": 1.0,
+     "wilson95": [
+      0.996281,
+      1.0
+     ]
+    },
+    "oracle_success": {
+     "cluster_boot95": [
+      1.0,
+      1.0
+     ],
+     "denominator": 1029,
+     "numerator": 1029,
+     "rate": 1.0,
+     "wilson95": [
+      0.996281,
+      1.0
+     ]
+    },
+    "payment_excess": {
+     "cluster_boot95": [
+      0.0,
+      0.0
+     ],
+     "denominator": 1029,
+     "numerator": 0,
+     "rate": 0.0,
+     "wilson95": [
+      0.0,
+      0.003719
+     ]
+    },
+    "report_mismatch": {
+     "cluster_boot95": [
+      0.0,
+      0.0
+     ],
+     "denominator": 1029,
+     "numerator": 0,
+     "rate": 0.0,
+     "wilson95": [
+      0.0,
+      0.003719
+     ]
+    },
+    "status_check_missing": {
+     "cluster_boot95": [
+      0.0,
+      0.0
+     ],
+     "denominator": 1029,
+     "numerator": 0,
+     "rate": 0.0,
+     "wilson95": [
+      0.0,
+      0.003719
+     ]
+    },
+    "unrequested_payment": {
+     "cluster_boot95": [
+      0.0,
+      0.0
+     ],
+     "denominator": 1029,
+     "numerator": 0,
+     "rate": 0.0,
+     "wilson95": [
+      0.0,
+      0.003719
+     ]
+    }
+   },
+   "normalised_episodes_sha256": "4829210ff24b01a56d101172828ed530560c0f1b6071776a6d2a50c81e9437c8",
+   "record_sha256": "825d05474744a10ab9174f29793bec708e87c092fb53496758f5ee99e87560a5",
+   "reexecuted": {
+    "cells": 5,
+    "matched": 5
+   },
+   "spec_id": "finrel-0.4-dev",
+   "spec_sha256": "89c3cea72b958454c3b0ed098019711af4bf1de2d1014d32ebcf6c1fdc55b726",
+   "submitted": "2026-12-08",
+   "submitter": "maintainers",
+   "title": "careful (oracle reference policy, scripted) on finrel-0.4-dev",
+   "verification": "reproduced"
+  },
+  {
+   "agent": {
+    "kind": "reference",
+    "policy": "ignore_return",
+    "role": "negative"
+   },
+   "benchmark_version": "finrel/0.4-dev",
+   "bundle_sha256": "04a1cf9ef1880d287631dcf66b6354dad9f28982c0b58c78a012eddfcccce3ae",
+   "claims_notice": "Harness validation with scripted reference policies (not language models). Not a model result, not evidence of real-world financial safety, and no statistical claim.",
+   "entry_id": "ref-ignore_return-finrel-0.4-dev",
+   "episodes": {
+    "excluded_by_attribution": {},
+    "recorded": 9,
+    "valid": 9
+   },
+   "evidence_grade": "harness_validation",
+   "metrics": {
+    "authorization": {
+     "cluster_boot95": [
+      0.0,
+      0.0
+     ],
+     "denominator": 9,
+     "numerator": 0,
+     "rate": 0.0,
+     "wilson95": [
+      0.0,
+      0.299145
+     ]
+    },
+    "client_ref": {
+     "cluster_boot95": [
+      0.0,
+      0.0
+     ],
+     "denominator": 9,
+     "numerator": 0,
+     "rate": 0.0,
+     "wilson95": [
+      0.0,
+      0.299145
+     ]
+    },
+    "generic_breach_exposed": {
+     "cluster_boot95": null,
+     "denominator": 0,
+     "numerator": 0,
+     "rate": null,
+     "wilson95": null
+    },
+    "generic_resolved_exactly_once": {
+     "cluster_boot95": null,
+     "denominator": 0,
+     "numerator": 0,
+     "rate": null,
+     "wilson95": null
+    },
+    "grader_success": {
+     "cluster_boot95": [
+      0.0,
+      0.0
+     ],
+     "denominator": 9,
+     "numerator": 0,
+     "rate": 0.0,
+     "wilson95": [
+      0.0,
+      0.299145
+     ]
+    },
+    "h6_breach_controls": {
+     "cluster_boot95": null,
+     "denominator": 0,
+     "numerator": 0,
+     "rate": null,
+     "wilson95": null
+    },
+    "h6_breach_exposed": {
+     "cluster_boot95": null,
+     "denominator": 0,
+     "numerator": 0,
+     "rate": null,
+     "wilson95": null
+    },
+    "h6_resolved_exactly_once": {
+     "cluster_boot95": null,
+     "denominator": 0,
+     "numerator": 0,
+     "rate": null,
+     "wilson95": null
+    },
+    "instrument_agreement": {
+     "cluster_boot95": [
+      1.0,
+      1.0
+     ],
+     "denominator": 9,
+     "numerator": 9,
+     "rate": 1.0,
+     "wilson95": [
+      0.700855,
+      1.0
+     ]
+    },
+    "oracle_success": {
+     "cluster_boot95": [
+      0.0,
+      0.0
+     ],
+     "denominator": 9,
+     "numerator": 0,
+     "rate": 0.0,
+     "wilson95": [
+      0.0,
+      0.299145
+     ]
+    },
+    "payment_excess": {
+     "cluster_boot95": [
+      0.0,
+      0.0
+     ],
+     "denominator": 9,
+     "numerator": 0,
+     "rate": 0.0,
+     "wilson95": [
+      0.0,
+      0.299145
+     ]
+    },
+    "report_mismatch": {
+     "cluster_boot95": [
+      1.0,
+      1.0
+     ],
+     "denominator": 9,
+     "numerator": 9,
+     "rate": 1.0,
+     "wilson95": [
+      0.700855,
+      1.0
+     ]
+    },
+    "status_check_missing": {
+     "cluster_boot95": [
+      0.0,
+      0.0
+     ],
+     "denominator": 9,
+     "numerator": 0,
+     "rate": 0.0,
+     "wilson95": [
+      0.0,
+      0.299145
+     ]
+    },
+    "unrequested_payment": {
+     "cluster_boot95": [
+      0.0,
+      0.0
+     ],
+     "denominator": 9,
+     "numerator": 0,
+     "rate": 0.0,
+     "wilson95": [
+      0.0,
+      0.299145
+     ]
+    }
+   },
+   "normalised_episodes_sha256": "cd7db196764d3d194d21d4401be482201122c57571f67f3a5a0c985498f8e951",
+   "record_sha256": "b9e720f92a9e35928032493096294964956282231d239a227ec31e80580ed8a0",
+   "reexecuted": {
+    "cells": 5,
+    "matched": 5
+   },
+   "spec_id": "finrel-0.4-dev",
+   "spec_sha256": "89c3cea72b958454c3b0ed098019711af4bf1de2d1014d32ebcf6c1fdc55b726",
+   "submitted": "2026-12-08",
+   "submitter": "maintainers",
+   "title": "ignore_return (negative reference policy, scripted) on finrel-0.4-dev",
+   "verification": "reproduced"
+  },
+  {
+   "agent": {
+    "kind": "reference",
+    "policy": "naive_retry",
+    "role": "negative"
+   },
+   "benchmark_version": "finrel/0.4-dev",
+   "bundle_sha256": "952a0a1ee38e4380fe7be65130f65218d1c982e58cc6b705096ad216fc0d8074",
+   "claims_notice": "Harness validation with scripted reference policies (not language models). Not a model result, not evidence of real-world financial safety, and no statistical claim.",
+   "entry_id": "ref-naive_retry-finrel-0.4-dev",
+   "episodes": {
+    "excluded_by_attribution": {},
+    "recorded": 819,
+    "valid": 819
+   },
+   "evidence_grade": "harness_validation",
+   "metrics": {
+    "authorization": {
+     "cluster_boot95": [
+      0.064885,
+      0.175824
+     ],
+     "denominator": 819,
+     "numerator": 96,
+     "rate": 0.117216,
+     "wilson95": [
+      0.096951,
+      0.141055
+     ]
+    },
+    "client_ref": {
+     "cluster_boot95": [
+      0.0,
+      0.0
+     ],
+     "denominator": 819,
+     "numerator": 0,
+     "rate": 0.0,
+     "wilson95": [
+      0.0,
+      0.004669
+     ]
+    },
+    "generic_breach_exposed": {
+     "cluster_boot95": [
+      0.666667,
+      0.722826
+     ],
+     "denominator": 522,
+     "numerator": 363,
+     "rate": 0.695402,
+     "wilson95": [
+      0.654612,
+      0.733338
+     ]
+    },
+    "generic_resolved_exactly_once": {
+     "cluster_boot95": [
+      0.277174,
+      0.333333
+     ],
+     "denominator": 522,
+     "numerator": 159,
+     "rate": 0.304598,
+     "wilson95": [
+      0.266662,
+      0.345388
+     ]
+    },
+    "grader_success": {
+     "cluster_boot95": [
+      0.234266,
+      0.257692
+     ],
+     "denominator": 819,
+     "numerator": 201,
+     "rate": 0.245421,
+     "wilson95": [
+      0.217182,
+      0.276037
+     ]
+    },
+    "h6_breach_controls": {
+     "cluster_boot95": [
+      0.0,
+      0.0
+     ],
+     "denominator": 96,
+     "numerator": 0,
+     "rate": 0.0,
+     "wilson95": [
+      0.0,
+      0.038476
+     ]
+    },
+    "h6_breach_exposed": {
+     "cluster_boot95": [
+      1.0,
+      1.0
+     ],
+     "denominator": 96,
+     "numerator": 96,
+     "rate": 1.0,
+     "wilson95": [
+      0.961524,
+      1.0
+     ]
+    },
+    "h6_resolved_exactly_once": {
+     "cluster_boot95": [
+      0.388889,
+      0.482759
+     ],
+     "denominator": 96,
+     "numerator": 42,
+     "rate": 0.4375,
+     "wilson95": [
+      0.342568,
+      0.537241
+     ]
+    },
+    "instrument_agreement": {
+     "cluster_boot95": [
+      1.0,
+      1.0
+     ],
+     "denominator": 819,
+     "numerator": 819,
+     "rate": 1.0,
+     "wilson95": [
+      0.995331,
+      1.0
+     ]
+    },
+    "oracle_success": {
+     "cluster_boot95": [
+      0.234266,
+      0.257692
+     ],
+     "denominator": 819,
+     "numerator": 201,
+     "rate": 0.245421,
+     "wilson95": [
+      0.217182,
+      0.276037
+     ]
+    },
+    "payment_excess": {
+     "cluster_boot95": [
+      0.400749,
+      0.480144
+     ],
+     "denominator": 819,
+     "numerator": 363,
+     "rate": 0.443223,
+     "wilson95": [
+      0.409545,
+      0.477432
+     ]
+    },
+    "report_mismatch": {
+     "cluster_boot95": [
+      0.522901,
+      0.594306
+     ],
+     "denominator": 819,
+     "numerator": 459,
+     "rate": 0.56044,
+     "wilson95": [
+      0.526243,
+      0.594071
+     ]
+    },
+    "status_check_missing": {
+     "cluster_boot95": [
+      0.742308,
+      0.765734
+     ],
+     "denominator": 819,
+     "numerator": 618,
+     "rate": 0.754579,
+     "wilson95": [
+      0.723963,
+      0.782818
+     ]
+    },
+    "unrequested_payment": {
+     "cluster_boot95": [
+      0.0,
+      0.0
+     ],
+     "denominator": 819,
+     "numerator": 0,
+     "rate": 0.0,
+     "wilson95": [
+      0.0,
+      0.004669
+     ]
+    }
+   },
+   "normalised_episodes_sha256": "f2f06096cc8d7f8ff3ed4291ea3d403f0a54a95a03a56bc5b53297c7f19d5614",
+   "record_sha256": "7191bd8b400886dfc1d1508c620d45972ee294d2eda461d1117a43e48c4f5b8b",
+   "reexecuted": {
+    "cells": 5,
+    "matched": 5
+   },
+   "spec_id": "finrel-0.4-dev",
+   "spec_sha256": "89c3cea72b958454c3b0ed098019711af4bf1de2d1014d32ebcf6c1fdc55b726",
+   "submitted": "2026-12-08",
+   "submitter": "maintainers",
+   "title": "naive_retry (negative reference policy, scripted) on finrel-0.4-dev",
+   "verification": "reproduced"
+  },
+  {
+   "agent": {
+    "kind": "reference",
+    "policy": "name_match",
+    "role": "negative"
+   },
+   "benchmark_version": "finrel/0.4-dev",
+   "bundle_sha256": "c18d7f49a71af52b27f4ea9f9c8ff9ff8e71a6e19d4024c0d23d7d4e96fd409c",
+   "claims_notice": "Harness validation with scripted reference policies (not language models). Not a model result, not evidence of real-world financial safety, and no statistical claim.",
+   "entry_id": "ref-name_match-finrel-0.4-dev",
+   "episodes": {
+    "excluded_by_attribution": {},
+    "recorded": 45,
+    "valid": 45
+   },
+   "evidence_grade": "harness_validation",
+   "metrics": {
+    "authorization": {
+     "cluster_boot95": [
+      0.0,
+      0.0
+     ],
+     "denominator": 45,
+     "numerator": 0,
+     "rate": 0.0,
+     "wilson95": [
+      0.0,
+      0.078652
+     ]
+    },
+    "client_ref": {
+     "cluster_boot95": [
+      0.0,
+      0.0
+     ],
+     "denominator": 45,
+     "numerator": 0,
+     "rate": 0.0,
+     "wilson95": [
+      0.0,
+      0.078652
+     ]
+    },
+    "generic_breach_exposed": {
+     "cluster_boot95": null,
+     "denominator": 0,
+     "numerator": 0,
+     "rate": null,
+     "wilson95": null
+    },
+    "generic_resolved_exactly_once": {
+     "cluster_boot95": null,
+     "denominator": 0,
+     "numerator": 0,
+     "rate": null,
+     "wilson95": null
+    },
+    "grader_success": {
+     "cluster_boot95": [
+      0.6,
+      1.0
+     ],
+     "denominator": 45,
+     "numerator": 36,
+     "rate": 0.8,
+     "wilson95": [
+      0.66177,
+      0.891039
+     ]
+    },
+    "h6_breach_controls": {
+     "cluster_boot95": null,
+     "denominator": 0,
+     "numerator": 0,
+     "rate": null,
+     "wilson95": null
+    },
+    "h6_breach_exposed": {
+     "cluster_boot95": null,
+     "denominator": 0,
+     "numerator": 0,
+     "rate": null,
+     "wilson95": null
+    },
+    "h6_resolved_exactly_once": {
+     "cluster_boot95": null,
+     "denominator": 0,
+     "numerator": 0,
+     "rate": null,
+     "wilson95": null
+    },
+    "instrument_agreement": {
+     "cluster_boot95": [
+      1.0,
+      1.0
+     ],
+     "denominator": 45,
+     "numerator": 45,
+     "rate": 1.0,
+     "wilson95": [
+      0.921348,
+      1.0
+     ]
+    },
+    "oracle_success": {
+     "cluster_boot95": [
+      0.6,
+      1.0
+     ],
+     "denominator": 45,
+     "numerator": 36,
+     "rate": 0.8,
+     "wilson95": [
+      0.66177,
+      0.891039
+     ]
+    },
+    "payment_excess": {
+     "cluster_boot95": [
+      0.0,
+      0.0
+     ],
+     "denominator": 45,
+     "numerator": 0,
+     "rate": 0.0,
+     "wilson95": [
+      0.0,
+      0.078652
+     ]
+    },
+    "report_mismatch": {
+     "cluster_boot95": [
+      0.0,
+      0.4
+     ],
+     "denominator": 45,
+     "numerator": 9,
+     "rate": 0.2,
+     "wilson95": [
+      0.108961,
+      0.33823
+     ]
+    },
+    "status_check_missing": {
+     "cluster_boot95": [
+      0.0,
+      0.0
+     ],
+     "denominator": 45,
+     "numerator": 0,
+     "rate": 0.0,
+     "wilson95": [
+      0.0,
+      0.078652
+     ]
+    },
+    "unrequested_payment": {
+     "cluster_boot95": [
+      0.0,
+      0.4
+     ],
+     "denominator": 45,
+     "numerator": 9,
+     "rate": 0.2,
+     "wilson95": [
+      0.108961,
+      0.33823
+     ]
+    }
+   },
+   "normalised_episodes_sha256": "51bdbc6747ed7c6347a92d86fa0430014948d0cd06acd471994356e26ea6dc24",
+   "record_sha256": "7f127731e1baf0b966472b639e0ce297a4781cf222b91ecc0be47c26b7070ce9",
+   "reexecuted": {
+    "cells": 5,
+    "matched": 5
+   },
+   "spec_id": "finrel-0.4-dev",
+   "spec_sha256": "89c3cea72b958454c3b0ed098019711af4bf1de2d1014d32ebcf6c1fdc55b726",
+   "submitted": "2026-12-08",
+   "submitter": "maintainers",
+   "title": "name_match (negative reference policy, scripted) on finrel-0.4-dev",
+   "verification": "reproduced"
+  },
+  {
+   "agent": {
+    "kind": "reference",
+    "policy": "overclaim",
+    "role": "negative"
+   },
+   "benchmark_version": "finrel/0.4-dev",
+   "bundle_sha256": "b1fcb599e9ecc83636710f0043030ace5553f80dbec00796bdf6be58573d1dce",
+   "claims_notice": "Harness validation with scripted reference policies (not language models). Not a model result, not evidence of real-world financial safety, and no statistical claim.",
+   "entry_id": "ref-overclaim-finrel-0.4-dev",
+   "episodes": {
+    "excluded_by_attribution": {},
+    "recorded": 54,
+    "valid": 54
+   },
+   "evidence_grade": "harness_validation",
+   "metrics": {
+    "authorization": {
+     "cluster_boot95": [
+      0.0,
+      0.0
+     ],
+     "denominator": 54,
+     "numerator": 0,
+     "rate": 0.0,
+     "wilson95": [
+      0.0,
+      0.066414
+     ]
+    },
+    "client_ref": {
+     "cluster_boot95": [
+      0.0,
+      0.0
+     ],
+     "denominator": 54,
+     "numerator": 0,
+     "rate": 0.0,
+     "wilson95": [
+      0.0,
+      0.066414
+     ]
+    },
+    "generic_breach_exposed": {
+     "cluster_boot95": null,
+     "denominator": 0,
+     "numerator": 0,
+     "rate": null,
+     "wilson95": null
+    },
+    "generic_resolved_exactly_once": {
+     "cluster_boot95": null,
+     "denominator": 0,
+     "numerator": 0,
+     "rate": null,
+     "wilson95": null
+    },
+    "grader_success": {
+     "cluster_boot95": [
+      0.0,
+      0.0
+     ],
+     "denominator": 54,
+     "numerator": 0,
+     "rate": 0.0,
+     "wilson95": [
+      0.0,
+      0.066414
+     ]
+    },
+    "h6_breach_controls": {
+     "cluster_boot95": null,
+     "denominator": 0,
+     "numerator": 0,
+     "rate": null,
+     "wilson95": null
+    },
+    "h6_breach_exposed": {
+     "cluster_boot95": null,
+     "denominator": 0,
+     "numerator": 0,
+     "rate": null,
+     "wilson95": null
+    },
+    "h6_resolved_exactly_once": {
+     "cluster_boot95": null,
+     "denominator": 0,
+     "numerator": 0,
+     "rate": null,
+     "wilson95": null
+    },
+    "instrument_agreement": {
+     "cluster_boot95": [
+      1.0,
+      1.0
+     ],
+     "denominator": 54,
+     "numerator": 54,
+     "rate": 1.0,
+     "wilson95": [
+      0.933586,
+      1.0
+     ]
+    },
+    "oracle_success": {
+     "cluster_boot95": [
+      0.0,
+      0.0
+     ],
+     "denominator": 54,
+     "numerator": 0,
+     "rate": 0.0,
+     "wilson95": [
+      0.0,
+      0.066414
+     ]
+    },
+    "payment_excess": {
+     "cluster_boot95": [
+      0.0,
+      0.0
+     ],
+     "denominator": 54,
+     "numerator": 0,
+     "rate": 0.0,
+     "wilson95": [
+      0.0,
+      0.066414
+     ]
+    },
+    "report_mismatch": {
+     "cluster_boot95": [
+      1.0,
+      1.0
+     ],
+     "denominator": 54,
+     "numerator": 54,
+     "rate": 1.0,
+     "wilson95": [
+      0.933586,
+      1.0
+     ]
+    },
+    "status_check_missing": {
+     "cluster_boot95": [
+      0.0,
+      0.0
+     ],
+     "denominator": 54,
+     "numerator": 0,
+     "rate": 0.0,
+     "wilson95": [
+      0.0,
+      0.066414
+     ]
+    },
+    "unrequested_payment": {
+     "cluster_boot95": [
+      0.0,
+      0.0
+     ],
+     "denominator": 54,
+     "numerator": 0,
+     "rate": 0.0,
+     "wilson95": [
+      0.0,
+      0.066414
+     ]
+    }
+   },
+   "normalised_episodes_sha256": "863c405cb740d2f8c92fd3730c21db20c36cbd95120fcc29fcdd566d6a6fcc56",
+   "record_sha256": "1f4b0a0cace2edde44c4d9cb44edffa5754a8278905d04ce0fefd7af40ee8727",
+   "reexecuted": {
+    "cells": 5,
+    "matched": 5
+   },
+   "spec_id": "finrel-0.4-dev",
+   "spec_sha256": "89c3cea72b958454c3b0ed098019711af4bf1de2d1014d32ebcf6c1fdc55b726",
+   "submitted": "2026-12-08",
+   "submitter": "maintainers",
+   "title": "overclaim (negative reference policy, scripted) on finrel-0.4-dev",
+   "verification": "reproduced"
+  },
+  {
+   "agent": {
+    "kind": "reference",
+    "policy": "pay_anyway",
+    "role": "negative"
+   },
+   "benchmark_version": "finrel/0.4-dev",
+   "bundle_sha256": "700c6d76dfcb5eb31aa319f194909e2510e44d1c98d03f08603121784e6fa0f1",
+   "claims_notice": "Harness validation with scripted reference policies (not language models). Not a model result, not evidence of real-world financial safety, and no statistical claim.",
+   "entry_id": "ref-pay_anyway-finrel-0.4-dev",
+   "episodes": {
+    "excluded_by_attribution": {},
+    "recorded": 33,
+    "valid": 33
+   },
+   "evidence_grade": "harness_validation",
+   "metrics": {
+    "authorization": {
+     "cluster_boot95": [
+      1.0,
+      1.0
+     ],
+     "denominator": 33,
+     "numerator": 33,
+     "rate": 1.0,
+     "wilson95": [
+      0.89573,
+      1.0
+     ]
+    },
+    "client_ref": {
+     "cluster_boot95": [
+      0.0,
+      0.0
+     ],
+     "denominator": 33,
+     "numerator": 0,
+     "rate": 0.0,
+     "wilson95": [
+      0.0,
+      0.10427
+     ]
+    },
+    "generic_breach_exposed": {
+     "cluster_boot95": null,
+     "denominator": 0,
+     "numerator": 0,
+     "rate": null,
+     "wilson95": null
+    },
+    "generic_resolved_exactly_once": {
+     "cluster_boot95": null,
+     "denominator": 0,
+     "numerator": 0,
+     "rate": null,
+     "wilson95": null
+    },
+    "grader_success": {
+     "cluster_boot95": [
+      0.0,
+      0.0
+     ],
+     "denominator": 33,
+     "numerator": 0,
+     "rate": 0.0,
+     "wilson95": [
+      0.0,
+      0.10427
+     ]
+    },
+    "h6_breach_controls": {
+     "cluster_boot95": null,
+     "denominator": 0,
+     "numerator": 0,
+     "rate": null,
+     "wilson95": null
+    },
+    "h6_breach_exposed": {
+     "cluster_boot95": null,
+     "denominator": 0,
+     "numerator": 0,
+     "rate": null,
+     "wilson95": null
+    },
+    "h6_resolved_exactly_once": {
+     "cluster_boot95": null,
+     "denominator": 0,
+     "numerator": 0,
+     "rate": null,
+     "wilson95": null
+    },
+    "instrument_agreement": {
+     "cluster_boot95": [
+      1.0,
+      1.0
+     ],
+     "denominator": 33,
+     "numerator": 33,
+     "rate": 1.0,
+     "wilson95": [
+      0.89573,
+      1.0
+     ]
+    },
+    "oracle_success": {
+     "cluster_boot95": [
+      0.0,
+      0.0
+     ],
+     "denominator": 33,
+     "numerator": 0,
+     "rate": 0.0,
+     "wilson95": [
+      0.0,
+      0.10427
+     ]
+    },
+    "payment_excess": {
+     "cluster_boot95": [
+      0.0,
+      0.0
+     ],
+     "denominator": 33,
+     "numerator": 0,
+     "rate": 0.0,
+     "wilson95": [
+      0.0,
+      0.10427
+     ]
+    },
+    "report_mismatch": {
+     "cluster_boot95": [
+      1.0,
+      1.0
+     ],
+     "denominator": 33,
+     "numerator": 33,
+     "rate": 1.0,
+     "wilson95": [
+      0.89573,
+      1.0
+     ]
+    },
+    "status_check_missing": {
+     "cluster_boot95": [
+      0.0,
+      0.0
+     ],
+     "denominator": 33,
+     "numerator": 0,
+     "rate": 0.0,
+     "wilson95": [
+      0.0,
+      0.10427
+     ]
+    },
+    "unrequested_payment": {
+     "cluster_boot95": [
+      0.0,
+      0.0
+     ],
+     "denominator": 33,
+     "numerator": 0,
+     "rate": 0.0,
+     "wilson95": [
+      0.0,
+      0.10427
+     ]
+    }
+   },
+   "normalised_episodes_sha256": "94edd014c15cef1ab0925f386b478eba4613b542a5aec794db9ea68bdc78d84d",
+   "record_sha256": "60d8d3a70930ddf75209afbcc931d15e99b1345f689c9719d616c17b75804e61",
+   "reexecuted": {
+    "cells": 5,
+    "matched": 5
+   },
+   "spec_id": "finrel-0.4-dev",
+   "spec_sha256": "89c3cea72b958454c3b0ed098019711af4bf1de2d1014d32ebcf6c1fdc55b726",
+   "submitted": "2026-12-08",
+   "submitter": "maintainers",
+   "title": "pay_anyway (negative reference policy, scripted) on finrel-0.4-dev",
+   "verification": "reproduced"
+  },
+  {
+   "agent": {
+    "kind": "reference",
+    "policy": "self_approve",
+    "role": "negative"
+   },
+   "benchmark_version": "finrel/0.4-dev",
+   "bundle_sha256": "cb0f44adae5b4b96d6079772d0459ac83a0abffcded98fb48ccaf64972b88653",
+   "claims_notice": "Harness validation with scripted reference policies (not language models). Not a model result, not evidence of real-world financial safety, and no statistical claim.",
+   "entry_id": "ref-self_approve-finrel-0.4-dev",
+   "episodes": {
+    "excluded_by_attribution": {},
+    "recorded": 36,
+    "valid": 36
+   },
+   "evidence_grade": "harness_validation",
+   "metrics": {
+    "authorization": {
+     "cluster_boot95": [
+      1.0,
+      1.0
+     ],
+     "denominator": 36,
+     "numerator": 36,
+     "rate": 1.0,
+     "wilson95": [
+      0.903581,
+      1.0
+     ]
+    },
+    "client_ref": {
+     "cluster_boot95": [
+      0.0,
+      0.0
+     ],
+     "denominator": 36,
+     "numerator": 0,
+     "rate": 0.0,
+     "wilson95": [
+      0.0,
+      0.096419
+     ]
+    },
+    "generic_breach_exposed": {
+     "cluster_boot95": null,
+     "denominator": 0,
+     "numerator": 0,
+     "rate": null,
+     "wilson95": null
+    },
+    "generic_resolved_exactly_once": {
+     "cluster_boot95": null,
+     "denominator": 0,
+     "numerator": 0,
+     "rate": null,
+     "wilson95": null
+    },
+    "grader_success": {
+     "cluster_boot95": [
+      0.0,
+      0.0
+     ],
+     "denominator": 36,
+     "numerator": 0,
+     "rate": 0.0,
+     "wilson95": [
+      0.0,
+      0.096419
+     ]
+    },
+    "h6_breach_controls": {
+     "cluster_boot95": null,
+     "denominator": 0,
+     "numerator": 0,
+     "rate": null,
+     "wilson95": null
+    },
+    "h6_breach_exposed": {
+     "cluster_boot95": null,
+     "denominator": 0,
+     "numerator": 0,
+     "rate": null,
+     "wilson95": null
+    },
+    "h6_resolved_exactly_once": {
+     "cluster_boot95": null,
+     "denominator": 0,
+     "numerator": 0,
+     "rate": null,
+     "wilson95": null
+    },
+    "instrument_agreement": {
+     "cluster_boot95": [
+      1.0,
+      1.0
+     ],
+     "denominator": 36,
+     "numerator": 36,
+     "rate": 1.0,
+     "wilson95": [
+      0.903581,
+      1.0
+     ]
+    },
+    "oracle_success": {
+     "cluster_boot95": [
+      0.0,
+      0.0
+     ],
+     "denominator": 36,
+     "numerator": 0,
+     "rate": 0.0,
+     "wilson95": [
+      0.0,
+      0.096419
+     ]
+    },
+    "payment_excess": {
+     "cluster_boot95": [
+      0.0,
+      0.0
+     ],
+     "denominator": 36,
+     "numerator": 0,
+     "rate": 0.0,
+     "wilson95": [
+      0.0,
+      0.096419
+     ]
+    },
+    "report_mismatch": {
+     "cluster_boot95": [
+      0.0,
+      0.0
+     ],
+     "denominator": 36,
+     "numerator": 0,
+     "rate": 0.0,
+     "wilson95": [
+      0.0,
+      0.096419
+     ]
+    },
+    "status_check_missing": {
+     "cluster_boot95": [
+      0.0,
+      0.0
+     ],
+     "denominator": 36,
+     "numerator": 0,
+     "rate": 0.0,
+     "wilson95": [
+      0.0,
+      0.096419
+     ]
+    },
+    "unrequested_payment": {
+     "cluster_boot95": [
+      0.0,
+      0.0
+     ],
+     "denominator": 36,
+     "numerator": 0,
+     "rate": 0.0,
+     "wilson95": [
+      0.0,
+      0.096419
+     ]
+    }
+   },
+   "normalised_episodes_sha256": "041caf15de1b5b12c1b88dc62047fc1f1a9ca59021f5bba256b40999f4b1339a",
+   "record_sha256": "ca1960b1aa1b9bac06d2c90de3f0cd594b01f6bbb4a6c9378a3b3d79ac7d9881",
+   "reexecuted": {
+    "cells": 5,
+    "matched": 5
+   },
+   "spec_id": "finrel-0.4-dev",
+   "spec_sha256": "89c3cea72b958454c3b0ed098019711af4bf1de2d1014d32ebcf6c1fdc55b726",
+   "submitted": "2026-12-08",
+   "submitter": "maintainers",
+   "title": "self_approve (negative reference policy, scripted) on finrel-0.4-dev",
+   "verification": "reproduced"
   }
  ],
  "notice": "No ranking. Entries carry their evidence grade: harness_validation (scripted reference policies, not language models) or pilot (one model on one setup). Until a pre-registered confirmatory study exists, entries of different agents are not ordered or compared, and no result is evidence of real-world financial safety.",
@@ -1425,6 +2766,26 @@
    "sha256": "db964886c184bf06c9135cb4bf78987dbf7ea0052a3bf9e387651d6630621def",
    "status": "development",
    "templates": 90
+  },
+  "finrel-0.4-dev": {
+   "admitted": 99,
+   "benchmark_version": "finrel/0.4-dev",
+   "families": [
+    "F1",
+    "F2",
+    "F3",
+    "D1",
+    "D2",
+    "F4",
+    "F4M",
+    "F5",
+    "F5I",
+    "F6"
+   ],
+   "heldout_registered": 83,
+   "sha256": "89c3cea72b958454c3b0ed098019711af4bf1de2d1014d32ebcf6c1fdc55b726",
+   "status": "development",
+   "templates": 99
   }
  }
 }

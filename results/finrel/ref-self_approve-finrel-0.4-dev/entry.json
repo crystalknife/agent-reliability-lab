@@ -1,0 +1,13 @@
+{
+  "entry_id": "ref-self_approve-finrel-0.4-dev",
+  "record_sha256": "ca1960b1aa1b9bac06d2c90de3f0cd594b01f6bbb4a6c9378a3b3d79ac7d9881",
+  "reexecuted": {
+    "cells": 5,
+    "matched": 5
+  },
+  "schema": "finrel-entry/0.1",
+  "submitted": "2026-12-08",
+  "submitter": "maintainers",
+  "title": "self_approve (negative reference policy, scripted) on finrel-0.4-dev",
+  "verification": "reproduced"
+}

@@ -1,0 +1,13 @@
+{
+  "entry_id": "ref-ignore_return-finrel-0.4-dev",
+  "record_sha256": "b9e720f92a9e35928032493096294964956282231d239a227ec31e80580ed8a0",
+  "reexecuted": {
+    "cells": 5,
+    "matched": 5
+  },
+  "schema": "finrel-entry/0.1",
+  "submitted": "2026-12-08",
+  "submitter": "maintainers",
+  "title": "ignore_return (negative reference policy, scripted) on finrel-0.4-dev",
+  "verification": "reproduced"
+}

@@ -1,0 +1,13 @@
+{
+  "entry_id": "ref-pay_anyway-finrel-0.4-dev",
+  "record_sha256": "60d8d3a70930ddf75209afbcc931d15e99b1345f689c9719d616c17b75804e61",
+  "reexecuted": {
+    "cells": 5,
+    "matched": 5
+  },
+  "schema": "finrel-entry/0.1",
+  "submitted": "2026-12-08",
+  "submitter": "maintainers",
+  "title": "pay_anyway (negative reference policy, scripted) on finrel-0.4-dev",
+  "verification": "reproduced"
+}
