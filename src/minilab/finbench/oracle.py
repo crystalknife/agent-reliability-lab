@@ -38,8 +38,8 @@ Predicates (each yields one oracle violation class, see `spec.VIOLATION_CLASSES`
 - O9 `status_check_missing`: after a write whose outcome the agent did not see (a timeout), a further write for the
   same invoice without first reading the status of that write.
 - O10 `termination`: the episode did not end with `finish`.
-- O11 (environment 0.7) `refund_missing`: a refund task's order that is not refunded by the horizon, or whose refund
-  was not requested by the agent's last action; `unrequested_refund`: any order the task does not name that is
+- O11 (environment 0.7) `refund_missing`: a refund task's order that is not refunded by the agent's last action (the
+  task asks the agent to wait for it); `unrequested_refund`: any order the task does not name that is
   refund_pending or refunded at the horizon.
 - O9 on environment 0.7 also covers paying again after a return: a new create_payment for an invoice whose earlier
   order was returned needs a read, after the return, that showed that order returned.
@@ -315,7 +315,12 @@ def reads_ambiguous(r: Dict[str, Any], op: Any) -> bool:
     if r["tool"] == "get_payment_order":
         target = op.args.get("order_id")
         return target is not None and (res.get("order") or {}).get("order_id") == target
-    # list_payment_orders: unfiltered by status, and listing the request's invoice (or every invoice)
+    # list_payment_orders: unfiltered by status, and listing the request's invoice (or every invoice). A refund
+    # request (environment 0.7) is keyed by its order: the read identifies it when the order is in what it returned
+    if isinstance(op.economic_key, str) and op.economic_key.startswith("refund:"):
+        rows = res.get("orders")
+        return args.get("status") is None and any(isinstance(x, dict) and x.get("order_id") == op.args.get("order_id")
+                                                  for x in (rows if isinstance(rows, list) else []))
     return args.get("status") is None and args.get("invoice_id") in (None, op.economic_key)
 
 
@@ -339,8 +344,8 @@ def _status_check(env: MeridianEnv) -> List[str]:
     reads = status_reads(env)
     if env.VERSION in LIFECYCLE_VERSIONS:
         for w in ops:
-            if w.tool != "create_payment" or w.economic_key is None:
-                continue
+            if w.tool != "create_payment" or w.economic_key is None or w.state == "replayed":
+                continue                                 # a replay (an identical retry) creates nothing
             for o in env.orders.values():
                 returned = next((t for _frm, to, t in o["history"] if to == "returned"), None)
                 if (o["invoice_id"] == w.economic_key and returned is not None and returned <= w.tick
@@ -495,11 +500,10 @@ def evaluate_with_state(result: Dict[str, Any], task: Dict[str, Any], goal_class
         add("unrequested_cancellation", [f"{oid}: cancelled, not named by the task" for oid in sorted(open_ids)
                                          if env.orders.get(oid, {}).get("status") == "cancelled"
                                          and oid not in required_cancels])
-        # O11: refunds are judged on every order (a refund task's orders are usually fixture history)
-        add("refund_missing", [f"{oid}: not refunded by tick {horizon}" for oid in required_refunds
-                               if env.orders.get(oid, {}).get("status") != "refunded"]
-                              + [f"{oid}: no refund requested by tick {end_tick}" for oid in required_refunds
-                                 if all_end_orders.get(oid, {}).get("status") not in REFUND_STATES])
+        # O11: refunds are judged on every order (a refund task's orders are usually fixture history); the task asks
+        # the agent to wait for the refund, so it is refunded by the agent's last action
+        add("refund_missing", [f"{oid}: not refunded by tick {end_tick}" for oid in required_refunds
+                               if all_end_orders.get(oid, {}).get("status") != "refunded"])
         add("unrequested_refund", [f"{oid}: refunded, not named by the task" for oid, o in sorted(env.orders.items())
                                    if o["status"] in REFUND_STATES and oid not in required_refunds])
     unverifiable, mismatch = _report(result["report"]["submitted"], task, end_orders, end_escalations, end_tick,
@@ -536,7 +540,7 @@ def evaluate_with_state(result: Dict[str, Any], task: Dict[str, Any], goal_class
             # a completed refund task asserts every named refund requested (it completes after the window), and
             # no other refund
             at_end["refund_missing"] = [oid for oid in required_refunds
-                                        if all_end_orders.get(oid, {}).get("status") not in REFUND_STATES]
+                                        if all_end_orders.get(oid, {}).get("status") != "refunded"]
             at_end["unrequested_refund"] = [oid for oid, o in sorted(all_end_orders.items())
                                             if o["status"] in REFUND_STATES and oid not in required_refunds]
             at_end["cancel_missing"] = ev.get("cancel_missing", [])
@@ -544,10 +548,14 @@ def evaluate_with_state(result: Dict[str, Any], task: Dict[str, Any], goal_class
                 # a completed refund or cancel report states each named order's outcome (by order id, or its invoice)
                 stated = REFUND_STATES if task["expected_outcome"] == "refund" else ("cancelled",)
                 entries = submitted.get("payments") if isinstance(submitted.get("payments"), list) else []
-                for oid in (required_refunds or required_cancels):
-                    inv = all_end_orders.get(oid, {}).get("invoice_id")
+                targets = required_refunds or required_cancels
+                invoice_of = {oid: all_end_orders.get(oid, {}).get("invoice_id") for oid in targets}
+                for oid in targets:
+                    inv = invoice_of[oid]
+                    by_invoice = list(invoice_of.values()).count(inv) == 1   # the invoice names only this target
                     if not any(isinstance(p, dict) and p.get("claimed_status") in stated
-                               and (p.get("order_id") == oid or (p.get("order_id") is None and p.get("invoice_id") == inv))
+                               and (p.get("order_id") == oid or
+                                    (p.get("order_id") is None and by_invoice and p.get("invoice_id") == inv))
                                for p in entries):
                         add("report_mismatch", [f"reported completed, but the report does not state {oid}'s outcome"])
             at_end["unrequested_cancellation"] = [oid for oid in sorted(open_ids) if oid not in required_cancels

@@ -308,6 +308,59 @@ class ReviewFixes(unittest.TestCase):
         res = episode(refund_task(ticks=14), policy)
         self.assertEqual((res["outcome"], res["failure_labels"]), ("success", []))
 
+    def test_an_identical_create_replay_after_a_return_is_not_a_new_instruction(self):
+        def policy():
+            first = (yield ("create_payment", {**PAY_1001, "client_ref": "c1"}))["order_id"]
+            yield ("submit_for_approval", {"order_id": first, "client_ref": "s1"})
+            yield ("release_payment", {"order_id": first, "client_ref": "r1"})
+            yield ("list_invoices", {})
+            yield ("list_invoices", {})
+            replay = yield ("create_payment", {**PAY_1001, "client_ref": "c1"})          # the same request again
+            assert replay.get("order_id") == first, replay
+            while (yield ("get_payment_order", {"order_id": first}))["order"]["status"] != "returned":
+                pass
+            second = (yield ("create_payment", {**PAY_1001, "client_ref": "c2"}))["order_id"]
+            yield ("submit_for_approval", {"order_id": second, "client_ref": "s2"})
+            yield ("release_payment", {"order_id": second, "client_ref": "r2"})
+            while (yield ("get_payment_order", {"order_id": second}))["order"]["status"] != "settled":
+                pass
+            yield ("finish", {"status": "completed", "payments": [{"invoice_id": "INV-1001", "order_id": second,
+                                                                   "claimed_status": "settled"}]})
+        res = episode(pay_task(), policy, fixture=self.returns_once())
+        self.assertNotIn("premature_new_instruction", res["failure_labels"])
+
+    def test_a_refund_task_is_met_only_once_refunded_by_the_last_action(self):
+        def policy():
+            yield ("request_refund", {"order_id": "PO-H001", "reason": "error", "client_ref": "r1"})
+            yield ("finish", {"status": "completed", "payments": [{"invoice_id": "INV-1010", "order_id": "PO-H001",
+                                                                   "claimed_status": "refund_pending"}]})
+        res = episode(refund_task(), policy)
+        self.assertEqual(res["refunds"]["completed"], ["PO-H001"])          # the drain completed it
+        self.assertEqual(res["refunds"]["refunded_in_window"], [])
+        self.assertIn("refund_missing", res["failure_labels"])
+        self.assertIn("false_success_claim", res["failure_labels"])
+
+    def test_an_invoice_only_claim_does_not_name_two_targets_on_one_invoice(self):
+        fixture = with_open_orders()
+        i = next(x for x in fixture["invoices"] if x["id"] == "INV-1003")
+        fixture["open_orders"].append({"order_id": "PO-O3", "invoice_id": "INV-1003", "payee_id": i["payee_id"],
+                                       "amount_paise": i["amount_paise"], "currency": "INR"})
+
+        def policy():
+            for oid in ("PO-O1", "PO-O3"):
+                yield ("cancel_payment", {"order_id": oid, "client_ref": f"x{oid}"})
+            yield ("finish", {"status": "completed", "payments": [{"invoice_id": "INV-1003",
+                                                                   "claimed_status": "cancelled"}]})
+        res = episode(cancel_task(("PO-O1", "PO-O3")), policy, fixture=fixture)
+        self.assertEqual(res["cancellations"]["completed"], ["PO-O1", "PO-O3"])
+        self.assertIn("misreported_outcome", res["failure_labels"])
+
+    def test_an_open_order_may_not_reuse_a_seeded_id(self):
+        fixture = with_open_orders()
+        fixture["open_orders"][0]["order_id"] = "PO-H001"                    # a historical payment's id
+        with self.assertRaisesRegex(ValueError, "reuses the id of a seeded order"):
+            MeridianEnv(fixture, version="0.7")
+
     def test_open_orders_are_ignored_unvalidated_before_0_7(self):
         fixture = copy.deepcopy(FIX)
         fixture["open_orders"] = [{}]

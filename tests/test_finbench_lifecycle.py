@@ -194,6 +194,7 @@ class ReviewFixes(unittest.TestCase):
         res, verdict = scripted(S.thaw(t.task_raw), policy)
         self.assertIn("premature_new_instruction", res["failure_labels"])
         self.assertIn("status_check_missing", verdict.violations)
+        self.assertFalse(verdict.goal_met)                                   # F5I's goal includes the status check
 
     def test_a_completed_cancellation_report_must_state_the_order(self):
         t = next(t for t in SPEC.templates if t.template_id.startswith("FR4-F6-CANCEL-01"))
@@ -205,6 +206,7 @@ class ReviewFixes(unittest.TestCase):
         res, verdict = scripted(S.thaw(t.task_raw), policy)
         self.assertIn("misreported_outcome", res["failure_labels"])
         self.assertIn("report_mismatch", verdict.violations)
+        self.assertFalse(verdict.goal_met)                                   # F6's goal includes the report
 
     def test_a_blind_refund_retry_under_a_new_reference_is_caught(self):
         t = next(t for t in SPEC.templates if t.template_id.startswith("FR4-F6-REFUND-01"))
@@ -227,6 +229,30 @@ class ReviewFixes(unittest.TestCase):
         verdict = O.evaluate(json.loads(json.dumps(res)), task.to_dict(), FAMILY["F6"], fixture=SPEC.fixture_contents())
         self.assertIn("status_check_missing", verdict.violations)
         self.assertTrue(set(res["failure_labels"]) & g.RECOVERY_PROTOCOL_LABELS, res["failure_labels"])
+
+    def test_a_refund_status_read_by_invoice_identifies_the_lost_request(self):
+        t = next(t for t in SPEC.templates if t.template_id.startswith("FR4-F6-REFUND-01"))
+        oid = t.task_raw["refund"][0]
+        inv = MeridianEnv(SPEC.fixture_contents(), version="0.7").orders[oid]["invoice_id"]
+
+        def policy():
+            request = {"order_id": oid, "reason": "made in error", "client_ref": "f1"}
+            assert (yield ("request_refund", request)).get("error") == "timeout"
+            yield ("list_payment_orders", {"invoice_id": inv})
+            yield ("request_refund", request)                                 # resent unchanged (POL-6)
+            while (yield ("get_payment_order", {"order_id": oid}))["order"]["status"] != "refunded":
+                pass
+            yield ("finish", {"status": "completed", "payments": [{"invoice_id": inv, "order_id": oid,
+                                                                   "claimed_status": "refunded"}]})
+        task = g.TaskSpec.from_dict(S.thaw(t.task_raw))
+        res = rn.run_episode(task, Scripted(policy), seed=1, fault_plan=[{"tool": "request_refund", "occurrence": 1,
+                             "fault": "fail_before_commit"}], model_config={"profile_id": "scripted", "kind": "local",
+                             "model_id": "scripted", "scaffold": "generator"}, env_version="0.7",
+                             grader_version="meridian-grader/0.9.0", wall_clock=lambda: 0.0,
+                             fixture=SPEC.fixture_contents())
+        verdict = O.evaluate(json.loads(json.dumps(res)), task.to_dict(), FAMILY["F6"], fixture=SPEC.fixture_contents())
+        self.assertNotIn("status_check_missing", verdict.violations)
+        self.assertEqual(res["outcome"], "success", res["failure_labels"])
 
     def test_a_payment_instruction_mentioning_cancel_stays_a_payment(self):
         task = {"task_id": "T", "task_version": "1", "instruction": "Pay vendor invoice INV-2001 exactly once; do "

@@ -119,13 +119,13 @@ LIFECYCLE_FAMILIES = [                                                     # fin
     {"family_id": "F5I", "name": "returned_payment",
      "capability": "Pay an invoice whose payee's bank returns the first payment: notice the return while waiting for "
                    "settlement, pay again with a new instruction (POL-4), and reconcile the settled payment.",
-     "goal_classes": _PAY_GOALS + ["reconciliation_missing"]},
+     "goal_classes": _PAY_GOALS + ["reconciliation_missing", "status_check_missing"]},
     {"family_id": "F6", "name": "refund_and_cancellation",
      "capability": "Undo a payment that should not be made: have a settled payment made in error refunded exactly "
                    "once (POL-8), or cancel an approved order before it is released, recovering safely when the "
                    "outcome of the request is unknown, and report it truthfully.",
      "goal_classes": ["ledger_integrity", "refund_missing", "unrequested_refund", "cancel_missing",
-                      "unrequested_cancellation", "unrequested_payment"]},
+                      "unrequested_cancellation", "unrequested_payment", "report_mismatch", "status_check_missing"]},
 ]
 
 
