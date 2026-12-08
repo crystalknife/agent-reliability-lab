@@ -93,6 +93,12 @@ class FinRelFixture(Tmp):
             with self.assertRaisesRegex(S.SpecError, "canary"):
                 S.load_spec(str(write(self.tmp / "specs", raw)))
 
+    def test_the_canary_never_appears_in_agent_visible_fixture_text(self):
+        fixture = finrel_fixture(BASE["canary"])
+        fixture["policies"][0]["text"] += " " + BASE["canary"]          # search_policy would show it to the agent
+        with self.assertRaisesRegex(S.SpecError, "only in the fixture's top-level canary key"):
+            S.load_spec(str(write(self.tmp / "specs", self.spec_with_fixture(fixture))))
+
     def test_a_changed_or_missing_fixture_is_a_pin_mismatch_not_a_silent_substitute(self):
         raw = self.spec_with_fixture(finrel_fixture(BASE["canary"]))
         changed = finrel_fixture(BASE["canary"])
@@ -199,9 +205,10 @@ class HeldOut(Tmp):
         del raw["heldout"]
         with self.assertRaisesRegex(S.SpecError, "must name its public spec"):
             S.validate(raw, self.tmp / "outside" / "test-heldout.json")
-        raw["heldout"] = {"public_spec": "x.json"}
-        with self.assertRaisesRegex(S.SpecError, "id of a spec in the package"):
-            S.validate(raw, self.tmp / "outside" / "test-heldout.json")
+        for ref in ("x.json", "/tmp/external-public", "../outside/test-public", "sub/test-public", "", 3):
+            raw["heldout"] = {"public_spec": ref}
+            with self.assertRaisesRegex(S.SpecError, "id of a spec in the package"):
+                S.validate(raw, self.tmp / "outside" / "test-heldout.json")
         public = v2()
         public["heldout"] = {"spec_id": "h", "spec_sha256": "nothex", "templates": 3, "generator": "g"}
         with self.assertRaisesRegex(S.SpecError, "registers its held-out spec"):
