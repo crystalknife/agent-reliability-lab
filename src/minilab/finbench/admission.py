@@ -180,9 +180,10 @@ def check_cell(spec: Spec, verdict: CellVerdict, result: Optional[Dict[str, Any]
 
     # the episode must have run under its world's declared fault plan (replay regrades from the recorded plan, so it
     # cannot catch a relabelled episode); the oracle then checks each recorded fault against this plan
-    declared = g.validate_fault_plan(spec.world_plan(verdict.world))
+    grader = spec.pins["grader_version"]                # as the runner validated it (a refund fault needs 0.9.0)
+    declared = g.validate_fault_plan(spec.world_plan(verdict.world), grader_version=grader)
     try:
-        recorded: Any = g.validate_fault_plan(result["fault_plan"])
+        recorded: Any = g.validate_fault_plan(result["fault_plan"], grader_version=grader)
     except (g.GradingError, TypeError, AttributeError, KeyError, ValueError) as e:
         recorded = f"malformed: {type(e).__name__}: {e}"
     if not isinstance(recorded, list) or canonical_json(recorded) != canonical_json(declared):
