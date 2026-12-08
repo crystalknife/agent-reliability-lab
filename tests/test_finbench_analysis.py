@@ -84,10 +84,24 @@ class Pooling(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertIn("appears twice", err)
 
+    def test_identity_is_the_planned_observation_and_the_cohort_ignores_the_seed_selection(self):
+        twin = [{"finbench": {"run_id": "r", "index": i, "template_id": "t", "world": w}, "episode_id": "same",
+                 "seed": 1, "outcome": "success", "execution": {"attribution": "agent"}}
+                for i, w in ((0, "none"), (1, "alias"))]                  # identical plans: one episode id, two indices
+        self.assertEqual(AN.summarise(twin)["episodes"], 2)
+        manifest = json.loads((self.careful / "manifest.json").read_text(encoding="utf-8"))
+        listed = json.loads(json.dumps(manifest))
+        listed["agent"]["seeds"] = [1, 2, 3]
+        self.assertEqual(AN.cohort_key(manifest), AN.cohort_key(listed))
+        sampled = json.loads(json.dumps(manifest))
+        sampled["agent"]["sampling"] = {"seed": 8}
+        self.assertNotEqual(AN.cohort_key(manifest), AN.cohort_key(sampled))
+
     def test_the_generator_template_icc_is_reported_for_a_generated_suite(self):
-        records = [{"finbench": {"run_id": "r", "template_id": t, "world": "none"}, "episode_id": t, "seed": 1,
-                    "outcome": o, "execution": {"attribution": "agent"}}
-                   for t, o in (("a1", "success"), ("a2", "success"), ("b1", "incomplete"), ("b2", "incomplete"))]
+        records = [{"finbench": {"run_id": "r", "index": i, "template_id": t, "world": "none"}, "episode_id": t,
+                    "seed": 1, "outcome": o, "execution": {"attribution": "agent"}}
+                   for i, (t, o) in enumerate((("a1", "success"), ("a2", "success"), ("b1", "incomplete"),
+                                               ("b2", "incomplete")))]
         out = AN.summarise(records, generator_templates={"a1": "A", "a2": "A", "b1": "B", "b2": "B"})
         self.assertEqual((out["icc_success_by_generator_template"], out["generator_templates"]), (1.0, 2))
         self.assertIsNone(out["icc_success_by_template"])              # one episode per instance: undefined

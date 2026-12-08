@@ -89,9 +89,11 @@ def summarise(episodes: Iterable[Dict[str, Any]], ks: Sequence[int] = (1, 2, 4),
     seen = set()
     excluded = 0
     for e in episodes:
-        identity = ((e.get("finbench") or {}).get("run_id"), e.get("episode_id"))
+        # one planned observation of one run: (run id, plan index). Two worlds with identical fault plans share an
+        # episode id but not an index; the same bundle passed twice repeats both
+        identity = ((e.get("finbench") or {}).get("run_id"), (e.get("finbench") or {}).get("index"))
         if identity in seen:
-            raise ValueError(f"episode {identity[1]} of run {identity[0]} appears twice: one attempt is counted once")
+            raise ValueError(f"observation {identity[1]} of run {identity[0]} appears twice: one attempt is counted once")
         seen.add(identity)
         if R._attribution(e) != "agent":
             excluded += 1
@@ -112,8 +114,10 @@ def summarise(episodes: Iterable[Dict[str, Any]], ks: Sequence[int] = (1, 2, 4),
 
 def cohort_key(manifest: Dict[str, Any]) -> str:
     """What must be equal for attempts to be pooled: the spec and its digest, the pins and the agent's identity (kind,
-    policy, model and adapter, sampling, the server's description, the code digest), not the run id."""
+    policy, model and adapter, sampling including its seed, the server's description, the code digest). Not the run
+    id, and not the seed selection: the cells themselves say which seeds were run."""
     agent = dict(manifest.get("agent") or {})
+    agent.pop("seeds", None)                  # the grid selection: default seeds and the same list run the same grid
     server = dict(agent.pop("server", None) or {})
     server.pop("model_path", None)
     return json.dumps({"spec": manifest.get("spec"), "pins": manifest.get("pins"), "agent": agent, "server": server},
