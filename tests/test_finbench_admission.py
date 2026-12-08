@@ -87,6 +87,31 @@ class ShippedSlice(AdmissionCase):
         self.assertEqual(spec.raw["exclusions"], ())
 
 
+class ShippedSliceOnM2Versions(AdmissionCase):
+    """M2-3: finrel-0.2-dev, the same slice on environment 0.6 / grader 0.8.0 / runner 0.7.0, passes the oracle gate
+    with finrel-0.1-dev's expectations carried over unchanged."""
+
+    def test_the_m2_slice_is_admitted_and_meets_the_minimum(self):
+        spec = S.load_spec("finrel-0.2-dev")
+        record = A.admit(spec, self.out)
+        self.assertEqual((record["rejected"], record["minimum_slice"]), ([], {"met": True, "unmet": []}))
+        self.assertEqual(record["admitted"], sorted(t.template_id for t in spec.templates))
+        self.assertEqual(sum(d["cells_checked"] for d in record["templates"].values()), 150)
+        self.assertTrue(all(run["stop_reason"] == "completed" for run in record["runs"].values()))
+
+    def test_the_m2_spec_pins_the_new_versions_and_carries_the_expectations_over(self):
+        old, new = S.load_spec("finrel-0.1-dev"), S.load_spec("finrel-0.2-dev")
+        self.assertEqual(new.pin_mismatches, ())
+        self.assertEqual({k: new.pins[k] for k in ("env_version", "grader_version", "runner_version")},
+                         {"env_version": "0.6", "grader_version": "meridian-grader/0.8.0",
+                          "runner_version": "meridian-runner/0.7.0"})
+        self.assertEqual(new.pins["fixture_sha256"], old.pins["fixture_sha256"])     # the same bank
+        self.assertEqual(S.expectations_sha256(new.raw["templates"]), S.expectations_sha256(old.raw["templates"]))
+        self.assertEqual(new.raw["expectation_changes"], ())
+        self.assertEqual({t.state for t in new.templates}, {"admitted"})
+        self.assertEqual([t.task.sha256() for t in new.templates], [t.task.sha256() for t in old.templates])
+
+
 class BudgetExhaustion(AdmissionCase):
     """Issue #28: an oracle-policy episode that does not finish within the fixed budget rejects its template."""
 

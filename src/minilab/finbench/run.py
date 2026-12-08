@@ -124,9 +124,10 @@ def loaded_agent_code_sha256() -> str:
     return on_disk
 
 
-def model_config(policy: str) -> Dict[str, Any]:
+def model_config(policy: str, env_version: str) -> Dict[str, Any]:
+    """The model identity a reference policy records; the scaffold names the runner of the pinned environment."""
     return {"profile_id": f"reference:{policy}", "kind": "reference", "base_url": None, "model_id": policy,
-            "scaffold": f"{reference.INTERFACE}; {r.RUNNER_VERSION} finish-tool", "temperature": 0.0}
+            "scaffold": f"{reference.INTERFACE}; {r.runner_version(env_version)} finish-tool", "temperature": 0.0}
 
 
 def _inside_repository(resolved: Path) -> bool:
@@ -252,7 +253,7 @@ def run(spec: Spec, policy: str, out: Optional[Path] = None, *,
 
     run_id = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()) + "-" + secrets.token_hex(3)
     run_dir = out / run_id
-    cfg = model_config(policy)
+    cfg = model_config(policy, spec.pins["env_version"])
     pins = spec.pins                                        # one copy, used for the manifest and every episode
     plan = [{"index": i, "template_id": c.template_id, "world": c.world, "seed": c.seed, "repeat": c.repeat}
             for i, c in enumerate(cells)]

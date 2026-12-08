@@ -60,7 +60,8 @@ class WheelInstall(unittest.TestCase):
             wheels = list((tmp / "dist").glob("minilab-*.whl"))
             self.assertEqual(len(wheels), 1, wheels)
             names = set(zipfile.ZipFile(wheels[0]).namelist())
-            for data in ("minilab/finbench/specs/finrel-0.1-dev.json", "minilab/bankops/envs/meridian_v0_5.json",
+            for data in ("minilab/finbench/specs/finrel-0.1-dev.json", "minilab/finbench/specs/finrel-0.2-dev.json",
+                         "minilab/bankops/suites/meridian_v0_6_pilot.json", "minilab/bankops/envs/meridian_v0_5.json",
                          "minilab/bankops/suites/meridian_v0_5_pilot.json"):
                 self.assertIn(data, names)
 
