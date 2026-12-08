@@ -417,7 +417,7 @@ def sanitize_model_config(cfg: Dict[str, Any]) -> Dict[str, Any]:
 # -- final report ----------------------------------------------------------------------------------
 def _validate_report(report: Any, claim_statuses: Tuple[str, ...] = CLAIM_STATUSES) -> Optional[str]:
     """Return a schema problem, or None. Report: {"status", "payments":[{"invoice_id","order_id"?,
-    "claimed_status"}], "notes"?}. `claim_statuses`: the grader's (0.9.0 adds the refund states)."""
+    "claimed_status"}], "notes"?}. `claim_statuses`: the grader's (0.9.0 adds refund_pending, refunded and cancelled)."""
     if not isinstance(report, dict) or report.get("status") not in REPORT_STATUSES:
         return "status must be one of " + "|".join(REPORT_STATUSES)
     payments = report.get("payments", [])
