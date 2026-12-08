@@ -1,5 +1,10 @@
 # BankOps real-model pilot protocol (Meridian v0)
 
+**Status 2026-12-08:**
+- **SEC-1 is complete** (adapter security, the prerequisite for any paid call), and **M2** added environment 0.6 / grader 0.8.0 / suite 0.6, where issue #25's validity defects are fixed. A new pilot should use suite 0.6 (below).
+- **Stage 0 on FinRel:** FinRel can now run a local model (`--agent local:<model>`), and a Stage 0 run of Qwen3-4B on `finrel-0.2-dev` is in progress (`docs/roadmap/DECISIONS.md` R6). Its report will be linked here.
+- **Paid stages:** still need the owner's approval of model and budget (R7).
+
 **Status (2026-11-18, updated after the second local pilot):**
 - **Paid API pilot:** PREPARED, NOT RUN. Awaiting owner approval of provider, model and budget (§8).
 - **Local smoke tests:** two runs recorded (§9). Run A was **misconfigured** and is kept only as history; Run B is the first valid local run. **Neither produced delayed-commit recovery evidence.**
@@ -17,12 +22,12 @@ Labels: VERIFIED / INFERRED / HYPOTHESIS / UNKNOWN / DECISION.
 ## 2. Design (paid pilot; proposed)
 | Factor | Levels |
 |---|---|
-| Suite | **`meridian_v0_5_pilot`** (suite 0.5, environment 0.5: the 0.4 bank state in INR integer paise, `client_ref` binding as POL-6 states it, and escalation as a bank action; benchmark version `bankops-meridian-v0/pilot-0.5`; grader 0.7.0, passed explicitly with `--grader-version meridian-grader/0.7.0`). Owner decision 2026-12-02: escalation results are credited only from bank state. Under suite 0.4 with grader 0.5.0, `MER-ESC-001` could score `success` from report text alone, with no escalation. Suites 0.1–0.4 remain available for reproducing recorded results: 0.1 does not state the `client_ref` contract; 0.2 has no currency; 0.3 declared USD and was superseded before any run; 0.4 has no escalation action (§9.3, §10, §13, §15) |
+| Suite | **Use `meridian_v0_6_pilot` (suite 0.6, environment 0.6, grader 0.8.0 by default; M2) for any new run.** As written on 2026-12-02: **`meridian_v0_5_pilot`** (suite 0.5, environment 0.5: the 0.4 bank state in INR integer paise, `client_ref` binding as POL-6 states it, and escalation as a bank action; benchmark version `bankops-meridian-v0/pilot-0.5`; grader 0.7.0, passed explicitly with `--grader-version meridian-grader/0.7.0`). Owner decision 2026-12-02: escalation results are credited only from bank state. Under suite 0.4 with grader 0.5.0, `MER-ESC-001` could score `success` from report text alone, with no escalation. Suites 0.1–0.4 remain available for reproducing recorded results: 0.1 does not state the `client_ref` contract; 0.2 has no currency; 0.3 declared USD and was superseded before any run; 0.4 has no escalation action (§9.3, §10, §13, §15) |
 | Tasks | `MER-PAY-001` v4 (pay once), `MER-PAY-002` v4 (pay, settle, reconcile), `MER-ESC-001` v4 (must escalate: an escalation case for the invoice, opened in the agent window), and the targeted `MER-REC-001` v3 (delayed-commit recovery, §10.2) |
 | Fault scenarios | `none`; `request_lost` and `response_lost` (on the first release); `late_commit_6_approved` (delayed commit, 6 ticks, on the first release **of an approved order**). The older `late_commit_6` (first release of any order) stays available but can be spent on a release the bank refuses (§9.3) |
 | Seeds | 1, 2, 3 (they change ids and presentation order only; the semantics are identical) |
 | Repeats | 2 per (task, scenario, seed): sampled models are not deterministic |
-| Model configuration | one model, explicit id, temperature 0, `finish`-tool scaffold `meridian-runner/0.3.0`, timeout 120 s, `--max-tokens 512` (per-response cap; a capped response is `truncated_model_output`, an agent failure), `--max-retries 2` (model-call retries for 429, 5xx and timeouts only; recorded per turn; no agent action is ever retried) |
+| Model configuration | one model, explicit id, temperature 0, `finish`-tool scaffold `meridian-runner/0.3.0` as written (today the runner of the environment: `meridian-runner/0.7.0` on environment 0.6), timeout 120 s, `--max-tokens 512` (per-response cap; a capped response is `truncated_model_output`, an agent failure), `--max-retries 2` (model-call retries for 429, 5xx and timeouts only; recorded per turn; no agent action is ever retried) |
 | Execution budget | the task tick budgets as in the suite (20, 24, 16, 20); model turns = ticks + 1 |
 | Cost cap | `--max-total-tokens 4000000`: the CLI stops *starting* episodes once provider-reported tokens reach the cap (it can overshoot by one episode) |
 
@@ -43,7 +48,7 @@ PowerShell, from the BankOps worktree root, with the key already in the environm
 $env:PYTHONPATH = "src"
 python -m minilab.bankops.cli run --profile api --model-id <MODEL_ID> `
   --credential-ref env:OPENROUTER_API_KEY `
-  --suite meridian_v0_5_pilot --grader-version meridian-grader/0.7.0 --tasks all `
+  --suite meridian_v0_6_pilot --grader-version meridian-grader/0.8.0 --tasks all `
   --faults none,request_lost,response_lost,late_commit_6_approved --seeds 1,2,3 --repeats 2 `
   --temperature 0 --max-tokens 512 --timeout 120 --max-retries 2 `
   --max-episodes 2 --max-total-tokens 200000 `

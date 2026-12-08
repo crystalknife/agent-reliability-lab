@@ -1,5 +1,8 @@
 # BankOps system architecture
 
+> **Status 2026-12-08:** this is the Day 2 target design (a historical document); it is kept as written. What was actually built differs: see `docs/roadmap/DECISIONS.md` and the BankOps and FinRel READMEs. In short, **Meridian is the only environment** (Harbor, the tool registry and the suite registry were never built; roadmap decision to keep one benchmark environment), the BankOps UI is not on `main`, and the oracle, verification and admission gate live in FinRel (`src/minilab/finbench/`).
+The current module layout is in `docs/architecture/ARCHITECTURE.md` (BankOps and FinRel).
+
 **Revised 2026-11-17 (Day 2).** Base commit `ae6ea37`; branch `feat/bankops-observatory`.
 
 **Labels:** VERIFIED (inspected in this worktree) / INFERRED / DECISION.

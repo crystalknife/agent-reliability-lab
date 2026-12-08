@@ -29,8 +29,9 @@ from . import grading as g
 from . import models as m
 from . import runner as r
 
-CLI_VERSION = "bankops-cli/0.3.0"   # 0.3.0 (SEC-1): --max-episodes/--max-total-tokens >= 1; adapter_version recorded
-DEFAULT_OUT = Path("runs") / "bankops"
+CLI_VERSION = "bankops-cli/0.4.0"   # 0.4.0 (M3): default output outside the repository (~/.arl/bankops/runs)
+# 0.3.0 (SEC-1): --max-episodes/--max-total-tokens >= 1; adapter_version recorded
+DEFAULT_OUT = Path.home() / ".arl" / "bankops" / "runs"      # run outputs never land in a checkout by default
 
 # Named fault scenarios (all on the first release of the episode; readiness §5.2).
 FAULT_SCENARIOS: Dict[str, List[Dict[str, Any]]] = {

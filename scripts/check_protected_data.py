@@ -1,7 +1,9 @@
 """Verify protected historical data against data-integrity/protected-data.sha256.
 
 Protected: raw experiment results, published frontend exports, historical experiment reports, the
-benchmark dataset (MiniBank fixture and task definitions) and the admitted FinRel specs. CI must never modify or regenerate them.
+benchmark dataset (MiniBank fixture and task definitions), the admitted FinRel specs, and (M3, plan decision 19) the
+BankOps Meridian fixtures, the BankOps suites and the recorded historical runs that replay tests reproduce. CI must
+never modify or regenerate them.
 
 Hashes the COMMITTED bytes (`git cat-file blob HEAD:<path>`), so Linux CI and Windows checkouts with
 core.autocrlf agree. Fails on a modified or deleted protected file, and on a file under a protected path
@@ -21,7 +23,13 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 MANIFEST = ROOT / "data-integrity" / "protected-data.sha256"
 PROTECTED = ("results", "frontend/public/data", "docs/experiments", "data/bank.json", "src/minilab/tasks.py",
-             "src/minilab/finbench/specs")      # FinRel specs: final once admitted (M1 plan C9)
+             "src/minilab/finbench/specs",      # FinRel specs: final once admitted (M1 plan C9)
+             # BankOps benchmark data (plan decision 19): each Meridian fixture (the code beside them is not data),
+             # every suite, and the recorded historical runs. A new version is a new file, added in review.
+             "src/minilab/bankops/envs/meridian_v0.json", "src/minilab/bankops/envs/meridian_v0_2.json",
+             "src/minilab/bankops/envs/meridian_v0_3.json", "src/minilab/bankops/envs/meridian_v0_4.json",
+             "src/minilab/bankops/envs/meridian_v0_5.json", "src/minilab/bankops/suites",
+             "tests/fixtures/historical_runs")
 
 
 def _git(*args: str) -> bytes:

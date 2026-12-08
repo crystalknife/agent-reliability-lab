@@ -1,3 +1,9 @@
+# Architecture
+
+The repository holds three layers. **MiniLab** (below) is the original controlled agent-reliability prototype
+(EXP-001 to EXP-004). **BankOps** and **FinRel** are the domain-specific financial-agent benchmark built on it.
+**`minilab.live`** is a local, private live-runs dashboard for MiniLab experiments (`docs/live-dashboard.md`).
+
 # MiniLab Architecture
 
 Pipeline:
@@ -53,3 +59,50 @@ Task Suite → Agent Harness → MiniBank Environment / Tools → Trajectory Rec
   the repo (see `API_KEYS/`, which is git-ignored and unpublished).
 - Anything the evaluator needs from a task must be declared on the task;
   domain logic gated by explicit opt-in, never by observation accident.
+
+# BankOps and FinRel Architecture
+
+```
+FinRel spec (versioned, pre-registered, protected)          Meridian bank (minilab.bankops.envs.meridian)
+  templates x worlds x seeds x policies ─────────────────►   ledger, approvals, settlement, fault worlds
+        │                                                          ▲            │ audit log, ledger, state
+        ▼                                                          │            ▼
+  finbench.run ── runner.run_episode(model_fn) ─── agent: scripted reference policy | local model (adapter)
+        │                       │
+        │                       └─► grading.grade_episode (versioned grader) ─► graded episode
+        ▼
+  run bundle: manifest.json, episodes.jsonl, summary.json
+        │
+        ├─► finbench.verify: structure, pins, replay, oracle re-execution, grader/oracle agreement ─► verdict
+        └─► finbench.report: oracle facts ─► metrics (H6, recovery, depth) ─► record.json (byte-reproducible)
+  finbench.admission: runs every reference policy and admits a template only if oracle, grader and
+  pre-registered expectations agree on every cell
+```
+
+## Module boundaries
+- `bankops/envs/meridian.py`: the bank. Environment versions 0.1–0.6 differ only where a version says so;
+  `MeridianGraderView` is the only grader-facing surface. Fixtures are protected data.
+- `bankops/ledger.py`: double-entry ledger, operation lifecycle and the audit log.
+- `bankops/grading.py`: the versioned grader (`GRADER_SEMANTICS`, levels 2–8). Every version that ever produced a
+  result stays executable; new behaviour arrives only as a new version (rule D3). `aggregate` keeps cohorts of
+  different versions apart.
+- `bankops/runner.py`: the episode loop, trace, replay and re-grading. Its version follows the environment
+  version (`runner_version`).
+- `bankops/models.py`: the standard-library OpenAI-compatible adapter (SEC-1 hardened); `bankops/cli.py` runs
+  suites with a model.
+- `finbench/spec.py`: loads and validates a spec, its pins and its pre-registered expectations.
+- `finbench/reference.py`: scripted reference policies (never import `minilab`; they act on text only).
+- `finbench/oracle.py`: the independent oracle: strict re-execution and predicates O1–O10 from environment
+  state. Never reads grader output.
+- `finbench/admission.py`, `verify.py`, `metrics.py`, `report.py`, `run.py`, `__main__.py`: the gate,
+  verification, metrics, records, runs and the command line. Only `run.py` and `__main__.py` reach the model
+  adapter.
+- `scripts/bankops_differential.py`: the CI check that every historical environment and grader version grades a
+  fixed corpus identically on a pull request's base and head.
+
+## Key invariants
+- No LLM judge anywhere: financial truth comes from the ledger and the audit log.
+- Historical versions never change behaviour; the differential proves it on every pull request.
+- A run bundle is verified before any record is written from it; a grader/oracle disagreement is a verification
+  failure, never a published number.
+- Run outputs are written outside the repository by default; raw model text is not committed.

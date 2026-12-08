@@ -309,7 +309,7 @@ class S6CliLimits(unittest.TestCase):
         self.assertEqual(code, 0)
         # SEC-1 introduced adapter 0.2.0 and CLI 0.3.0; M2 moved the adapter on to 0.3.0 (V3)
         self.assertEqual((manifest["adapter_version"], manifest["cli_version"]), (m.ADAPTER_VERSION, cli.CLI_VERSION))
-        self.assertEqual(cli.CLI_VERSION, "bankops-cli/0.3.0")
+        self.assertEqual(cli.CLI_VERSION, "bankops-cli/0.4.0")      # 0.3.0 was SEC-1; M3 moved the default output
 
 
 class Acceptance(unittest.TestCase):

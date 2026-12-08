@@ -1,5 +1,22 @@
 # BankOps implementation backlog (re-prioritised)
 
+## Status 2026-12-08 (the table below is the Day 2 backlog, kept as written)
+| Items | Status |
+|---|---|
+| B-01 adapter | **Done** (`models.py`), hardened by SEC-1 (adapter 0.3.0) |
+| B-02 ledger and events | **Done** (`ledger.py`: double-entry ledger, operation lifecycle, audit log) |
+| B-04 Meridian, B-05 fault worlds | **Done**, and extended: environments 0.1–0.6, request lost, response lost, delayed commit |
+| B-09 grader, B-11 runner | **Done**: graders 0.2.0–0.8.0, runner and CLI |
+| B-10 grader validation | **Done** differently: FinRel's independent oracle and admission gate, plus the CI differential |
+| B-08 suites and tasks | **Partly**: BankOps suites 0.1–0.6 (4 tasks); FinRel specs with 10 admitted templates (families F1–F5) |
+| B-14 batches | **Partly**: FinRel depth-k batches (k = 1–3) and a mixed batch; refunds not built |
+| B-15 statistics | **Partly**: Wilson and seeded cluster-bootstrap intervals in FinRel metrics; pass^k not yet |
+| B-03 environment protocol, B-06 Harbor, B-07 tool registry | **Not built**: Meridian is the only benchmark environment (roadmap) |
+| B-12, B-17 UI and results routes | **Not on `main`** (a frozen prototype exists outside it) |
+| B-13, B-16, B-18–B-22 | **Not started** (B-18, the pre-registration for the confirmatory study, belongs to roadmap Phase 3) |
+
+Current decisions: `docs/roadmap/DECISIONS.md`.
+
 **Revised 2026-11-17 (Day 2).** P0 = week-1 slice (readiness §7); P1 = week 2; P2 = later. **D1 was decided (option A, 2026-11-17); implementation status is tracked in `BANKOPS_DAY2_READINESS.md` §5.** Every item ships with tests, and legacy behaviour stays byte-identical.
 
 **Labels:**

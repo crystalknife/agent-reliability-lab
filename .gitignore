@@ -52,3 +52,6 @@ Thumbs.db
 .playwright-mcp/
 Claude outputs/
 frontend/e2e-output/
+
+# run outputs (BankOps and FinRel write outside the repository by default)
+runs/
