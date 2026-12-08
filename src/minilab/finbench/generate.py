@@ -1,14 +1,16 @@
-"""FinRel instance generator (`finrel-generate/0.1`, M4-2): the `finrel-0.3-dev` suite and its held-out split.
+"""FinRel instance generator (`finrel-generate/0.1`, M4-2, M4-3): the `finrel-0.3-dev` and `finrel-0.4-dev` suites
+(`SUITES`, `--suite`) and their held-out splits.
 
 A generator template is one task shape of a family, for example "a depth-4 batch of auto-approved invoices". An
-instance binds it to concrete invoices of the FinRel fixture `finrel-fixture-0.3`. Each instance becomes one
+instance binds it to concrete invoices (or, for F6, payment orders) of its suite's FinRel fixture
+(`finrel-fixture-0.3`, `finrel-fixture-0.4`). Each instance becomes one
 template entry of the spec (provenance `generated`, with the generator template and the bound invoices).
 
 Expectations are not observed: they come from family rules registered before any admission run (decision P2-2).
 - `careful`, the oracle policy, succeeds in every world, with no label and no oracle violation.
 - A negative policy is declared only where its result follows from a cell already admitted in `finrel-0.2-dev`
   with the same structure (the same family goal classes, the same bank path), or from the grader's and oracle's
-  rules for a path new in M4 (`RULE_BASIS` states each one).
+  rules for a path new in M4 or M4-3 (`RULE_BASIS` and `LIFECYCLE_RULE_BASIS` state each one).
 
 Determinism: instance bindings are chosen by ranking candidates on SHA-256 digests of
 `seed | generator template | candidate`, never with `random`, whose sampling algorithms may change between Python
@@ -17,8 +19,11 @@ versions. The same seed gives the same spec bytes on every platform (`spec_bytes
 The held-out split (decision R4) uses the same generator templates with a secret seed. Its instances are disjoint
 from the public ones for every generator template, and it is written only outside the repository:
 
-    python -m minilab.finbench.generate heldout --seed-file ~/.arl/finrel/heldout-seed --init --out <dir>
-    python -m minilab.finbench.generate public --heldout <dir>/finrel-0.3-heldout.json --out <spec file>
+    python -m minilab.finbench.generate heldout [--suite 0.4] --seed-file ~/.arl/finrel/heldout-seed --init --out <dir>
+    python -m minilab.finbench.generate public [--suite 0.4] --heldout <dir>/finrel-0.<n>-heldout.json --out <spec file>
+
+`finrel-0.3-dev` is built exactly as registered; `finrel-0.4-dev` keeps its public seed, so the generator templates the
+two share have the same public bindings.
 """
 
 from __future__ import annotations
