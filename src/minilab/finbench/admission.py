@@ -430,7 +430,8 @@ def minimum_slice(spec: Spec, admitted: List[str]) -> Tuple[bool, List[str]]:
             (f"at least {GENERATED_ADMITTED_SHARE:.0%} of the generated instances admitted ({share:.1%})",
              share >= GENERATED_ADMITTED_SHARE),
             ("F2: an approval-gated template with none, request_lost@1, response_lost@1, late_commit_approved@1",
-             any(by[t].family == "F2" and _f2_worlds_ok(spec, by[t].worlds) for t in ok)),
+             any(by[t].family == "F2" and by[t].approval_gated_invoices and _f2_worlds_ok(spec, by[t].worlds)
+                 for t in ok)),
             ("H6: at least 2 H6-eligible templates", len(gated) >= 2),
             *negatives,
             ("negatives: pay_anyway on F3", any(by[t].family == "F3" and declared(t, "pay_anyway") for t in ok)),

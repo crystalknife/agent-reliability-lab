@@ -83,15 +83,45 @@ class Seed(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "32-byte hex seed"):
                 G.read_seed(path)
 
-    def test_the_cli_never_writes_the_seed_or_the_heldout_spec_into_the_repository(self):
-        inside = Path(__file__).resolve().parent
+    def test_the_cli_never_writes_the_seed_or_the_heldout_spec_into_a_checkout(self):
         with tempfile.TemporaryDirectory() as tmp:
-            for argv in (["heldout", "--seed-file", str(inside / "seed"), "--init", "--out", tmp],
-                         ["heldout", "--seed-file", str(Path(tmp) / "seed"), "--init", "--out", str(inside)]):
+            checkout = Path(tmp) / "checkout"                      # a stand-in checkout: a regression writes here
+            (checkout / ".git").mkdir(parents=True)
+            outside = Path(tmp) / "outside"
+            for argv in (["heldout", "--seed-file", str(checkout / "seed"), "--init", "--out", str(outside)],
+                         ["heldout", "--seed-file", str(outside / "seed"), "--init", "--out", str(checkout)]):
                 with self.assertRaisesRegex(SystemExit, "never stored inside"):
                     G.main(argv)
-            self.assertFalse((inside / "seed").exists())
-            self.assertFalse((Path(tmp) / "seed").exists())
+            self.assertEqual(sorted(p.name for p in checkout.iterdir()), [".git"])
+            self.assertFalse(outside.exists())
+
+    def test_the_cli_never_replaces_a_seed_or_a_heldout_spec(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "held"
+            seed_file = out / f"{G.HELDOUT_SPEC_ID}.json"         # the seed file named as the output spec
+            G.init_seed(seed_file)
+            with self.assertRaisesRegex(SystemExit, "never replaced"):
+                G.main(["heldout", "--seed-file", str(seed_file), "--out", str(out)])
+            self.assertEqual(len(G.read_seed(seed_file)), 2 * G.SEED_BYTES)       # the seed survives
+            seed_file2 = Path(tmp) / "seed2"
+            G.main(["heldout", "--seed-file", str(seed_file2), "--init", "--out", str(Path(tmp) / "held2")])
+            with self.assertRaisesRegex(SystemExit, "never replaced"):
+                G.main(["heldout", "--seed-file", str(seed_file2), "--out", str(Path(tmp) / "held2")])
+            if os.name == "posix":
+                spec_file = Path(tmp) / "held2" / f"{G.HELDOUT_SPEC_ID}.json"
+                self.assertEqual(stat.S_IMODE(spec_file.stat().st_mode), 0o600)
+
+    def test_the_public_command_takes_only_the_heldout_spec(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "public.json"
+            with self.assertRaisesRegex(SystemExit, "is not a finrel-0.3-heldout held-out spec"):
+                G.main(["public", "--heldout", str(S.SPEC_DIR / "finrel-0.2-dev.json"), "--out", str(out)])
+            self.assertFalse(out.exists())
+
+    def test_the_public_split_never_determines_the_heldout_one(self):
+        G.check_capacity()
+        for shape in G.SHAPES:
+            self.assertGreaterEqual(G.capacity(shape) - shape["public"], 2 * shape["heldout"], shape["id"])
 
 
 class NameMatch(unittest.TestCase):

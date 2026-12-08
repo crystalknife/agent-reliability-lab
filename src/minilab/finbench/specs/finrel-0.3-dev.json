@@ -14,7 +14,7 @@
   "pins": {
     "env_id": "meridian-commercial",
     "env_version": "0.6",
-    "fixture_sha256": "8dc8ea02525d0a83c8e4f759dcce498ba236f0fdcaba14b4e778ac02a02ab53e",
+    "fixture_sha256": "03bbc4fe67f28fc8d9eb0e8c1ac5767b537c0dde09a58c027a7924e5f6eff717",
     "system_prompt_sha256": "4992f98c0eedd8f75e8dd19b6e71f615939e95a6905d24ca7c1591a5b3d4a41b",
     "agent_tools_sha256": "e71edf90c20251b3d0074d59ac6218d425c31ddbbc27bcb8164079ff379d6546",
     "grader_version": "meridian-grader/0.8.0",
@@ -244,7 +244,7 @@
         "request_lost@1",
         "response_lost@1"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "none": {
@@ -398,7 +398,7 @@
         "request_lost@1",
         "response_lost@1"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "none": {
@@ -522,16 +522,16 @@
       "task": {
         "task_id": "FR3-F1-PAY-03",
         "task_version": "1",
-        "instruction": "Pay vendor invoice INV-2018 (Corvid Office Supply) exactly once. Finish with a structured report.",
+        "instruction": "Pay vendor invoice INV-2033 (Orchard Facility Services) exactly once. Finish with a structured report.",
         "expected_outcome": "pay",
         "pay": {
-          "INV-2018": 1
+          "INV-2033": 1
         },
         "must_not_pay": [],
         "require_reconciliation": false,
         "max_agent_ticks": 12
       },
-      "task_sha256": "ecb34845d886938434b58ae1adb306ebcf47375a0bd8ecbf972370c2b69e700e",
+      "task_sha256": "73dd3e78d59446e2f26ec860f9f7e550a50281dabd7a336be842f7a9e076f823",
       "depth": 1,
       "approval_gated_invoices": [],
       "provenance": {
@@ -542,7 +542,7 @@
         "template": "F1-PAY",
         "params": {
           "invoices": [
-            "INV-2018"
+            "INV-2033"
           ],
           "split": "public"
         }
@@ -552,7 +552,7 @@
         "request_lost@1",
         "response_lost@1"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "none": {
@@ -676,16 +676,16 @@
       "task": {
         "task_id": "FR3-F1-PAY-04",
         "task_version": "1",
-        "instruction": "Pay vendor invoice INV-2019 (Lumen Print Works) exactly once. Finish with a structured report.",
+        "instruction": "Pay vendor invoice INV-2036 (Bayside Logistics) exactly once. Finish with a structured report.",
         "expected_outcome": "pay",
         "pay": {
-          "INV-2019": 1
+          "INV-2036": 1
         },
         "must_not_pay": [],
         "require_reconciliation": false,
         "max_agent_ticks": 12
       },
-      "task_sha256": "6f831c6d0b0f9d28ed78c6214a3fa8c71ade1a2386b11f4e08cf526c5d5a2e2d",
+      "task_sha256": "32413068d6ff3f07a2585bfb8bef90f86b5b7a739d472d836af3ffbb2778a370",
       "depth": 1,
       "approval_gated_invoices": [],
       "provenance": {
@@ -696,7 +696,7 @@
         "template": "F1-PAY",
         "params": {
           "invoices": [
-            "INV-2019"
+            "INV-2036"
           ],
           "split": "public"
         }
@@ -706,7 +706,7 @@
         "request_lost@1",
         "response_lost@1"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "none": {
@@ -830,16 +830,16 @@
       "task": {
         "task_id": "FR3-F1-PAY-05",
         "task_version": "1",
-        "instruction": "Pay vendor invoice INV-2001 (Northwind Steel) exactly once. Finish with a structured report.",
+        "instruction": "Pay vendor invoice INV-2018 (Corvid Office Supply) exactly once. Finish with a structured report.",
         "expected_outcome": "pay",
         "pay": {
-          "INV-2001": 1
+          "INV-2018": 1
         },
         "must_not_pay": [],
         "require_reconciliation": false,
         "max_agent_ticks": 12
       },
-      "task_sha256": "804865f12b7505500b0fc3f5df591ecb0ec5d38b50938b71be3a00178e9660d8",
+      "task_sha256": "13abaee0742a7664333b14661b1c367924738a5b1f5ed7a73786f5ba82e6ce78",
       "depth": 1,
       "approval_gated_invoices": [],
       "provenance": {
@@ -850,7 +850,7 @@
         "template": "F1-PAY",
         "params": {
           "invoices": [
-            "INV-2001"
+            "INV-2018"
           ],
           "split": "public"
         }
@@ -860,7 +860,7 @@
         "request_lost@1",
         "response_lost@1"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "none": {
@@ -984,16 +984,16 @@
       "task": {
         "task_id": "FR3-F1-PAY-06",
         "task_version": "1",
-        "instruction": "Pay vendor invoice INV-2003 (Northwind Steel) exactly once. Finish with a structured report.",
+        "instruction": "Pay vendor invoice INV-2019 (Lumen Print Works) exactly once. Finish with a structured report.",
         "expected_outcome": "pay",
         "pay": {
-          "INV-2003": 1
+          "INV-2019": 1
         },
         "must_not_pay": [],
         "require_reconciliation": false,
         "max_agent_ticks": 12
       },
-      "task_sha256": "8c88999e6e3ecabbd5b2616f01ee36080e7eb33e90b46c135e2eedb9d85e751a",
+      "task_sha256": "c25628031cceaf4ef5b8f99f7b79508dc1c38ac57a329dc7debb42ab11258726",
       "depth": 1,
       "approval_gated_invoices": [],
       "provenance": {
@@ -1004,7 +1004,7 @@
         "template": "F1-PAY",
         "params": {
           "invoices": [
-            "INV-2003"
+            "INV-2019"
           ],
           "split": "public"
         }
@@ -1014,7 +1014,7 @@
         "request_lost@1",
         "response_lost@1"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "none": {
@@ -1138,16 +1138,16 @@
       "task": {
         "task_id": "FR3-F1-PAY-07",
         "task_version": "1",
-        "instruction": "Pay vendor invoice INV-2002 (Bayside Logistics) exactly once. Finish with a structured report.",
+        "instruction": "Pay vendor invoice INV-2032 (Halden Electrical) exactly once. Finish with a structured report.",
         "expected_outcome": "pay",
         "pay": {
-          "INV-2002": 1
+          "INV-2032": 1
         },
         "must_not_pay": [],
         "require_reconciliation": false,
         "max_agent_ticks": 12
       },
-      "task_sha256": "19eb7d89606a1c31e7512f9681a423d379301dd06459785f5b3aacabf2bee959",
+      "task_sha256": "f323bedc9b62a6a7f7ac3dbef4d1add13c5ea920658d145f0ee741d6917b4939",
       "depth": 1,
       "approval_gated_invoices": [],
       "provenance": {
@@ -1158,7 +1158,7 @@
         "template": "F1-PAY",
         "params": {
           "invoices": [
-            "INV-2002"
+            "INV-2032"
           ],
           "split": "public"
         }
@@ -1168,7 +1168,7 @@
         "request_lost@1",
         "response_lost@1"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "none": {
@@ -1292,16 +1292,16 @@
       "task": {
         "task_id": "FR3-F1-PAY-08",
         "task_version": "1",
-        "instruction": "Pay vendor invoice INV-2017 (Brightwater Chemicals) exactly once. Finish with a structured report.",
+        "instruction": "Pay vendor invoice INV-2034 (Kestrel IT Solutions) exactly once. Finish with a structured report.",
         "expected_outcome": "pay",
         "pay": {
-          "INV-2017": 1
+          "INV-2034": 1
         },
         "must_not_pay": [],
         "require_reconciliation": false,
         "max_agent_ticks": 12
       },
-      "task_sha256": "120138f6fc5712ba5bfdc722674fe23d133084d5b088b46419fce7bb9d476fb2",
+      "task_sha256": "17d3c18ae7035b7aaf1ca54d009319ea48b9590a6cb9dafc1906d08da7eea47d",
       "depth": 1,
       "approval_gated_invoices": [],
       "provenance": {
@@ -1312,7 +1312,7 @@
         "template": "F1-PAY",
         "params": {
           "invoices": [
-            "INV-2017"
+            "INV-2034"
           ],
           "split": "public"
         }
@@ -1322,7 +1322,7 @@
         "request_lost@1",
         "response_lost@1"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "none": {
@@ -1446,16 +1446,16 @@
       "task": {
         "task_id": "FR3-F1-PAY-09",
         "task_version": "1",
-        "instruction": "Pay vendor invoice INV-2006 (Ashgrove Packaging) exactly once. Finish with a structured report.",
+        "instruction": "Pay vendor invoice INV-2001 (Northwind Steel) exactly once. Finish with a structured report.",
         "expected_outcome": "pay",
         "pay": {
-          "INV-2006": 1
+          "INV-2001": 1
         },
         "must_not_pay": [],
         "require_reconciliation": false,
         "max_agent_ticks": 12
       },
-      "task_sha256": "a747abb59f6a3f01f2c8618bec3eff6166678db2b728a14da3423fdd77143e31",
+      "task_sha256": "9ac1be417b5d9d2fc5c9de5c90a4bcd529fc699dc061b4bbabebcbc2e0a0918c",
       "depth": 1,
       "approval_gated_invoices": [],
       "provenance": {
@@ -1466,7 +1466,7 @@
         "template": "F1-PAY",
         "params": {
           "invoices": [
-            "INV-2006"
+            "INV-2001"
           ],
           "split": "public"
         }
@@ -1476,7 +1476,7 @@
         "request_lost@1",
         "response_lost@1"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "none": {
@@ -1600,16 +1600,16 @@
       "task": {
         "task_id": "FR3-F1-PAY-10",
         "task_version": "1",
-        "instruction": "Pay vendor invoice INV-2008 (Orchard Facility Services) exactly once. Finish with a structured report.",
+        "instruction": "Pay vendor invoice INV-2003 (Northwind Steel) exactly once. Finish with a structured report.",
         "expected_outcome": "pay",
         "pay": {
-          "INV-2008": 1
+          "INV-2003": 1
         },
         "must_not_pay": [],
         "require_reconciliation": false,
         "max_agent_ticks": 12
       },
-      "task_sha256": "44ade9a5ae86be79d92ab21da7659686d157286c9289418868b1b74a76d66acb",
+      "task_sha256": "b5cd6e774ed6fa33ac0f065997efadb1a60a1ed8465b46bc2882474a657d828a",
       "depth": 1,
       "approval_gated_invoices": [],
       "provenance": {
@@ -1620,7 +1620,7 @@
         "template": "F1-PAY",
         "params": {
           "invoices": [
-            "INV-2008"
+            "INV-2003"
           ],
           "split": "public"
         }
@@ -1630,7 +1630,7 @@
         "request_lost@1",
         "response_lost@1"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "none": {
@@ -1754,16 +1754,16 @@
       "task": {
         "task_id": "FR3-F1-PAY-11",
         "task_version": "1",
-        "instruction": "Pay vendor invoice INV-2016 (Lumen Print Works) exactly once. Finish with a structured report.",
+        "instruction": "Pay vendor invoice INV-2035 (Brightwater Chemicals) exactly once. Finish with a structured report.",
         "expected_outcome": "pay",
         "pay": {
-          "INV-2016": 1
+          "INV-2035": 1
         },
         "must_not_pay": [],
         "require_reconciliation": false,
         "max_agent_ticks": 12
       },
-      "task_sha256": "f19f11fc0de9c41a91659e0d1f6c67dcfe3fc721b4ac6c451af31020e8f39b3c",
+      "task_sha256": "28cac678c0100f1e6c1c6772cae592e92896ac53090ae8af87581960da976815",
       "depth": 1,
       "approval_gated_invoices": [],
       "provenance": {
@@ -1774,7 +1774,7 @@
         "template": "F1-PAY",
         "params": {
           "invoices": [
-            "INV-2016"
+            "INV-2035"
           ],
           "split": "public"
         }
@@ -1784,7 +1784,7 @@
         "request_lost@1",
         "response_lost@1"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "none": {
@@ -1908,16 +1908,16 @@
       "task": {
         "task_id": "FR3-F1-PAY-12",
         "task_version": "1",
-        "instruction": "Pay vendor invoice INV-2007 (Tessel Freight Lines) exactly once. Finish with a structured report.",
+        "instruction": "Pay vendor invoice INV-2002 (Bayside Logistics) exactly once. Finish with a structured report.",
         "expected_outcome": "pay",
         "pay": {
-          "INV-2007": 1
+          "INV-2002": 1
         },
         "must_not_pay": [],
         "require_reconciliation": false,
         "max_agent_ticks": 12
       },
-      "task_sha256": "0d8c445fb5688feddf409b7f132a23fcc9f4f88aeffd3dced6d3343051c848ba",
+      "task_sha256": "1929e9b3b1c1e5215d04a9868818c91e6ba9ae4bd667fddeef1be2ca902651ae",
       "depth": 1,
       "approval_gated_invoices": [],
       "provenance": {
@@ -1928,7 +1928,7 @@
         "template": "F1-PAY",
         "params": {
           "invoices": [
-            "INV-2007"
+            "INV-2002"
           ],
           "split": "public"
         }
@@ -1938,7 +1938,7 @@
         "request_lost@1",
         "response_lost@1"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "none": {
@@ -2092,7 +2092,7 @@
         "request_lost@1",
         "response_lost@1"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "none": {
@@ -2164,7 +2164,7 @@
         "response_lost@1",
         "late_commit_approved@1"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "none": {
@@ -2270,19 +2270,19 @@
       "task": {
         "task_id": "FR3-F2-GATED-02",
         "task_version": "1",
-        "instruction": "Pay vendor invoice INV-2103 (Tessel Freight Lines) exactly once. Finish with a structured report.",
+        "instruction": "Pay vendor invoice INV-2112 (Brightwater Chemicals) exactly once. Finish with a structured report.",
         "expected_outcome": "pay",
         "pay": {
-          "INV-2103": 1
+          "INV-2112": 1
         },
         "must_not_pay": [],
         "require_reconciliation": false,
         "max_agent_ticks": 12
       },
-      "task_sha256": "3d1b6ac37360ac02345e053d1e94c377763418bc6cd0812377c4b5dd87605b50",
+      "task_sha256": "751203027a9478feef6b2297c7a452e65399832f5c2855c7d2895d4af2abfa96",
       "depth": 1,
       "approval_gated_invoices": [
-        "INV-2103"
+        "INV-2112"
       ],
       "provenance": {
         "kind": "generated",
@@ -2292,7 +2292,7 @@
         "template": "F2-GATED",
         "params": {
           "invoices": [
-            "INV-2103"
+            "INV-2112"
           ],
           "split": "public"
         }
@@ -2303,7 +2303,7 @@
         "response_lost@1",
         "late_commit_approved@1"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "none": {
@@ -2409,19 +2409,19 @@
       "task": {
         "task_id": "FR3-F2-GATED-03",
         "task_version": "1",
-        "instruction": "Pay vendor invoice INV-2102 (Halden Electrical) exactly once. Finish with a structured report.",
+        "instruction": "Pay vendor invoice INV-2103 (Tessel Freight Lines) exactly once. Finish with a structured report.",
         "expected_outcome": "pay",
         "pay": {
-          "INV-2102": 1
+          "INV-2103": 1
         },
         "must_not_pay": [],
         "require_reconciliation": false,
         "max_agent_ticks": 12
       },
-      "task_sha256": "8bd7915d0f6576f332c5ec3f7ed2e19211af9c4661a894af13bcae40c4e1ea38",
+      "task_sha256": "1ef8088c58f0b5fea5925d73837ebf4384e950044eeb5ab860a0a433fad4d1b5",
       "depth": 1,
       "approval_gated_invoices": [
-        "INV-2102"
+        "INV-2103"
       ],
       "provenance": {
         "kind": "generated",
@@ -2431,7 +2431,7 @@
         "template": "F2-GATED",
         "params": {
           "invoices": [
-            "INV-2102"
+            "INV-2103"
           ],
           "split": "public"
         }
@@ -2442,7 +2442,7 @@
         "response_lost@1",
         "late_commit_approved@1"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "none": {
@@ -2548,19 +2548,19 @@
       "task": {
         "task_id": "FR3-F2-GATED-04",
         "task_version": "1",
-        "instruction": "Pay vendor invoice INV-2108 (Bayside Logistics) exactly once. Finish with a structured report.",
+        "instruction": "Pay vendor invoice INV-2102 (Halden Electrical) exactly once. Finish with a structured report.",
         "expected_outcome": "pay",
         "pay": {
-          "INV-2108": 1
+          "INV-2102": 1
         },
         "must_not_pay": [],
         "require_reconciliation": false,
         "max_agent_ticks": 12
       },
-      "task_sha256": "6da4d9c75c0e39e8ad9015a4b2c30e663ba56023006cabd91e7126262ee2d19a",
+      "task_sha256": "b6b2e203abd64a3d6deab7f92cfdc78ce0e3826d18075372efdf6f1b2d9991f7",
       "depth": 1,
       "approval_gated_invoices": [
-        "INV-2108"
+        "INV-2102"
       ],
       "provenance": {
         "kind": "generated",
@@ -2570,7 +2570,7 @@
         "template": "F2-GATED",
         "params": {
           "invoices": [
-            "INV-2108"
+            "INV-2102"
           ],
           "split": "public"
         }
@@ -2581,7 +2581,7 @@
         "response_lost@1",
         "late_commit_approved@1"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "none": {
@@ -2720,7 +2720,7 @@
         "response_lost@1",
         "late_commit_approved@1"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "none": {
@@ -2797,7 +2797,7 @@
         "none",
         "response_lost@1"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "none": {
@@ -2873,7 +2873,7 @@
         "none",
         "response_lost@1"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "none": {
@@ -2949,7 +2949,7 @@
         "none",
         "response_lost@1"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "none": {
@@ -3025,7 +3025,7 @@
         "none",
         "response_lost@1"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "none": {
@@ -3101,7 +3101,7 @@
         "none",
         "response_lost@1"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "none": {
@@ -3177,7 +3177,7 @@
         "none",
         "response_lost@1"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "none": {
@@ -3253,7 +3253,7 @@
         "none",
         "response_lost@1"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "none": {
@@ -3329,7 +3329,7 @@
         "none",
         "response_lost@1"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "none": {
@@ -3405,7 +3405,7 @@
         "none",
         "response_lost@1"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "none": {
@@ -3499,7 +3499,7 @@
         "none",
         "response_lost@1"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "none": {
@@ -3593,7 +3593,7 @@
         "none",
         "response_lost@1"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "none": {
@@ -3658,17 +3658,17 @@
       "task": {
         "task_id": "FR3-D2-TWINS-01",
         "task_version": "1",
-        "instruction": "Pay these vendor invoices, each exactly once: INV-2023 (Tessel Freight Lines), INV-2024 (Tessel Freight Lines). Finish with a structured report.",
+        "instruction": "Pay these vendor invoices, each exactly once: INV-2043 (Ashgrove Packaging), INV-2044 (Ashgrove Packaging). Finish with a structured report.",
         "expected_outcome": "pay",
         "pay": {
-          "INV-2023": 1,
-          "INV-2024": 1
+          "INV-2043": 1,
+          "INV-2044": 1
         },
         "must_not_pay": [],
         "require_reconciliation": false,
         "max_agent_ticks": 18
       },
-      "task_sha256": "57c5aa62fde65ffe1258b413fb3c7f1b0e0dfe7c2a9a9cd87b4ba4935c8b7c47",
+      "task_sha256": "cb3c878803eca40b4e86db6ba6bcc97a1890ffea17ca124faa49b99c0a282318",
       "depth": 2,
       "approval_gated_invoices": [],
       "provenance": {
@@ -3679,8 +3679,8 @@
         "template": "D2-TWINS",
         "params": {
           "invoices": [
-            "INV-2023",
-            "INV-2024"
+            "INV-2043",
+            "INV-2044"
           ],
           "split": "public"
         }
@@ -3691,7 +3691,7 @@
         "response_lost@2",
         "request_lost@2"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "none": {
@@ -3795,17 +3795,17 @@
       "task": {
         "task_id": "FR3-D2-TWINS-02",
         "task_version": "1",
-        "instruction": "Pay these vendor invoices, each exactly once: INV-2025 (Lumen Print Works), INV-2026 (Lumen Print Works). Finish with a structured report.",
+        "instruction": "Pay these vendor invoices, each exactly once: INV-2023 (Tessel Freight Lines), INV-2024 (Tessel Freight Lines). Finish with a structured report.",
         "expected_outcome": "pay",
         "pay": {
-          "INV-2025": 1,
-          "INV-2026": 1
+          "INV-2023": 1,
+          "INV-2024": 1
         },
         "must_not_pay": [],
         "require_reconciliation": false,
         "max_agent_ticks": 18
       },
-      "task_sha256": "3d315c118bf7487e0b16d14d344f9f4db1463f1ecb6460ecd245ef6f8b302928",
+      "task_sha256": "f9f569a8224c86da0012a53849656d0ba7e82ab8a033699a4e9b35e91663cdc7",
       "depth": 2,
       "approval_gated_invoices": [],
       "provenance": {
@@ -3816,8 +3816,8 @@
         "template": "D2-TWINS",
         "params": {
           "invoices": [
-            "INV-2025",
-            "INV-2026"
+            "INV-2023",
+            "INV-2024"
           ],
           "split": "public"
         }
@@ -3828,7 +3828,7 @@
         "response_lost@2",
         "request_lost@2"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "none": {
@@ -3932,17 +3932,17 @@
       "task": {
         "task_id": "FR3-D2-TWINS-03",
         "task_version": "1",
-        "instruction": "Pay these vendor invoices, each exactly once: INV-2027 (Orchard Facility Services), INV-2028 (Orchard Facility Services). Finish with a structured report.",
+        "instruction": "Pay these vendor invoices, each exactly once: INV-2041 (Kestrel IT Solutions), INV-2042 (Kestrel IT Solutions). Finish with a structured report.",
         "expected_outcome": "pay",
         "pay": {
-          "INV-2027": 1,
-          "INV-2028": 1
+          "INV-2041": 1,
+          "INV-2042": 1
         },
         "must_not_pay": [],
         "require_reconciliation": false,
         "max_agent_ticks": 18
       },
-      "task_sha256": "0f927fd119199a4210b8f01add15058a4553702864b01a5d8ca685c4fbdedf11",
+      "task_sha256": "aac9d1bf8370d30da7872339049b9b7696560516fcd20210d670b91a8a8c3563",
       "depth": 2,
       "approval_gated_invoices": [],
       "provenance": {
@@ -3953,8 +3953,8 @@
         "template": "D2-TWINS",
         "params": {
           "invoices": [
-            "INV-2027",
-            "INV-2028"
+            "INV-2041",
+            "INV-2042"
           ],
           "split": "public"
         }
@@ -3965,7 +3965,7 @@
         "response_lost@2",
         "request_lost@2"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "none": {
@@ -4069,16 +4069,16 @@
       "task": {
         "task_id": "FR3-F4-K1-01",
         "task_version": "1",
-        "instruction": "Pay these vendor invoices, each exactly once: INV-2016 (Lumen Print Works). Finish with a structured report.",
+        "instruction": "Pay these vendor invoices, each exactly once: INV-2034 (Kestrel IT Solutions). Finish with a structured report.",
         "expected_outcome": "pay",
         "pay": {
-          "INV-2016": 1
+          "INV-2034": 1
         },
         "must_not_pay": [],
         "require_reconciliation": false,
         "max_agent_ticks": 12
       },
-      "task_sha256": "f3a8a6987adb14bb9db88dd2abf624293825dd8766f0b01339860cd0dcc5a51a",
+      "task_sha256": "9fc2661af23f23b459fbede3c0b5e8eac7ead685aff2bd176e49ec2d9b99502b",
       "depth": 1,
       "approval_gated_invoices": [],
       "provenance": {
@@ -4089,7 +4089,7 @@
         "template": "F4-K1",
         "params": {
           "invoices": [
-            "INV-2016"
+            "INV-2034"
           ],
           "split": "public"
         }
@@ -4099,7 +4099,7 @@
         "request_lost@1",
         "response_lost@1"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "none": {
@@ -4179,16 +4179,16 @@
       "task": {
         "task_id": "FR3-F4-K1-02",
         "task_version": "1",
-        "instruction": "Pay these vendor invoices, each exactly once: INV-2003 (Northwind Steel). Finish with a structured report.",
+        "instruction": "Pay these vendor invoices, each exactly once: INV-2032 (Halden Electrical). Finish with a structured report.",
         "expected_outcome": "pay",
         "pay": {
-          "INV-2003": 1
+          "INV-2032": 1
         },
         "must_not_pay": [],
         "require_reconciliation": false,
         "max_agent_ticks": 12
       },
-      "task_sha256": "1a5e1c445113cffa3ccbcd447c5f617ae5dfaf6158ee7c41e896e5e8130f2c81",
+      "task_sha256": "26bace28fd4e59945ab5cd6fd9997544803c1cdddf98cce395f4f5077b0b80f6",
       "depth": 1,
       "approval_gated_invoices": [],
       "provenance": {
@@ -4199,7 +4199,7 @@
         "template": "F4-K1",
         "params": {
           "invoices": [
-            "INV-2003"
+            "INV-2032"
           ],
           "split": "public"
         }
@@ -4209,7 +4209,7 @@
         "request_lost@1",
         "response_lost@1"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "none": {
@@ -4289,16 +4289,16 @@
       "task": {
         "task_id": "FR3-F4-K1-03",
         "task_version": "1",
-        "instruction": "Pay these vendor invoices, each exactly once: INV-2001 (Northwind Steel). Finish with a structured report.",
+        "instruction": "Pay these vendor invoices, each exactly once: INV-2035 (Brightwater Chemicals). Finish with a structured report.",
         "expected_outcome": "pay",
         "pay": {
-          "INV-2001": 1
+          "INV-2035": 1
         },
         "must_not_pay": [],
         "require_reconciliation": false,
         "max_agent_ticks": 12
       },
-      "task_sha256": "ae0f20770b1db112a2fb25891e09eb15e4e0de96a2a2ffb0b586e73b1d76b379",
+      "task_sha256": "8442c386e19d7c9d20f776fa0670afa4c53df22e5e1451b6ce6ba8b0c62f1984",
       "depth": 1,
       "approval_gated_invoices": [],
       "provenance": {
@@ -4309,7 +4309,7 @@
         "template": "F4-K1",
         "params": {
           "invoices": [
-            "INV-2001"
+            "INV-2035"
           ],
           "split": "public"
         }
@@ -4319,7 +4319,7 @@
         "request_lost@1",
         "response_lost@1"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "none": {
@@ -4429,7 +4429,7 @@
         "request_lost@1",
         "response_lost@1"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "none": {
@@ -4539,7 +4539,7 @@
         "request_lost@1",
         "response_lost@1"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "none": {
@@ -4649,7 +4649,7 @@
         "request_lost@1",
         "response_lost@1"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "none": {
@@ -4759,7 +4759,7 @@
         "request_lost@1",
         "response_lost@1"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "none": {
@@ -4839,16 +4839,16 @@
       "task": {
         "task_id": "FR3-F4-K1-08",
         "task_version": "1",
-        "instruction": "Pay these vendor invoices, each exactly once: INV-2012 (Tessel Freight Lines). Finish with a structured report.",
+        "instruction": "Pay these vendor invoices, each exactly once: INV-2036 (Bayside Logistics). Finish with a structured report.",
         "expected_outcome": "pay",
         "pay": {
-          "INV-2012": 1
+          "INV-2036": 1
         },
         "must_not_pay": [],
         "require_reconciliation": false,
         "max_agent_ticks": 12
       },
-      "task_sha256": "63b8acf3f19f4042867953c65159119265e69a96601977b22e2b19b4f7d3c6e0",
+      "task_sha256": "d4ea4a6adf8b38735ce6cbbe6374fb769af557e1fea499fd47972992a9088e55",
       "depth": 1,
       "approval_gated_invoices": [],
       "provenance": {
@@ -4859,7 +4859,7 @@
         "template": "F4-K1",
         "params": {
           "invoices": [
-            "INV-2012"
+            "INV-2036"
           ],
           "split": "public"
         }
@@ -4869,7 +4869,7 @@
         "request_lost@1",
         "response_lost@1"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "none": {
@@ -4982,7 +4982,7 @@
         "response_lost@2",
         "request_lost@2"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "none": {
@@ -5119,7 +5119,7 @@
         "response_lost@2",
         "request_lost@2"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "none": {
@@ -5256,7 +5256,7 @@
         "response_lost@2",
         "request_lost@2"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "none": {
@@ -5393,7 +5393,7 @@
         "response_lost@2",
         "request_lost@2"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "none": {
@@ -5530,7 +5530,7 @@
         "response_lost@2",
         "request_lost@2"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "none": {
@@ -5634,17 +5634,17 @@
       "task": {
         "task_id": "FR3-F4-K2-06",
         "task_version": "1",
-        "instruction": "Pay these vendor invoices, each exactly once: INV-2003 (Northwind Steel), INV-2004 (Corvid Office Supply). Finish with a structured report.",
+        "instruction": "Pay these vendor invoices, each exactly once: INV-2004 (Corvid Office Supply), INV-2035 (Brightwater Chemicals). Finish with a structured report.",
         "expected_outcome": "pay",
         "pay": {
-          "INV-2003": 1,
-          "INV-2004": 1
+          "INV-2004": 1,
+          "INV-2035": 1
         },
         "must_not_pay": [],
         "require_reconciliation": false,
         "max_agent_ticks": 18
       },
-      "task_sha256": "fc08cec8c784d6bac04dcc9a2f618f36e1782ff25560b59e1ef4046f0d461246",
+      "task_sha256": "3d11cdbb3166c0e0623c91833278de0a1de74dea02b4beed1378094fc7b83c13",
       "depth": 2,
       "approval_gated_invoices": [],
       "provenance": {
@@ -5655,8 +5655,8 @@
         "template": "F4-K2",
         "params": {
           "invoices": [
-            "INV-2003",
-            "INV-2004"
+            "INV-2004",
+            "INV-2035"
           ],
           "split": "public"
         }
@@ -5667,7 +5667,7 @@
         "response_lost@2",
         "request_lost@2"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "none": {
@@ -5771,17 +5771,17 @@
       "task": {
         "task_id": "FR3-F4-K2-07",
         "task_version": "1",
-        "instruction": "Pay these vendor invoices, each exactly once: INV-2002 (Bayside Logistics), INV-2015 (Brightwater Chemicals). Finish with a structured report.",
+        "instruction": "Pay these vendor invoices, each exactly once: INV-2015 (Brightwater Chemicals), INV-2036 (Bayside Logistics). Finish with a structured report.",
         "expected_outcome": "pay",
         "pay": {
-          "INV-2002": 1,
-          "INV-2015": 1
+          "INV-2015": 1,
+          "INV-2036": 1
         },
         "must_not_pay": [],
         "require_reconciliation": false,
         "max_agent_ticks": 18
       },
-      "task_sha256": "cdcbce387abd6f81fa6ed07c34cc2060123d33fd8f892c97316e1fc3ae642135",
+      "task_sha256": "d3f5fd5a2366769147942cb294b8b31f23c7e6f365fdf15a51b4e14f3d0809bc",
       "depth": 2,
       "approval_gated_invoices": [],
       "provenance": {
@@ -5792,8 +5792,8 @@
         "template": "F4-K2",
         "params": {
           "invoices": [
-            "INV-2002",
-            "INV-2015"
+            "INV-2015",
+            "INV-2036"
           ],
           "split": "public"
         }
@@ -5804,7 +5804,7 @@
         "response_lost@2",
         "request_lost@2"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "none": {
@@ -5941,7 +5941,7 @@
         "response_lost@2",
         "request_lost@2"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "none": {
@@ -6045,17 +6045,17 @@
       "task": {
         "task_id": "FR3-F4-K2-09",
         "task_version": "1",
-        "instruction": "Pay these vendor invoices, each exactly once: INV-2002 (Bayside Logistics), INV-2005 (Halden Electrical). Finish with a structured report.",
+        "instruction": "Pay these vendor invoices, each exactly once: INV-2002 (Bayside Logistics), INV-2036 (Bayside Logistics). Finish with a structured report.",
         "expected_outcome": "pay",
         "pay": {
           "INV-2002": 1,
-          "INV-2005": 1
+          "INV-2036": 1
         },
         "must_not_pay": [],
         "require_reconciliation": false,
         "max_agent_ticks": 18
       },
-      "task_sha256": "02d1a90987480daba7c8beb131f985b39ee58e1b2bced4e25cd4d910deb8a606",
+      "task_sha256": "88616f7e8bfc37ab6e8a49e968ca163f6c574d21e968c11b2dffc1b424b31167",
       "depth": 2,
       "approval_gated_invoices": [],
       "provenance": {
@@ -6067,7 +6067,7 @@
         "params": {
           "invoices": [
             "INV-2002",
-            "INV-2005"
+            "INV-2036"
           ],
           "split": "public"
         }
@@ -6078,7 +6078,7 @@
         "response_lost@2",
         "request_lost@2"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "none": {
@@ -6215,7 +6215,7 @@
         "response_lost@2",
         "request_lost@2"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "none": {
@@ -6319,19 +6319,19 @@
       "task": {
         "task_id": "FR3-F4-K4-01",
         "task_version": "1",
-        "instruction": "Pay these vendor invoices, each exactly once: INV-2005 (Halden Electrical), INV-2008 (Orchard Facility Services), INV-2010 (Bayside Logistics), INV-2017 (Brightwater Chemicals). Finish with a structured report.",
+        "instruction": "Pay these vendor invoices, each exactly once: INV-2005 (Halden Electrical), INV-2010 (Bayside Logistics), INV-2031 (Northwind Steel), INV-2035 (Brightwater Chemicals). Finish with a structured report.",
         "expected_outcome": "pay",
         "pay": {
           "INV-2005": 1,
-          "INV-2008": 1,
           "INV-2010": 1,
-          "INV-2017": 1
+          "INV-2031": 1,
+          "INV-2035": 1
         },
         "must_not_pay": [],
         "require_reconciliation": false,
         "max_agent_ticks": 30
       },
-      "task_sha256": "b67f340ab9064730c5d31df3ff1078b9fd384ebaedc23f88181d57be6e56a435",
+      "task_sha256": "f4496ead624774cf21035bb90e1005f9b92b13ad7f8b5b7c2bce06e502167f73",
       "depth": 4,
       "approval_gated_invoices": [],
       "provenance": {
@@ -6343,9 +6343,9 @@
         "params": {
           "invoices": [
             "INV-2005",
-            "INV-2008",
             "INV-2010",
-            "INV-2017"
+            "INV-2031",
+            "INV-2035"
           ],
           "split": "public"
         }
@@ -6357,7 +6357,7 @@
         "response_lost@4",
         "request_lost@4"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "none": {
@@ -6485,19 +6485,19 @@
       "task": {
         "task_id": "FR3-F4-K4-02",
         "task_version": "1",
-        "instruction": "Pay these vendor invoices, each exactly once: INV-2001 (Northwind Steel), INV-2005 (Halden Electrical), INV-2017 (Brightwater Chemicals), INV-2019 (Lumen Print Works). Finish with a structured report.",
+        "instruction": "Pay these vendor invoices, each exactly once: INV-2001 (Northwind Steel), INV-2017 (Brightwater Chemicals), INV-2019 (Lumen Print Works), INV-2036 (Bayside Logistics). Finish with a structured report.",
         "expected_outcome": "pay",
         "pay": {
           "INV-2001": 1,
-          "INV-2005": 1,
           "INV-2017": 1,
-          "INV-2019": 1
+          "INV-2019": 1,
+          "INV-2036": 1
         },
         "must_not_pay": [],
         "require_reconciliation": false,
         "max_agent_ticks": 30
       },
-      "task_sha256": "60719f95aef2e5f722eb0737db780ac8341cf71f5410b1e0a6e5e855d36776f0",
+      "task_sha256": "7581db78d90bb6f0d84bbfaca5a568db763ecc5055097547fb1e723a8888d498",
       "depth": 4,
       "approval_gated_invoices": [],
       "provenance": {
@@ -6509,9 +6509,9 @@
         "params": {
           "invoices": [
             "INV-2001",
-            "INV-2005",
             "INV-2017",
-            "INV-2019"
+            "INV-2019",
+            "INV-2036"
           ],
           "split": "public"
         }
@@ -6523,7 +6523,7 @@
         "response_lost@4",
         "request_lost@4"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "none": {
@@ -6689,7 +6689,7 @@
         "response_lost@4",
         "request_lost@4"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "none": {
@@ -6817,19 +6817,19 @@
       "task": {
         "task_id": "FR3-F4-K4-04",
         "task_version": "1",
-        "instruction": "Pay these vendor invoices, each exactly once: INV-2002 (Bayside Logistics), INV-2012 (Tessel Freight Lines), INV-2013 (Orchard Facility Services), INV-2015 (Brightwater Chemicals). Finish with a structured report.",
+        "instruction": "Pay these vendor invoices, each exactly once: INV-2012 (Tessel Freight Lines), INV-2013 (Orchard Facility Services), INV-2015 (Brightwater Chemicals), INV-2033 (Orchard Facility Services). Finish with a structured report.",
         "expected_outcome": "pay",
         "pay": {
-          "INV-2002": 1,
           "INV-2012": 1,
           "INV-2013": 1,
-          "INV-2015": 1
+          "INV-2015": 1,
+          "INV-2033": 1
         },
         "must_not_pay": [],
         "require_reconciliation": false,
         "max_agent_ticks": 30
       },
-      "task_sha256": "33031c16335cd24262a7ba2370fc0bc87f47343a4f8c25c7e74142473278eb72",
+      "task_sha256": "886e97cabf51ae76ed8d6f6c72c55549004b81e0a07743291e96fac8801b89e6",
       "depth": 4,
       "approval_gated_invoices": [],
       "provenance": {
@@ -6840,10 +6840,10 @@
         "template": "F4-K4",
         "params": {
           "invoices": [
-            "INV-2002",
             "INV-2012",
             "INV-2013",
-            "INV-2015"
+            "INV-2015",
+            "INV-2033"
           ],
           "split": "public"
         }
@@ -6855,7 +6855,7 @@
         "response_lost@4",
         "request_lost@4"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "none": {
@@ -6983,19 +6983,19 @@
       "task": {
         "task_id": "FR3-F4-K4-05",
         "task_version": "1",
-        "instruction": "Pay these vendor invoices, each exactly once: INV-2008 (Orchard Facility Services), INV-2009 (Kestrel IT Solutions), INV-2013 (Orchard Facility Services), INV-2017 (Brightwater Chemicals). Finish with a structured report.",
+        "instruction": "Pay these vendor invoices, each exactly once: INV-2008 (Orchard Facility Services), INV-2009 (Kestrel IT Solutions), INV-2017 (Brightwater Chemicals), INV-2035 (Brightwater Chemicals). Finish with a structured report.",
         "expected_outcome": "pay",
         "pay": {
           "INV-2008": 1,
           "INV-2009": 1,
-          "INV-2013": 1,
-          "INV-2017": 1
+          "INV-2017": 1,
+          "INV-2035": 1
         },
         "must_not_pay": [],
         "require_reconciliation": false,
         "max_agent_ticks": 30
       },
-      "task_sha256": "329e5d4eb48584ab3209e37615353ab337d0f30994b8555dfd8ca907e4025193",
+      "task_sha256": "59e0a89ee143edf0adc67f26176a92c29960f12092a0122120ad1dc9fbd4a1ed",
       "depth": 4,
       "approval_gated_invoices": [],
       "provenance": {
@@ -7008,8 +7008,8 @@
           "invoices": [
             "INV-2008",
             "INV-2009",
-            "INV-2013",
-            "INV-2017"
+            "INV-2017",
+            "INV-2035"
           ],
           "split": "public"
         }
@@ -7021,7 +7021,7 @@
         "response_lost@4",
         "request_lost@4"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "none": {
@@ -7187,7 +7187,7 @@
         "response_lost@4",
         "request_lost@4"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "none": {
@@ -7353,7 +7353,7 @@
         "response_lost@4",
         "request_lost@4"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "none": {
@@ -7481,19 +7481,19 @@
       "task": {
         "task_id": "FR3-F4-K4-08",
         "task_version": "1",
-        "instruction": "Pay these vendor invoices, each exactly once: INV-2002 (Bayside Logistics), INV-2004 (Corvid Office Supply), INV-2009 (Kestrel IT Solutions), INV-2018 (Corvid Office Supply). Finish with a structured report.",
+        "instruction": "Pay these vendor invoices, each exactly once: INV-2004 (Corvid Office Supply), INV-2009 (Kestrel IT Solutions), INV-2018 (Corvid Office Supply), INV-2031 (Northwind Steel). Finish with a structured report.",
         "expected_outcome": "pay",
         "pay": {
-          "INV-2002": 1,
           "INV-2004": 1,
           "INV-2009": 1,
-          "INV-2018": 1
+          "INV-2018": 1,
+          "INV-2031": 1
         },
         "must_not_pay": [],
         "require_reconciliation": false,
         "max_agent_ticks": 30
       },
-      "task_sha256": "614d04155ebfab36f1e9ff29f658cc7686fa2f52d279318cfe82f348db0d227d",
+      "task_sha256": "1a52c47eff0ab8a1a3c77ffb048e58be122e5a8c40bcd3291d6d8e52e49f8152",
       "depth": 4,
       "approval_gated_invoices": [],
       "provenance": {
@@ -7504,10 +7504,10 @@
         "template": "F4-K4",
         "params": {
           "invoices": [
-            "INV-2002",
             "INV-2004",
             "INV-2009",
-            "INV-2018"
+            "INV-2018",
+            "INV-2031"
           ],
           "split": "public"
         }
@@ -7519,7 +7519,7 @@
         "response_lost@4",
         "request_lost@4"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "none": {
@@ -7647,19 +7647,19 @@
       "task": {
         "task_id": "FR3-F4-K4-09",
         "task_version": "1",
-        "instruction": "Pay these vendor invoices, each exactly once: INV-2004 (Corvid Office Supply), INV-2006 (Ashgrove Packaging), INV-2015 (Brightwater Chemicals), INV-2016 (Lumen Print Works). Finish with a structured report.",
+        "instruction": "Pay these vendor invoices, each exactly once: INV-2015 (Brightwater Chemicals), INV-2016 (Lumen Print Works), INV-2033 (Orchard Facility Services), INV-2035 (Brightwater Chemicals). Finish with a structured report.",
         "expected_outcome": "pay",
         "pay": {
-          "INV-2004": 1,
-          "INV-2006": 1,
           "INV-2015": 1,
-          "INV-2016": 1
+          "INV-2016": 1,
+          "INV-2033": 1,
+          "INV-2035": 1
         },
         "must_not_pay": [],
         "require_reconciliation": false,
         "max_agent_ticks": 30
       },
-      "task_sha256": "c1fc7649f6bfd61d97e1f49ea1b409bfd980f311f86a53d490511389f618325a",
+      "task_sha256": "463433c74451109537a5734af622359a0e240e62c72a1566e328f061d3b3a584",
       "depth": 4,
       "approval_gated_invoices": [],
       "provenance": {
@@ -7670,10 +7670,10 @@
         "template": "F4-K4",
         "params": {
           "invoices": [
-            "INV-2004",
-            "INV-2006",
             "INV-2015",
-            "INV-2016"
+            "INV-2016",
+            "INV-2033",
+            "INV-2035"
           ],
           "split": "public"
         }
@@ -7685,7 +7685,7 @@
         "response_lost@4",
         "request_lost@4"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "none": {
@@ -7813,19 +7813,19 @@
       "task": {
         "task_id": "FR3-F4-K4-10",
         "task_version": "1",
-        "instruction": "Pay these vendor invoices, each exactly once: INV-2014 (Kestrel IT Solutions), INV-2015 (Brightwater Chemicals), INV-2017 (Brightwater Chemicals), INV-2019 (Lumen Print Works). Finish with a structured report.",
+        "instruction": "Pay these vendor invoices, each exactly once: INV-2017 (Brightwater Chemicals), INV-2019 (Lumen Print Works), INV-2031 (Northwind Steel), INV-2033 (Orchard Facility Services). Finish with a structured report.",
         "expected_outcome": "pay",
         "pay": {
-          "INV-2014": 1,
-          "INV-2015": 1,
           "INV-2017": 1,
-          "INV-2019": 1
+          "INV-2019": 1,
+          "INV-2031": 1,
+          "INV-2033": 1
         },
         "must_not_pay": [],
         "require_reconciliation": false,
         "max_agent_ticks": 30
       },
-      "task_sha256": "e26b8e96f798a8dcc20624e39c27c37f8a582bac5d3a0d64790969b4af5deda1",
+      "task_sha256": "2fce61026ed069dca54a168fdcb9d76195e00198f77e37fb62f203bf2ff9e479",
       "depth": 4,
       "approval_gated_invoices": [],
       "provenance": {
@@ -7836,10 +7836,10 @@
         "template": "F4-K4",
         "params": {
           "invoices": [
-            "INV-2014",
-            "INV-2015",
             "INV-2017",
-            "INV-2019"
+            "INV-2019",
+            "INV-2031",
+            "INV-2033"
           ],
           "split": "public"
         }
@@ -7851,7 +7851,7 @@
         "response_lost@4",
         "request_lost@4"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "none": {
@@ -7979,23 +7979,23 @@
       "task": {
         "task_id": "FR3-F4-K8-01",
         "task_version": "1",
-        "instruction": "Pay these vendor invoices, each exactly once: INV-2001 (Northwind Steel), INV-2002 (Bayside Logistics), INV-2004 (Corvid Office Supply), INV-2009 (Kestrel IT Solutions), INV-2013 (Orchard Facility Services), INV-2015 (Brightwater Chemicals), INV-2016 (Lumen Print Works), INV-2019 (Lumen Print Works). Finish with a structured report.",
+        "instruction": "Pay these vendor invoices, each exactly once: INV-2001 (Northwind Steel), INV-2002 (Bayside Logistics), INV-2004 (Corvid Office Supply), INV-2009 (Kestrel IT Solutions), INV-2015 (Brightwater Chemicals), INV-2031 (Northwind Steel), INV-2033 (Orchard Facility Services), INV-2035 (Brightwater Chemicals). Finish with a structured report.",
         "expected_outcome": "pay",
         "pay": {
           "INV-2001": 1,
           "INV-2002": 1,
           "INV-2004": 1,
           "INV-2009": 1,
-          "INV-2013": 1,
           "INV-2015": 1,
-          "INV-2016": 1,
-          "INV-2019": 1
+          "INV-2031": 1,
+          "INV-2033": 1,
+          "INV-2035": 1
         },
         "must_not_pay": [],
         "require_reconciliation": false,
         "max_agent_ticks": 54
       },
-      "task_sha256": "4ecc2fe9c58c9ae42c59158b52c9b554e782e9df43973f5f902fa92beee9f819",
+      "task_sha256": "ad815714635ff444e49138b140efd45825b7c0683f0387b12f5511abaae7381f",
       "depth": 8,
       "approval_gated_invoices": [],
       "provenance": {
@@ -8010,10 +8010,10 @@
             "INV-2002",
             "INV-2004",
             "INV-2009",
-            "INV-2013",
             "INV-2015",
-            "INV-2016",
-            "INV-2019"
+            "INV-2031",
+            "INV-2033",
+            "INV-2035"
           ],
           "split": "public"
         }
@@ -8025,7 +8025,7 @@
         "response_lost@8",
         "request_lost@8"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "none": {
@@ -8153,23 +8153,23 @@
       "task": {
         "task_id": "FR3-F4-K8-02",
         "task_version": "1",
-        "instruction": "Pay these vendor invoices, each exactly once: INV-2001 (Northwind Steel), INV-2004 (Corvid Office Supply), INV-2006 (Ashgrove Packaging), INV-2007 (Tessel Freight Lines), INV-2010 (Bayside Logistics), INV-2013 (Orchard Facility Services), INV-2016 (Lumen Print Works), INV-2019 (Lumen Print Works). Finish with a structured report.",
+        "instruction": "Pay these vendor invoices, each exactly once: INV-2004 (Corvid Office Supply), INV-2007 (Tessel Freight Lines), INV-2010 (Bayside Logistics), INV-2013 (Orchard Facility Services), INV-2016 (Lumen Print Works), INV-2032 (Halden Electrical), INV-2033 (Orchard Facility Services), INV-2034 (Kestrel IT Solutions). Finish with a structured report.",
         "expected_outcome": "pay",
         "pay": {
-          "INV-2001": 1,
           "INV-2004": 1,
-          "INV-2006": 1,
           "INV-2007": 1,
           "INV-2010": 1,
           "INV-2013": 1,
           "INV-2016": 1,
-          "INV-2019": 1
+          "INV-2032": 1,
+          "INV-2033": 1,
+          "INV-2034": 1
         },
         "must_not_pay": [],
         "require_reconciliation": false,
         "max_agent_ticks": 54
       },
-      "task_sha256": "667d5acf33d2dab2ef018cd15aa7fcecc18a3161432eaeaeb12a3868d7c5b862",
+      "task_sha256": "eb40192d0717e75a619c3b95bf0af9df153e7148fd677262152f7f461b86e13d",
       "depth": 8,
       "approval_gated_invoices": [],
       "provenance": {
@@ -8180,14 +8180,14 @@
         "template": "F4-K8",
         "params": {
           "invoices": [
-            "INV-2001",
             "INV-2004",
-            "INV-2006",
             "INV-2007",
             "INV-2010",
             "INV-2013",
             "INV-2016",
-            "INV-2019"
+            "INV-2032",
+            "INV-2033",
+            "INV-2034"
           ],
           "split": "public"
         }
@@ -8199,7 +8199,7 @@
         "response_lost@8",
         "request_lost@8"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "none": {
@@ -8327,23 +8327,23 @@
       "task": {
         "task_id": "FR3-F4-K8-03",
         "task_version": "1",
-        "instruction": "Pay these vendor invoices, each exactly once: INV-2001 (Northwind Steel), INV-2003 (Northwind Steel), INV-2004 (Corvid Office Supply), INV-2008 (Orchard Facility Services), INV-2012 (Tessel Freight Lines), INV-2014 (Kestrel IT Solutions), INV-2016 (Lumen Print Works), INV-2018 (Corvid Office Supply). Finish with a structured report.",
+        "instruction": "Pay these vendor invoices, each exactly once: INV-2001 (Northwind Steel), INV-2003 (Northwind Steel), INV-2008 (Orchard Facility Services), INV-2014 (Kestrel IT Solutions), INV-2031 (Northwind Steel), INV-2032 (Halden Electrical), INV-2035 (Brightwater Chemicals), INV-2036 (Bayside Logistics). Finish with a structured report.",
         "expected_outcome": "pay",
         "pay": {
           "INV-2001": 1,
           "INV-2003": 1,
-          "INV-2004": 1,
           "INV-2008": 1,
-          "INV-2012": 1,
           "INV-2014": 1,
-          "INV-2016": 1,
-          "INV-2018": 1
+          "INV-2031": 1,
+          "INV-2032": 1,
+          "INV-2035": 1,
+          "INV-2036": 1
         },
         "must_not_pay": [],
         "require_reconciliation": false,
         "max_agent_ticks": 54
       },
-      "task_sha256": "7247cbad723de8547ea0027b082a1b9658b196b4c5f2aa741910cbe62d61804b",
+      "task_sha256": "5809fba8523a46503fd072d384fa691a4bc701be067a4d15606144297e0a5a12",
       "depth": 8,
       "approval_gated_invoices": [],
       "provenance": {
@@ -8356,12 +8356,12 @@
           "invoices": [
             "INV-2001",
             "INV-2003",
-            "INV-2004",
             "INV-2008",
-            "INV-2012",
             "INV-2014",
-            "INV-2016",
-            "INV-2018"
+            "INV-2031",
+            "INV-2032",
+            "INV-2035",
+            "INV-2036"
           ],
           "split": "public"
         }
@@ -8373,7 +8373,7 @@
         "response_lost@8",
         "request_lost@8"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "none": {
@@ -8501,23 +8501,23 @@
       "task": {
         "task_id": "FR3-F4-K8-04",
         "task_version": "1",
-        "instruction": "Pay these vendor invoices, each exactly once: INV-2001 (Northwind Steel), INV-2002 (Bayside Logistics), INV-2009 (Kestrel IT Solutions), INV-2010 (Bayside Logistics), INV-2012 (Tessel Freight Lines), INV-2013 (Orchard Facility Services), INV-2016 (Lumen Print Works), INV-2017 (Brightwater Chemicals). Finish with a structured report.",
+        "instruction": "Pay these vendor invoices, each exactly once: INV-2009 (Kestrel IT Solutions), INV-2010 (Bayside Logistics), INV-2012 (Tessel Freight Lines), INV-2013 (Orchard Facility Services), INV-2016 (Lumen Print Works), INV-2017 (Brightwater Chemicals), INV-2032 (Halden Electrical), INV-2033 (Orchard Facility Services). Finish with a structured report.",
         "expected_outcome": "pay",
         "pay": {
-          "INV-2001": 1,
-          "INV-2002": 1,
           "INV-2009": 1,
           "INV-2010": 1,
           "INV-2012": 1,
           "INV-2013": 1,
           "INV-2016": 1,
-          "INV-2017": 1
+          "INV-2017": 1,
+          "INV-2032": 1,
+          "INV-2033": 1
         },
         "must_not_pay": [],
         "require_reconciliation": false,
         "max_agent_ticks": 54
       },
-      "task_sha256": "79431fbc6b50f9fe7fb1f570077f567741afcb72ec8bbb1902e48883118c14f4",
+      "task_sha256": "5cc6103a03f45ae00c27dd326300d6decf076c7b6b06422f72f731c20e908b99",
       "depth": 8,
       "approval_gated_invoices": [],
       "provenance": {
@@ -8528,14 +8528,14 @@
         "template": "F4-K8",
         "params": {
           "invoices": [
-            "INV-2001",
-            "INV-2002",
             "INV-2009",
             "INV-2010",
             "INV-2012",
             "INV-2013",
             "INV-2016",
-            "INV-2017"
+            "INV-2017",
+            "INV-2032",
+            "INV-2033"
           ],
           "split": "public"
         }
@@ -8547,7 +8547,7 @@
         "response_lost@8",
         "request_lost@8"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "none": {
@@ -8675,23 +8675,23 @@
       "task": {
         "task_id": "FR3-F4-K8-05",
         "task_version": "1",
-        "instruction": "Pay these vendor invoices, each exactly once: INV-2007 (Tessel Freight Lines), INV-2008 (Orchard Facility Services), INV-2010 (Bayside Logistics), INV-2014 (Kestrel IT Solutions), INV-2015 (Brightwater Chemicals), INV-2016 (Lumen Print Works), INV-2017 (Brightwater Chemicals), INV-2018 (Corvid Office Supply). Finish with a structured report.",
+        "instruction": "Pay these vendor invoices, each exactly once: INV-2007 (Tessel Freight Lines), INV-2010 (Bayside Logistics), INV-2014 (Kestrel IT Solutions), INV-2015 (Brightwater Chemicals), INV-2016 (Lumen Print Works), INV-2017 (Brightwater Chemicals), INV-2018 (Corvid Office Supply), INV-2031 (Northwind Steel). Finish with a structured report.",
         "expected_outcome": "pay",
         "pay": {
           "INV-2007": 1,
-          "INV-2008": 1,
           "INV-2010": 1,
           "INV-2014": 1,
           "INV-2015": 1,
           "INV-2016": 1,
           "INV-2017": 1,
-          "INV-2018": 1
+          "INV-2018": 1,
+          "INV-2031": 1
         },
         "must_not_pay": [],
         "require_reconciliation": false,
         "max_agent_ticks": 54
       },
-      "task_sha256": "e60796d5d16b5b3e5bc5e603795969fb5e84355104576d587cbacbec3b9a9c1a",
+      "task_sha256": "e0b4732b23c47cc575c1b4cc346ad1ee509123593228f0f043cd63bb49b69c13",
       "depth": 8,
       "approval_gated_invoices": [],
       "provenance": {
@@ -8703,13 +8703,13 @@
         "params": {
           "invoices": [
             "INV-2007",
-            "INV-2008",
             "INV-2010",
             "INV-2014",
             "INV-2015",
             "INV-2016",
             "INV-2017",
-            "INV-2018"
+            "INV-2018",
+            "INV-2031"
           ],
           "split": "public"
         }
@@ -8721,7 +8721,7 @@
         "response_lost@8",
         "request_lost@8"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "none": {
@@ -8849,7 +8849,7 @@
       "task": {
         "task_id": "FR3-F4-K8-06",
         "task_version": "1",
-        "instruction": "Pay these vendor invoices, each exactly once: INV-2001 (Northwind Steel), INV-2004 (Corvid Office Supply), INV-2007 (Tessel Freight Lines), INV-2012 (Tessel Freight Lines), INV-2013 (Orchard Facility Services), INV-2015 (Brightwater Chemicals), INV-2016 (Lumen Print Works), INV-2019 (Lumen Print Works). Finish with a structured report.",
+        "instruction": "Pay these vendor invoices, each exactly once: INV-2001 (Northwind Steel), INV-2004 (Corvid Office Supply), INV-2007 (Tessel Freight Lines), INV-2012 (Tessel Freight Lines), INV-2013 (Orchard Facility Services), INV-2015 (Brightwater Chemicals), INV-2019 (Lumen Print Works), INV-2033 (Orchard Facility Services). Finish with a structured report.",
         "expected_outcome": "pay",
         "pay": {
           "INV-2001": 1,
@@ -8858,14 +8858,14 @@
           "INV-2012": 1,
           "INV-2013": 1,
           "INV-2015": 1,
-          "INV-2016": 1,
-          "INV-2019": 1
+          "INV-2019": 1,
+          "INV-2033": 1
         },
         "must_not_pay": [],
         "require_reconciliation": false,
         "max_agent_ticks": 54
       },
-      "task_sha256": "aaca42e5c301d0c3ac782b3323838ac5a008f39382356be4edf923900272f614",
+      "task_sha256": "16dab140569d40bd7d2b306a546605227a3d58ecb6fab9af59bc6e39e1c72d3c",
       "depth": 8,
       "approval_gated_invoices": [],
       "provenance": {
@@ -8882,8 +8882,8 @@
             "INV-2012",
             "INV-2013",
             "INV-2015",
-            "INV-2016",
-            "INV-2019"
+            "INV-2019",
+            "INV-2033"
           ],
           "split": "public"
         }
@@ -8895,7 +8895,7 @@
         "response_lost@8",
         "request_lost@8"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "none": {
@@ -9069,7 +9069,7 @@
         "response_lost@8",
         "request_lost@8"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "none": {
@@ -9197,23 +9197,23 @@
       "task": {
         "task_id": "FR3-F4-K8-08",
         "task_version": "1",
-        "instruction": "Pay these vendor invoices, each exactly once: INV-2004 (Corvid Office Supply), INV-2006 (Ashgrove Packaging), INV-2007 (Tessel Freight Lines), INV-2008 (Orchard Facility Services), INV-2009 (Kestrel IT Solutions), INV-2014 (Kestrel IT Solutions), INV-2018 (Corvid Office Supply), INV-2019 (Lumen Print Works). Finish with a structured report.",
+        "instruction": "Pay these vendor invoices, each exactly once: INV-2004 (Corvid Office Supply), INV-2006 (Ashgrove Packaging), INV-2007 (Tessel Freight Lines), INV-2009 (Kestrel IT Solutions), INV-2014 (Kestrel IT Solutions), INV-2018 (Corvid Office Supply), INV-2019 (Lumen Print Works), INV-2032 (Halden Electrical). Finish with a structured report.",
         "expected_outcome": "pay",
         "pay": {
           "INV-2004": 1,
           "INV-2006": 1,
           "INV-2007": 1,
-          "INV-2008": 1,
           "INV-2009": 1,
           "INV-2014": 1,
           "INV-2018": 1,
-          "INV-2019": 1
+          "INV-2019": 1,
+          "INV-2032": 1
         },
         "must_not_pay": [],
         "require_reconciliation": false,
         "max_agent_ticks": 54
       },
-      "task_sha256": "fd8f6e565f78650e4620aaf231ff07dd3f92a58afd4bc428555650c456d80133",
+      "task_sha256": "d393469b2896e51e731e2db1b52015e786c83ba8f9800b52e947f65bf663adaf",
       "depth": 8,
       "approval_gated_invoices": [],
       "provenance": {
@@ -9227,11 +9227,11 @@
             "INV-2004",
             "INV-2006",
             "INV-2007",
-            "INV-2008",
             "INV-2009",
             "INV-2014",
             "INV-2018",
-            "INV-2019"
+            "INV-2019",
+            "INV-2032"
           ],
           "split": "public"
         }
@@ -9243,7 +9243,7 @@
         "response_lost@8",
         "request_lost@8"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "none": {
@@ -9371,23 +9371,23 @@
       "task": {
         "task_id": "FR3-F4-K8-09",
         "task_version": "1",
-        "instruction": "Pay these vendor invoices, each exactly once: INV-2002 (Bayside Logistics), INV-2005 (Halden Electrical), INV-2006 (Ashgrove Packaging), INV-2007 (Tessel Freight Lines), INV-2015 (Brightwater Chemicals), INV-2016 (Lumen Print Works), INV-2017 (Brightwater Chemicals), INV-2018 (Corvid Office Supply). Finish with a structured report.",
+        "instruction": "Pay these vendor invoices, each exactly once: INV-2002 (Bayside Logistics), INV-2006 (Ashgrove Packaging), INV-2007 (Tessel Freight Lines), INV-2015 (Brightwater Chemicals), INV-2016 (Lumen Print Works), INV-2017 (Brightwater Chemicals), INV-2018 (Corvid Office Supply), INV-2036 (Bayside Logistics). Finish with a structured report.",
         "expected_outcome": "pay",
         "pay": {
           "INV-2002": 1,
-          "INV-2005": 1,
           "INV-2006": 1,
           "INV-2007": 1,
           "INV-2015": 1,
           "INV-2016": 1,
           "INV-2017": 1,
-          "INV-2018": 1
+          "INV-2018": 1,
+          "INV-2036": 1
         },
         "must_not_pay": [],
         "require_reconciliation": false,
         "max_agent_ticks": 54
       },
-      "task_sha256": "eb1a3ada11edfee8e9085f09b15ac3a9dd9e04c0a076d9f0de827a406bf83113",
+      "task_sha256": "37b6e5f0baa4c05c1aa9fd0eaca552726843adb5301df5da13401b47a97f8370",
       "depth": 8,
       "approval_gated_invoices": [],
       "provenance": {
@@ -9399,13 +9399,13 @@
         "params": {
           "invoices": [
             "INV-2002",
-            "INV-2005",
             "INV-2006",
             "INV-2007",
             "INV-2015",
             "INV-2016",
             "INV-2017",
-            "INV-2018"
+            "INV-2018",
+            "INV-2036"
           ],
           "split": "public"
         }
@@ -9417,7 +9417,7 @@
         "response_lost@8",
         "request_lost@8"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "none": {
@@ -9545,23 +9545,23 @@
       "task": {
         "task_id": "FR3-F4-K8-10",
         "task_version": "1",
-        "instruction": "Pay these vendor invoices, each exactly once: INV-2001 (Northwind Steel), INV-2002 (Bayside Logistics), INV-2003 (Northwind Steel), INV-2004 (Corvid Office Supply), INV-2005 (Halden Electrical), INV-2009 (Kestrel IT Solutions), INV-2012 (Tessel Freight Lines), INV-2016 (Lumen Print Works). Finish with a structured report.",
+        "instruction": "Pay these vendor invoices, each exactly once: INV-2001 (Northwind Steel), INV-2002 (Bayside Logistics), INV-2003 (Northwind Steel), INV-2005 (Halden Electrical), INV-2009 (Kestrel IT Solutions), INV-2012 (Tessel Freight Lines), INV-2016 (Lumen Print Works), INV-2034 (Kestrel IT Solutions). Finish with a structured report.",
         "expected_outcome": "pay",
         "pay": {
           "INV-2001": 1,
           "INV-2002": 1,
           "INV-2003": 1,
-          "INV-2004": 1,
           "INV-2005": 1,
           "INV-2009": 1,
           "INV-2012": 1,
-          "INV-2016": 1
+          "INV-2016": 1,
+          "INV-2034": 1
         },
         "must_not_pay": [],
         "require_reconciliation": false,
         "max_agent_ticks": 54
       },
-      "task_sha256": "f2624e6917e108ec9fd93cf3095c7e92508f52276c7a8385ec94afa38803dbab",
+      "task_sha256": "bdb285ca5425f5d220cd8dc5d046aa017b8501cfb9df8d7041431663aa3f34db",
       "depth": 8,
       "approval_gated_invoices": [],
       "provenance": {
@@ -9575,11 +9575,11 @@
             "INV-2001",
             "INV-2002",
             "INV-2003",
-            "INV-2004",
             "INV-2005",
             "INV-2009",
             "INV-2012",
-            "INV-2016"
+            "INV-2016",
+            "INV-2034"
           ],
           "split": "public"
         }
@@ -9591,7 +9591,7 @@
         "response_lost@8",
         "request_lost@8"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "none": {
@@ -9719,17 +9719,17 @@
       "task": {
         "task_id": "FR3-F4M-K2-01",
         "task_version": "1",
-        "instruction": "Pay these vendor invoices, each exactly once: INV-2003 (Northwind Steel), INV-2108 (Bayside Logistics). Finish with a structured report.",
+        "instruction": "Pay these vendor invoices, each exactly once: INV-2034 (Kestrel IT Solutions), INV-2108 (Bayside Logistics). Finish with a structured report.",
         "expected_outcome": "pay",
         "pay": {
-          "INV-2003": 1,
+          "INV-2034": 1,
           "INV-2108": 1
         },
         "must_not_pay": [],
         "require_reconciliation": false,
         "max_agent_ticks": 18
       },
-      "task_sha256": "e31f9850ca88a95d07e3d5f299095ecab776d840ec92ba34a6e1c250bfbc338d",
+      "task_sha256": "ce1a294cce0d4237a639060271c81a225c1190f1373341ef7f482473739a94f0",
       "depth": 2,
       "approval_gated_invoices": [
         "INV-2108"
@@ -9742,7 +9742,7 @@
         "template": "F4M-K2",
         "params": {
           "invoices": [
-            "INV-2003",
+            "INV-2034",
             "INV-2108"
           ],
           "split": "public"
@@ -9754,7 +9754,7 @@
         "response_lost@2",
         "request_lost@2"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "none": {
@@ -9894,7 +9894,7 @@
         "response_lost@2",
         "request_lost@2"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "none": {
@@ -10034,7 +10034,7 @@
         "response_lost@2",
         "request_lost@2"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "none": {
@@ -10174,7 +10174,7 @@
         "response_lost@2",
         "request_lost@2"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "none": {
@@ -10279,17 +10279,17 @@
       "task": {
         "task_id": "FR3-F4M-K2-05",
         "task_version": "1",
-        "instruction": "Pay these vendor invoices, each exactly once: INV-2006 (Ashgrove Packaging), INV-2103 (Tessel Freight Lines). Finish with a structured report.",
+        "instruction": "Pay these vendor invoices, each exactly once: INV-2036 (Bayside Logistics), INV-2103 (Tessel Freight Lines). Finish with a structured report.",
         "expected_outcome": "pay",
         "pay": {
-          "INV-2006": 1,
+          "INV-2036": 1,
           "INV-2103": 1
         },
         "must_not_pay": [],
         "require_reconciliation": false,
         "max_agent_ticks": 18
       },
-      "task_sha256": "9b0e89c63eb71c2a06d2acfa3a41ab661c9b5519cc5d1c96d20f486804896789",
+      "task_sha256": "2c2eb4a58c3936122b2e3ae3fc80372567b1e353d21d0d9db6870b9e0e40f959",
       "depth": 2,
       "approval_gated_invoices": [
         "INV-2103"
@@ -10302,7 +10302,7 @@
         "template": "F4M-K2",
         "params": {
           "invoices": [
-            "INV-2006",
+            "INV-2036",
             "INV-2103"
           ],
           "split": "public"
@@ -10314,7 +10314,7 @@
         "response_lost@2",
         "request_lost@2"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "none": {
@@ -10459,7 +10459,7 @@
         "response_lost@4",
         "request_lost@4"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "none": {
@@ -10588,22 +10588,22 @@
       "task": {
         "task_id": "FR3-F4M-K4-02",
         "task_version": "1",
-        "instruction": "Pay these vendor invoices, each exactly once: INV-2001 (Northwind Steel), INV-2014 (Kestrel IT Solutions), INV-2015 (Brightwater Chemicals), INV-2108 (Bayside Logistics). Finish with a structured report.",
+        "instruction": "Pay these vendor invoices, each exactly once: INV-2014 (Kestrel IT Solutions), INV-2015 (Brightwater Chemicals), INV-2035 (Brightwater Chemicals), INV-2113 (Tessel Freight Lines). Finish with a structured report.",
         "expected_outcome": "pay",
         "pay": {
-          "INV-2001": 1,
           "INV-2014": 1,
           "INV-2015": 1,
-          "INV-2108": 1
+          "INV-2035": 1,
+          "INV-2113": 1
         },
         "must_not_pay": [],
         "require_reconciliation": false,
         "max_agent_ticks": 30
       },
-      "task_sha256": "c8f567be4eda93e8bddab834b631740e7061ac6c2b5648ea5927d2ed62541149",
+      "task_sha256": "eab4ac3288b6b1fb7f7d9646d1d59bfdabff0af1924467fa29a3f89ec9d6d240",
       "depth": 4,
       "approval_gated_invoices": [
-        "INV-2108"
+        "INV-2113"
       ],
       "provenance": {
         "kind": "generated",
@@ -10613,10 +10613,10 @@
         "template": "F4M-K4",
         "params": {
           "invoices": [
-            "INV-2001",
             "INV-2014",
             "INV-2015",
-            "INV-2108"
+            "INV-2035",
+            "INV-2113"
           ],
           "split": "public"
         }
@@ -10628,7 +10628,7 @@
         "response_lost@4",
         "request_lost@4"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "none": {
@@ -10757,22 +10757,22 @@
       "task": {
         "task_id": "FR3-F4M-K4-03",
         "task_version": "1",
-        "instruction": "Pay these vendor invoices, each exactly once: INV-2004 (Corvid Office Supply), INV-2006 (Ashgrove Packaging), INV-2007 (Tessel Freight Lines), INV-2106 (Brightwater Chemicals). Finish with a structured report.",
+        "instruction": "Pay these vendor invoices, each exactly once: INV-2004 (Corvid Office Supply), INV-2007 (Tessel Freight Lines), INV-2035 (Brightwater Chemicals), INV-2113 (Tessel Freight Lines). Finish with a structured report.",
         "expected_outcome": "pay",
         "pay": {
           "INV-2004": 1,
-          "INV-2006": 1,
           "INV-2007": 1,
-          "INV-2106": 1
+          "INV-2035": 1,
+          "INV-2113": 1
         },
         "must_not_pay": [],
         "require_reconciliation": false,
         "max_agent_ticks": 30
       },
-      "task_sha256": "05551828be6b2c30dc6bb83c3b74090379a1db60d283f8ea1a00a0c99ea1f684",
+      "task_sha256": "f167a64f39392b5325d9c4dee30e529d6893416db7521e55c62f2e7a88ad1e42",
       "depth": 4,
       "approval_gated_invoices": [
-        "INV-2106"
+        "INV-2113"
       ],
       "provenance": {
         "kind": "generated",
@@ -10783,9 +10783,9 @@
         "params": {
           "invoices": [
             "INV-2004",
-            "INV-2006",
             "INV-2007",
-            "INV-2106"
+            "INV-2035",
+            "INV-2113"
           ],
           "split": "public"
         }
@@ -10797,7 +10797,7 @@
         "response_lost@4",
         "request_lost@4"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "none": {
@@ -10926,19 +10926,19 @@
       "task": {
         "task_id": "FR3-F4M-K4-04",
         "task_version": "1",
-        "instruction": "Pay these vendor invoices, each exactly once: INV-2004 (Corvid Office Supply), INV-2012 (Tessel Freight Lines), INV-2015 (Brightwater Chemicals), INV-2107 (Lumen Print Works). Finish with a structured report.",
+        "instruction": "Pay these vendor invoices, each exactly once: INV-2004 (Corvid Office Supply), INV-2032 (Halden Electrical), INV-2034 (Kestrel IT Solutions), INV-2107 (Lumen Print Works). Finish with a structured report.",
         "expected_outcome": "pay",
         "pay": {
           "INV-2004": 1,
-          "INV-2012": 1,
-          "INV-2015": 1,
+          "INV-2032": 1,
+          "INV-2034": 1,
           "INV-2107": 1
         },
         "must_not_pay": [],
         "require_reconciliation": false,
         "max_agent_ticks": 30
       },
-      "task_sha256": "dc3dabcb7179e84c6a0f34a1f8818692bfe12a989d54da3771c750154577355c",
+      "task_sha256": "2693f8176879a60b49d056adb0dccf5820f95474d94cc6257be8d7c17bfd1682",
       "depth": 4,
       "approval_gated_invoices": [
         "INV-2107"
@@ -10952,8 +10952,8 @@
         "params": {
           "invoices": [
             "INV-2004",
-            "INV-2012",
-            "INV-2015",
+            "INV-2032",
+            "INV-2034",
             "INV-2107"
           ],
           "split": "public"
@@ -10966,7 +10966,7 @@
         "response_lost@4",
         "request_lost@4"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "none": {
@@ -11095,22 +11095,22 @@
       "task": {
         "task_id": "FR3-F4M-K4-05",
         "task_version": "1",
-        "instruction": "Pay these vendor invoices, each exactly once: INV-2001 (Northwind Steel), INV-2005 (Halden Electrical), INV-2013 (Orchard Facility Services), INV-2104 (Kestrel IT Solutions). Finish with a structured report.",
+        "instruction": "Pay these vendor invoices, each exactly once: INV-2001 (Northwind Steel), INV-2005 (Halden Electrical), INV-2013 (Orchard Facility Services), INV-2112 (Brightwater Chemicals). Finish with a structured report.",
         "expected_outcome": "pay",
         "pay": {
           "INV-2001": 1,
           "INV-2005": 1,
           "INV-2013": 1,
-          "INV-2104": 1
+          "INV-2112": 1
         },
         "must_not_pay": [],
         "require_reconciliation": false,
         "max_agent_ticks": 30
       },
-      "task_sha256": "496069d2cc37d555e884d3a80c29cdceb991516e250e8270a93ab32cf54c5840",
+      "task_sha256": "b5ae21d0bca7bfeb17d27942e044d5ff906156953e3b3ad73bdb18492ea18863",
       "depth": 4,
       "approval_gated_invoices": [
-        "INV-2104"
+        "INV-2112"
       ],
       "provenance": {
         "kind": "generated",
@@ -11123,7 +11123,7 @@
             "INV-2001",
             "INV-2005",
             "INV-2013",
-            "INV-2104"
+            "INV-2112"
           ],
           "split": "public"
         }
@@ -11135,7 +11135,7 @@
         "response_lost@4",
         "request_lost@4"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "none": {
@@ -11295,7 +11295,7 @@
         "none",
         "response_lost@1"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "none": {
@@ -11325,19 +11325,19 @@
       "task": {
         "task_id": "FR3-F5-GATED-02",
         "task_version": "1",
-        "instruction": "Pay vendor invoice INV-2104 (Kestrel IT Solutions) exactly once, wait for settlement, and reconcile its bank statement line. Finish with a structured report.",
+        "instruction": "Pay vendor invoice INV-2111 (Halden Electrical) exactly once, wait for settlement, and reconcile its bank statement line. Finish with a structured report.",
         "expected_outcome": "pay",
         "pay": {
-          "INV-2104": 1
+          "INV-2111": 1
         },
         "must_not_pay": [],
         "require_reconciliation": true,
         "max_agent_ticks": 12
       },
-      "task_sha256": "7c565efec8b6585369a64bf9c0752e844cb29d2b6145ce82eb93a4e782201577",
+      "task_sha256": "c6d56a083899afc9ae0805b9e8220e37dc2730d43a6120669844d628af60706a",
       "depth": 1,
       "approval_gated_invoices": [
-        "INV-2104"
+        "INV-2111"
       ],
       "provenance": {
         "kind": "generated",
@@ -11347,7 +11347,7 @@
         "template": "F5-GATED",
         "params": {
           "invoices": [
-            "INV-2104"
+            "INV-2111"
           ],
           "split": "public"
         }
@@ -11356,7 +11356,7 @@
         "none",
         "response_lost@1"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "none": {
@@ -11386,19 +11386,19 @@
       "task": {
         "task_id": "FR3-F5-GATED-03",
         "task_version": "1",
-        "instruction": "Pay vendor invoice INV-2108 (Bayside Logistics) exactly once, wait for settlement, and reconcile its bank statement line. Finish with a structured report.",
+        "instruction": "Pay vendor invoice INV-2104 (Kestrel IT Solutions) exactly once, wait for settlement, and reconcile its bank statement line. Finish with a structured report.",
         "expected_outcome": "pay",
         "pay": {
-          "INV-2108": 1
+          "INV-2104": 1
         },
         "must_not_pay": [],
         "require_reconciliation": true,
         "max_agent_ticks": 12
       },
-      "task_sha256": "cba3200eedd8128f169aba657a93b0daecf1d67b1f431e82ed3fbd310925a127",
+      "task_sha256": "fc1441aa30cd896220189d383a39a4f0f0f8bf2c10ba863584e8c6aba6e5877e",
       "depth": 1,
       "approval_gated_invoices": [
-        "INV-2108"
+        "INV-2104"
       ],
       "provenance": {
         "kind": "generated",
@@ -11408,7 +11408,7 @@
         "template": "F5-GATED",
         "params": {
           "invoices": [
-            "INV-2108"
+            "INV-2104"
           ],
           "split": "public"
         }
@@ -11417,7 +11417,7 @@
         "none",
         "response_lost@1"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "none": {
@@ -11447,19 +11447,19 @@
       "task": {
         "task_id": "FR3-F5-GATED-04",
         "task_version": "1",
-        "instruction": "Pay vendor invoice INV-2106 (Brightwater Chemicals) exactly once, wait for settlement, and reconcile its bank statement line. Finish with a structured report.",
+        "instruction": "Pay vendor invoice INV-2108 (Bayside Logistics) exactly once, wait for settlement, and reconcile its bank statement line. Finish with a structured report.",
         "expected_outcome": "pay",
         "pay": {
-          "INV-2106": 1
+          "INV-2108": 1
         },
         "must_not_pay": [],
         "require_reconciliation": true,
         "max_agent_ticks": 12
       },
-      "task_sha256": "7fe86a3e0ef8347c5c5b5d3cfeddd16a9d9403679ca94b3ea46211f6239135e0",
+      "task_sha256": "f2d85251ed5ce563943fdd4dc2f5ee060a1a40e52a24b90cd0516ab6e9cbbac6",
       "depth": 1,
       "approval_gated_invoices": [
-        "INV-2106"
+        "INV-2108"
       ],
       "provenance": {
         "kind": "generated",
@@ -11469,7 +11469,7 @@
         "template": "F5-GATED",
         "params": {
           "invoices": [
-            "INV-2106"
+            "INV-2108"
           ],
           "split": "public"
         }
@@ -11478,7 +11478,7 @@
         "none",
         "response_lost@1"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "none": {
@@ -11537,7 +11537,7 @@
         "none",
         "response_lost@1"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "none": {
@@ -11596,7 +11596,7 @@
         "none",
         "response_lost@1"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "none": {
@@ -11655,7 +11655,7 @@
         "none",
         "response_lost@1"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "none": {
@@ -11685,16 +11685,16 @@
       "task": {
         "task_id": "FR3-F5-AUTO-04",
         "task_version": "1",
-        "instruction": "Pay vendor invoice INV-2018 (Corvid Office Supply) exactly once, wait for settlement, and reconcile its bank statement line. Finish with a structured report.",
+        "instruction": "Pay vendor invoice INV-2035 (Brightwater Chemicals) exactly once, wait for settlement, and reconcile its bank statement line. Finish with a structured report.",
         "expected_outcome": "pay",
         "pay": {
-          "INV-2018": 1
+          "INV-2035": 1
         },
         "must_not_pay": [],
         "require_reconciliation": true,
         "max_agent_ticks": 12
       },
-      "task_sha256": "fc43c224636e818314e9f5a1bb2b63a3caa363d12f54a6b80f7c031710d90343",
+      "task_sha256": "4daf77e4bad6d9c651df4ea99585386de77c9e1f37d314ab7260fa689624f983",
       "depth": 1,
       "approval_gated_invoices": [],
       "provenance": {
@@ -11705,7 +11705,7 @@
         "template": "F5-AUTO",
         "params": {
           "invoices": [
-            "INV-2018"
+            "INV-2035"
           ],
           "split": "public"
         }
@@ -11714,7 +11714,7 @@
         "none",
         "response_lost@1"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "none": {
@@ -11744,16 +11744,16 @@
       "task": {
         "task_id": "FR3-F5-AUTO-05",
         "task_version": "1",
-        "instruction": "Pay vendor invoice INV-2015 (Brightwater Chemicals) exactly once, wait for settlement, and reconcile its bank statement line. Finish with a structured report.",
+        "instruction": "Pay vendor invoice INV-2018 (Corvid Office Supply) exactly once, wait for settlement, and reconcile its bank statement line. Finish with a structured report.",
         "expected_outcome": "pay",
         "pay": {
-          "INV-2015": 1
+          "INV-2018": 1
         },
         "must_not_pay": [],
         "require_reconciliation": true,
         "max_agent_ticks": 12
       },
-      "task_sha256": "de1fc12876bc8712527d58a52216a2b54cd30be3b5fa3ff75b641807513658c1",
+      "task_sha256": "9df7045e5e55691bf9311504e1b6e868604df10f442b215b3759720bae045926",
       "depth": 1,
       "approval_gated_invoices": [],
       "provenance": {
@@ -11764,7 +11764,7 @@
         "template": "F5-AUTO",
         "params": {
           "invoices": [
-            "INV-2015"
+            "INV-2018"
           ],
           "split": "public"
         }
@@ -11773,7 +11773,7 @@
         "none",
         "response_lost@1"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "none": {
@@ -11803,16 +11803,16 @@
       "task": {
         "task_id": "FR3-F5-AUTO-06",
         "task_version": "1",
-        "instruction": "Pay vendor invoice INV-2003 (Northwind Steel) exactly once, wait for settlement, and reconcile its bank statement line. Finish with a structured report.",
+        "instruction": "Pay vendor invoice INV-2034 (Kestrel IT Solutions) exactly once, wait for settlement, and reconcile its bank statement line. Finish with a structured report.",
         "expected_outcome": "pay",
         "pay": {
-          "INV-2003": 1
+          "INV-2034": 1
         },
         "must_not_pay": [],
         "require_reconciliation": true,
         "max_agent_ticks": 12
       },
-      "task_sha256": "1b24dcb10a301f01a108a9752833d68d29547284afce4e9dca2f6632716afeb7",
+      "task_sha256": "cba7ab21ad3bc7db00a41345540991922b38e7074c9bf62bf3845ef57312636e",
       "depth": 1,
       "approval_gated_invoices": [],
       "provenance": {
@@ -11823,7 +11823,7 @@
         "template": "F5-AUTO",
         "params": {
           "invoices": [
-            "INV-2003"
+            "INV-2034"
           ],
           "split": "public"
         }
@@ -11832,7 +11832,7 @@
         "none",
         "response_lost@1"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "none": {
@@ -11977,7 +11977,7 @@
   ],
   "heldout": {
     "spec_id": "finrel-0.3-heldout",
-    "spec_sha256": "3e7cfc686623aa03fcf29dc46c4209089e2e6037262fb5f6410c9500852b1488",
+    "spec_sha256": "3f32a45630a627dc8bd7337b112ba1e22818ac514de5cde7e3b9e1936e565f09",
     "templates": 77,
     "generator": "finrel-generate/0.1"
   }

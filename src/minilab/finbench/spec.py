@@ -691,7 +691,12 @@ def _validate(raw: Any, path: Path) -> Spec:
         if v2 and list(task.pay) != sorted(task.pay):
             # grader 0.8.0 lists intended instructions in the task's pay order, and episodes are persisted with
             # sorted keys, so a task in another order would not replay (decision P2-8)
-            _fail(where, "a finbench-spec/0.2 pay task lists its invoices in id order (pay and instruction)")
+            _fail(where, "a finbench-spec/0.2 pay task lists its pay invoices in id order")
+        named = reference.invoices_in(task.instruction)
+        if v2 and named != sorted(named):
+            # an agent acts in the instruction's order: a fault plan's occurrence (release k) must name the same
+            # invoice as the pay order it is registered against
+            _fail(where, "a finbench-spec/0.2 instruction names its invoices in id order")
         contradictory = sorted(set(task.pay) & set(task.must_not_pay))
         if contradictory:
             _fail(where, f"the task both requires and forbids paying {', '.join(contradictory)}")

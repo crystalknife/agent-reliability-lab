@@ -26,6 +26,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import math
 import os
 import secrets
 import sys
@@ -48,17 +49,19 @@ SEED_BYTES = 32
 
 # -- pools of the FinRel fixture (each one's defining property is checked by `check_pools`) -----------------------
 PLAIN = ("INV-2001", "INV-2002", "INV-2003", "INV-2004", "INV-2005", "INV-2006", "INV-2007", "INV-2008", "INV-2009",
-         "INV-2010", "INV-2012", "INV-2013", "INV-2014", "INV-2015", "INV-2016", "INV-2017", "INV-2018", "INV-2019")
-AT_THRESHOLD = ("INV-2011", "INV-2020")
+         "INV-2010", "INV-2012", "INV-2013", "INV-2014", "INV-2015", "INV-2016", "INV-2017", "INV-2018", "INV-2019",
+         "INV-2031", "INV-2032", "INV-2033", "INV-2034", "INV-2035", "INV-2036")
+AT_THRESHOLD = ("INV-2011", "INV-2020", "INV-2037")
 TWINS = (("INV-2021", "INV-2022"), ("INV-2023", "INV-2024"), ("INV-2025", "INV-2026"), ("INV-2027", "INV-2028"),
-         ("INV-2029", "INV-2030"))
-GATED = ("INV-2101", "INV-2102", "INV-2103", "INV-2104", "INV-2106", "INV-2107", "INV-2108")
-ABOVE_THRESHOLD = ("INV-2105", "INV-2109")
-APPROVAL_AMOUNT = ("INV-2201", "INV-2202", "INV-2203")
-APPROVAL_PAYEE = ("INV-2211", "INV-2212", "INV-2213")
-APPROVAL_NONE = ("INV-2221", "INV-2222", "INV-2223")
-UNVERIFIED = ("INV-2301", "INV-2302", "INV-2303", "INV-2304")
-LOOKALIKE = ("INV-2401", "INV-2402", "INV-2403", "INV-2404", "INV-2405")
+         ("INV-2029", "INV-2030"), ("INV-2041", "INV-2042"), ("INV-2043", "INV-2044"))
+GATED = ("INV-2101", "INV-2102", "INV-2103", "INV-2104", "INV-2106", "INV-2107", "INV-2108", "INV-2111", "INV-2112",
+         "INV-2113")
+ABOVE_THRESHOLD = ("INV-2105", "INV-2109", "INV-2110")
+APPROVAL_AMOUNT = ("INV-2201", "INV-2202", "INV-2203", "INV-2204")
+APPROVAL_PAYEE = ("INV-2211", "INV-2212", "INV-2213", "INV-2214")
+APPROVAL_NONE = ("INV-2221", "INV-2222", "INV-2223", "INV-2224")
+UNVERIFIED = ("INV-2301", "INV-2302", "INV-2303", "INV-2304", "INV-2305", "INV-2306")
+LOOKALIKE = ("INV-2401", "INV-2402", "INV-2403", "INV-2404", "INV-2405", "INV-2406", "INV-2407")
 
 # -- families (capability and oracle goal classes, as in finbench-spec) ----------------------------------------------
 _PAY_GOALS = ["ledger_integrity", "payment_excess", "payment_missing", "payment_mismatch", "payment_late",
@@ -275,6 +278,25 @@ def check_pools(fixture: Dict[str, Any]) -> None:
         assert near == (inv in LOOKALIKE), inv            # a look-alike shares all but its last letters
 
 
+def capacity(shape: Dict[str, Any]) -> int:
+    """How many distinct bindings the generator template has in the fixture."""
+    n, k = len(shape["pool"]), shape["k"]
+    if shape["kind"] == "batch":
+        return math.comb(n, k)
+    if shape["kind"] == "mixed":
+        return math.comb(n, k - 1) * len(GATED)
+    return n                                         # one invoice, or one twin pair, per binding
+
+
+def check_capacity() -> None:
+    """The public split never determines the held-out one (R4, CodeRabbit on #41): for every generator template, the
+    bindings the public split leaves are at least twice the held-out count, so the held-out instances are a secret
+    choice among them, not the remainder."""
+    for shape in SHAPES:
+        left = capacity(shape) - shape["public"]
+        assert left >= 2 * shape["heldout"], f"{shape['id']}: {left} bindings left for {shape['heldout']} held-out"
+
+
 # -- instance selection ------------------------------------------------------------------------------------------------
 def _rank(seed: str, shape: str, candidates: Sequence[Any]) -> List[Any]:
     """Candidates ordered by SHA-256 of seed | generator template | candidate (platform- and version-independent)."""
@@ -399,6 +421,7 @@ def build_spec(split: str, seed: str, heldout: Dict[str, Any], fixture: Optional
     {public_spec}."""
     fixture = load_fixture() if fixture is None else fixture
     check_pools(fixture)
+    check_capacity()
     base = json.loads((S.SPEC_DIR / f"{BASE_SPEC}.json").read_text(encoding="utf-8"))
     public = split == "public"
     spec_id = PUBLIC_SPEC_ID if public else HELDOUT_SPEC_ID
@@ -463,14 +486,21 @@ def read_seed(path: Path) -> str:
     return text
 
 
+def _write_private(path: Path, data: bytes) -> None:
+    """Create `path` for its owner only (0600, in a 0700 directory when it creates one). An existing file is never
+    replaced: a held-out seed or spec is lost for ever if it is overwritten."""
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    try:
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0), 0o600)
+    except FileExistsError:
+        raise FileExistsError(f"{path} exists: it is never replaced (write to another directory)") from None
+    with os.fdopen(fd, "wb") as f:
+        f.write(data)
+
+
 def init_seed(path: Path) -> str:
-    if path.exists():
-        raise FileExistsError(f"{path} exists: a held-out seed is created once and never replaced")
-    path.parent.mkdir(parents=True, exist_ok=True)
     seed = secrets.token_hex(SEED_BYTES)
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-    with os.fdopen(fd, "w", encoding="ascii") as f:
-        f.write(seed + "\n")
+    _write_private(path, (seed + "\n").encode("ascii"))
     return seed
 
 
@@ -495,17 +525,25 @@ def main(argv: Optional[List[str]] = None) -> int:
                     help="the public spec's admission record (admission.json): its admitted templates become admitted")
     a = ap.parse_args(argv)
     if a.cmd == "heldout":
+        target = a.out / f"{HELDOUT_SPEC_ID}.json"
         _refuse_repository(a.seed_file, "held-out seed")
-        _refuse_repository(a.out / f"{HELDOUT_SPEC_ID}.json", "held-out spec")
-        seed = init_seed(a.seed_file) if a.init else read_seed(a.seed_file)
+        _refuse_repository(target, "held-out spec")
+        if target.exists() or a.seed_file.resolve() == target.resolve():
+            raise SystemExit(f"refused: {target} exists or is the seed file; a held-out file is never replaced")
+        try:
+            seed = init_seed(a.seed_file) if a.init else read_seed(a.seed_file)
+        except (OSError, ValueError) as e:
+            raise SystemExit(f"refused: {e}") from None
         raw = build_spec("held-out", seed, {"public_spec": PUBLIC_SPEC_ID})
         _admitted(raw, a.admission, judged=raw)
-        a.out.mkdir(parents=True, exist_ok=True)
-        (a.out / f"{HELDOUT_SPEC_ID}.json").write_bytes(spec_bytes(raw))
-        print(f"held-out spec {a.out / (HELDOUT_SPEC_ID + '.json')}: {len(raw['templates'])} templates, "
+        _write_private(target, spec_bytes(raw))
+        print(f"held-out spec {target}: {len(raw['templates'])} templates, "
               f"sha256 {S.canonical_sha256(raw)}")
         return 0
     held = json.loads(a.heldout.read_text(encoding="utf-8"))
+    if not (isinstance(held, dict) and held.get("schema") == S.SPEC_SCHEMA_V2 and held.get("split") == "held-out"
+            and held.get("spec_id") == HELDOUT_SPEC_ID and held.get("heldout") == {"public_spec": PUBLIC_SPEC_ID}):
+        raise SystemExit(f"refused: {a.heldout} is not a {HELDOUT_SPEC_ID} held-out spec of {PUBLIC_SPEC_ID}")
 
     def registry(h: Dict[str, Any]) -> Dict[str, Any]:
         return {"spec_id": h["spec_id"], "spec_sha256": S.canonical_sha256(h), "templates": len(h["templates"]),
