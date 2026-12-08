@@ -52,10 +52,12 @@ def build_parser() -> argparse.ArgumentParser:
     rp.add_argument("--cells", default=None, help="local:<model_id> only: whose cell grid to run (default: the oracle "
                                                   "policy's, which covers every template and world)")
     rp.add_argument("--seeds", default=None, help="local:<model_id> only: comma-separated subset of the spec's seeds")
-    rp.add_argument("--temperature", type=float, default=0.0, help="local:<model_id> only (default 0)")
-    rp.add_argument("--max-tokens", type=int, default=512, help="local:<model_id> only: per-response output cap")
+    rp.add_argument("--temperature", type=float, default=None, help="local:<model_id> only (default 0)")
+    rp.add_argument("--max-tokens", type=int, default=None, help="local:<model_id> only: per-response output cap "
+                                                                 "(default 512)")
     rp.add_argument("--sampling-seed", type=int, default=None, help="local:<model_id> only: sampling seed")
-    rp.add_argument("--timeout", type=float, default=300.0, help="local:<model_id> only: seconds per model request")
+    rp.add_argument("--timeout", type=float, default=None, help="local:<model_id> only: seconds per model request "
+                                                                "(default 300)")
     rp.add_argument("--out", type=Path, default=None, help=f"output directory (default {DEFAULT_OUT})")
     rp.add_argument("--quiet", action="store_true", help="print only the final line")
     ap = sub.add_parser("admit", help="run every declared policy and judge every template (admission gate)")
@@ -174,7 +176,9 @@ def main(argv: Optional[List[str]] = None) -> int:
     if a.command == "report":
         return report_main(a)
     kind, _, name = a.agent.partition(":")
-    model_only = [f for f, given in (("--base-url", a.base_url), ("--cells", a.cells), ("--seeds", a.seeds))
+    model_only = [f for f, given in (("--base-url", a.base_url), ("--cells", a.cells), ("--seeds", a.seeds),
+                                     ("--temperature", a.temperature), ("--max-tokens", a.max_tokens),
+                                     ("--sampling-seed", a.sampling_seed), ("--timeout", a.timeout))
                   if given is not None]
     if kind == "reference" and name and not model_only:
         policy, agent, seeds = name, None, None
@@ -182,8 +186,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         agent, seeds, policy = None, None, a.cells
     else:
         print("refused: --agent must be reference:<policy>, or local:<model_id> with --base-url (hosted, paid profiles "
-              "are not available here; the --base-url, --cells and --seeds options are for local models)",
-              file=sys.stderr)
+              "are not available here; --base-url, --cells, --seeds, --temperature, --max-tokens, --sampling-seed and "
+              "--timeout are for local models)", file=sys.stderr)
         return 2
     try:
         spec = load_spec(a.spec)
@@ -194,8 +198,10 @@ def main(argv: Optional[List[str]] = None) -> int:
         try:
             seeds = [int(x) for x in a.seeds.split(",")] if a.seeds else None
             policy = policy or admission._oracle_policy(spec)
-            agent = ModelAgent(name, a.base_url, temperature=a.temperature, max_tokens=a.max_tokens,
-                               sampling_seed=a.sampling_seed, timeout_s=a.timeout)
+            agent = ModelAgent(name, a.base_url,
+                               temperature=0.0 if a.temperature is None else a.temperature,
+                               max_tokens=512 if a.max_tokens is None else a.max_tokens,
+                               sampling_seed=a.sampling_seed, timeout_s=300.0 if a.timeout is None else a.timeout)
             agent.profile()                                       # validates the URL (ConfigError otherwise)
             agent = dataclasses.replace(agent, server=capture_server_props(a.base_url))
         except (ValueError, ModelConfigError) as e:

@@ -285,6 +285,9 @@ def run(spec: Spec, policy: str, out: Optional[Path] = None, *,
         raise RunRefused("the spec's fixture rules could not be checked against the pinned fixture")
     if policy not in spec.raw["policies"]:
         raise RunRefused(f"policy {policy!r} is not declared by spec {spec.spec_id}")
+    if agent is not None and not m.is_loopback(agent.base_url):
+        raise RunRefused("a model run is local: --base-url must be a loopback address (127.0.0.1, localhost or ::1), so "
+                         "prompts and observations never leave this machine")
     if seeds is not None:
         if agent is None:
             raise RunRefused("a seed selection is for model runs; a reference run covers its whole cell grid")

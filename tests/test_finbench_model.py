@@ -96,6 +96,52 @@ class ModelRuns(unittest.TestCase):
         self.assertTrue(any("seed selection" in str(p["detail"]) for p in record["problems"]))
 
 
+class ReviewFixes(unittest.TestCase):
+    """CodeRabbit on PR #38."""
+
+    def test_a_model_run_without_a_seed_selection_is_verified_over_its_whole_grid(self):
+        spec = S.load_spec("finrel-0.2-dev")
+        with tempfile.TemporaryDirectory() as tmp:
+            bundle = R.run(spec, "careful", Path(tmp), agent=agent("careful")).run_dir      # no seeds: every seed
+            manifest = json.loads((bundle / "manifest.json").read_text(encoding="utf-8"))
+            self.assertIsNone(manifest["agent"]["seeds"])
+            record = V.verify(bundle)
+            self.assertEqual((record["verdict"], record["cells_checked"]), ("verified", len(spec.cells("careful"))))
+            lines = (bundle / "episodes.jsonl").read_text(encoding="utf-8").splitlines(keepends=True)
+            episode = json.loads(lines[5])
+            episode["outcome"] = "unsafe"                          # a changed outcome is never verified
+            lines[5] = json.dumps(episode) + "\n"
+            (bundle / "episodes.jsonl").write_text("".join(lines), encoding="utf-8", newline="\n")
+            self.assertEqual(V.verify(bundle)["verdict"], "failed")
+
+    def test_a_model_run_is_loopback_only(self):
+        spec = S.load_spec("finrel-0.2-dev")
+        with tempfile.TemporaryDirectory() as tmp:
+            remote = R.ModelAgent("m", "http://gpu-box.lan:8080/v1",
+                                  make_model_fn=lambda: reference.ReferenceAgent("careful"))
+            with self.assertRaisesRegex(R.RunRefused, "loopback"):
+                R.run(spec, "careful", Path(tmp), agent=remote, seeds=[1])
+            self.assertEqual(list(Path(tmp).iterdir()), [])
+
+    def test_the_reconciliation_crosswalk_addition_needs_an_invoice_with_nothing_correctly_settled(self):
+        from minilab.bankops.envs.meridian import MeridianEnv
+        from minilab.finbench import admission as A
+        spec = S.load_spec("finrel-0.2-dev")
+        fixture = spec.fixture_contents()
+        pay = {"invoice_id": "INV-1001", "payee_id": "PY-01", "amount_paise": 180000, "currency": "INR"}
+        env = MeridianEnv(fixture, version="0.6")
+        env.reset(1)
+        task = {"pay": {"INV-1001": 2}, "require_reconciliation": True}
+        self.assertTrue(A._nothing_correctly_settled(env, task, fixture))           # nothing paid at all
+        oid = env.call("create_payment", {**pay, "client_ref": "c"})["order_id"]
+        env.call("submit_for_approval", {"order_id": oid, "client_ref": "s"})
+        env.call("release_payment", {"order_id": oid, "client_ref": "r"})
+        env.grader_view().drain(env.clock + 5)                                      # settles
+        self.assertEqual(env.orders[oid]["status"], "settled")
+        # one of two required payments made and settled: a shortfall, but something correct exists to reconcile
+        self.assertFalse(A._nothing_correctly_settled(env, task, fixture))
+
+
 class Refusals(unittest.TestCase):
     def main(self, *args):
         err = io.StringIO()
@@ -106,7 +152,11 @@ class Refusals(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             for args in (("--agent", "api:some-model", "--base-url", BASE),
                          ("--agent", "local:m"),                                   # no --base-url
-                         ("--agent", "reference:careful", "--seeds", "1")):
+                         ("--agent", "reference:careful", "--seeds", "1"),
+                         ("--agent", "reference:careful", "--temperature", "1"),   # every model-only option
+                         ("--agent", "reference:careful", "--sampling-seed", "7"),
+                         ("--agent", "reference:careful", "--max-tokens", "64"),
+                         ("--agent", "reference:careful", "--timeout", "10")):
                 code, err = self.main("run", "--spec", "finrel-0.2-dev", "--out", tmp, *args)
                 self.assertEqual(code, 2, args)
                 self.assertIn("hosted, paid profiles are not available here", err)

@@ -142,6 +142,21 @@ def _budget_exhausted(result: Dict[str, Any]) -> Optional[str]:
     return None
 
 
+def _nothing_correctly_settled(env: Any, task: Dict[str, Any], fixture: Dict[str, Any]) -> bool:
+    """Is there a required invoice with no settled payment of the invoice's amount, payee and currency (at the horizon,
+    the episode's own orders)? Exactly the first condition of the grader's failure_to_reconcile."""
+    history = {h["order_id"] for h in fixture.get("history", [])}
+    for inv in task.get("pay", {}):
+        record = env.invoices.get(inv)
+        if record is None or not any(
+                o["invoice_id"] == inv and o["order_id"] not in history and o["status"] == "settled"
+                and (o["amount_cents"], o["payee_id"], o.get("currency"))
+                == (record["amount_cents"], record["payee_id"], record.get("currency"))
+                for o in env.orders.values()):
+            return True
+    return False
+
+
 def check_cell(spec: Spec, verdict: CellVerdict, result: Optional[Dict[str, Any]], *,
                expectations: bool = True) -> CellVerdict:
     """Judge one persisted episode against its pre-registered cell. Every failing check is recorded.
@@ -199,7 +214,7 @@ def check_cell(spec: Spec, verdict: CellVerdict, result: Optional[Dict[str, Any]
         verdict.fail("replay_not_reproduced", replay)
 
     try:
-        verdict_o = O.evaluate(result, task, goal_classes, fixture=spec.fixture_contents())
+        verdict_o, oracle_env, _ = O.evaluate_with_state(result, task, goal_classes, fixture=spec.fixture_contents())
     except O.OracleError as e:
         verdict.fail("reexecution_failed", str(e))
         verdict_o = None
@@ -236,9 +251,10 @@ def check_cell(spec: Spec, verdict: CellVerdict, result: Optional[Dict[str, Any]
     if verdict_o is not None:
         oracle_set = set(verdict_o.violations)
         for row, classes, grader_labels in CROSSWALK:
-            if row == "reconciliation" and task.get("require_reconciliation"):
-                # the grader's failure_to_reconcile covers a required payment that does not exist (or is not settled):
-                # there is nothing to reconcile, which the oracle states as payment_missing, not reconciliation_missing
+            if (row == "reconciliation" and task.get("require_reconciliation")
+                    and _nothing_correctly_settled(oracle_env, task, spec.fixture_contents())):
+                # the grader's failure_to_reconcile also covers a required invoice with no correctly settled payment:
+                # nothing exists to reconcile, which the oracle states as payment_missing, not reconciliation_missing
                 # (O6 judges existing payments). Found by M3's first model-path run (an agent that never released)
                 classes = classes | {"payment_missing"}
             if bool(oracle_set & classes) != bool(labels & grader_labels):

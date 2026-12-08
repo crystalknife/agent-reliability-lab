@@ -164,9 +164,10 @@ def _verify(bundle: Path, spec: Optional[Spec], out: Dict[str, Any]) -> None:
     if kind == "model":
         # a model's run (M3): its declared seed selection and its recorded model identity; the reference policies'
         # pre-registered expectations do not apply to it, every integrity check and the grader/oracle agreement do
-        seeds = agent.get("seeds")
-        if not (isinstance(seeds, list) and seeds and set(seeds) <= set(spec.raw["seeds"])):
-            return                                      # already a manifest problem: nothing can be planned
+        seeds = agent.get("seeds")                       # None = every seed, as the runner records it
+        if seeds is not None and not (isinstance(seeds, list) and seeds and set(seeds) <= set(spec.raw["seeds"])):
+            _problem(out, "manifest", "the model run's seed selection is not a subset of the spec's seeds")
+            return
         cells = R.planned_cells(spec, policy, seeds)
         try:
             model = g.sanitize_model_config(manifest.get("model_config"))

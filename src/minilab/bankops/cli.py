@@ -176,7 +176,8 @@ def capture_server_props(base_url: str, timeout: float = 5.0) -> Dict[str, Any]:
     root = base_url.rstrip("/")
     root = root[:-3] if root.endswith("/v1") else root
     try:
-        with urllib.request.urlopen(root + "/props", timeout=timeout) as resp:
+        # fetched like the adapter talks to the server: no redirect, and no proxy for loopback
+        with m._opener_for(root).open(urllib.request.Request(root + "/props"), timeout=timeout) as resp:
             props = json.loads(resp.read())
         if not isinstance(props, dict):
             raise ValueError("props is not an object")

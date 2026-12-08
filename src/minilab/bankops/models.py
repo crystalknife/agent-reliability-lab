@@ -55,8 +55,13 @@ _OPENER = urllib.request.build_opener(_NoRedirect)
 _DIRECT_OPENER = urllib.request.build_opener(_NoRedirect, urllib.request.ProxyHandler({}))
 
 
+def is_loopback(url: str) -> bool:
+    """Is the URL's host this machine (127.0.0.1, localhost or ::1)?"""
+    return urllib.parse.urlsplit(url).hostname in LOOPBACK_HOSTS
+
+
 def _opener_for(url: str):
-    return _DIRECT_OPENER if urllib.parse.urlsplit(url).hostname in LOOPBACK_HOSTS else _OPENER
+    return _DIRECT_OPENER if is_loopback(url) else _OPENER
 
 
 def _redact(text: str, secret: Optional[str]) -> str:
