@@ -49,11 +49,10 @@ def _model_agent(manifest: Dict[str, Any], base_url: Optional[str]) -> Any:
     model = R.ModelAgent(agent["model_id"], base_url, temperature=sampling.get("temperature", 0.0),
                          max_tokens=sampling.get("max_tokens", 512), sampling_seed=sampling.get("seed"),
                          timeout_s=sampling.get("timeout_s", 300.0))
-    from ..bankops.cli import capture_server_props            # only for model re-execution (a local request)
-    from ..bankops.models import is_loopback
-    if not is_loopback(base_url):
-        raise SubmissionRefused(R.LOOPBACK_ONLY)
-    now = capture_server_props(base_url)
+    try:
+        now = R.local_server(base_url)                      # loopback only; the run module owns the model path
+    except R.RunRefused as e:
+        raise SubmissionRefused(str(e)) from None
     recorded = agent.get("server") or {}
     keys = [k for k in P.SERVER_FIELDS if k != "available" and k in recorded]
     if not now.get("available") or any(now.get(k) != recorded.get(k) for k in keys):
