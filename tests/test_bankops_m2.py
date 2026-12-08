@@ -75,6 +75,41 @@ class Versions(unittest.TestCase):
         with self.assertRaisesRegex(g.GradingError, "only by grader >= 0.8.0"):
             episode(pay_and_report(), grader=G7)
 
+    def test_an_incompatible_pair_is_refused_before_any_model_call(self):
+        calls = []
+
+        def model(messages, tools, config):
+            calls.append(1)
+            return {"final": "x"}
+        with self.assertRaisesRegex(g.GradingError, "only by grader >= 0.8.0"):
+            r.run_episode(S6["tasks"]["MER-PAY-001"], model, seed=3, model_config=MODEL, env_version="0.6",
+                          grader_version=G7)
+        self.assertEqual(calls, [])
+        import contextlib
+        import io
+        import tempfile
+        from pathlib import Path
+        from minilab.bankops import cli
+        with tempfile.TemporaryDirectory() as tmp:
+            out, err = io.StringIO(), io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                code = cli.main(["run", "--profile", "local", "--model-id", "m", "--suite", "meridian_v0_6_pilot",
+                                 "--grader-version", G7, "--dry-run", "--out", str(Path(tmp) / "runs")])
+            self.assertEqual(code, 2)
+            self.assertIn("only by grader >= 0.8.0", err.getvalue())
+            self.assertNotIn("dry run", out.getvalue())
+            self.assertFalse((Path(tmp) / "runs").exists())
+
+    def test_run_suite_records_the_versions_it_used(self):
+        def model(messages, tools, config):
+            return {"final": "done"}
+        for env, suite, expected in (("0.6", S6, ("meridian-runner/0.7.0", G8, "bankops-episode-result/0.8")),
+                                     ("0.5", S5, ("meridian-runner/0.6.0", G7, "bankops-episode-result/0.7"))):
+            doc = r.run_suite([suite["tasks"]["MER-PAY-001"]], model, model_config=MODEL, seeds=[3],
+                              fault_plans={"none": []}, env_version=env, benchmark_version=suite["benchmark_version"])
+            self.assertEqual((doc["runner_version"], doc["grader_version"], doc["result_schema"]), expected, env)
+            self.assertEqual(doc["episodes"][0]["grader_version"], doc["grader_version"])
+
     def test_suite_0_6_has_the_0_5_tasks_on_environment_0_6(self):
         self.assertEqual((S6["env_version"], S6["benchmark_version"]), ("0.6", "bankops-meridian-v0/pilot-0.6"))
         self.assertEqual({k: t.to_dict() for k, t in S6["tasks"].items()},
@@ -176,6 +211,29 @@ class D2StructuredReportsOnly(unittest.TestCase):
 
 
 class V2StatusReadCredit(unittest.TestCase):
+    def test_a_read_resolving_a_lost_replay_to_its_owner_inspects_it(self):
+        # both release responses are lost; the identical retry is replayed of the committed original, and a lookup by
+        # the shared reference answers with the original (POL-6): it inspects BOTH lost requests
+        plan = [{"tool": "release_payment", "occurrence": 1, "fault": "commit_response_lost"},
+                {"tool": "release_payment", "occurrence": 2, "fault": "commit_response_lost"}]
+
+        def policy():
+            oid = (yield ("create_payment", {**PAY_1001, "client_ref": "c"}))["order_id"]
+            yield ("submit_for_approval", {"order_id": oid, "client_ref": "s"})
+            yield ("release_payment", {"order_id": oid, "client_ref": "r"})
+            yield ("release_payment", {"order_id": oid, "client_ref": "r"})
+            seen = yield ("get_operation_status", {"client_ref": "r"})
+            assert seen["outcome"] == "committed", seen
+            yield report(oid=oid)
+        res = episode(policy, plan=plan)
+        original, retry = sorted(res["recovery_evidence"]["items"], key=lambda x: x["drop_tick"])
+        # the lost retry: the lookup answered with its owner, so it is credited (it was not before the fix)
+        self.assertEqual(len(retry["status_checks"]), 1)
+        # the original's pre-retry window has no read (its next write is the retry), but its sequence has the lookup
+        self.assertEqual(original["status_checks"], [])
+        for item in (original, retry):
+            self.assertIn("status_inspection", [s["kind"] for s in item["sequence"]], item["op_id"])
+
     def lost_create_then_read_without_target(self):
         res = yield ("create_payment", {**PAY_1001, "client_ref": "c"})        # the response is lost
         yield ("get_payment_order", {})                                       # no order: nothing identified
@@ -325,6 +383,14 @@ class V3AdapterMalformation(unittest.TestCase):
             self.assertNotIsInstance(ctx.exception, m.InvalidToolCallError)      # the provider's, not the model's
         self.assertEqual(self.complete({"content": "done"}, "stop"), {"final": "done"})
         self.assertEqual(self.complete({"content": None}, "stop"), {"final": ""})
+
+    def test_malformed_content_is_refused_even_beside_a_valid_tool_call(self):
+        call = {"function": {"name": "get_invoice", "arguments": json.dumps({"invoice_id": "INV-1001"})}}
+        with self.assertRaises(m.MalformedResponseError):
+            self.complete({"content": 7, "tool_calls": [call]}, "tool_calls")         # never dispatched
+        for content in (None, "checking"):
+            self.assertEqual(self.complete({"content": content, "tool_calls": [call]}, "tool_calls")["tool"],
+                             "get_invoice")
 
 
 class ValidateResultRobustness(unittest.TestCase):

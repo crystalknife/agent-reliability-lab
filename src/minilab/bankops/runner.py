@@ -137,6 +137,7 @@ def run_episode(task: g.TaskSpec, model_fn: Callable, *, seed: int, fault_plan: 
     contents actually used (`environment.fixture_sha256`).
     `grader_version` None: the default grader of the environment version (`grading.default_grader_version`)."""
     grader_version = grader_version or g.default_grader_version(env_version)
+    g.check_versions(env_version, grader_version)          # before any model call: never a wasted paid turn
     plan = g.validate_fault_plan(fault_plan, grader_version=grader_version)
     new_runner = runner_version(env_version) != RUNNER_VERSION
     model = g.sanitize_model_config(model_config)          # refuses credentials before anything runs
@@ -574,9 +575,11 @@ def run_suite(tasks: Iterable[g.TaskSpec], model_fn: Callable, *, model_config: 
                                 env_version=env_version, benchmark_version=benchmark_version)
                 r["fault_plan_name"] = plan_name
                 episodes.append(r)
-    doc = {"schema": RUN_SCHEMA, "runner_version": RUNNER_VERSION,
-           "benchmark_version": benchmark_version, "contract_version": g.CONTRACT_VERSION,
-           "grader_version": g.GRADER_VERSION, "result_schema": g.RESULT_SCHEMA, "code_sha256": g.code_digests(),
+    grader = g.default_grader_version(env_version)         # what run_episode graded with (0.7.0 for env <= 0.5)
+    doc = {"schema": RUN_SCHEMA, "runner_version": runner_version(env_version),
+           "benchmark_version": benchmark_version, "contract_version": g.GRADER_SEMANTICS[grader]["contract"],
+           "grader_version": grader, "result_schema": g.GRADER_SEMANTICS[grader]["schema"],
+           "code_sha256": g.code_digests(),
            "suite": {"suite_id": suite_id, "suite_version": suite_version, "env_version": env_version},
            "model": g.sanitize_model_config(model_config),
            "status": "PILOT: descriptive results only; no confirmatory or frontier-model reliability claims",

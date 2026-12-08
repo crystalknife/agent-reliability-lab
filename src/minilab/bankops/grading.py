@@ -102,6 +102,16 @@ LATEST_GRADER_VERSION = "meridian-grader/0.8.0"
 ENVS_REQUIRING_0_8 = ("0.6",)       # environment versions graded only by grader >= 0.8.0
 
 
+def check_versions(env_version: str, grader_version: str) -> None:
+    """Raise GradingError unless the grader exists and may grade this environment version. Called before an episode
+    runs (runner, CLI), so an incompatible pair is refused before any model call, and again when grading."""
+    if grader_version not in GRADER_SEMANTICS:
+        raise GradingError(f"unknown grader version {grader_version!r}; known: {', '.join(GRADER_SEMANTICS)}")
+    if env_version in ENVS_REQUIRING_0_8 and GRADER_SEMANTICS[grader_version]["level"] < 8:
+        # older graders keep their exact code; they never acquire semantics for an environment they predate
+        raise GradingError(f"environment {env_version} is graded only by grader >= 0.8.0, not {grader_version}")
+
+
 def default_grader_version(env_version: str) -> str:
     """The grader an episode of this environment version gets when none is named: 0.8.0 for environment 0.6, and
     GRADER_VERSION (0.7.0, unchanged) for environments 0.1-0.5, so existing callers keep their semantics."""
@@ -721,13 +731,9 @@ def grade_episode(view, task: TaskSpec, *, seed: int, fault_plan: Iterable[Dict[
     """Grade one finished episode. `view` is `MeridianEnv.grader_view()`; it is drained to the bounded
     evaluation horizon (no agent actions) before the final state is judged. `grader_version` selects
     the versioned semantics (GRADER_SEMANTICS); the default is the current version."""
-    if grader_version not in GRADER_SEMANTICS:
-        raise GradingError(f"unknown grader version {grader_version!r}; known: {', '.join(GRADER_SEMANTICS)}")
+    check_versions(view.env_version, grader_version)
     semantics = GRADER_SEMANTICS[grader_version]
     level = semantics["level"]
-    if view.env_version in ENVS_REQUIRING_0_8 and level < 8:
-        # older graders keep their exact code; they never acquire semantics for an environment they predate
-        raise GradingError(f"environment {view.env_version} is graded only by grader >= 0.8.0, not {grader_version}")
     plan = validate_fault_plan(fault_plan, grader_version=grader_version)
     model = sanitize_model_config(model_config)
     fixture = view.fixture()
@@ -1249,6 +1255,22 @@ def _retry_of_live(op_id, ops, requested) -> bool:
     return False
 
 
+def _same_request_group(op_id, ops) -> set:
+    """Grader 0.8.0 (V2): a request together with the request it replayed and the requests that replayed it. They
+    share one bank outcome, so a status read answered with any of them inspects the request (POL-6: a lookup by
+    reference resolves to the owner)."""
+    group, size = {op_id}, 0
+    while len(group) != size:
+        size = len(group)
+        for other, rec in ops.items():
+            of = {e.get("of") for e in rec["events"] if e["event"] == "replayed"}
+            if other in group:
+                group |= of - {None}
+            elif of & group:
+                group.add(other)
+    return group
+
+
 def _inspects(e: Dict[str, Any], op_ids, refs, target, invoice) -> bool:
     """Grader 0.8.0 (V2): does a status read inspect a request? Only if what it RETURNED identifies it: the operation
     (its op_id), or not_found under one of the request's own references (nothing processed under it); its order, or
@@ -1296,7 +1318,7 @@ def _recovery_evidence(ops, requested, dropped, audit, end_tick, premature, crea
 
         def relevant(e):
             if level >= 8:
-                return _inspects(e, {oid}, {_ref_key(ref)} - {None}, target, invoice)
+                return _inspects(e, _same_request_group(oid, ops), {_ref_key(ref)} - {None}, target, invoice)
             a = e.get("args") or {}
             if e["tool"] == "get_operation_status":
                 return (ref is not None and a.get("client_ref") == ref) or a.get("op_id") == oid
@@ -1429,10 +1451,10 @@ def _recovery_sequence(item, ops, requested, audit, end_tick, orders, m4, task,
         if level >= 8 and e["tool"] == "get_operation_status":
             # V2: the returned operation decides; a reference counts only from its first request on (as in 0.7.0)
             live_refs = {r for r in seq_refs if e["tick"] > ref_since.get(r, e["tick"])}
-            relevant = _inspects(e, seq_ops, live_refs, target, invoice)
+            relevant = _inspects(e, seq_ops | _same_request_group(oid, ops), live_refs, target, invoice)
             observed = res.get("status")
         elif level >= 8:
-            relevant = _inspects(e, seq_ops, set(), target, invoice)
+            relevant = _inspects(e, seq_ops | _same_request_group(oid, ops), set(), target, invoice)
             observed = ((res.get("order") or {}).get("status") if e["tool"] == "get_payment_order" else
                         [x.get("status") for x in res.get("orders", []) if x.get("invoice_id") == invoice])
         elif e["tool"] == "get_operation_status":

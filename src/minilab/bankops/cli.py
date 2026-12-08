@@ -205,6 +205,7 @@ def cmd_run(a) -> int:
     suite = plan["suite"]
     env_version, benchmark_version = suite["env_version"], suite["benchmark_version"]
     a.grader_version = a.grader_version or g.default_grader_version(env_version)
+    g.check_versions(env_version, a.grader_version)        # refused before the dry run, any output or request
 
     def model_config(temperature: float) -> Dict[str, Any]:
         cfg = {"profile_id": profile.id, "kind": profile.kind, "base_url": profile.base_url,

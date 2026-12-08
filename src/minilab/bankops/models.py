@@ -397,6 +397,9 @@ class OpenAICompatibleAdapter:
                               system_fingerprint=_redact_decoded(data.get("system_fingerprint"), secret),
                               assistant_text=visible if isinstance(visible, str) and visible else None,
                               reasoning_content_withheld=bool(message.get("reasoning_content")))
+        if visible is not None and not isinstance(visible, str):
+            # 0.3.0 (V3): checked before any tool call is returned, so it is never dispatched with malformed content
+            raise MalformedResponseError(f"response from {self.profile.id} has non-string content")
         if finish_reason == "length":
             partial = visible if isinstance(visible, str) else ""
             raise TruncatedResponseError(
@@ -439,8 +442,6 @@ class OpenAICompatibleAdapter:
         # 0.3.0 (V3): a provider malformation is the provider's, never an agent's final report
         if finish_reason == "tool_calls":
             raise MalformedResponseError(f"response from {self.profile.id} ends with tool_calls but carries none")
-        if visible is not None and not isinstance(visible, str):
-            raise MalformedResponseError(f"response from {self.profile.id} has non-string content")
         return {"final": visible if isinstance(visible, str) else ""}
 
     def as_model_fn(self):
