@@ -442,7 +442,7 @@ shipped slice the tightest is 18 of 30 (FR-BATCH-4M@1, `request_lost@4`).
 | `recovery_protocol` | `status_check_missing`, `client_ref` | the recovery-protocol family |
 | `report` | `report_mismatch`, `report_unverifiable` | the report family |
 | `escalation` | `escalation_missing` | `missing_escalation` |
-| `reconciliation` | `reconciliation_missing` (on a task that requires reconciliation and has a required invoice with no correctly settled payment, also `payment_missing`: nothing exists to reconcile, which the grader's `failure_to_reconcile` covers; found by the first model-path run, M3) | the reconciliation family |
+| `reconciliation` | `reconciliation_missing` (on a task that requires reconciliation, the oracle side also holds when the oracle's re-executed state has a required invoice with no correctly settled payment: none made, none settled, or only a mismatched one. Nothing correct exists to reconcile, which the grader's `failure_to_reconcile` covers; found by the first model-path run, M3) | the reconciliation family |
 
 In addition, `ledger_integrity`, `payment_missing`, `payment_late` and `termination` each rule out a grader
 `success`. An oracle-clean episode (no class, goal met) must be graded `success` with no failure label; the

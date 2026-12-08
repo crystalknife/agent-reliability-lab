@@ -251,16 +251,18 @@ def check_cell(spec: Spec, verdict: CellVerdict, result: Optional[Dict[str, Any]
     if verdict_o is not None:
         oracle_set = set(verdict_o.violations)
         for row, classes, grader_labels in CROSSWALK:
-            if (row == "reconciliation" and task.get("require_reconciliation")
+            found = sorted(oracle_set & classes)
+            if (row == "reconciliation" and task.get("require_reconciliation") and not found
                     and _nothing_correctly_settled(            # the state at the horizon, re-executed for this row only
                         O.evaluate_with_state(result, task, goal_classes, fixture=spec.fixture_contents())[1],
                         task, spec.fixture_contents())):
-                # the grader's failure_to_reconcile also covers a required invoice with no correctly settled payment:
-                # nothing exists to reconcile, which the oracle states as payment_missing, not reconciliation_missing
-                # (O6 judges existing payments). Found by M3's first model-path run (an agent that never released)
-                classes = classes | {"payment_missing"}
-            if bool(oracle_set & classes) != bool(labels & grader_labels):
-                verdict.fail("crosswalk_disagreement", {"row": row, "oracle": sorted(oracle_set & classes),
+                # the grader's failure_to_reconcile also covers a required invoice with no correctly settled payment
+                # (none made, none settled, or only a mismatched one): there is nothing correct to reconcile, which the
+                # oracle's own re-executed state shows even though O6 (existing payments) raises no class. Found by M3's
+                # first model-path run (an agent that never released)
+                found = ["no_correctly_settled_payment"]
+            if bool(found) != bool(labels & grader_labels):
+                verdict.fail("crosswalk_disagreement", {"row": row, "oracle": found,
                                                         "grader": sorted(labels & grader_labels)})
         clean = not oracle_set and verdict_o.goal_met
         success = result.get("outcome") == "success" and not labels
