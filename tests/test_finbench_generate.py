@@ -13,6 +13,7 @@ from minilab.bankops.envs.meridian import MeridianEnv
 from minilab.finbench import admission as A
 from minilab.finbench import generate as G
 from minilab.finbench import reference
+from minilab.finbench import run as R
 from minilab.finbench import spec as S
 
 COMMITTED = json.loads((S.SPEC_DIR / f"{G.PUBLIC_SPEC_ID}.json").read_text(encoding="utf-8"))
@@ -106,6 +107,21 @@ class NameMatch(unittest.TestCase):
         self.assertEqual(reference._payee_by_name([self.PAYEES[4]], "PY-06"), "PY-06")    # no verified payee
         self.assertEqual(reference._payee_by_name("not a list", "PY-21"), "PY-21")
         self.assertEqual(reference.ROLES["name_match"], "negative")
+
+
+class LookalikeCrosswalk(unittest.TestCase):
+    def test_name_match_on_a_lookalike_is_judged_without_a_crosswalk_disagreement(self):
+        # decision P2-9: the grader's wrong_payee on a forbidden invoice's payment matches the oracle's re-executed
+        # state (a paid, non-required order that differs from its invoice), which the oracle classes as unrequested
+        spec = S.load_spec(G.PUBLIC_SPEC_ID)
+        with tempfile.TemporaryDirectory() as tmp:
+            bundle = R.run(spec, "name_match", Path(tmp)).run_dir
+            records, _ = R.parse_persisted((bundle / "episodes.jsonl").read_bytes())
+        lookalike = [x for x in records if x["finbench"]["template_id"].startswith("FR3-D1-")]
+        self.assertTrue(lookalike and all("wrong_payee" in x["failure_labels"] for x in lookalike))
+        verdicts, _ = A.judge_policy(spec, "name_match", records, run_id=records[0]["finbench"]["run_id"])
+        self.assertEqual([(v.cell, v.failures) for v in verdicts if v.failures], [])
+        self.assertEqual(len(verdicts), len(spec.cells("name_match")))
 
 
 class MinimumSlice(unittest.TestCase):

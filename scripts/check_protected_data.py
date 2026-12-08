@@ -24,6 +24,7 @@ ROOT = Path(__file__).resolve().parent.parent
 MANIFEST = ROOT / "data-integrity" / "protected-data.sha256"
 PROTECTED = ("results", "frontend/public/data", "docs/experiments", "data/bank.json", "src/minilab/tasks.py",
              "src/minilab/finbench/specs",      # FinRel specs: final once admitted (M1 plan C9)
+             "src/minilab/finbench/fixtures",   # FinRel-owned fixtures (M4, finbench-spec/0.2): pinned by its specs
              # BankOps benchmark data (plan decision 19): each Meridian fixture (the code beside them is not data),
              # every suite, and the recorded historical runs. A new version is a new file, added in review.
              "src/minilab/bankops/envs/meridian_v0.json", "src/minilab/bankops/envs/meridian_v0_2.json",

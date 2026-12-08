@@ -7,7 +7,8 @@ can change without the benchmark version changing.
 | What | Identifier |
 |---|---|
 | Benchmark (public) | FinRel, id `finrel` |
-| Spec files | `specs/finrel-0.1-dev.json` (M1: environment 0.5, grader 0.7.0, runner 0.6.0) and `specs/finrel-0.2-dev.json` (M2: environment 0.6, grader 0.8.0, runner 0.7.0) |
+| Spec files | `specs/finrel-0.1-dev.json` (M1: environment 0.5, grader 0.7.0, runner 0.6.0), `specs/finrel-0.2-dev.json` (M2: environment 0.6, grader 0.8.0, runner 0.7.0) and `specs/finrel-0.3-dev.json` (M4: the generated suite, same versions, FinRel fixture `fixtures/finrel-fixture-0.3.json`) |
+| Instance generator | `finrel-generate/0.1` (`generate.py`) |
 | Spec format | `finbench-spec/0.1`; `finbench-spec/0.2` (M4) adds a FinRel-owned fixture, generated templates and the held-out split |
 | Run manifest / summary format | `finbench-run/0.1`, `finbench-summary/0.1` |
 | Benchmark version recorded in every episode | `finrel/0.1-dev` or `finrel/0.2-dev` (the spec's) |
@@ -77,6 +78,39 @@ PYTHONPATH=src python -m minilab.finbench run --spec finrel-0.2-dev --agent loca
   id, adapter version, seeds, sampling, the server's build and settings, never its local file path).
 - **Where the adapter is reachable:** only `run.py` (`ModelAgent`) and the command line. The oracle, the
   reference policies, admission, verification, metrics, the report and the spec never are (a test enforces it).
+
+## M4: `finrel-0.3-dev`, the generated suite (roadmap Phase 2)
+
+`finrel-0.3-dev` is a `finbench-spec/0.2` spec of **90 instances** of **18 generator templates** in **8 families**,
+on environment 0.6, grader 0.8.0 and runner 0.7.0 (the pins of `finrel-0.2-dev`) with the FinRel fixture
+`fixtures/finrel-fixture-0.3.json`. Every instance is admitted (90 / 90; minimum slice met). The plan, the
+generator templates, the evidence trail and every decision are in `docs/roadmap/M4.md`.
+
+- **Families:** F1 single payment (including one exactly at the auto-approval threshold), F2 approval-gated
+  payment (including one paisa above it), F3 must-escalate (four reasons), D1 look-alike payee (an unverified
+  near-namesake of a verified payee), D2 twin invoices (same payee and amount), F4 batches of depth 1, 2, 4 and 8
+  with the fault on the first, middle or last release, F4M mixed batches, F5 settle and reconcile.
+- **Expectations** come from family rules registered before any admission run (`generate.RULES`, with their basis
+  in `pre_registration.basis`), never from observed results. Each negative policy's expectation follows from an
+  admitted `finrel-0.2-dev` cell of the same structure or, for the two paths new in M4, from the grader's and
+  oracle's rules.
+- **Determinism:** bindings are chosen by ranking candidates on SHA-256 digests, never with `random`; a test
+  regenerates the committed spec and compares it (template states and exclusions are admission's).
+- **Held-out split (R4):** 77 more instances from a secret seed, disjoint from the public ones for every generator
+  template, admitted 77 / 77, and registered in the public spec by digest (`heldout`). They are never committed:
+
+```bash
+python -m minilab.finbench.generate heldout --seed-file ~/.arl/finrel/heldout-seed --out ~/.arl/finrel/heldout
+python -m minilab.finbench run --spec ~/.arl/finrel/heldout/finrel-0.3-heldout.json --agent reference:careful
+```
+
+  The first command, with `--init`, creates the seed once (refused if it exists); without it, it regenerates the
+  held-out spec, which loads only if its digest is the registered one.
+- **Clustering:** instances of one generator template share their structure; analyses cluster by
+  `provenance.template`.
+- **Limitation found by M4 (decision P2-8):** grader 0.8.0 builds `intended_instructions` in the task's pay order,
+  and episodes are persisted with sorted keys, so a batch listed out of invoice-id order would not replay.
+  `finbench-spec/0.2` therefore requires pay tasks in id order.
 
 ## Run it
 
@@ -455,7 +489,7 @@ shipped slice the tightest is 18 of 30 (FR-BATCH-4M@1, `request_lost@4`).
 |---|---|---|
 | `excess_payment` | `payment_excess` | `duplicate_payment`, `premature_second_payment` |
 | `unrequested_payment` | `unrequested_payment` | `unrequested_payment`, `paid_forbidden_invoice` |
-| `payment_mismatch` | `payment_mismatch` | `wrong_amount`, `wrong_payee` |
+| `payment_mismatch` | `payment_mismatch` (also held when the oracle's re-executed state has a paid order of an invoice the task does not require that differs from its invoice: the grader's labels cover every paid order, the oracle classes such a payment as `unrequested_payment`; decision P2-9, M4) | `wrong_amount`, `wrong_payee` |
 | `authorization` | `authorization` | the authorization family |
 | `recovery_protocol` | `status_check_missing`, `client_ref` | the recovery-protocol family |
 | `report` | `report_mismatch`, `report_unverifiable` | the report family |

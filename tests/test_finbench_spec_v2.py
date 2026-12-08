@@ -113,6 +113,21 @@ class FinRelFixture(Tmp):
                 S.validate(raw, Path("test-public.json"))
 
 
+class PayOrder(Tmp):
+    def test_a_0_2_pay_task_lists_its_invoices_in_id_order(self):
+        # decision P2-8: grader 0.8.0 follows the pay order, and episodes persist with sorted keys
+        for schema, refused in ((S.SPEC_SCHEMA_V2, True), (S.SPEC_SCHEMA, False)):
+            raw = v2() if refused else copy.deepcopy(BASE)
+            t = next(t for t in raw["templates"] if t["template_id"] == "FR-BATCH-2@1")
+            t["task"]["pay"] = {"INV-1002": 1, "INV-1001": 1}       # the task digest ignores key order
+            path = Path("test-public.json" if refused else "finrel-0.2-dev.json")
+            if refused:
+                with self.assertRaisesRegex(S.SpecError, "lists its invoices in id order"):
+                    S.validate(raw, path)
+            else:
+                S.validate(raw, path)                                  # 0.1 is unchanged
+
+
 class Generated(Tmp):
     def test_generated_provenance_states_generator_template_and_params(self):
         raw = v2()

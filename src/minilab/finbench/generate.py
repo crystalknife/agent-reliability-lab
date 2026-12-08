@@ -486,45 +486,62 @@ def main(argv: Optional[List[str]] = None) -> int:
     hp.add_argument("--seed-file", type=Path, required=True)
     hp.add_argument("--init", action="store_true", help="create the seed file (once; refused if it exists)")
     hp.add_argument("--out", type=Path, required=True, help="directory outside the repository")
-    hp.add_argument("--states-from", type=Path, default=None,
-                    help="a held-out spec whose template states and exclusions to keep (after admission)")
+    hp.add_argument("--admission", type=Path, default=None,
+                    help="the held-out spec's admission record (admission.json): its admitted templates become admitted")
     pp = sub.add_parser("public", help="write the public spec, registering the held-out spec's digest")
     pp.add_argument("--heldout", type=Path, required=True, help="the held-out spec file")
     pp.add_argument("--out", type=Path, required=True)
-    pp.add_argument("--states-from", type=Path, default=None,
-                    help="a public spec whose template states and exclusions to keep (after admission)")
+    pp.add_argument("--admission", type=Path, default=None,
+                    help="the public spec's admission record (admission.json): its admitted templates become admitted")
     a = ap.parse_args(argv)
     if a.cmd == "heldout":
         _refuse_repository(a.seed_file, "held-out seed")
         _refuse_repository(a.out / f"{HELDOUT_SPEC_ID}.json", "held-out spec")
         seed = init_seed(a.seed_file) if a.init else read_seed(a.seed_file)
         raw = build_spec("held-out", seed, {"public_spec": PUBLIC_SPEC_ID})
-        _keep_states(raw, a.states_from)
+        _admitted(raw, a.admission, judged=raw)
         a.out.mkdir(parents=True, exist_ok=True)
         (a.out / f"{HELDOUT_SPEC_ID}.json").write_bytes(spec_bytes(raw))
         print(f"held-out spec {a.out / (HELDOUT_SPEC_ID + '.json')}: {len(raw['templates'])} templates, "
               f"sha256 {S.canonical_sha256(raw)}")
         return 0
     held = json.loads(a.heldout.read_text(encoding="utf-8"))
-    registry = {"spec_id": held["spec_id"], "spec_sha256": S.canonical_sha256(held),
-                "templates": len(held["templates"]), "generator": GENERATOR}
-    raw = build_spec("public", PUBLIC_SEED, registry)
-    _keep_states(raw, a.states_from)
+
+    def registry(h: Dict[str, Any]) -> Dict[str, Any]:
+        return {"spec_id": h["spec_id"], "spec_sha256": S.canonical_sha256(h), "templates": len(h["templates"]),
+                "generator": GENERATOR}
+
+    raw = build_spec("public", PUBLIC_SEED, registry(held))
+    if a.admission is not None:
+        # the public spec was admitted while it registered the held-out spec's candidate form
+        _admitted(raw, a.admission, judged=build_spec("public", PUBLIC_SEED, registry(generated_part(held))))
     a.out.write_bytes(spec_bytes(raw))
-    print(f"public spec {a.out}: {len(raw['templates'])} templates; registers {registry['spec_id']} "
-          f"sha256 {registry['spec_sha256']} ({registry['templates']} templates)")
+    reg = raw["heldout"]
+    print(f"public spec {a.out}: {len(raw['templates'])} templates; registers {reg['spec_id']} "
+          f"sha256 {reg['spec_sha256']} ({reg['templates']} templates)")
     return 0
 
 
-def _keep_states(raw: Dict[str, Any], source: Optional[Path]) -> None:
-    """Carry admission's decisions (template states, exclusion records) over from an earlier file of the same split."""
-    if source is None:
+def _admitted(raw: Dict[str, Any], record_path: Optional[Path], *, judged: Dict[str, Any]) -> None:
+    """Admission's decisions: every template the record admits becomes `admitted`. The record must be of this spec's
+    candidate form (its expectations digest), and a rejected template is refused here: its exclusion record (cause,
+    cells, evidence bundle, issue) is written by a person, never generated."""
+    if record_path is None:
         return
-    old = json.loads(source.read_text(encoding="utf-8"))
-    states = {t["template_id"]: t["state"] for t in old["templates"]}
+    record = json.loads(record_path.read_text(encoding="utf-8"))
+    if record.get("rejected"):
+        raise SystemExit(f"refused: the admission rejected {len(record['rejected'])} template(s); write their exclusion "
+                         "records by hand")
+    if record.get("spec", {}).get("spec_id") != raw["spec_id"]:
+        raise SystemExit(f"refused: the admission record is not of {raw['spec_id']}")
+    candidate = S.canonical_sha256(generated_part(judged))
+    if record["spec"].get("sha256") != candidate:
+        raise SystemExit("refused: the admission record judged another registration of this spec "
+                         f"(sha256 {record['spec'].get('sha256')}, this candidate form {candidate})")
+    admitted = set(record.get("admitted", []))
     for t in raw["templates"]:
-        t["state"] = states.get(t["template_id"], "candidate")
-    raw["exclusions"] = old.get("exclusions", [])
+        if t["template_id"] in admitted:
+            t["state"] = "admitted"
 
 
 if __name__ == "__main__":
