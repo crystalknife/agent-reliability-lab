@@ -37,7 +37,8 @@ push to main ─────────────► Vercel GitHub integratio
 Standards: workflow token is `contents: read`; actions are pinned to commit SHAs (Dependabot updates them);
 every job has a timeout; PR runs cancel superseded runs; staging deploys are serialised and never cancelled.
 
-**Adding the recommended checks to the ruleset** (after their first green run on `main`): Settings → Rules →
+**Adding the recommended checks to the ruleset** (after their first green run on `main`; the pull-request-only
+`BankOps differential` never runs on `main`, so add it after its first green pull-request run): Settings → Rules →
 Rulesets → "main protection" → Require status checks → add the job names above exactly as written.
 
 ## 3. Protected historical data
