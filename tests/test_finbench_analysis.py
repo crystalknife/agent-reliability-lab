@@ -3,6 +3,7 @@
 import hashlib
 import importlib.util
 import io
+import json
 import tempfile
 import unittest
 import zipfile
@@ -48,6 +49,48 @@ class ICC(unittest.TestCase):
         self.assertEqual(out["episodes"], len(spec.cells("careful")))
         self.assertEqual([p["value"] for p in out["pass_hat_k"]], [1.0, None])   # one attempt per cell: no pass^2
         self.assertIsNone(out["icc_success_by_template"])                         # every episode succeeds
+
+
+class Pooling(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls._tmp = tempfile.TemporaryDirectory()
+        tmp = Path(cls._tmp.name)
+        spec = S.load_spec("finrel-0.2-dev")
+        cls.careful = R.run(spec, "careful", tmp / "a").run_dir
+        cls.careful2 = R.run(spec, "careful", tmp / "b").run_dir
+        cls.naive = R.run(spec, "naive_retry", tmp / "c").run_dir
+
+    @classmethod
+    def tearDownClass(cls):
+        cls._tmp.cleanup()
+
+    def run_cli(self, *bundles):
+        out, err = io.StringIO(), io.StringIO()
+        with mock.patch("sys.stdout", out), mock.patch("sys.stderr", err):
+            code = AN.main([str(b) for b in bundles])
+        return code, out.getvalue(), err.getvalue()
+
+    def test_two_runs_of_one_setup_pool_into_two_attempts_per_cell(self):
+        code, out, _ = self.run_cli(self.careful, self.careful2)
+        self.assertEqual(code, 0)
+        self.assertEqual([p["value"] for p in json.loads(out)["pass_hat_k"]][:2], [1.0, 1.0])
+
+    def test_different_agents_or_a_repeated_bundle_are_never_pooled(self):
+        code, _, err = self.run_cli(self.careful, self.naive)
+        self.assertEqual(code, 2)
+        self.assertIn("never pooled", err)
+        code, _, err = self.run_cli(self.careful, self.careful)
+        self.assertEqual(code, 2)
+        self.assertIn("appears twice", err)
+
+    def test_the_generator_template_icc_is_reported_for_a_generated_suite(self):
+        records = [{"finbench": {"run_id": "r", "template_id": t, "world": "none"}, "episode_id": t, "seed": 1,
+                    "outcome": o, "execution": {"attribution": "agent"}}
+                   for t, o in (("a1", "success"), ("a2", "success"), ("b1", "incomplete"), ("b2", "incomplete"))]
+        out = AN.summarise(records, generator_templates={"a1": "A", "a2": "A", "b1": "B", "b2": "B"})
+        self.assertEqual((out["icc_success_by_generator_template"], out["generator_templates"]), (1.0, 2))
+        self.assertIsNone(out["icc_success_by_template"])              # one episode per instance: undefined
 
 
 class Dataset(unittest.TestCase):

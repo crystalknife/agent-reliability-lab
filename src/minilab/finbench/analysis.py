@@ -27,6 +27,7 @@ from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
 from . import run as R
+from .spec import SpecError, load_spec
 
 ANALYSIS_VERSION = "finrel-analysis/0.1"
 
@@ -77,22 +78,46 @@ def _cell(episode: Dict[str, Any]) -> Tuple[str, str, int]:
     return f.get("template_id"), f.get("world"), episode.get("seed")
 
 
-def summarise(episodes: Iterable[Dict[str, Any]], ks: Sequence[int] = (1, 2, 4)) -> Dict[str, Any]:
-    """pass^k (grader outcome `success`) for each k, and the ICC of success by template, over valid episodes (those
-    the run attributes to the agent: provider and environment failures are excluded)."""
+def summarise(episodes: Iterable[Dict[str, Any]], ks: Sequence[int] = (1, 2, 4),
+              generator_templates: Optional[Dict[str, str]] = None) -> Dict[str, Any]:
+    """pass^k (grader outcome `success`) for each k, and the ICC of success by template (and by generator template,
+    when `generator_templates` maps template ids to it), over valid episodes (those the run attributes to the agent:
+    provider and environment failures are excluded). A repeated observation (the same run and episode twice) is
+    refused: it is not another attempt."""
     by_cell: Dict[Tuple[str, str, int], List[bool]] = defaultdict(list)
     by_template: Dict[str, List[float]] = defaultdict(list)
+    seen = set()
     excluded = 0
     for e in episodes:
+        identity = ((e.get("finbench") or {}).get("run_id"), e.get("episode_id"))
+        if identity in seen:
+            raise ValueError(f"episode {identity[1]} of run {identity[0]} appears twice: one attempt is counted once")
+        seen.add(identity)
         if R._attribution(e) != "agent":
             excluded += 1
             continue
         ok = _success(e)
         by_cell[_cell(e)].append(ok)
         by_template[_cell(e)[0]].append(1.0 if ok else 0.0)
-    return {"schema": ANALYSIS_VERSION, "episodes": sum(len(v) for v in by_cell.values()),
-            "excluded_by_attribution": excluded, "pass_hat_k": [pass_hat_k(by_cell, k) for k in ks],
-            "icc_success_by_template": icc_oneway(by_template), "templates": len(by_template)}
+    out = {"schema": ANALYSIS_VERSION, "episodes": sum(len(v) for v in by_cell.values()),
+           "excluded_by_attribution": excluded, "pass_hat_k": [pass_hat_k(by_cell, k) for k in ks],
+           "icc_success_by_template": icc_oneway(by_template), "templates": len(by_template)}
+    if generator_templates:
+        by_generator: Dict[str, List[float]] = defaultdict(list)
+        for template, values in by_template.items():
+            by_generator[generator_templates.get(template, template)].extend(values)
+        out.update(icc_success_by_generator_template=icc_oneway(by_generator), generator_templates=len(by_generator))
+    return out
+
+
+def cohort_key(manifest: Dict[str, Any]) -> str:
+    """What must be equal for attempts to be pooled: the spec and its digest, the pins and the agent's identity (kind,
+    policy, model and adapter, sampling, the server's description, the code digest), not the run id."""
+    agent = dict(manifest.get("agent") or {})
+    server = dict(agent.pop("server", None) or {})
+    server.pop("model_path", None)
+    return json.dumps({"spec": manifest.get("spec"), "pins": manifest.get("pins"), "agent": agent, "server": server},
+                      sort_keys=True)
 
 
 def main(argv: Optional[List[str]] = None) -> int:
@@ -101,13 +126,31 @@ def main(argv: Optional[List[str]] = None) -> int:
     ap.add_argument("--k", type=int, action="append", default=None, help="k for pass^k (repeatable; default 1, 2, 4)")
     a = ap.parse_args(argv)
     episodes: List[Dict[str, Any]] = []
+    cohort = None
     for bundle in a.bundles:
+        manifest = json.loads((bundle / "manifest.json").read_text(encoding="utf-8"))
+        if cohort is None:
+            cohort, spec_id = cohort_key(manifest), manifest["spec"]["spec_id"]
+        elif cohort_key(manifest) != cohort:
+            print(f"refused: {bundle} is another spec, version or agent than the first bundle; attempts of different "
+                  "setups are never pooled", file=sys.stderr)
+            return 2
         records, integrity = R.parse_persisted((bundle / "episodes.jsonl").read_bytes())
         if any(integrity.values()):
             print(f"refused: {bundle} has persistence problems: {integrity}", file=sys.stderr)
             return 2
         episodes += records
-    print(json.dumps(summarise(episodes, a.k or (1, 2, 4)), indent=2, sort_keys=True))
+    try:
+        spec = load_spec(spec_id)
+        generators = {t["template_id"]: t["provenance"]["template"] for t in spec.raw["templates"]
+                      if t["provenance"]["kind"] == "generated"}
+    except SpecError:
+        generators = {}
+    try:
+        print(json.dumps(summarise(episodes, a.k or (1, 2, 4), generators), indent=2, sort_keys=True))
+    except ValueError as e:
+        print(f"refused: {e}", file=sys.stderr)
+        return 2
     return 0
 
 

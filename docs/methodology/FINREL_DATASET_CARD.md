@@ -38,5 +38,6 @@ model rankings without a pre-registered confirmatory study. The bank, its custom
 CC BY 4.0 (`LICENSE-DATA`). The code that runs the benchmark is Apache-2.0 in the source repository.
 
 ## Citation
-FinRel, benchmark version `<version>`, with the SHA-256 of the spec you used (`python -m minilab.finbench verify`
-prints it for a run).
+FinRel, benchmark version `<version>`, with the SHA-256 of the spec you used. For a run, it is `spec.sha256` in the
+bundle's `manifest.json` (and in `verification.json` after `verify`). It is not the bundle digest that `verify`
+prints.
