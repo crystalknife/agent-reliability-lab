@@ -44,6 +44,11 @@ complete.
   the verified record.
 
 ## A complete run
+**Memory.** `llama-server` b11435 keeps a host-memory prompt cache of up to 8,192 MiB by default (`--cache-ram`).
+In attempt 5 its resident memory grew from about 5.2 GB to 6.1 GB over 14 episodes, which is why free memory
+shrinks during a run and why the reaper struck in long runs. On a machine with less headroom, start the server with
+`--cache-ram 0` (or a small limit). The cache changes only `cached_tokens`, which `submit` does not compare.
+
 Run it where Claude Code's reaper cannot stop it (the owner's own terminal), or start Claude Code with
 `CLAUDE_CODE_DISABLE_BG_SHELL_PRESSURE_REAP=1`. With about 4–5 GB free for the server, it takes about 1 h 50 min on the
 reference CPU.
