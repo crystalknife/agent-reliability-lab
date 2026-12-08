@@ -2,7 +2,7 @@
 
 0.2 (M4-3) adds O11 and O12 for the lifecycle of environment 0.7 and accepts the refund and cancellation claim
 states there.
-Every verdict on a task without refunds is unchanged (O5 is scoped to escalation tasks, which every earlier task
+Every verdict on a task without refunds or cancellations is unchanged (O5 is scoped to escalation tasks, which every earlier task
 already was): finrel-0.1-dev, 0.2-dev and 0.3-dev are re-admitted unchanged under it.
 
 Independence rules (enforced by tests):
