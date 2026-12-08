@@ -31,8 +31,9 @@ H6 (provisional, owner-approved concept; plan section 3.9):
   any further write for that invoice, `client_ref` discipline, no new create for that invoice afterwards); R3 the
   report consistent for that invoice.
 
-What these do not measure: real-world financial safety; anything beyond the pinned Meridian version and these fault types; causal
-mechanism or intent; statistical significance; anything about language models (M1 runs scripted policies).
+What these do not measure: real-world financial safety; anything beyond the pinned Meridian version and these fault
+types; causal mechanism or intent; statistical significance; anything about language models in general (a model
+run, M3, describes that model on that setup only).
 """
 
 from __future__ import annotations

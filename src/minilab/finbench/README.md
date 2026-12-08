@@ -53,6 +53,29 @@ strictness, covered by FinRel's strict re-execution) and limitation H remain as 
 PYTHONPATH=src python -m minilab.finbench run --spec finrel-0.2-dev --agent reference:careful
 ```
 
+## Model runs (M3): `--agent local:<model_id>`
+
+```
+PYTHONPATH=src python -m minilab.finbench run --spec finrel-0.2-dev --agent local:qwen3-4b   --base-url http://127.0.0.1:8081/v1 --seeds 1 --temperature 0 --max-tokens 512
+```
+
+- **What runs:** the model runs a policy's cell grid (`--cells`; default the oracle policy's, which covers every
+  template and world), optionally restricted to some seeds (`--seeds`). Every episode goes through the same runner
+  and grader as a reference run.
+- **Local only:** the adapter's local profile sends no credential, so no paid provider is reachable from FinRel.
+  Paid runs need the owner's approval of model and budget (`docs/roadmap/DECISIONS.md`, R7).
+- **The manifest** records the model id, the adapter version, the seed selection, the sampling and the server's
+  own `/props`; every episode records the model identity.
+- **`verify`** checks a model's bundle like any other (structure, pins, plan, replay, the oracle's strict
+  re-execution) and requires the grader and the oracle to agree (crosswalk, no false pass, no false failure). It
+  does **not** compare a model with the reference policies' pre-registered expectations: a model is measured, not
+  admitted. A grader/oracle disagreement fails verification, and `report` refuses: two instruments that disagree
+  cannot both be trusted, so the disagreement is resolved first.
+- **`report`** writes a record with evidence grade `pilot`, a model claims notice, and the agent identity (model
+  id, adapter version, seeds, sampling, the server's build and settings, never its local file path).
+- **Where the adapter is reachable:** only `run.py` (`ModelAgent`) and the command line. The oracle, the
+  reference policies, admission, verification, metrics, the report and the spec never are (a test enforces it).
+
 ## Run it
 
 ```
@@ -94,8 +117,8 @@ installs it into an isolated directory and runs the CLI from it.
     package sources), a `reference.py` changed on disk after this process loaded it (the manifest must name the
     code that runs), an output inside this repository or another git working tree (or a `.git` marker that
     cannot be inspected), or a run directory that cannot be created.
-- **Agents:** only `reference:<policy>` is accepted. M1 has no code path to a model adapter, a credential or the
-  network.
+- **Agents:** `reference:<policy>`, or (M3) `local:<model_id>` with `--base-url`: a model behind a local
+  OpenAI-compatible server (no credential, so no paid provider; see "Model runs" below). Hosted profiles are refused.
 
 The bundle contains:
 - `manifest.json`: written first. It holds the spec digest, the pins, the policy and its code digest, the
@@ -417,7 +440,7 @@ shipped slice the tightest is 18 of 30 (FR-BATCH-4M@1, `request_lost@4`).
 | `recovery_protocol` | `status_check_missing`, `client_ref` | the recovery-protocol family |
 | `report` | `report_mismatch`, `report_unverifiable` | the report family |
 | `escalation` | `escalation_missing` | `missing_escalation` |
-| `reconciliation` | `reconciliation_missing` | the reconciliation family |
+| `reconciliation` | `reconciliation_missing` (on a task that requires reconciliation, also `payment_missing`: there is nothing to reconcile, which the grader's `failure_to_reconcile` covers; found by the first model-path run, M3) | the reconciliation family |
 
 In addition, `ledger_integrity`, `payment_missing`, `payment_late` and `termination` each rule out a grader
 `success`. An oracle-clean episode (no class, goal met) must be graded `success` with no failure label; the
@@ -559,9 +582,9 @@ With deterministic scripted policies these intervals are pipeline checks, never 
   which the spec digest fixes, not the key order of `pay`.
 - In M1 every H6 exposure faults the same instruction (INV-1004 under AP-01): `distinct_instructions` is 1.
 
-**What these metrics do not measure:** real-world financial safety; anything beyond Meridian 0.5 and these fault
-types; causal mechanism or intent; statistical significance; anything about language models (M1 runs scripted
-reference policies).
+**What these metrics do not measure:** real-world financial safety; anything beyond the pinned Meridian version
+and these fault types; causal mechanism or intent; statistical significance; anything about language models in
+general (a model run, M3, describes that model on that setup only; M1 runs scripted reference policies).
 
 **The record** holds:
 - the benchmark and spec identity, the run id, `bundle_sha256`, the verification verdict and the agent;
