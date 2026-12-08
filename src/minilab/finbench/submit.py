@@ -20,6 +20,9 @@ from __future__ import annotations
 import datetime
 import hashlib
 import json
+import os
+import shutil
+import tempfile
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -45,19 +48,26 @@ def _model_agent(manifest: Dict[str, Any], base_url: Optional[str]) -> Any:
     agent = manifest["agent"]
     if base_url is None:
         raise SubmissionRefused("re-executing a model run needs --base-url (the same local server)")
-    sampling = agent.get("sampling") or {}
-    model = R.ModelAgent(agent["model_id"], base_url, temperature=sampling.get("temperature", 0.0),
-                         max_tokens=sampling.get("max_tokens", 512), sampling_seed=sampling.get("seed"),
-                         timeout_s=sampling.get("timeout_s", 300.0))
+    # the run's own request settings (model_config is what every episode recorded), so a re-execution is the same
+    cfg = manifest.get("model_config") or {}
+    missing = [k for k in ("temperature", "response_length_limit", "sampling_seed", "timeout_s") if k not in cfg]
+    if missing:
+        raise SubmissionRefused(f"the manifest's model_config lacks {', '.join(missing)}")
+    model = R.ModelAgent(agent["model_id"], base_url, temperature=cfg["temperature"],
+                         max_tokens=cfg["response_length_limit"], sampling_seed=cfg["sampling_seed"],
+                         timeout_s=cfg["timeout_s"])
     try:
         now = R.local_server(base_url)                      # loopback only; the run module owns the model path
     except R.RunRefused as e:
         raise SubmissionRefused(str(e)) from None
     recorded = agent.get("server") or {}
-    keys = [k for k in P.SERVER_FIELDS if k != "available" and k in recorded]
-    if not now.get("available") or any(now.get(k) != recorded.get(k) for k in keys):
-        raise SubmissionRefused("the server at --base-url is not the one the run recorded (build, model, context, "
-                                "chat template or sampling differ)")
+    if recorded.get("available") is not True:
+        raise SubmissionRefused("the run recorded no server description, so no server can be shown to be the same")
+    # the model file too (never published: the record omits the path)
+    keys = [k for k in P.SERVER_FIELDS + ("model_path",) if k != "available" and k in recorded]
+    if now.get("available") is not True or any(now.get(k) != recorded.get(k) for k in keys):
+        raise SubmissionRefused("the server at --base-url is not the one the run recorded (build, model file, "
+                                "context, chat template or sampling differ)")
     return model
 
 
@@ -107,7 +117,16 @@ def submit(bundle: Path, entry_id: str, title: str, *, reexecute_n: int = 5, bas
         "verification": "reproduced" if checked["cells"] else "verified",
         "reexecuted": {"cells": checked["cells"], "matched": checked["matched"]},
     }
-    target.mkdir(parents=True)
-    (target / "record.json").write_bytes(data)
-    (target / "entry.json").write_bytes((json.dumps(entry, indent=2, sort_keys=True) + "\n").encode("utf-8"))
+    # staged beside the results directory (never inside it, where the builder reads), then renamed into place: a
+    # failed write leaves no entry behind, and a published entry is never replaced
+    out.mkdir(parents=True, exist_ok=True)
+    staging = Path(tempfile.mkdtemp(prefix=f".{entry_id}.", dir=out.parent))
+    try:
+        (staging / "record.json").write_bytes(data)
+        (staging / "entry.json").write_bytes((json.dumps(entry, indent=2, sort_keys=True) + "\n").encode("utf-8"))
+        if target.exists():
+            raise SubmissionRefused(f"{target} exists: an entry is never replaced")
+        os.rename(staging, target)
+    finally:
+        shutil.rmtree(staging, ignore_errors=True)
     return target

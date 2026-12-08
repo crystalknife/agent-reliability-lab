@@ -91,7 +91,8 @@ def load_entry(directory: Path) -> Dict[str, Any]:
 
 
 def build(results_dir: Path = SUB.RESULTS_DIR) -> Dict[str, Any]:
-    entries = [load_entry(d) for d in sorted(results_dir.iterdir()) if d.is_dir()] if results_dir.exists() else []
+    entries = ([load_entry(d) for d in sorted(results_dir.iterdir()) if d.is_dir() and not d.name.startswith(".")]
+               if results_dir.exists() else [])
     entries.sort(key=lambda e: (e["spec_id"], e["evidence_grade"], e["entry_id"]))
     specs = {}
     for path in sorted(SPEC_DIR.glob("*.json")):

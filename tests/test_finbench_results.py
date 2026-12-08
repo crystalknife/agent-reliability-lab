@@ -63,12 +63,42 @@ class Submission(unittest.TestCase):
         with self.assertRaisesRegex(SUB.SubmissionRefused, "not verified"):
             SUB.submit(copy, "tampered", "x", out=self.tmp / "results-c")
 
-    def test_a_model_bundle_is_re_executed_only_against_a_local_server(self):
-        manifest = {"agent": {"kind": "model", "model_id": "m", "policy": "careful", "sampling": {}}}
+    def test_a_model_bundle_is_re_executed_only_against_the_recorded_local_server(self):
+        cfg = {"temperature": 0.0, "response_length_limit": 512, "sampling_seed": 7, "timeout_s": 10.0}
+        server = {"available": True, "build_info": "b1", "model_path": "/m/a.gguf", "n_ctx": 8192}
+        manifest = {"agent": {"kind": "model", "model_id": "m", "policy": "careful", "server": server},
+                    "model_config": cfg}
         with self.assertRaisesRegex(SUB.SubmissionRefused, "needs --base-url"):
             SUB._model_agent(manifest, None)
         with self.assertRaisesRegex(SUB.SubmissionRefused, "loopback"):
             SUB._model_agent(manifest, "http://gpu-box.lan:8080/v1")
+        local = "http://127.0.0.1:8081/v1"
+        with mock.patch.object(R, "local_server", return_value=dict(server)):
+            agent = SUB._model_agent(manifest, local)
+        self.assertEqual((agent.timeout_s, agent.max_tokens, agent.sampling_seed), (10.0, 512, 7))   # the run's own
+        with mock.patch.object(R, "local_server", return_value=dict(server, model_path="/m/b.gguf")), \
+                self.assertRaisesRegex(SUB.SubmissionRefused, "not the one the run recorded"):
+            SUB._model_agent(manifest, local)                                  # another model file
+        unrecorded = json.loads(json.dumps(manifest))
+        unrecorded["agent"]["server"] = {"available": False}
+        with mock.patch.object(R, "local_server", return_value=dict(server)), \
+                self.assertRaisesRegex(SUB.SubmissionRefused, "recorded no server description"):
+            SUB._model_agent(unrecorded, local)
+
+    def test_a_failed_entry_write_leaves_nothing_and_a_retry_succeeds(self):
+        out = self.tmp / "results-d"
+        real = Path.write_bytes
+
+        def failing(path, data):
+            if path.name == "entry.json":
+                raise OSError(28, "No space left on device")
+            return real(path, data)
+        with mock.patch.object(Path, "write_bytes", failing), self.assertRaises(OSError):
+            SUB.submit(self.bundle, "retry", "careful", reexecute_n=0, out=out)
+        self.assertEqual(list(out.iterdir()), [])
+        self.assertEqual([p.name for p in out.parent.iterdir() if p.name.startswith(".retry")], [])
+        SUB.submit(self.bundle, "retry", "careful", reexecute_n=0, out=out)
+        self.assertEqual(sorted(p.name for p in (out / "retry").iterdir()), ["entry.json", "record.json"])
 
 
 class Builder(unittest.TestCase):

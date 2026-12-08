@@ -104,15 +104,18 @@ export function FinRelPage() {
               </tbody>
             </table>
           </div>
+          {results.entries.length === 0 && (
+            <p className="card-flat mt-10 p-6 font-mono text-sm" data-testid="finrel-empty">No published entries yet.</p>
+          )}
           {specIds.map((id, i) => {
             const entries = results.entries.filter((e) => e.spec_id === id);
-            if (entries.length === 0) return null;
             return (
               <section key={id} className="mt-10" aria-label={`Entries on ${id}`}>
-                <SectionTitle index={String(i + 2).padStart(2, "0")} title={id} hint={`${entries.length} entries, not ranked`} />
-                <div className="grid gap-4">
-                  {entries.map((e) => <EntryCard key={e.entry_id} entry={e} />)}
-                </div>
+                <SectionTitle index={String(i + 2).padStart(2, "0")} title={id}
+                  hint={entries.length ? `${entries.length} entries, not ranked` : "no entries"} />
+                {entries.length === 0
+                  ? <p className="card-flat p-5 font-mono text-sm">No published entries for this suite.</p>
+                  : <div className="grid gap-4">{entries.map((e) => <EntryCard key={e.entry_id} entry={e} />)}</div>}
               </section>
             );
           })}
