@@ -1,4 +1,13 @@
-"""FinRel benchmark specification (`finbench-spec/0.1`): loading, validation, version pins and the run matrix.
+"""FinRel benchmark specification (`finbench-spec/0.1` and `0.2`): loading, validation, version pins and the run
+matrix.
+
+`finbench-spec/0.2` (M4) adds, and 0.1 specs never use:
+- `fixture`: the file name of a FinRel-owned environment fixture in the package's `fixtures` directory, used instead
+  of the environment's installed fixture. It must carry the spec's canary string. The pins still name its digest;
+- template provenance `generated`: a template produced by the deterministic generator, with its parameters;
+- a held-out split (decision R4). A public spec registers its held-out spec's digest in `heldout`; a held-out spec
+  names its public spec and loads only if that digest matches, and only from outside the package and outside any
+  git working tree (held-out instances are never committed).
 
 A spec pins every benchmark component it depends on:
 - the Meridian environment version, and the hashes of its fixture, system prompt and agent tools;
@@ -36,10 +45,13 @@ from ..bankops.envs.meridian import AVAILABLE, ENV_VERSIONS, ESCALATION_VERSIONS
 from . import reference
 
 SPEC_SCHEMA = "finbench-spec/0.1"
+SPEC_SCHEMA_V2 = "finbench-spec/0.2"
+SPEC_SCHEMAS = (SPEC_SCHEMA, SPEC_SCHEMA_V2)
 SPEC_DIR = Path(__file__).with_name("specs")
+FIXTURE_DIR = Path(__file__).with_name("fixtures")             # FinRel-owned fixtures (finbench-spec/0.2)
 STATUSES = ("development", "candidate", "released")
 EVIDENCE_GRADES = ("harness_validation",)
-SPLITS = ("public",)                                   # 0.1: no held-out split exists yet
+SPLITS = ("public", "held-out")                        # held-out: finbench-spec/0.2 only (R4)
 TEMPLATE_STATES = ("candidate", "admitted", "excluded")
 NEW_TEMPLATE_BUDGET_RULE = "6k+6"
 MAX_COMMIT_DELAY_TICKS = 100                            # the shipped late-commit world uses 6
@@ -499,9 +511,10 @@ def _not_json(obj: Any, where: str = "spec") -> Optional[Tuple[str, str]]:
 
 def _validate(raw: Any, path: Path) -> Spec:
     # `raw` is validate()'s private snapshot, already checked to be plain JSON
-    _keys(raw, _TOP_KEYS, "spec")
-    if raw["schema"] != SPEC_SCHEMA:
-        _fail("schema", f"must be {SPEC_SCHEMA}")
+    v2 = isinstance(raw, dict) and raw.get("schema") == SPEC_SCHEMA_V2
+    _keys(raw, _TOP_KEYS, "spec", optional=("fixture", "heldout") if v2 else ())
+    if raw["schema"] not in SPEC_SCHEMAS:
+        _fail("schema", f"must be one of {', '.join(SPEC_SCHEMAS)}")
     if not _nonempty_str(raw["spec_id"]) or (path.suffix == ".json" and path.stem != raw["spec_id"]):
         _fail("spec_id", "must be a non-empty string equal to the file name")
     _keys(raw["benchmark"], ("name", "id", "version"), "benchmark")
@@ -511,8 +524,28 @@ def _validate(raw: Any, path: Path) -> Spec:
         _fail("status", f"must be one of {', '.join(STATUSES)}")
     if raw["evidence_grade"] not in EVIDENCE_GRADES:
         _fail("evidence_grade", f"must be one of {', '.join(EVIDENCE_GRADES)}")
-    if raw["split"] not in SPLITS:
-        _fail("split", f"must be one of {', '.join(SPLITS)} (no held-out split exists in this schema)")
+    if raw["split"] not in SPLITS or (raw["split"] != "public" and not v2):
+        _fail("split", f"must be public ({SPEC_SCHEMA} has no held-out split) or, in {SPEC_SCHEMA_V2}, one of "
+                       f"{', '.join(SPLITS)}")
+    fixture_file = raw.get("fixture")
+    if fixture_file is not None and not (isinstance(fixture_file, str)
+                                         and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*\.json", fixture_file)):
+        _fail("fixture", "must be the file name of a fixture in the package's fixtures directory (no path)")
+    heldout = raw.get("heldout")
+    if heldout is not None:
+        if raw["split"] == "public":
+            _keys(heldout, ("spec_id", "spec_sha256", "templates", "generator"), "heldout")
+            if not (_nonempty_str(heldout["spec_id"]) and _sha256_hex(heldout["spec_sha256"])
+                    and _is_int(heldout["templates"]) and heldout["templates"] >= 1
+                    and _nonempty_str(heldout["generator"])):
+                _fail("heldout", "a public spec registers its held-out spec by spec_id, spec_sha256 (hex), "
+                                 "templates (a positive count) and generator")
+        else:
+            _keys(heldout, ("public_spec",), "heldout")
+            if not (_nonempty_str(heldout["public_spec"]) and Path(heldout["public_spec"]).suffix != ".json"):
+                _fail("heldout", "public_spec must be the id of a spec in the package")
+    elif raw["split"] == "held-out":
+        _fail("heldout", "a held-out spec must name its public spec (heldout.public_spec)")
     if not _nonempty_str(raw["canary"]):
         _fail("canary", "must be a non-empty string")
 
@@ -589,7 +622,8 @@ def _validate(raw: Any, path: Path) -> Spec:
     fixture_contents, loaded = None, None
     if pins["env_version"] in ENV_VERSIONS:
         try:
-            fixture_contents = json.loads(FIXTURES[pins["env_version"]].read_text(encoding="utf-8"))
+            source = FIXTURE_DIR / fixture_file if fixture_file is not None else FIXTURES[pins["env_version"]]
+            fixture_contents = json.loads(source.read_text(encoding="utf-8"))
             if not isinstance(fixture_contents, dict):
                 # MeridianEnv(None) would read the file a second time; a non-object fixture never matches the pin
                 raise ValueError("the installed fixture is not a JSON object")
@@ -606,6 +640,9 @@ def _validate(raw: Any, path: Path) -> Spec:
     env = None
     if loaded is not None and not any(k in ("env_id", "env_version", "fixture_sha256") for k, _, _ in mismatches):
         env = loaded
+    if env is not None and fixture_file is not None and fixture_contents.get("canary") != raw["canary"]:
+        # the published fixture carries the canary, so contamination of a training corpus can be detected (R4)
+        _fail("fixture", "a FinRel fixture must carry the spec's canary string")
 
     if not isinstance(raw["templates"], list) or not raw["templates"]:
         _fail("templates", "must be a non-empty list")
@@ -657,8 +694,9 @@ def _validate(raw: Any, path: Path) -> Spec:
                          f"({', '.join(ESCALATION_VERSIONS)}); the spec pins {pins['env_version']!r}")
 
         prov = traw["provenance"]
-        if not isinstance(prov, dict) or prov.get("kind") not in ("sourced", "new"):
-            _fail(where, "provenance.kind must be sourced or new")
+        kinds = ("sourced", "new", "generated") if v2 else ("sourced", "new")
+        if not isinstance(prov, dict) or prov.get("kind") not in kinds:
+            _fail(where, f"provenance.kind must be one of {', '.join(kinds)}")
         if prov["kind"] == "sourced":
             _keys(prov, ("kind", "suite", "suite_version", "task_id", "task_version", "task_sha256"),
                   f"{where}.provenance")
@@ -677,10 +715,15 @@ def _validate(raw: Any, path: Path) -> Spec:
             if not (prov["task_sha256"] == source.sha256() == task.sha256() and prov["task_id"] == task.task_id):
                 _fail(f"{where}.provenance", "the task differs from its source (sourced tasks are copied unchanged)")
         else:
-            _keys(prov, ("kind", "origin", "budget_rule"), f"{where}.provenance")
+            generated = ("generator", "template", "params") if prov["kind"] == "generated" else ()
+            _keys(prov, ("kind", "origin", "budget_rule") + generated, f"{where}.provenance")
             if prov["origin"] != raw["spec_id"] or prov["budget_rule"] != NEW_TEMPLATE_BUDGET_RULE:
                 _fail(f"{where}.provenance", f"a new template must state origin {raw['spec_id']!r} and "
                                              f"budget_rule {NEW_TEMPLATE_BUDGET_RULE!r}")
+            if generated and not (_nonempty_str(prov["generator"]) and _nonempty_str(prov["template"])
+                                  and isinstance(prov["params"], dict)):
+                _fail(f"{where}.provenance", "a generated template states its generator, its template and its "
+                                             "params (an object)")
             if task.max_agent_ticks != 6 * depth + 6:
                 _fail(where, f"max_agent_ticks must follow the budget rule 6k+6 = {6 * depth + 6}")
 
@@ -737,10 +780,39 @@ def _validate(raw: Any, path: Path) -> Spec:
     _check_registers(raw, {t.template_id: {cell_id(t.template_id, p, w) for p, by_world in t.expectations.items()
                                            for w in by_world} for t in templates},
                      {t.template_id: t.state for t in templates})
+    digest = canonical_sha256(raw)
+    if raw["split"] == "held-out":
+        _check_heldout(raw, digest, path)
     # the digest is computed from the same private snapshot that is frozen and returned
-    return Spec(raw=freeze(raw), sha256=canonical_sha256(raw), path=path, templates=tuple(templates),
+    return Spec(raw=freeze(raw), sha256=digest, path=path, templates=tuple(templates),
                 pin_mismatches=mismatches, fixture_rules_checked=env is not None,
                 fixture=freeze(fixture_contents) if env is not None else None)
+
+
+def _in_git_tree(path: Path) -> bool:
+    return any((parent / ".git").exists() for parent in path.resolve().parents)
+
+
+def _check_heldout(raw: Dict[str, Any], digest: str, path: Path) -> None:
+    """A held-out spec (R4) is accepted only:
+    - from outside the package and outside any git working tree (held-out instances are never committed);
+    - if its public spec registers exactly this digest and template count, under the same pins, canary, worlds,
+      policies and families (the split differs only in its instances)."""
+    try:
+        location = path.resolve()
+        inside = location.is_relative_to(Path(__file__).resolve().parent) or _in_git_tree(path)
+    except (OSError, RuntimeError):
+        inside = True
+    if inside:
+        _fail("split", "a held-out spec is never stored inside the package or a git working tree (R4)")
+    public = load_spec(raw["heldout"]["public_spec"])
+    registered = public.raw.get("heldout")
+    if (public.raw["split"] != "public" or registered is None or registered["spec_id"] != raw["spec_id"]
+            or registered["spec_sha256"] != digest or registered["templates"] != len(raw["templates"])):
+        _fail("heldout", f"this held-out spec (sha256 {digest}) is not the one {public.spec_id} registers")
+    for key in ("pins", "canary", "worlds", "policies", "families", "seeds", "repeats", "fixture"):
+        if canonical_json(raw.get(key)) != canonical_json(thaw(public.raw.get(key))):
+            _fail(key, f"a held-out spec must have its public spec's {key}")
 
 
 def _check_registers(raw: Dict[str, Any], cells: Dict[str, set], states: Dict[str, str]) -> None:

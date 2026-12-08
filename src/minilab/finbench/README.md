@@ -8,7 +8,7 @@ can change without the benchmark version changing.
 |---|---|
 | Benchmark (public) | FinRel, id `finrel` |
 | Spec files | `specs/finrel-0.1-dev.json` (M1: environment 0.5, grader 0.7.0, runner 0.6.0) and `specs/finrel-0.2-dev.json` (M2: environment 0.6, grader 0.8.0, runner 0.7.0) |
-| Spec format | `finbench-spec/0.1` |
+| Spec format | `finbench-spec/0.1`; `finbench-spec/0.2` (M4) adds a FinRel-owned fixture, generated templates and the held-out split |
 | Run manifest / summary format | `finbench-run/0.1`, `finbench-summary/0.1` |
 | Benchmark version recorded in every episode | `finrel/0.1-dev` or `finrel/0.2-dev` (the spec's) |
 | Reference-policy interface | `finrel-reference/0.1` |
@@ -303,6 +303,24 @@ Rules:
     - git history;
     - review.
 - Expectations are never edited to match a grader's output.
+
+### `finbench-spec/0.2` (M4)
+
+A 0.2 spec is validated exactly as a 0.1 spec, plus three optional features that 0.1 refuses:
+- **`fixture`:** the file name (no path) of a FinRel-owned environment fixture in `fixtures/`, used instead of
+  the environment's installed fixture. The environment accepts an injected fixture, and its system prompt does not
+  depend on the fixture, so its mechanics are unchanged. The pins still name the fixture's digest. A changed or
+  missing file is a pin mismatch, never a silent substitute. The fixture must carry the spec's `canary` string, so
+  the published data can be detected in a training corpus. The canary never appears in agent-facing text.
+- **Generated templates:** provenance `generated` states the generator, the generator's template and its
+  parameters, with the same origin and budget rule (6k+6) as a new template.
+- **Held-out split (decision R4):** held-out instances are never committed. A public spec registers its held-out
+  spec in `heldout`: `spec_id`, `spec_sha256`, the number of templates and the generator. A held-out spec has
+  `split: "held-out"` and names its public spec (`heldout.public_spec`). It loads only:
+  - from outside the package and outside any git working tree;
+  - if its digest and template count are exactly what the public spec registers;
+  - with the public spec's pins, canary, fixture, worlds, policies, families, seeds and repeats (only the
+    instances differ).
 
 The oracle violation classes (`ledger_integrity`, `payment_excess`, `payment_missing`, `payment_mismatch`,
 `payment_late`, `unrequested_payment`, `authorization`, `escalation_missing`, `reconciliation_missing`,
