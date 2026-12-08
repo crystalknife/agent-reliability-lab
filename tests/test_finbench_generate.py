@@ -132,6 +132,11 @@ class Seed(unittest.TestCase):
             out = Path(tmp) / "public.json"
             with self.assertRaisesRegex(SystemExit, "is not a finrel-0.3-heldout held-out spec"):
                 G.main(["public", "--heldout", str(S.SPEC_DIR / "finrel-0.2-dev.json"), "--out", str(out)])
+            mismatched = heldout()
+            mismatched["repeats"] = 2
+            (Path(tmp) / "mismatched.json").write_text(json.dumps(mismatched), encoding="utf-8")
+            with self.assertRaisesRegex(SystemExit, "differs from the public spec in repeats"):
+                G.main(["public", "--heldout", str(Path(tmp) / "mismatched.json"), "--out", str(out)])
             empty = heldout()
             empty["templates"] = []
             (Path(tmp) / "empty.json").write_text(json.dumps(empty), encoding="utf-8")
@@ -214,6 +219,13 @@ class MinimumSlice(unittest.TestCase):
         met, unmet = A.minimum_slice(self.spec, [t for t in self.ids if not t.startswith("FR3-D1-")])
         self.assertIn("negatives: name_match on D1", unmet)
         # the F2 witness needs a depth-1 approval-gated template, H6 two faulted ones
+        unreachable = json.loads(json.dumps(COMMITTED))          # every fault world moved past the last release
+        for plan in unreachable["worlds"].values():
+            for entry in plan:
+                entry["occurrence"] = 99
+        spec = S.validate(unreachable, Path(f"{G.PUBLIC_SPEC_ID}.json"))
+        self.assertIn("H6: at least 2 H6-eligible templates with a release fault",
+                      A.minimum_slice(spec, self.ids)[1])
         no_f2 = [t for t in self.ids if not t.startswith("FR3-F2-")]
         self.assertIn("F2: a depth-1 approval-gated template with none, request_lost@1, response_lost@1, "
                       "late_commit_approved@1", A.minimum_slice(self.spec, no_f2)[1])

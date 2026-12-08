@@ -581,6 +581,11 @@ def main(argv: Optional[List[str]] = None) -> int:
                 "generator": GENERATOR}
 
     raw = build_spec("public", PUBLIC_SEED, registry(held))
+    shared = [k for k in ("pins", "canary", "fixture", "worlds", "policies", "families", "seeds", "repeats")
+              if S.canonical_json(held.get(k)) != S.canonical_json(raw.get(k))]
+    if shared:
+        # the loader accepts a held-out spec only with its public spec's shared fields (spec._check_heldout)
+        raise SystemExit(f"refused: {a.heldout} differs from the public spec in {', '.join(shared)}")
     if a.admission is not None:
         # the public spec was admitted while it registered the held-out spec's candidate form
         _admitted(raw, a.admission, judged=build_spec("public", PUBLIC_SEED, registry(generated_part(held))))

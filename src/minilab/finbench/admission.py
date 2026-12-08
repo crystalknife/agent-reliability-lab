@@ -421,8 +421,10 @@ def minimum_slice(spec: Spec, admitted: List[str]) -> Tuple[bool, List[str]]:
         if traw["provenance"]["kind"] == "generated":
             shapes.setdefault(traw["provenance"]["template"], []).append(traw["template_id"])
     if shapes:
-        # H6 counts only templates whose fault worlds inject a fault (a world named otherwise may have an empty plan)
-        faulted = {t for t in gated if any(spec.world_plan(w) for w in by[t].worlds if w != "none")}
+        # H6 counts only templates with a fault their releases reach: a selector on release k, for k at most the
+        # template's depth (an empty plan, or a selector past the last release, never fires)
+        faulted = {t for t in gated if any(e.get("occurrence", 0) <= by[t].depth
+                                           for w in by[t].worlds if w != "none" for e in spec.world_plan(w))}
         instances = [tid for tids in shapes.values() for tid in tids]
         share = len(ok & set(instances)) / len(instances)
         missing = sorted(shape for shape, tids in shapes.items() if not ok & set(tids))
