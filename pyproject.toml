@@ -5,8 +5,26 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "minilab"
 version = "1.0.1"
-description = "Mini Agent Reliability Lab: evaluation harness for LLM agent reliability"
+description = "Agent Reliability Lab: FinRel, a verifiable benchmark of AI-agent reliability under ambiguous tool outcomes, and the MiniLab harness"
 requires-python = ">=3.10"
+authors = [{ name = "Balasubrahmanya A G" }]
+keywords = ["ai-agents", "llm", "benchmark", "agent-reliability", "evaluation", "tool-use", "fault-injection"]
+classifiers = [
+    "Development Status :: 5 - Production/Stable",
+    "Intended Audience :: Science/Research",
+    "Intended Audience :: Developers",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+    "Topic :: Software Development :: Testing",
+]
+
+[project.urls]
+Homepage = "https://agent-reliability-minilab.vercel.app/"
+Repository = "https://github.com/crystalknife/agent-reliability-lab"
+Documentation = "https://github.com/crystalknife/agent-reliability-lab/blob/main/docs/README.md"
+Changelog = "https://github.com/crystalknife/agent-reliability-lab/blob/main/CHANGELOG.md"
+Issues = "https://github.com/crystalknife/agent-reliability-lab/issues"
 
 # Provider SDKs are optional extras. The core harness runs entirely on the
 # standard library; each provider adapter imports its SDK lazily and raises a

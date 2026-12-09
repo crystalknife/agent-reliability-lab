@@ -1,0 +1,26 @@
+name: Feature or task proposal
+description: Propose a feature, a new task family, or a change to the benchmark.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or motivation
+      description: What can't be measured or done today?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposal
+      description: What should change? For benchmark changes, describe the expected agent behaviour and how it would be graded.
+    validations:
+      required: true
+  - type: checkboxes
+    id: validity
+    attributes:
+      label: Benchmark validity
+      description: Changes to grading or tasks follow the rules in CONTRIBUTING.md.
+      options:
+        - label: This changes environment, grader, runner or fixture semantics, so it needs a new version.
+        - label: This adds or changes FinRel tasks, so expectations must be pre-registered before any run.

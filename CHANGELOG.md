@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **Documentation:** a rewritten README (overview, quickstart for FinRel and local models, results, documentation
+  map, citation); `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, `SECURITY.md` and `CITATION.cff`; issue and pull request
+  templates; a documentation index (`docs/README.md`); the MiniLab guide moved to `docs/MINILAB.md`; package metadata
+  (description, keywords, classifiers, project URLs).
+
 ## v1.0.1: the Stage 0 pilot
 
 - **Stage 0 pilot (local Qwen3-4B, Q4_K_M, on `finrel-0.2-dev`, seed 1):** a complete run of all 32 cells

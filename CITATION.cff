@@ -1,0 +1,25 @@
+cff-version: 1.2.0
+message: "If you use FinRel or Agent Reliability Lab in your work, please cite it as below."
+title: "Agent Reliability Lab: FinRel, a verifiable benchmark of financial-agent reliability"
+type: software
+authors:
+  - name: "Balasubrahmanya A G"
+    alias: "crystalknife"
+repository-code: "https://github.com/crystalknife/agent-reliability-lab"
+url: "https://agent-reliability-minilab.vercel.app/"
+abstract: >-
+  Agent Reliability Lab measures how AI agents behave, not only what they answer. FinRel, its benchmark, runs agents
+  as payments operators in a simulated commercial bank with injected faults (lost requests, lost responses, delayed
+  commits) and checks, with a deterministic grader and an independent re-executing oracle, whether they keep the
+  bank's controls and report truthfully. Expectations are pre-registered, results are verifiable and re-executable,
+  and historical versions never change behaviour.
+keywords:
+  - AI agents
+  - agent reliability
+  - benchmark
+  - tool use
+  - fault injection
+  - evaluation
+license: Apache-2.0
+version: "1.0.1"
+date-released: "2026-12-09"

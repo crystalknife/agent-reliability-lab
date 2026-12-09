@@ -1,0 +1,45 @@
+name: Bug report
+description: Something does not work as documented, or a result looks wrong.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. Please do **not** report security issues here: see SECURITY.md.
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - FinRel (specs, run, verify, report, submit, results)
+        - Meridian / BankOps (environment, grader, runner)
+        - Benchmark validity (a task rewards the wrong behaviour, grader and oracle disagree, a result does not reproduce)
+        - MiniLab harness
+        - Frontend / observatory
+        - CI, Docker or documentation
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: How to reproduce
+      description: The exact commands, the spec and policy or model, and the release or commit.
+      render: bash
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Evidence
+      description: Output, a verification record, or the episode index. Never paste credentials or raw model text you may not share.
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: OS, Python version, and model server if any.
