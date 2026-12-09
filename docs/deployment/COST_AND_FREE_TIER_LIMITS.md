@@ -39,8 +39,8 @@ reported as a limitation, not paid for.
 
 ## Limitations of a strict ₹0 deployment
 
-- **No custom domain.** The site lives at `<project>.pages.dev` (and at the Vercel URL until cutover). A custom domain
+- **No custom domain.** The site lives at `agent-reliability-lab.pages.dev`. A custom domain
   would need a purchase.
 - **No server-side features.** Fine today (there are none); a future authenticated backend would need its own
   zero-cost analysis.
-- **Terms can change.** The fallbacks are Vercel (until retired) and the container image on any host.
+- **Terms can change.** The fallback is the container image on any host (Vercel was retired on 2026-12-09).

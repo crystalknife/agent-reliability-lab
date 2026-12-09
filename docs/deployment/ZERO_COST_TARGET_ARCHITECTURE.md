@@ -1,8 +1,8 @@
 # Zero-cost target architecture
 
 **Selected:** Cloudflare Pages (Free plan) for hosting, GitHub Actions for build, test and deployment. No VM, no
-database, no container registry. Vercel keeps serving production, untouched, until a cutover is approved
-([`DEPLOYMENT_GUIDE.md`](DEPLOYMENT_GUIDE.md#cutover)).
+database, no container registry. Live since 2026-12-09 at `https://agent-reliability-lab.pages.dev`;
+Vercel, the previous host, was retired the same day ([`DEPLOYMENT_GUIDE.md`](DEPLOYMENT_GUIDE.md#cutover)).
 
 The [audit](ZERO_COST_INFRASTRUCTURE_AUDIT.md) found that the deployed application is a static site (71 files,
 2.5 MB) with no backend, database, authentication, uploads or scheduled work. The architecture follows from that.
@@ -33,8 +33,7 @@ The [audit](ZERO_COST_INFRASTRUCTURE_AUDIT.md) found that the deployed applicati
                 ▲
              browsers (HTTPS only)
 
- Unchanged and still live: Vercel production (agent-reliability-minilab.vercel.app) and the opt-in Vercel staging job.
- Fallbacks: Vercel, and the existing nginx container image (amd64 and arm64) on any host.
+ Fallback: the existing nginx container image (amd64 and arm64) on any host. Vercel was retired on 2026-12-09.
 ```
 
 ## Provider responsibilities
@@ -43,7 +42,6 @@ The [audit](ZERO_COST_INFRASTRUCTURE_AUDIT.md) found that the deployed applicati
 |---|---|---|
 | GitHub | Source of truth, CI checks, deployment jobs, secrets, environment approvals, releases (dataset archive) | Existing |
 | Cloudflare Pages | Serve the static site over HTTPS on `*.pages.dev`; previews; deployment history and rollback | New free account (manual step, [`CLOUDFLARE_SETUP.md`](CLOUDFLARE_SETUP.md)) |
-| Vercel | Current production, kept as the rollback platform until cutover is approved | Existing, untouched |
 
 ## Resource allocation
 
@@ -64,7 +62,7 @@ The [audit](ZERO_COST_INFRASTRUCTURE_AUDIT.md) found that the deployed applicati
 - GitHub Actions calls the Cloudflare API over HTTPS with a scoped token; nothing calls into GitHub or into the
   runner.
 - The `/live` pages call `/api/*`; on Pages that returns the SPA shell and the page reports that there is no backend,
-  as it does on Vercel today. The live API stays loopback-only on the maintainer's machine.
+  as it did on Vercel. The live API stays loopback-only on the maintainer's machine.
 
 ## Alternatives compared
 
@@ -119,4 +117,4 @@ Not tested: native Ampere hardware, and performance (emulated timings are not me
 | Implemented in the repository | Yes (PR #51) |
 | Tested locally | Yes: unit tests, workflow lint, local Pages emulation with the production smoke test, header checks, restore-from-git reproduction, arm64 images |
 | Provisioned | **Yes.** Cloudflare Free account, Pages project `agent-reliability-lab`, scoped token in the `cloudflare` environment ([`CLOUDFLARE_SETUP.md`](CLOUDFLARE_SETUP.md)) |
-| Live | **Yes.** `https://agent-reliability-lab.pages.dev` is Cloudflare production, deployed by CI from `main` with smoke test and rollback (rollback rehearsed). Staging alias verified byte-identical to Vercel. Vercel also stays live, and the public links (README, citation, repository homepage) still point to Vercel |
+| Live | **Yes.** `https://agent-reliability-lab.pages.dev` is Cloudflare production, deployed by CI from `main` with smoke test and rollback (rollback rehearsed). Staging alias verified byte-identical to the old Vercel site. Public links point here; Vercel retired |

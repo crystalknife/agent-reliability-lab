@@ -1,6 +1,6 @@
 <div align="center">
 
-<a href="https://agent-reliability-minilab.vercel.app/">
+<a href="https://agent-reliability-lab.pages.dev/">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/minilab-title-dark.png" />
   <source media="(prefers-color-scheme: light)" srcset="docs/assets/minilab-title-light.png" />
@@ -15,9 +15,9 @@ unknown?**
 [![Release](https://img.shields.io/github/v/release/crystalknife/agent-reliability-lab?label=release)](https://github.com/crystalknife/agent-reliability-lab/releases)
 [![Python](https://img.shields.io/badge/python-3.10%2B-3776AB?logo=python&logoColor=white)](pyproject.toml)
 [![License](https://img.shields.io/badge/license-Apache--2.0%20%7C%20CC%20BY%204.0-blue)](#license)
-[![Live site](https://img.shields.io/badge/live-observatory-000000?logo=vercel)](https://agent-reliability-minilab.vercel.app/)
+[![Live site](https://img.shields.io/badge/live-observatory-000000?logo=cloudflare)](https://agent-reliability-lab.pages.dev/)
 
-[Live site](https://agent-reliability-minilab.vercel.app/) ·
+[Live site](https://agent-reliability-lab.pages.dev/) ·
 [Quickstart](#quickstart) ·
 [FinRel](#finrel-the-financial-agent-reliability-benchmark) ·
 [Results](#results) ·
@@ -128,7 +128,7 @@ the public dataset archive with its SHA-256.
 
 ## Results
 
-**FinRel.** The [results page](https://agent-reliability-minilab.vercel.app/finrel) is built in CI from verified,
+**FinRel.** The [results page](https://agent-reliability-lab.pages.dev/finrel) is built in CI from verified,
 re-executed records (`results/finrel/`). Each entry carries its evidence grade, and nothing is ranked.
 
 - *Harness validation:* the scripted reference policies on every suite. The `careful` policy succeeds in every
@@ -148,7 +148,7 @@ re-executed records (`results/finrel/`). Each entry carries its evidence grade, 
 | [EXP-003](docs/experiments/EXP-003-controlled-replication.md) | Controlled replication, 40 trials per arm | 10 / 40 in both arms; no per-task difference |
 | [EXP-004](docs/experiments/EXP-004-results-report.md) | Process every emitted tool call, or only the first | 20 / 50 in both arms; difference +0.0 points (95% CI −18.6 to +18.6): inconclusive |
 
-The [live observatory](https://agent-reliability-minilab.vercel.app/) lets you inspect every published trial step by
+The [live observatory](https://agent-reliability-lab.pages.dev/) lets you inspect every published trial step by
 step.
 
 ## Repository layout
@@ -160,7 +160,7 @@ src/minilab/
 ├── models/           MiniLab provider adapters
 └── *.py              MiniLab harness: tasks, agent loop, environment, evaluator, metrics
 tests/                Python test suite (unittest)
-frontend/             React + TypeScript observatory (Vite, deployed on Vercel)
+frontend/             React + TypeScript observatory (Vite, deployed on Cloudflare Pages)
 results/              Published records (FinRel entries) and experiment artifacts
 docs/                 Methodology, architecture, experiments, roadmap and decisions, operations
 scripts/              Differential harness, dataset packager, CI helpers

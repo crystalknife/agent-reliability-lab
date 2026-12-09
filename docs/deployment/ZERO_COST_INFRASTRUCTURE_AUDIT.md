@@ -1,5 +1,9 @@
 # Zero-cost infrastructure audit
 
+> [!NOTE]
+> This is the audit as of 2026-12-09, before the move. Since then the site runs on Cloudflare Pages and Vercel is
+> retired; see [`DEPLOYMENT_GUIDE.md`](DEPLOYMENT_GUIDE.md#cutover) for the current state.
+
 Audited 2026-12-09 at `bd51f74`, the production commit served by Vercel (`/version.json`). Every statement below comes
 from the repository or a check run on that date. Provider terms were read from the providers' own documentation on
 that date (see [`COST_AND_FREE_TIER_LIMITS.md`](COST_AND_FREE_TIER_LIMITS.md)).

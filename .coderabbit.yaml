@@ -113,7 +113,7 @@ reviews:
     Public GitHub repository; never add secrets, API keys, raw provider responses, private evaluation data or
     unpublished experiment artifacts. Provider keys are read from environment variables only; API_KEYS/ and
     .env files are git-ignored and must stay out of commits, images and build artifacts. The frontend is a
-    static site whose production domain is public; Vercel preview deployments require Vercel Authentication.
+    static site whose production domain is public (Cloudflare Pages); the staging alias is public and noindex.
     The committed trajectory exports (frontend/public/data/*.traj.json) contain raw model text and are publicly
     served today. That is a known, unresolved exposure awaiting an owner decision. It is NOT an approval, a
     security exemption or evidence that publishing such data is safe; do not cite it as precedent. Treat any

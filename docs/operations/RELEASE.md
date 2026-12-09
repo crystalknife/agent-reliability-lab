@@ -1,7 +1,7 @@
 # Releasing
 
 A release is a tag on `main`, a GitHub release carrying the public dataset archive, and the production site that
-Vercel's GitHub integration deploys from `main`. Releases need the owner's approval (see `docs/roadmap/V1.md`).
+CI deploys `main` to Cloudflare Pages ([`docs/deployment/`](../deployment/DEPLOYMENT_GUIDE.md)). Releases need the owner's approval (see `docs/roadmap/V1.md`).
 
 ## 1. Preconditions on `main`
 - Every CI job of the push run on `main` is green on the commit to tag: the tests, the FinRel run/verify/report step
@@ -34,11 +34,11 @@ gh release create vX.Y.Z dist/finrel-public-*.zip --title "vX.Y.Z" --notes-file 
 The release notes state the archive's SHA-256, as printed by the packager.
 
 ## 4. Production
-Vercel builds `main` itself. Its build stamps `/version.json` with the deployed commit (`frontend/vite.config.ts`), so
-the smoke test can confirm that production serves the released commit:
+CI deploys `main` to Cloudflare Pages after every check passes, and stamps `/version.json` with the deployed commit,
+so the smoke test can confirm that production serves the released commit:
 
 ```bash
-bash scripts/ci/smoke_static_site.sh https://agent-reliability-minilab.vercel.app <commit>
+bash scripts/ci/smoke_static_site.sh https://agent-reliability-lab.pages.dev <commit>
 ```
 
 The Python engine is a command-line tool and its container image (`docker compose`); neither is hosted.

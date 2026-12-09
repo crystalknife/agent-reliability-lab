@@ -13,7 +13,6 @@ frontend bundle; `scripts/ci/check_deploy_artifact.py` fails the build if a cred
 | `CLOUDFLARE_API_TOKEN` | **Environment secret** in `cloudflare` (deployment branches: `main`), and in `cloudflare-preview` only if previews are enabled | Only the steps that call Cloudflare (Wrangler and `scripts/ci/cloudflare_pages.py`) | API token with *Account · Cloudflare Pages · Edit* on one account | Never printed; rotate as in [`OPERATIONS_RUNBOOK.md`](OPERATIONS_RUNBOOK.md#rotate-the-api-token) |
 | `CLOUDFLARE_ACCOUNT_ID` | Repository **variable** | both Cloudflare jobs | 32-character account ID | An identifier, not a credential |
 | `WRANGLER_SEND_METRICS` | Set in the workflow | Wrangler | `false` | Turns off Wrangler's usage telemetry |
-| `STAGING_DEPLOY_ENABLED`, `VERCEL_*` | Existing | `deploy-staging` (Vercel) | Unchanged | See [`docs/operations/CI_CD_AND_STAGING.md`](../operations/CI_CD_AND_STAGING.md) |
 
 `CLOUDFLARE_API_BASE` exists only for the unit tests of `scripts/ci/cloudflare_pages.py`; the script accepts only
 https, or http on 127.0.0.1.
@@ -23,7 +22,6 @@ https, or http on 127.0.0.1.
 | Name | Used by | Notes |
 |---|---|---|
 | `GITHUB_SHA`, `GITHUB_REF`, `GITHUB_RUN_ID` | CI frontend job | Stamped into `/version.json` |
-| `VERCEL_GIT_COMMIT_SHA`, `VERCEL_GIT_COMMIT_REF`, `VERCEL_DEPLOYMENT_ID` | `frontend/vite.config.ts` | Only on Vercel's own builds; unused on Cloudflare (CI stamps the artifact) |
 | `E2E_BASE_URL` | Playwright | Optional target for the E2E tests |
 | `ARL_LIVE_API` | Vite dev server | Development only: where `/api` is proxied |
 

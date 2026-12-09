@@ -6,7 +6,7 @@ authors:
   - name: "Balasubrahmanya A G"
     alias: "crystalknife"
 repository-code: "https://github.com/crystalknife/agent-reliability-lab"
-url: "https://agent-reliability-minilab.vercel.app/"
+url: "https://agent-reliability-lab.pages.dev/"
 abstract: >-
   Agent Reliability Lab measures how AI agents behave, not only what they answer. FinRel, its benchmark, runs agents
   as payments operators in a simulated commercial bank with injected faults (lost requests, lost responses, delayed

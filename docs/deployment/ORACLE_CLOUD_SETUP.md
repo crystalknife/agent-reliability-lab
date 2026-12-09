@@ -34,6 +34,10 @@ Every step that creates a resource needs your explicit approval first.
 3. Install Docker Engine and the Compose plugin; clone the repository; run the existing images, which are verified on
    arm64 ([`ZERO_COST_TARGET_ARCHITECTURE.md`](ZERO_COST_TARGET_ARCHITECTURE.md#arm64-results)):
    `GIT_SHA=$(git rev-parse HEAD) docker compose up -d --wait frontend` (bound to 127.0.0.1:8080).
-4. Put Caddy in front for automatic Let's Encrypt TLS, proxying to 127.0.0.1:8080.
+   **Host name: none exists yet.** Steps 4 and 5 need a public host name pointing at the VM, and no domain may be
+   bought. Before going further, decide on a free host name and record it here (for example a free subdomain service,
+   whose terms must be checked against [`COST_AND_FREE_TIER_LIMITS.md`](COST_AND_FREE_TIER_LIMITS.md)). Without one,
+   this checklist gives no public fallback; use the container locally instead ([`ROLLBACK_PROCEDURE.md`](ROLLBACK_PROCEDURE.md#5-platform-level-fallback)).
+4. Put Caddy in front for automatic Let's Encrypt TLS for that host name, proxying to 127.0.0.1:8080.
 5. Run `SMOKE_HEALTHZ=1 bash scripts/ci/smoke_static_site.sh https://<host> <commit>`.
 6. Keep the reclamation rule in mind: a mostly idle VM can be reclaimed, so it is never the only copy of anything.

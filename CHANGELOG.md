@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Vercel retired; Cloudflare Pages is the only host (2026-12-09):** the live site is
+  `https://agent-reliability-lab.pages.dev` in the README, `CITATION.cff`, `pyproject.toml`, the docs and the repository
+  homepage. Removed: the Vercel project, `frontend/vercel.json`, the Vite `vercelVersion()` plugin, the Vercel staging
+  job and the smoke test's Vercel-only options (the Cloudflare `staging` alias replaces Vercel staging). The account's
+  `workers.dev` subdomain was renamed from `arl-m2-diff` to `agent-reliability-lab`.
 - **Documentation:** a rewritten README (overview, quickstart for FinRel and local models, results, documentation
   map, citation); `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, `SECURITY.md` and `CITATION.cff`; issue and pull request
   templates; a documentation index (`docs/README.md`); the MiniLab guide moved to `docs/MINILAB.md`; package metadata

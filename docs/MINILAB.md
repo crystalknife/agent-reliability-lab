@@ -3,7 +3,7 @@
 MiniLab is the harness Agent Reliability Lab started with: a small, deterministic banking question-answering
 environment (MiniBank), a ReAct agent loop, full trajectory recording, a rule-based evaluator and a fixed failure
 taxonomy. Its four studies (EXP-001 to EXP-004) are reported in [`experiments/`](experiments/), and their trials are
-browsable on the [live observatory](https://agent-reliability-minilab.vercel.app/). The FinRel benchmark is described
+browsable on the [live observatory](https://agent-reliability-lab.pages.dev/). The FinRel benchmark is described
 in [`methodology/FINREL.md`](methodology/FINREL.md).
 
 > MiniLab results describe specific configurations (one local model, one task suite, pilot-scale trial counts,
@@ -159,7 +159,7 @@ The lab separates what is deterministic from what is not:
 
 The recorded experiment data has a read-only observability frontend, deployed at:
 
-**<https://agent-reliability-minilab.vercel.app/>**
+**<https://agent-reliability-lab.pages.dev/>**
 
 The site opens with an Observatory overview homepage and then lets you explore what the experiments produced:
 
@@ -176,13 +176,12 @@ The site opens with an Observatory overview homepage and then lets you explore w
 
 ## Deployment
 
-- The frontend is deployed on **Vercel** with GitHub-connected automatic deployments: updates to `main` redeploy the live site.
-- Vercel root directory is `frontend/`; **Vite** builds the static output to `dist/`.
+- The frontend is deployed on **Cloudflare Pages** by CI: after every check passes on `main`, the tested build is
+  deployed, smoke-tested, and rolled back automatically if the smoke test fails ([`deployment/`](deployment/DEPLOYMENT_GUIDE.md)).
+- **Vite** builds the static output of `frontend/` to `dist/`.
 - An **SPA fallback** rewrite serves `index.html` for client-side routes so deep links (e.g. `/experiments/EXP-001`) resolve correctly.
 - The Python experiment engine is **separate** — it runs locally / from the repository and is never hosted.
-- **Private staging** (once enabled): after every check passes on `main`, CI deploys the tested build as a Vercel
-  preview deployment protected by Vercel Authentication, then smoke-tests it. Production is unaffected.
 - **Docker:** `docker compose up -d --wait frontend` serves the site on `127.0.0.1:8080`, and
   `docker compose run --rm harness` runs the offline scripted evaluation.
 
-Live: **<https://agent-reliability-minilab.vercel.app/>**
+Live: **<https://agent-reliability-lab.pages.dev/>**

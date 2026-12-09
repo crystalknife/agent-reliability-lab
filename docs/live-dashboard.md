@@ -74,7 +74,7 @@ frontend containing the legacy exports is served through `--static`.
 - `Host` must be a loopback name (DNS rebinding); no CORS headers are sent; the one POST needs a
   custom header.
 - **Do not deploy or expose this service until authentication and an access policy exist.**
-  The published site (Vercel) has no backend; there `/live` reports "backend not reachable".
+  The published site (Cloudflare Pages) has no backend; there `/live` reports "backend not reachable".
 
 ## Recording integrity (added in the hardening pass)
 
