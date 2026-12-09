@@ -1,0 +1,13 @@
+{
+  "entry_id": "pilot-qwen3-4b-q4km-finrel-0.2-dev-seed1",
+  "record_sha256": "f55dcf2dc69dd6c3ac3f5edcc546fe4bf2dcb0c82163a2a9858349cf4f007e19",
+  "reexecuted": {
+    "cells": 2,
+    "matched": 2
+  },
+  "schema": "finrel-entry/0.1",
+  "submitted": "2026-12-09",
+  "submitter": "maintainers",
+  "title": "Qwen3-4B (Q4_K_M, local llama.cpp) on finrel-0.2-dev, seed 1",
+  "verification": "reproduced"
+}

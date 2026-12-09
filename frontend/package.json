@@ -1,6 +1,6 @@
 {
   "name": "minilab-frontend",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "private": true,
   "description": "Observability frontend for the Mini Agent Reliability Lab (read-only over experiment artifacts)",
   "type": "module",

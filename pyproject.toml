@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "minilab"
-version = "1.0.0"
+version = "1.0.1"
 description = "Mini Agent Reliability Lab: evaluation harness for LLM agent reliability"
 requires-python = ">=3.10"
 

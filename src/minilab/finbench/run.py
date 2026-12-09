@@ -67,6 +67,7 @@ import copy
 import json
 import os
 import secrets
+import tempfile
 import time
 from collections import Counter
 from dataclasses import dataclass
@@ -79,7 +80,7 @@ from ..bankops import models as m
 from ..bankops import runner as r
 from ..bankops.envs.meridian import MeridianEnv
 from . import reference
-from .spec import Spec, canonical_sha256, payability, thaw
+from .spec import Spec, SpecError, canonical_sha256, load_spec, payability, thaw
 
 RUN_SCHEMA = "finbench-run/0.1"
 SUMMARY_SCHEMA = "finbench-summary/0.1"
@@ -205,10 +206,45 @@ def _inside_repository(resolved: Path) -> bool:
 def _write_json(path: Path, obj: Any) -> None:
     """Atomic: a temporary file, then a rename, so the file is either complete or absent. LF on every platform,
     so bundle bytes are the same on Windows and Linux."""
-    tmp = path.with_name(path.name + ".tmp")
-    with open(tmp, "w", encoding="utf-8", newline="\n") as fh:
-        fh.write(json.dumps(obj, indent=1, sort_keys=True) + "\n")
-    os.replace(tmp, path)
+    # a temporary file this call creates exclusively (never a planted link), then a rename over the target name
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(json.dumps(obj, indent=1, sort_keys=True) + "\n")
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+
+
+def _lock_bundle(run_dir: Path) -> int:
+    """An exclusive lock on `<out>/<run id>.lock`, held by the one process writing a bundle (a run or a resume) until
+    the bundle is finalised. The operating system releases it when that process dies, so a stopped run stays
+    resumable. Raises OSError when another process holds it."""
+    fd = os.open(run_dir.with_name(run_dir.name + ".lock"), os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0),
+                 0o600)
+    try:
+        if os.name == "nt":
+            import msvcrt
+            msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        os.close(fd)
+        raise
+    return fd
+
+
+def _unlock_bundle(run_dir: Path, fd: Optional[int]) -> None:
+    if fd is None:
+        return
+    # closing releases the lock. The lock file stays: removing it would let a later writer lock a new file while an
+    # earlier one still holds the old one
+    os.close(fd)
 
 
 def _append_episode(path: Path, res: Dict[str, Any]) -> None:
@@ -361,11 +397,13 @@ def run(spec: Spec, policy: str, out: Optional[Path] = None, *,
     # a directory that already exists (or may: unknown counts as existing) is never this run's, so never finalised
     preexisting = _may_exist(run_dir)
     created = False                 # True once this call's exclusive mkdir succeeded: the directory is this run's
+    lock_fd: Optional[int] = None   # this run's bundle lock, shared with `resume`, held until it is finalised
     try:
         try:
             out.mkdir(parents=True, exist_ok=True)
             run_dir.mkdir(mode=0o700, exist_ok=False)       # exclusive: never reuse or overwrite an earlier run
             created = True
+            lock_fd = _lock_bundle(run_dir)
         except OSError as e:
             msg = f"cannot create the run directory under {out}: {e.strerror or type(e).__name__}"
             raise RunRefused(msg) from None
@@ -406,6 +444,97 @@ def run(spec: Spec, policy: str, out: Optional[Path] = None, *,
         if stop == "completed":
             stop = f"error:{type(e).__name__}"
 
+    try:
+        return _finalise(run_dir, run_id, stop, plan, manifest, episodes_file)
+    finally:
+        _unlock_bundle(run_dir, lock_fd)
+
+
+def resume(run_dir: Path, agent: Optional["ModelAgent"] = None, *, spec: Optional[Spec] = None,
+           wall_clock: Callable[[], float] = time.time,
+           progress: Optional[Callable[[int, int, Dict[str, Any]], None]] = None) -> RunOutcome:
+    """Finish a run that was stopped before it was finalised (no summary.json): run only the planned cells it has not
+    persisted, under its own run id, plan and model settings, then finalise it. Its episodes are kept as they are.
+    The manifest records the resumption (when, from which plan index, the code that ran it), so the bundle discloses
+    it; `verify` then checks every episode as for any run, and `submit` re-executes sampled cells. `agent` (model
+    runs) must be the run's own model on the server the run recorded (`submit` builds it that way). `spec`: the run's
+    spec when it is not in the package (a held-out split), loaded by the caller; its digest must be the recorded one.
+    One writer at a time: the bundle lock a run holds (`_lock_bundle`), taken before any read and held until the run
+    is finalised; a bundle whose run is still writing is refused."""
+    try:
+        run_dir = Path(run_dir).resolve()
+        inside = _inside_repository(run_dir)
+    except (OSError, RuntimeError) as e:
+        raise RunRefused(f"cannot check whether the bundle is inside a git working tree: {type(e).__name__}") from None
+    if inside:
+        raise RunRefused("the bundle is inside this repository or another git working tree; run outputs are never "
+                         "written there")
+    if not run_dir.is_dir() or any((run_dir / n).is_symlink() for n in ("manifest.json", "episodes.jsonl",
+                                                                         "summary.json")):
+        raise RunRefused("the bundle is not a directory of regular files")
+    try:
+        lock_fd = _lock_bundle(run_dir)
+    except OSError:
+        raise RunRefused("another process (a run or a resume) is writing this bundle") from None
+    try:
+        return _resume_locked(run_dir, agent, spec, wall_clock, progress)
+    finally:
+        _unlock_bundle(run_dir, lock_fd)
+
+
+def _resume_locked(run_dir: Path, agent: Optional["ModelAgent"], spec: Optional[Spec],
+                   wall_clock: Callable[[], float],
+                   progress: Optional[Callable[[int, int, Dict[str, Any]], None]]) -> RunOutcome:
+    if (run_dir / "summary.json").exists():
+        raise RunRefused("the run was finalised; only a run stopped before its summary can be resumed")
+    try:
+        manifest = json.loads((run_dir / "manifest.json").read_text(encoding="utf-8"))
+        records, integrity = read_persisted(run_dir / "episodes.jsonl")
+        spec = spec if spec is not None else load_spec(manifest["spec"]["spec_id"])
+    except (OSError, ValueError, KeyError, TypeError, SpecError) as e:
+        raise RunRefused(f"cannot read the run to resume: {type(e).__name__}: {e}") from None
+    if spec.spec_id != manifest["spec"]["spec_id"]:
+        raise RunRefused("the spec given is not the run's spec")
+    if spec.sha256 != manifest["spec"]["sha256"] or spec.pin_mismatches:
+        raise RunRefused("the installed spec or code does not match the run's spec digest and pins")
+    run_id, policy, model = manifest["run_id"], manifest["agent"]["policy"], manifest["agent"].get("kind") == "model"
+    if run_id != run_dir.name or model != (agent is not None):
+        raise RunRefused("the run directory, its run id and the agent given do not describe the same run")
+    env = spec.pins["env_version"]
+    cfg = model_config(policy, env) if agent is None else agent.config(env)
+    if g.sanitize_model_config(cfg) != manifest["model_config"]:
+        raise RunRefused("the agent's settings differ from the model settings the run recorded")
+    cells = planned_cells(spec, policy, manifest["agent"].get("seeds") if model else None)
+    plan = [{"index": i, "template_id": c.template_id, "world": c.world, "seed": c.seed, "repeat": c.repeat}
+            for i, c in enumerate(cells)]
+    if plan != manifest["plan"]:
+        raise RunRefused("the spec's plan for this policy differs from the plan the run recorded")
+    # every persisted episode is its planned cell (index, template, world, seed, repeat), checked before any write
+    if len(records) > len(plan) or persisted_plan_problem(records, plan[:len(records)], integrity, policy, run_id):
+        raise RunRefused("the persisted episodes are not a clean prefix of the run's plan")
+    manifest.setdefault("resumed", []).append({
+        "utc": time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()), "from_index": len(records),
+        "code_sha256": g.code_digests(), "minilab_source": run_manifest.source_manifest(),
+        "git": run_manifest.git_state()})
+    _write_json(run_dir / "manifest.json", manifest)
+    episodes_file, done, stop = run_dir / "episodes.jsonl", len(records), "completed"
+    try:
+        for item, cell in list(zip(plan, cells))[len(records):]:
+            res = run_cell(spec, policy, cell, agent=agent, cfg=cfg, wall_clock=wall_clock)
+            off_pin = executed_off_pin(res, spec.pins)
+            if off_pin:
+                stop = "error:executed_off_pin:" + ",".join(off_pin)
+                break
+            res["finbench"] = {"run_id": run_id, "index": item["index"], "template_id": cell.template_id,
+                               "world": cell.world, "policy": policy}
+            _append_episode(episodes_file, res)
+            done += 1
+            if progress is not None:
+                progress(done, len(plan), copy.deepcopy(res))
+    except KeyboardInterrupt:
+        stop = "interrupted"
+    except Exception as e:  # noqa: BLE001 - recorded by class only; the bundle stays incomplete
+        stop = f"error:{type(e).__name__}"
     return _finalise(run_dir, run_id, stop, plan, manifest, episodes_file)
 
 

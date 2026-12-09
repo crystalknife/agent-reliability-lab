@@ -25,6 +25,7 @@ written (inside a git working tree, or a write error).
 from __future__ import annotations
 
 import argparse
+import json
 import dataclasses
 import sys
 from pathlib import Path
@@ -69,6 +70,10 @@ def build_parser() -> argparse.ArgumentParser:
     pp = sub.add_parser("report", help="write the metrics record of a verified run bundle (record.json)")
     pp.add_argument("bundle", type=Path, help="the run bundle directory (<out>/<run_id>)")
     pp.add_argument("--spec", default=None, help="spec id or path (default: the spec id the bundle's manifest names)")
+    up = sub.add_parser("resume", help="finish a run stopped before it was finalised: only its missing cells run")
+    up.add_argument("bundle", type=Path, help="the stopped run's bundle directory (<out>/<run_id>)")
+    up.add_argument("--base-url", default=None, help="a model run's local server: the one the run recorded")
+    up.add_argument("--spec", default=None, help="the run's spec file when it is not in the package (a held-out split)")
     sp = sub.add_parser("submit", help="publish a verified bundle as a results entry (re-executes sampled cells)")
     sp.add_argument("bundle", type=Path, help="the run bundle directory (<out>/<run_id>)")
     sp.add_argument("--entry-id", required=True, help="lower-case id, e.g. ref-careful-finrel-0.3-dev")
@@ -79,6 +84,22 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--date", default=None, help="YYYY-MM-DD (default: today, UTC)")
     sp.add_argument("--out", type=Path, default=None, help="results directory (default: results/finrel)")
     return p
+
+
+def resume_main(a: argparse.Namespace) -> int:
+    from . import run as R
+    from . import submit as SUB
+    try:
+        manifest = json.loads((a.bundle / "manifest.json").read_text(encoding="utf-8"))
+        # a model run resumes only on its own model, settings and the server it recorded (as submit re-executes)
+        agent = SUB._model_agent(manifest, a.base_url) if manifest["agent"].get("kind") == "model" else None
+        outcome = R.resume(a.bundle, agent, spec=load_spec(a.spec) if a.spec else None)
+    except (R.RunRefused, SUB.SubmissionRefused, ModelConfigError, SpecError, OSError, ValueError, KeyError) as e:
+        print(f"refused: {e}", file=sys.stderr)
+        return 2
+    print(f"run {outcome.run_dir.name}: {outcome.stop_reason}; {outcome.episodes_recorded}/{outcome.episodes_planned} "
+          f"episodes persisted (resumed)")
+    return 0 if outcome.stop_reason == "completed" and outcome.summary_written else 1
 
 
 def submit_main(a: argparse.Namespace) -> int:
@@ -198,6 +219,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         return report_main(a)
     if a.command == "submit":
         return submit_main(a)
+    if a.command == "resume":
+        return resume_main(a)
     kind, _, name = a.agent.partition(":")
     model_only = [f for f, given in (("--base-url", a.base_url), ("--cells", a.cells), ("--seeds", a.seeds),
                                      ("--temperature", a.temperature), ("--max-tokens", a.max_tokens),

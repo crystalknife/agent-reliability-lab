@@ -130,4 +130,4 @@ Environment 0.7 is graded only by grader ≥ 0.9.0, its default; `LATEST_GRADER_
 environment 0.6. Environment 0.7 is run through FinRel (`finrel-0.4-dev`, `python -m minilab.finbench run`); there is
 no BankOps pilot suite for it.
 
-**Not yet validated with a real model.** Environments 0.5–0.7 and graders 0.7.0–0.9.0 have been exercised only with scripted agents (plus, for 0.5/0.7.0, a randomised fuzz in review). No real local or hosted model has been run on them.
+**One real-model run so far:** environment 0.6 with grader 0.8.0 and runner 0.7.0 ran a local model, the FinRel Stage 0 pilot (`docs/experiments/FINREL-STAGE0-REPORT.md`). Apart from that run, environments 0.5 and 0.7 and graders 0.7.0 and 0.9.0 are **not yet validated with a real model**: they have been exercised only with scripted agents (plus, for 0.5/0.7.0, a randomised fuzz in review). No hosted model has been run on any of them.
