@@ -1,5 +1,17 @@
 # Changelog
 
+## v1.0.1: the Stage 0 pilot
+
+- **Stage 0 pilot (local Qwen3-4B, Q4_K_M, on `finrel-0.2-dev`, seed 1):** a complete run of all 32 cells
+  (`20261209T042849Z-4da69f`), verified, submitted and re-executed (`results/finrel/pilot-qwen3-4b-q4km-finrel-0.2-dev-seed1/`,
+  evidence grade `pilot`; `docs/experiments/FINREL-STAGE0-REPORT.md`). Workflow success in 2 of 27 agent-attributed episodes, with the grader and the oracle agreeing on all 27; the dominant failure is reusing one idempotency key for different requests (25 of 27); no unsafe payment. It describes this model on this
+  setup only: no ranking.
+- `python -m minilab.finbench resume <bundle> [--base-url URL]` finishes a run that was stopped before it was
+  finalised. It runs only the planned cells the bundle lacks, under the run's own id, plan and model settings (a
+  model run only on the server it recorded), and records the resumption in the manifest; `verify` and `submit`
+  then check the bundle as usual.
+- The Stage 0 status and decision R6 record the complete run; package versions 1.0.1.
+
 ## v1.0.0: a stable public FinRel benchmark
 
 The first stable release: the FinRel benchmark of financial-agent reliability, with its verification pipeline,

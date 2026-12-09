@@ -1,6 +1,6 @@
 # FinRel Stage 0: status (local Qwen3-4B on `finrel-0.2-dev`)
 
-**Status: pending a complete run; not in v1.0.0 (V1-7, reinstated 2026-12-09), the pilot follows in v1.0.1.** No Stage 0 result is published. An incomplete bundle cannot be verified, and only
+**Status: complete.** Attempt 7 completed all 32 cells; its verified, re-executed `pilot` entry is published in v1.0.1, and the report is `FINREL-STAGE0-REPORT.md`. The sections below record how the run got there. An incomplete bundle cannot be verified, and only
 verified records become results (`docs/methodology/FINREL.md` §6).
 
 ## What Stage 0 is
@@ -20,6 +20,7 @@ verified records become results (`docs/methodology/FINREL.md` §6).
 | 4 | `7898f23` | `20261208T152614Z-51b1f7` | 9 / 32 | stopped by the reaper while the session was idle |
 | 5 | `7898f23` | `20261208T213403Z-f50615` | 27 / 32 | stopped by the reaper while the session was idle; the server's RAM prompt cache had grown to 6.1 GB |
 | 6 | `7898f23` | `20261209T023211Z-5d1893` | 28 / 32 | the server ran with `--cache-ram 0` and stayed at about 4.7 GB, but the reaper stopped it again while the session was idle |
+| 7 | `7898f23` | `20261209T042849Z-4da69f` | 32 / 32 | complete, with `--cache-ram 0` and the session kept busy; verified and submitted |
 | 7 | `7898f23` | `20261209T042849Z-4da69f` | 31 / 32 | `--cache-ram 0`; stopped by the reaper during the 32nd episode, while the session was idle between progress checks |
 
 The bundles stay outside the repository (`~/.arl/finbench/stage0/`, R8). None is verifiable, because none is
