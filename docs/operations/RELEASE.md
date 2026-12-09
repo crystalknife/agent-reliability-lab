@@ -4,13 +4,14 @@ A release is a tag on `main`, a GitHub release carrying the public dataset archi
 Vercel's GitHub integration deploys from `main`. Releases need the owner's approval (see `docs/roadmap/V1.md`).
 
 ## 1. Preconditions on `main`
-- Every CI job is green on the commit to tag, including the differential, the FinRel run/verify/report step in the
-  harness container, the results check and the protected-data check.
+- Every CI job of the push run on `main` is green on the commit to tag: the tests, the FinRel run/verify/report step
+  in the harness container, the results check and the protected-data check. The differential runs on pull requests
+  only, so its evidence is the passing differential of each pull request merged since the previous release.
 - `CHANGELOG.md` has a section for the version, and `docs/roadmap/V1.md` (or its successor) says what is in it.
 - Locally, on a clean checkout of that commit:
 
 ```bash
-python -m unittest discover -s tests
+PYTHONPATH=src python -m unittest discover -s tests
 PYTHONPATH=src python -m minilab.finbench.results --check
 python -I scripts/check_protected_data.py
 (cd frontend && npm ci && npm test && npm run typecheck && npm run build)

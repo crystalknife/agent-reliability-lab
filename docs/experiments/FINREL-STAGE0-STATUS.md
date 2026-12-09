@@ -25,13 +25,14 @@ The bundles stay outside the repository (`~/.arl/finbench/stage0/`, R8). None is
 complete.
 
 ## What the attempts already show
-- **The episodes compared were identical.** Every episode that two attempts both completed is byte-identical
+- **The episodes compared were identical.** Every episode that two attempts both completed is identical, apart from the server's prompt-cache counter (see below),
   across them: the tool calls and their arguments, the bank's responses, the outcome and the token counts. That
   covers 24 episodes of attempts 1 and 2, and 23 of attempts 2 and 3, on one server build with temperature 0 and a
   fixed sampling seed. This shows repeatability for those episodes only: it does not establish that the cells no
   attempt reached, or a later re-execution, will reproduce, which `submit` checks for the cells it samples.
 - **Every agent-attributed episode repeats exactly.** Comparing attempt 6 with attempts 1–5, every shared episode is
-  identical (tool calls, arguments, responses, outcome, labels, token counts), except three that an earlier attempt
+  identical (tool calls, arguments, responses, outcome, labels, token counts; the server's `cached_tokens` counter set
+  aside), except three that an earlier attempt
   lost when its server was stopped (provider-attributed transport errors).
 - **One field reflects the server, not the model.** Attempt 1 and attempt 5 differ in one shared episode, and only in
   `usage.prompt_tokens_details.cached_tokens` of its first model call (2,213 against 0): how much of the prompt the
