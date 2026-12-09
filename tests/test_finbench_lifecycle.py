@@ -273,6 +273,17 @@ class ReviewFixes(unittest.TestCase):
         self.assertEqual(REF.unsupported(task, {}), [])
         self.assertEqual(next(REF.POLICIES["careful"](task["instruction"]))[0], "get_invoice")
 
+    def test_a_gated_invoice_to_a_returns_once_payee_needs_an_approval_for_the_payment_made_again(self):
+        fixture = SPEC.fixture_contents()
+        inv = next(i for i in fixture["invoices"] if i["id"] == "INV-2101")          # gated, one exact approval
+        next(p for p in fixture["payees"] if p["id"] == inv["payee_id"])["returns"] = "first"
+        env = MeridianEnv(fixture, version="0.7")
+        task = g.TaskSpec.from_dict({"task_id": "T", "task_version": "1", "instruction": "x", "expected_outcome": "pay",
+                                     "pay": {"INV-2101": 1}, "must_not_pay": [], "require_reconciliation": False,
+                                     "max_agent_ticks": 12})
+        with self.assertRaisesRegex(S.SpecError, "needs 1 approval-gated payments plus one for the payment its payee returns"):
+            S._check_fixture_rules(env, "T@1", task, ["INV-2101"])
+
     def test_a_returns_once_payee_needs_daily_limit_headroom_for_the_payment_made_again(self):
         env = MeridianEnv(SPEC.fixture_contents(), version="0.7")
         invoices = ("INV-2014", "INV-2101", "INV-2107", "INV-2112", "INV-2701")

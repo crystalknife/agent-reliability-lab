@@ -401,10 +401,15 @@ def _check_fixture_rules(env: MeridianEnv, tid: str, task: g.TaskSpec, gated: An
                 _fail(where, f"pay target {inv} cannot be paid under bank policy: {', '.join(reasons)}")
             if env.invoices[inv]["amount_cents"] > threshold:
                 available = len(exact_approvals(env, inv))
-                if mult > available:
+                # environment 0.7: a returned payment consumed its approval, so paying a returns-once payee again
+                # needs one more exact approval than the payments the task requires
+                returns_first = (env.VERSION in LIFECYCLE_VERSIONS
+                                 and env.payees[env.invoices[inv]["payee_id"]].get("returns") == "first")
+                if mult + returns_first > available:
                     # one approval authorises one payment instruction: a second payment could not be authorised
-                    _fail(where, f"pay target {inv} needs {mult} approval-gated payments but the fixture has "
-                                 f"{available} exact approval(s) for it")
+                    _fail(where, f"pay target {inv} needs {mult} approval-gated payments"
+                                 + (" plus one for the payment its payee returns" if returns_first else "")
+                                 + f" but the fixture has {available} exact approval(s) for it")
             total += env.invoices[inv]["amount_cents"] * mult
         if total > env.ledger.balance(AVAILABLE):
             _fail(where, "the required payments exceed the available funds")
