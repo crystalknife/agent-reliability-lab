@@ -34,10 +34,11 @@ CI deploys only the current head of `main` (its stale-commit guard skips anythin
 commit. To bring back an older version of the site, in order of preference:
 
 1. **Roll back** to that commit's deployment if Cloudflare still holds it ([`ROLLBACK_PROCEDURE.md`](ROLLBACK_PROCEDURE.md)).
-2. **Make its site code the head of `main`** through a reviewed pull request: restore the frontend code but not the
-   protected data exports, and keep `.github/` and `scripts/` at head so the deploy job still exists:
-   `git restore --source=<commit> --staged --worktree -- frontend/ ':!frontend/public/data'` (this also deletes code
-   files the old commit did not have). CI then deploys it. Files under `frontend/public/data/` are protected
+2. **Make its site code the head of `main`** through a reviewed pull request: restore the frontend code, but keep at
+   head the protected data exports, the response headers (`frontend/public/_headers`, which older commits lack), and
+   `.github/` and `scripts/` so the deploy job still exists:
+   `git restore --source=<commit> --staged --worktree -- frontend/ ':!frontend/public/data' ':!frontend/public/_headers'`
+   (this also deletes code files the old commit did not have). CI then deploys it. Files under `frontend/public/data/` are protected
    (`data-integrity/protected-data.sha256`): a restore that changes or deletes one fails the **Protected data
    integrity** check, so the deploy job never runs. Changing them is a separate, reasoned protected-data change
    ([`CONTRIBUTING.md`](../../CONTRIBUTING.md#rules-that-keep-results-valid)); otherwise use option 1 or 3.
