@@ -64,6 +64,34 @@ class Submission(unittest.TestCase):
         self.assertNotEqual(SUB.comparable(longer), SUB.comparable(recorded))
         self.assertEqual(recorded["trace"]["events"][0]["usage"]["prompt_tokens_details"], {"cached_tokens": 2213})
 
+    def test_a_stopped_run_resumes_its_missing_cells_and_then_verifies(self):
+        from minilab.finbench import verify as V
+        out = self.tmp / "resume"
+        calls = {"n": 0}
+        real = R.run_cell
+
+        def stop_after_three(*a, **k):
+            calls["n"] += 1
+            if calls["n"] > 3:
+                raise KeyboardInterrupt                                     # the run is stopped mid-way
+            return real(*a, **k)
+        with mock.patch.object(R, "run_cell", side_effect=stop_after_three):
+            stopped = R.run(SPEC, "careful", out).run_dir
+        (stopped / "summary.json").unlink()                                  # as when the process is killed
+        self.assertEqual(len(R.read_persisted(stopped / "episodes.jsonl")[0]), 3)
+        outcome = R.resume(stopped)
+        self.assertEqual((outcome.stop_reason, outcome.episodes_recorded), ("completed", outcome.episodes_planned))
+        manifest = json.loads((stopped / "manifest.json").read_text(encoding="utf-8"))
+        self.assertEqual(manifest["resumed"][0]["from_index"], 3)
+        self.assertEqual(V.verify(stopped)["verdict"], "verified")
+        full = [P.normalised_episode(e) for e in R.read_persisted(self.bundle / "episodes.jsonl")[0]]
+        resumed = [P.normalised_episode(e) for e in R.read_persisted(stopped / "episodes.jsonl")[0]]
+        for e in full + resumed:
+            e["finbench"].pop("run_id", None)
+        self.assertEqual(resumed, full)                                      # the same episodes as an uninterrupted run
+        with self.assertRaisesRegex(R.RunRefused, "was finalised"):
+            R.resume(stopped)
+
     def test_a_tampered_bundle_is_refused(self):
         copy = self.tmp / "tampered"
         shutil.copytree(self.bundle, copy)

@@ -79,7 +79,7 @@ from ..bankops import models as m
 from ..bankops import runner as r
 from ..bankops.envs.meridian import MeridianEnv
 from . import reference
-from .spec import Spec, canonical_sha256, payability, thaw
+from .spec import Spec, SpecError, canonical_sha256, load_spec, payability, thaw
 
 RUN_SCHEMA = "finbench-run/0.1"
 SUMMARY_SCHEMA = "finbench-summary/0.1"
@@ -406,6 +406,65 @@ def run(spec: Spec, policy: str, out: Optional[Path] = None, *,
         if stop == "completed":
             stop = f"error:{type(e).__name__}"
 
+    return _finalise(run_dir, run_id, stop, plan, manifest, episodes_file)
+
+
+def resume(run_dir: Path, agent: Optional["ModelAgent"] = None, *, wall_clock: Callable[[], float] = time.time,
+           progress: Optional[Callable[[int, int, Dict[str, Any]], None]] = None) -> RunOutcome:
+    """Finish a run that was stopped before it was finalised (no summary.json): run only the planned cells it has not
+    persisted, under its own run id, plan and model settings, then finalise it. Its episodes are kept as they are.
+    The manifest records the resumption (when, from which plan index, the code that ran it), so the bundle discloses
+    it; `verify` then checks every episode as for any run, and `submit` re-executes sampled cells. `agent` (model
+    runs) must be the run's own model on the server the run recorded (`submit` builds it that way)."""
+    run_dir = Path(run_dir).resolve()
+    if (run_dir / "summary.json").exists():
+        raise RunRefused("the run was finalised; only a run stopped before its summary can be resumed")
+    try:
+        manifest = json.loads((run_dir / "manifest.json").read_text(encoding="utf-8"))
+        records, integrity = read_persisted(run_dir / "episodes.jsonl")
+        spec = load_spec(manifest["spec"]["spec_id"])
+    except (OSError, ValueError, KeyError, TypeError, SpecError) as e:
+        raise RunRefused(f"cannot read the run to resume: {type(e).__name__}: {e}") from None
+    if spec.sha256 != manifest["spec"]["sha256"] or spec.pin_mismatches:
+        raise RunRefused("the installed spec or code does not match the run's spec digest and pins")
+    run_id, policy, model = manifest["run_id"], manifest["agent"]["policy"], manifest["agent"].get("kind") == "model"
+    if run_id != run_dir.name or model != (agent is not None):
+        raise RunRefused("the run directory, its run id and the agent given do not describe the same run")
+    env = spec.pins["env_version"]
+    cfg = model_config(policy, env) if agent is None else agent.config(env)
+    if g.sanitize_model_config(cfg) != manifest["model_config"]:
+        raise RunRefused("the agent's settings differ from the model settings the run recorded")
+    cells = planned_cells(spec, policy, manifest["agent"].get("seeds") if model else None)
+    plan = [{"index": i, "template_id": c.template_id, "world": c.world, "seed": c.seed, "repeat": c.repeat}
+            for i, c in enumerate(cells)]
+    if plan != manifest["plan"]:
+        raise RunRefused("the spec's plan for this policy differs from the plan the run recorded")
+    if (any(integrity.values()) or [r.get("finbench", {}).get("index") for r in records] != list(range(len(records)))
+            or any(r.get("finbench", {}).get("run_id") != run_id for r in records)):
+        raise RunRefused("the persisted episodes are not a clean prefix of the run's plan")
+    manifest.setdefault("resumed", []).append({
+        "utc": time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()), "from_index": len(records),
+        "code_sha256": g.code_digests(), "minilab_source": run_manifest.source_manifest(),
+        "git": run_manifest.git_state()})
+    _write_json(run_dir / "manifest.json", manifest)
+    episodes_file, done, stop = run_dir / "episodes.jsonl", len(records), "completed"
+    try:
+        for item, cell in list(zip(plan, cells))[len(records):]:
+            res = run_cell(spec, policy, cell, agent=agent, cfg=cfg, wall_clock=wall_clock)
+            off_pin = executed_off_pin(res, spec.pins)
+            if off_pin:
+                stop = "error:executed_off_pin:" + ",".join(off_pin)
+                break
+            res["finbench"] = {"run_id": run_id, "index": item["index"], "template_id": cell.template_id,
+                               "world": cell.world, "policy": policy}
+            _append_episode(episodes_file, res)
+            done += 1
+            if progress is not None:
+                progress(done, len(plan), copy.deepcopy(res))
+    except KeyboardInterrupt:
+        stop = "interrupted"
+    except Exception as e:  # noqa: BLE001 - recorded by class only; the bundle stays incomplete
+        stop = f"error:{type(e).__name__}"
     return _finalise(run_dir, run_id, stop, plan, manifest, episodes_file)
 
 

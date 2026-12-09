@@ -165,6 +165,19 @@ held-out split (83 / 83). The plan, the evidence trail and every decision are in
   counted in exposure accounting as exercised on another instruction. Its recovery is measured by workflow success, not by the H6 or
   generic recovery metrics.
 
+## Resuming a stopped run
+
+A run stopped before it was finalised (no `summary.json`: the process was killed) can be finished:
+
+```bash
+python -m minilab.finbench resume <bundle> [--base-url http://127.0.0.1:8081/v1]
+```
+
+Only the planned cells the bundle lacks run, under the run's own id, plan and model settings. A model run resumes
+only on the server it recorded, as `submit` re-executes. The persisted episodes must be a clean prefix of the plan.
+The manifest records each resumption (when, from which plan index, the code that ran it). `verify` then checks every
+episode as for any run, and `submit` re-executes sampled cells.
+
 ## Publishing results (M6)
 
 A published entry is a verified run's record, committed under `results/finrel/<entry-id>/` with its metadata:
