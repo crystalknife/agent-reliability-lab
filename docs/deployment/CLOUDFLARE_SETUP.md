@@ -18,7 +18,7 @@ The project receives uploads from GitHub Actions; Cloudflare does not need acces
 ```bash
 npx --yes wrangler@4.172.1 login          # opens the browser; authorise with your Cloudflare account (OAuth)
 npx --yes wrangler@4.172.1 pages project create agent-reliability-lab --production-branch main
-npx --yes wrangler@4.172.1 whoami          # shows the account ID; copy it for step 4
+npx --yes wrangler@4.172.1 whoami          # shows the account ID; copy it for step 5
 ```
 
 The project name becomes the host name. If `agent-reliability-lab.pages.dev` is taken, Cloudflare gives the project
@@ -42,25 +42,34 @@ project exists (an initial upload is not required by the workflow).
 
 Copy the token once. Do not paste it into chat, issues, commits or shell history files.
 
-## 4. Store the secrets and the switch in GitHub
+## 4. Create the GitHub environment and store the token in it
 
-From the repository directory (each `gh secret set` prompts for the value, so it never appears in your shell
-history):
+The token lives in a GitHub **environment** limited to `main`, so pull request runs can never read it. Run from any
+directory (`gh secret set` prompts for the value, so it never appears in your shell history):
 
 ```bash
-gh secret set CLOUDFLARE_API_TOKEN --repo crystalknife/agent-reliability-lab      # paste the token at the prompt
-gh secret set CLOUDFLARE_ACCOUNT_ID --repo crystalknife/agent-reliability-lab     # paste the 32-character account ID
-gh variable set CLOUDFLARE_PAGES_PROJECT --repo crystalknife/agent-reliability-lab --body agent-reliability-lab
+R=crystalknife/agent-reliability-lab
+gh api -X PUT "repos/$R/environments/cloudflare" --input - <<'JSON'
+{"deployment_branch_policy": {"protected_branches": false, "custom_branch_policies": true}}
+JSON
+gh api -X POST "repos/$R/environments/cloudflare/deployment-branch-policies" -f name=main -f type=branch
+gh secret set CLOUDFLARE_API_TOKEN --env cloudflare --repo "$R"          # paste the token at the prompt
 ```
 
-Setting `CLOUDFLARE_PAGES_PROJECT` is the switch: without it both Cloudflare jobs are skipped.
+Optional: **Settings → Environments → `cloudflare` → Required reviewers** to approve each deployment by hand.
 
-## 5. Protect the production environment (recommended)
+## 5. Set the variables
 
-**Settings → Environments → `cloudflare-production`** (created by the first run, or create it now):
+```bash
+R=crystalknife/agent-reliability-lab
+gh variable set CLOUDFLARE_ACCOUNT_ID --repo "$R" --body <32-character account ID from step 2>
+gh variable set CLOUDFLARE_PAGES_PROJECT --repo "$R" --body <the project name you created in step 2>
+```
 
-- **Deployment branches and tags:** Selected branches → `main`.
-- **Required reviewers:** add yourself if you want to approve each production deployment by hand.
+`CLOUDFLARE_PAGES_PROJECT` is the switch: without it the Cloudflare jobs are skipped. With it, `main` deploys to the
+non-production alias `https://staging.<your-project-host>`. Production needs a third variable,
+`CLOUDFLARE_PRODUCTION_ENABLED=true`, which belongs to the approved cutover
+([`DEPLOYMENT_GUIDE.md`](DEPLOYMENT_GUIDE.md#cutover)), not to this setup.
 
 ## 6. First deployment
 
@@ -71,22 +80,32 @@ gh workflow run ci.yml --repo crystalknife/agent-reliability-lab --ref main
 gh run watch --repo crystalknife/agent-reliability-lab
 ```
 
-The job **Deploy to Cloudflare Pages (production)** runs after every check passes, then smoke-tests the site. Its
-summary shows the URL. Check it yourself:
+The job **Deploy to Cloudflare Pages** runs after every check passes, deploys, then smoke-tests. Its summary shows the
+URL. Check it yourself:
 
 ```bash
-bash scripts/ci/smoke_static_site.sh https://<your-project-host> "$(git rev-parse origin/main)"
+bash scripts/ci/smoke_static_site.sh https://staging.<your-project-host> "$(git rev-parse origin/main)"
 ```
 
-## 7. Pull request previews
+## 7. Pull request previews (optional; read the warning first)
 
-Once the variable is set, every pull request from a branch of this repository gets a preview at
-`https://pr-<number>.<your-project-host>`, linked from the job summary. Pull requests from forks and Dependabot are
-skipped because they receive no secrets. Previews are public (they show the same public data) and are sent with
-`X-Robots-Tag: noindex`.
+Cloudflare tokens cannot be limited to preview branches, so a token given to pull request runs could deploy
+production ([`DEPLOYMENT_GUIDE.md`](DEPLOYMENT_GUIDE.md#previews)). If you still want previews, use a second
+environment with **required reviewers**, so each preview waits for your approval before it gets the token:
+
+```bash
+R=crystalknife/agent-reliability-lab
+gh api -X PUT "repos/$R/environments/cloudflare-preview"     # then add yourself under Required reviewers in Settings
+gh secret set CLOUDFLARE_API_TOKEN --env cloudflare-preview --repo "$R"
+gh variable set CLOUDFLARE_PREVIEWS_ENABLED --repo "$R" --body true
+```
+
+Pull requests from forks and Dependabot are always skipped. Previews are public (the same public data) and are sent
+with `X-Robots-Tag: noindex`.
 
 ## Undo
 
-To stop deploying: `gh variable delete CLOUDFLARE_PAGES_PROJECT`. To remove everything: delete the GitHub secrets,
-revoke the token in Cloudflare, and delete the Pages project (**Workers & Pages → project → Settings → Delete**).
-Deleting the project needs your separate decision; nothing in the repository does it.
+To stop deploying: `gh variable delete CLOUDFLARE_PAGES_PROJECT` (and `CLOUDFLARE_PREVIEWS_ENABLED`). To remove
+everything: delete the environment secrets, revoke the token in Cloudflare, and delete the Pages project
+(**Workers & Pages → project → Settings → Delete**). Deleting the project needs your separate decision; nothing in
+the repository does it.

@@ -22,13 +22,21 @@ file with production (`agent-reliability-minilab.vercel.app`, serving `bd51f74`)
 ```bash
 git clone https://github.com/crystalknife/agent-reliability-lab.git && cd agent-reliability-lab
 git checkout <commit>
-cd frontend && npm ci && npm run build      # then deploy through CI, or: npx wrangler@4.172.1 pages deploy dist ...
+cd frontend && npm ci && npm run build
+# stamp /version.json exactly as CI does, so the smoke test and operators can see which commit is served
+printf '{"service":"arl-frontend","commit":"%s","ref":"manual-restore","run_id":"","built_at":"%s"}\n' \
+  "$(git rev-parse HEAD)" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > dist/version.json
+python ../scripts/ci/check_deploy_artifact.py dist
+# then deploy through CI (preferred), or by hand:
+# npx --yes wrangler@4.172.1 pages deploy dist --project-name <project> --branch <staging|main> --commit-hash "$(git rev-parse HEAD)"
 ```
 
 ## Encrypted off-platform copy of the repository (tested)
 
-Protects against losing the GitHub account. Run it monthly and after each release; keep the file off GitHub (for
-example on an external drive or a personal cloud drive) and the passphrase in a password manager.
+Protects against losing the GitHub account. Run it monthly and after each release; keep the files off GitHub (for
+example on an external drive or a personal cloud drive) and the passphrase in a password manager. A bundle holds git
+objects, branches and tags, but not GitHub release notes or assets, so save those beside it: they carry the published
+SHA-256 of each dataset archive, which is how a re-packaged archive is checked.
 
 ```bash
 git fetch --all --tags
@@ -36,7 +44,16 @@ git bundle create arl-$(date +%F).bundle --all
 git bundle verify arl-$(date +%F).bundle
 gpg --symmetric --cipher-algo AES256 -o arl-$(date +%F).bundle.gpg arl-$(date +%F).bundle   # prompts for a passphrase
 rm arl-$(date +%F).bundle
+# release notes (with the published SHA-256) and the assets themselves, for every release
+for t in $(gh release list --repo crystalknife/agent-reliability-lab --json tagName -q '.[].tagName'); do
+  mkdir -p "releases/$t"
+  gh release view "$t" --repo crystalknife/agent-reliability-lab --json tagName,name,body,assets > "releases/$t/release.json"
+  gh release download "$t" --repo crystalknife/agent-reliability-lab --dir "releases/$t" --skip-existing
+done
 ```
+
+Without GitHub, check a dataset archive against the saved digest: `sha256sum <archive>` must equal the SHA-256 in
+`releases/<tag>/release.json` (a re-packaged archive from the tagged commit must match it too).
 
 Restore:
 

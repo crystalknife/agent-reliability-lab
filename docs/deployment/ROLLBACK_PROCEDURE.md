@@ -4,17 +4,24 @@ Every Cloudflare Pages deployment is immutable and stays available for rollback 
 most recent deployments or less than 30 days old (the current production deployment is always kept). Preview
 deployments cannot be rollback targets.
 
-## 1. Automatic (in CI)
+## 1. Automatic (in CI, production only)
 
-If production fails its smoke test after a deploy, the `deploy-cloudflare` job:
+When `CLOUDFLARE_PRODUCTION_ENABLED` is `true` and production fails its smoke test after a deploy, the
+`deploy-cloudflare` job:
 
 1. restores the deployment that was live before the run started (`scripts/ci/cloudflare_pages.py rollback <id>`);
 2. smoke-tests production again, expecting that deployment's commit in `/version.json`;
 3. fails the run, with a "Deployment rolled back" error and a line in the job summary, or "Rollback not verified" if
    the restored site also fails.
 
-No rollback happens on the very first deployment (there is nothing to return to), and none when the deploy step
-never ran.
+No automatic rollback happens:
+- on the first production deployment: there is nothing to return to, so the job fails with "No rollback target" and
+  the failed version may be live;
+- when the rollback API call fails: the job fails with "Rollback failed" and the failed version may be live;
+- when the deploy step never ran;
+- for the non-production `staging` alias (a failed staging deploy just fails the job).
+
+In the first two cases, use method 2 or 3 below, or fix forward.
 
 ## 2. Manual, from the dashboard (fastest)
 

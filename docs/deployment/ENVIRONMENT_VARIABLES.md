@@ -8,8 +8,10 @@ frontend bundle; `scripts/ci/check_deploy_artifact.py` fails the build if a cred
 | Name | Kind | Used by | Value | Notes |
 |---|---|---|---|---|
 | `CLOUDFLARE_PAGES_PROJECT` | Repository **variable** | `deploy-cloudflare`, `preview-cloudflare` | The Pages project name | The on/off switch: unset means both jobs are skipped |
-| `CLOUDFLARE_API_TOKEN` | Repository **secret** | both Cloudflare jobs (Wrangler and `scripts/ci/cloudflare_pages.py`) | API token with *Account · Cloudflare Pages · Edit* on one account | Never printed; rotate as in [`OPERATIONS_RUNBOOK.md`](OPERATIONS_RUNBOOK.md#rotate-the-api-token) |
-| `CLOUDFLARE_ACCOUNT_ID` | Repository **secret** | both Cloudflare jobs | 32-character account ID | Not sensitive on its own; stored as a secret to keep it out of logs |
+| `CLOUDFLARE_PRODUCTION_ENABLED` | Repository **variable** | `deploy-cloudflare` | `true` only after the approved cutover | Unset: `main` deploys to the non-production `staging` alias |
+| `CLOUDFLARE_PREVIEWS_ENABLED` | Repository **variable** | `preview-cloudflare` | `true` to deploy pull request previews | Read the warning in [`DEPLOYMENT_GUIDE.md`](DEPLOYMENT_GUIDE.md#previews) first |
+| `CLOUDFLARE_API_TOKEN` | **Environment secret** in `cloudflare` (deployment branches: `main`), and in `cloudflare-preview` only if previews are enabled | Only the steps that call Cloudflare (Wrangler and `scripts/ci/cloudflare_pages.py`) | API token with *Account · Cloudflare Pages · Edit* on one account | Never printed; rotate as in [`OPERATIONS_RUNBOOK.md`](OPERATIONS_RUNBOOK.md#rotate-the-api-token) |
+| `CLOUDFLARE_ACCOUNT_ID` | Repository **variable** | both Cloudflare jobs | 32-character account ID | An identifier, not a credential |
 | `WRANGLER_SEND_METRICS` | Set in the workflow | Wrangler | `false` | Turns off Wrangler's usage telemetry |
 | `STAGING_DEPLOY_ENABLED`, `VERCEL_*` | Existing | `deploy-staging` (Vercel) | Unchanged | See [`docs/operations/CI_CD_AND_STAGING.md`](../operations/CI_CD_AND_STAGING.md) |
 

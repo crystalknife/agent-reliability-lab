@@ -8,7 +8,7 @@ a guarantee: providers can change terms, and an account can be offered paid upgr
 | | Cloudflare Pages | GitHub Actions | GitHub (repository, releases) |
 |---|---|---|---|
 | Free tier | Free plan | Standard GitHub-hosted runners on a public repository | Free plan, public repository |
-| Allowance used here | 1 project; about 72 files and 2.5 MB per deployment; one deployment per push to `main` and per same-repository PR update | The existing CI jobs plus two short deploy jobs | Existing |
+| Allowance used here | 1 project; about 72 files and 2.5 MB per deployment; one deployment per push to `main`, plus one per same-repository PR update if previews are enabled | The existing CI jobs plus two short deploy jobs | Existing |
 | Published limits | 20,000 files per site; 25 MiB per file; 100 projects per account; 500 Git builds per month (these are Cloudflare-run builds; this project uses direct uploads from CI); deployments kept 30 days, always the latest 100 plus current production | "Free and unlimited on public repositories" for standard runners; larger runners are billed | — |
 | Bandwidth and requests | Static asset requests are not metered on the Free plan (no limit is published for them) | — | — |
 | Payment card required | Not expected for the Free plan; **confirm at sign-up, and do not add one** | No | No |

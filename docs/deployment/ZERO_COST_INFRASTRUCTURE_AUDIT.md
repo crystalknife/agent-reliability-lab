@@ -86,9 +86,9 @@ standard library; the frontend build uses Node and esbuild/rollup binaries that 
 | Risk | Mitigation |
 |---|---|
 | Behaviour differs between hosts (routing, headers, caching) | The same smoke test gates every host; local Pages emulation (`wrangler pages dev`) passed it, and headers were checked. |
-| A broken deploy reaches production | Only the artifact that passed every check in the same run is deployed; production is smoke-tested and automatically rolled back. |
+| A broken deploy reaches production | Until the approved cutover, `main` deploys only to a non-production `staging` alias. After it, only the artifact that passed every check in the same run is deployed; production is smoke-tested and, when an earlier production deployment exists, rolled back automatically. A first deployment or a failed rollback call can leave the broken version live, so the job then fails with an explicit error and the operator checks production ([`ROLLBACK_PROCEDURE.md`](ROLLBACK_PROCEDURE.md)). |
 | Free-tier terms change | Recorded with dates in [`COST_AND_FREE_TIER_LIMITS.md`](COST_AND_FREE_TIER_LIMITS.md); Vercel and the container image remain fallbacks. |
-| API token leak | Token scoped to Pages edit on one account; GitHub secret; never printed; rotation documented. |
+| API token leak | Token scoped to Pages edit on one account; a GitHub environment secret limited to `main`, given only to the steps that call Cloudflare; never printed; rotation documented. |
 | Links in the README, citation and repository homepage point at Vercel | Changed only at cutover, with your approval. |
 
 ## Recommendation

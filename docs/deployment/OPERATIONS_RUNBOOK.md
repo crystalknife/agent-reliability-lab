@@ -11,14 +11,15 @@ git rev-parse origin/main                                    # which commit shou
 bash scripts/ci/smoke_static_site.sh https://<host> "$(git rev-parse origin/main)"
 ```
 
-The same smoke test gates every production deployment, so a green **Deploy to Cloudflare Pages (production)** job on
-the latest `main` run means production was verified at that moment.
+The same smoke test gates every deployment, so a green **Deploy to Cloudflare Pages** job on the latest `main` run,
+with its deploy and smoke steps actually run (not skipped by the stale-commit guard), means the target was verified
+at that moment.
 
 ## Routine
 
 | When | Task |
 |---|---|
-| Each deployment | Read the job summary; a red deploy job means production was rolled back or not changed |
+| Each deployment | Read the job summary. A red deploy job does **not** prove production is safe: it may have rolled back ("Deployment rolled back"), or the failed version may still be live ("Rollback failed", "Rollback not verified", "No rollback target" on the first production deployment). Check `/version.json` and follow [`ROLLBACK_PROCEDURE.md`](ROLLBACK_PROCEDURE.md) when in doubt |
 | Monthly | Encrypted repository bundle ([`BACKUP_AND_RESTORE.md`](BACKUP_AND_RESTORE.md)); check Cloudflare **Billing** still shows the Free plan and no payment method |
 | Each release | Bundle; confirm the release's dataset archive and SHA-256 |
 | Before the token expires (or yearly) | [Rotate the API token](#rotate-the-api-token) |
@@ -29,7 +30,7 @@ the latest `main` run means production was verified at that moment.
 | Symptom | Action |
 |---|---|
 | Deploy job red with "Deployment rolled back" | Production is on the previous version. Read the failed smoke lines; fix through a pull request. |
-| Deploy job red with "Rollback not verified" | Roll back by hand to a known-good deployment ([`ROLLBACK_PROCEDURE.md`](ROLLBACK_PROCEDURE.md#2-manual-from-the-dashboard-fastest)), then smoke-test. |
+| Deploy job red with "Rollback failed", "Rollback not verified" or "No rollback target" | Roll back by hand to a known-good deployment ([`ROLLBACK_PROCEDURE.md`](ROLLBACK_PROCEDURE.md#2-manual-from-the-dashboard-fastest)), then smoke-test. |
 | "Cloudflare Pages API: CLOUDFLARE_… is missing or malformed" | A secret or the variable is unset or wrong ([`ENVIRONMENT_VARIABLES.md`](ENVIRONMENT_VARIABLES.md)). |
 | "HTTP 401" or "HTTP 403" from the API, or Wrangler authentication errors | Token expired, revoked or under-scoped: rotate it. |
 | Site down while GitHub and the job are fine | Check <https://www.cloudflarestatus.com/>. Vercel still serves the site until cutover. |
@@ -39,9 +40,15 @@ the latest `main` run means production was verified at that moment.
 ## Rotate the API token
 
 1. Cloudflare: create a new token with the same single permission ([`CLOUDFLARE_SETUP.md`](CLOUDFLARE_SETUP.md#3-create-a-scoped-api-token)).
-2. `gh secret set CLOUDFLARE_API_TOKEN --repo crystalknife/agent-reliability-lab` (paste at the prompt).
-3. Run CI on `main` (`gh workflow run ci.yml --ref main`) and confirm the deploy job passes.
-4. Cloudflare: delete the old token.
+2. Test the new token directly before anything depends on it:
+   ```bash
+   export CLOUDFLARE_ACCOUNT_ID=<account id> CLOUDFLARE_PAGES_PROJECT=<project>
+   read -rs CLOUDFLARE_API_TOKEN && export CLOUDFLARE_API_TOKEN && python scripts/ci/cloudflare_pages.py current; unset CLOUDFLARE_API_TOKEN
+   ```
+3. `gh secret set CLOUDFLARE_API_TOKEN --env cloudflare --repo crystalknife/agent-reliability-lab` (and `--env cloudflare-preview` if previews are on).
+4. Run CI on `main` (`gh workflow run ci.yml --ref main`) and confirm the **Deploy** step itself ran and passed. A green
+   job whose deploy steps were skipped (because `main` moved on) proves nothing; run it again.
+5. Cloudflare: delete the old token.
 
 ## Logs and observability
 

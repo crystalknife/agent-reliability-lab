@@ -21,8 +21,8 @@ push to main ─────────────► Vercel GitHub integratio
   never passes `--prod`.
   Vercel's own build stamps `/version.json` with its commit (`frontend/vite.config.ts`), so the smoke test can check
   which commit production serves. Releases: `docs/operations/RELEASE.md`.
-- **Zero-cost hosting (prepared):** the `deploy-cloudflare` and `preview-cloudflare` jobs deploy the same artifact
-  to Cloudflare Pages once `CLOUDFLARE_PAGES_PROJECT` is set. See [`docs/deployment/`](../deployment/DEPLOYMENT_GUIDE.md).
+- **Zero-cost hosting (prepared):** the `deploy-cloudflare` job deploys the same artifact to a non-production
+  Cloudflare Pages alias once `CLOUDFLARE_PAGES_PROJECT` is set (production only after an approved cutover). See [`docs/deployment/`](../deployment/DEPLOYMENT_GUIDE.md).
 
 ## 2. GitHub Actions checks (`.github/workflows/ci.yml`)
 

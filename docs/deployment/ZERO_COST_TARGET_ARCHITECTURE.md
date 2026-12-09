@@ -17,15 +17,17 @@ The [audit](ZERO_COST_INFRASTRUCTURE_AUDIT.md) found that the deployed applicati
  │ python · python-min · frontend (build + stamp /version.json + allowlist) · e2e · data-integrity · security ·  │
  │ docker (container smoke) · differential (PRs)                                                                  │
  │                                                                                                                │
- │ preview-cloudflare (PR)                          deploy-cloudflare (main, after every check)                    │
+ │ preview-cloudflare (PR, opt-in, approved)        deploy-cloudflare (main, after every check)                    │
  │   artifact ─► wrangler pages deploy            stale-commit guard ─► record live deployment (rollback target)   │
- │   --branch pr-<n> ─► smoke test                ─► wrangler pages deploy --branch main ─► smoke test production  │
- │                                                ─► on failure: API rollback ─► smoke test the restored version   │
+ │   --branch pr-<n> ─► smoke test                ─► wrangler pages deploy --branch staging (main after cutover)    │
+ │                                                ─► smoke test ─► production only, on failure: API rollback ─►    │
+ │                                                   smoke test the restored version                              │
  └──────────────┬──────────────────────────────────────────────┬─────────────────────────────────────────────────┘
                 │ API token (Pages edit, one account)            │
                 ▼                                                ▼
  ┌──────────── Cloudflare Pages project (Free plan) ─────────────────────────────────┐
- │ production: https://<project>.pages.dev        previews: https://pr-<n>.<project>.pages.dev (noindex)   │
+ │ staging: https://staging.<project>.pages.dev (noindex)   production (after cutover): https://<project>.pages.dev │
+ │ previews: https://pr-<n>.<project>.pages.dev (noindex)                                                    │
  │ static files · SPA fallback to index.html · _headers · automatic TLS · global CDN · instant rollback      │
  └───────────────────────────────────────────────────────────────────────────────────┘
                 ▲
@@ -70,7 +72,7 @@ The [audit](ZERO_COST_INFRASTRUCTURE_AUDIT.md) found that the deployed applicati
 |---|---|---|---|
 | Fits the application | Exactly: static hosting with SPA fallback | Runs the existing nginx image; a VM for 2.5 MB of static files | Partly: no SPA fallback (deep links return status 404 through a `404.html` workaround, which fails the smoke test) |
 | Security headers | `_headers` file (tested locally) | Full control (nginx or Caddy) | Not configurable |
-| PR previews | Yes, `noindex` | Would need extra hosts and routing | No |
+| PR previews | Yes, `noindex` (opt-in with approval, because tokens cannot be limited to previews) | Would need extra hosts and routing | No |
 | Rollback | Instant, every deployment retained; automated in CI | Re-tag and restart containers; scripts to write and test | Re-run an old build |
 | TLS | Automatic | Caddy + Let's Encrypt; needs a hostname that resolves to the VM, and no domain may be bought | Automatic |
 | Operating work | None (no servers) | OS patching, firewall, SSH keys, disk, monitoring, backups | None |
