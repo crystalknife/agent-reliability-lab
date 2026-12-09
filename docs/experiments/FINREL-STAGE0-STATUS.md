@@ -60,7 +60,7 @@ reference CPU.
 ```bash
 # terminal 1: the model server (loopback only)
 LLAMA_ARG_CHAT_TEMPLATE_KWARGS='{"enable_thinking":false}' ./llama-server -m Qwen3-4B-Q4_K_M.gguf \
-    --host 127.0.0.1 --port 8081 -c 8192 -np 1 -t 4 -n 768 --jinja --reasoning-budget 0
+    --host 127.0.0.1 --port 8081 -c 8192 -np 1 -t 4 -n 768 --jinja --reasoning-budget 0 --cache-ram 0
 # terminal 2: the run
 python -m minilab.finbench run --spec finrel-0.2-dev --agent local:qwen3-4b --base-url http://127.0.0.1:8081/v1 \
     --seeds 1 --temperature 0 --sampling-seed 7 --max-tokens 512 --timeout 300 --out ~/.arl/finbench/stage0
