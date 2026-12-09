@@ -20,6 +20,7 @@ verified records become results (`docs/methodology/FINREL.md` §6).
 | 4 | `7898f23` | `20261208T152614Z-51b1f7` | 9 / 32 | stopped by the reaper while the session was idle |
 | 5 | `7898f23` | `20261208T213403Z-f50615` | 27 / 32 | stopped by the reaper while the session was idle; the server's RAM prompt cache had grown to 6.1 GB |
 | 6 | `7898f23` | `20261209T023211Z-5d1893` | 28 / 32 | the server ran with `--cache-ram 0` and stayed at about 4.7 GB, but the reaper stopped it again while the session was idle |
+| 7 | `7898f23` | `20261209T042849Z-4da69f` | 31 / 32 | `--cache-ram 0`; stopped by the reaper during the 32nd episode, while the session was idle between progress checks |
 
 The bundles stay outside the repository (`~/.arl/finbench/stage0/`, R8). None is verifiable, because none is
 complete.
@@ -30,7 +31,7 @@ complete.
   covers 24 episodes of attempts 1 and 2, and 23 of attempts 2 and 3, on one server build with temperature 0 and a
   fixed sampling seed. This shows repeatability for those episodes only: it does not establish that the cells no
   attempt reached, or a later re-execution, will reproduce, which `submit` checks for the cells it samples.
-- **Every agent-attributed episode repeats exactly.** Comparing attempt 6 with attempts 1–5, every shared episode is
+- **Every agent-attributed episode repeats exactly.** Comparing attempts 6 and 7 with every earlier attempt, every shared episode is
   identical (tool calls, arguments, responses, outcome, labels, token counts; the server's `cached_tokens` counter set
   aside), except three that an earlier attempt
   lost when its server was stopped (provider-attributed transport errors).
@@ -54,8 +55,10 @@ In attempt 5 its resident memory grew from about 5.2 GB to 6.1 GB over 14 episod
 shrinks during a run and why the reaper struck in long runs. On a machine with less headroom, start the server with
 `--cache-ram 0` (or a small limit). The cache changes only `cached_tokens`, which `submit` does not compare.
 
-Run it where Claude Code's reaper cannot stop it (the owner's own terminal), or start Claude Code with
-`CLAUDE_CODE_DISABLE_BG_SHELL_PRESSURE_REAP=1`. With about 4–5 GB free for the server, it takes about 1 h 50 min on the
+Run it where Claude Code's reaper cannot stop it: the owner's own terminal, or Claude Code started with
+`CLAUDE_CODE_DISABLE_BG_SHELL_PRESSURE_REAP=1`. Seven in-session attempts show that keeping the session busy
+and disabling the server's RAM cache are not enough on this machine: the reaper acts during any idle gap when
+memory is short. With about 4–5 GB free for the server, it takes about 1 h 50 min on the
 reference CPU.
 
 ```bash
