@@ -1,0 +1,74 @@
+# Documentation
+
+Start with the [project README](../README.md). This index lists every document, grouped by what you want to do.
+
+## Use the benchmark
+
+| Document | What it covers |
+|---|---|
+| [FinRel methodology](methodology/FINREL.md) | The method: environment, tasks and worlds, instruments, admission, verification, metrics, evidence grades, limitations |
+| [FinRel dataset card](methodology/FINREL_DATASET_CARD.md) | The public dataset archive: contents, splits, canary, intended use |
+| [FinRel implementation](../src/minilab/finbench/README.md) | Spec format, CLI (`run`, `verify`, `report`, `resume`, `submit`, `admit`), oracle predicates, reference policies |
+| [Meridian (BankOps)](../src/minilab/bankops/README.md) | The simulated bank, its versions, the grader and the runner |
+| [MiniLab](MINILAB.md) | The original controlled-experiment harness: MiniBank, failure taxonomy, providers, observatory |
+| [Live runs dashboard](live-dashboard.md) | Running the local live-runs dashboard |
+
+## Results and experiments
+
+| Document | What it covers |
+|---|---|
+| [FinRel Stage 0 report](experiments/FINREL-STAGE0-REPORT.md) | The local Qwen3-4B pilot on `finrel-0.2-dev` (v1.0.1) |
+| [FinRel Stage 0 status](experiments/FINREL-STAGE0-STATUS.md) | How the Stage 0 run was completed: attempts, repeatability, the server's memory |
+| [EXP-001](experiments/EXP-001-local-qwen3-baseline.md) | MiniLab baseline, local Qwen3-4B |
+| [EXP-002](experiments/EXP-002-langchain-framework-pilot.md) | LangChain framework pilot and confound controls |
+| [EXP-003 protocol](experiments/EXP-003-protocol.md) · [results](experiments/EXP-003-controlled-replication.md) | Controlled framework replication |
+| [EXP-004 protocol](experiments/EXP-004-protocol.md) · [results](experiments/EXP-004-results-report.md) | Batch-handling comparison |
+| [BankOps local pilot](research/BANKOPS_LOCAL_PILOT_REPORT.md) | The first Meridian runs with a local model (pre-FinRel) |
+
+## Design and architecture
+
+| Document | What it covers |
+|---|---|
+| [Architecture](architecture/ARCHITECTURE.md) | Module boundaries, data flow and invariants |
+| [BankOps system architecture](architecture/BANKOPS_SYSTEM_ARCHITECTURE.md) | The BankOps system design |
+| [SEC-1](security/SEC-1.md) | The security milestone before any real-model call |
+| [Security policy](../SECURITY.md) | How to report a vulnerability |
+
+## Roadmap and decisions
+
+| Document | What it covers |
+|---|---|
+| [v1.0](roadmap/V1.md) | What v1.0 is, and the decisions behind it |
+| [M4](roadmap/M4.md) | The financial benchmark suite and the payment lifecycle: evidence trail and decisions |
+| [M2](roadmap/M2.md) | The validity fixes under new versions |
+| [Decision register](roadmap/DECISIONS.md) | Project-level decisions (R1–R11) |
+| [Real-model pilot protocol](roadmap/BANKOPS_REAL_MODEL_PILOT_PROTOCOL.md) | The protocol for real-model runs |
+| [Day 2 readiness](roadmap/BANKOPS_DAY2_READINESS.md) · [backlog](roadmap/BANKOPS_IMPLEMENTATION_BACKLOG.md) · [one-week plan](roadmap/BANKOPS_ONE_WEEK_EXECUTION_PLAN.md) | Earlier BankOps planning documents (historical) |
+| [Changelog](../CHANGELOG.md) | What each release contains |
+
+## Research
+
+| Document | What it covers |
+|---|---|
+| [Benchmark landscape](research/BANKING_BENCHMARK_LANDSCAPE.md) | Banking and financial agent benchmarks, validated |
+| [Research gap](research/BANKOPS_RESEARCH_GAP.md) | Where BankOps fits |
+| [Failure taxonomy (v2 proposal)](research/BANKOPS_FAILURE_TAXONOMY.md) | Annotation handbook proposal |
+| [Dataset and provenance strategy](research/BANKOPS_DATASET_AND_PROVENANCE_STRATEGY.md) | Data, IP and provenance |
+| [Long-horizon methodology](research/BANKOPS_LONG_HORIZON_METHODOLOGY.md) · [multi-agent methodology](research/BANKOPS_MULTI_AGENT_METHODOLOGY.md) | Proposed future methodologies |
+
+## Product (proposals)
+
+| Document | What it covers |
+|---|---|
+| [Observatory product spec](product/BANKOPS_OBSERVATORY_PRODUCT_SPEC.md) | A proposed BankOps observatory product |
+| [Public API and submissions](product/BANKOPS_PUBLIC_API_AND_SUBMISSIONS.md) | A proposed submissions API |
+| [Commercial validation](product/BANKOPS_COMMERCIAL_VALIDATION.md) | A commercial validation plan |
+
+## Operations
+
+| Document | What it covers |
+|---|---|
+| [CI/CD and staging](operations/CI_CD_AND_STAGING.md) | Pipeline jobs, Docker, staging, secrets and rollback |
+| [Releasing](operations/RELEASE.md) | How a release is cut and checked |
+| [PR completion report](operations/PR_COMPLETION_REPORT.md) | A historical report (2026-12-01 to 2026-12-02) |
+| [Contributing](../CONTRIBUTING.md) | Setup, checks and the rules that keep results valid |
