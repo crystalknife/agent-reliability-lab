@@ -55,8 +55,15 @@ Vercel was retired on 2026-12-09, so there is **no second live host and no indep
 `*.pages.dev` runs on Cloudflare too, and the no-purchase rule means there is no custom domain to point elsewhere. During
 a long Cloudflare outage the public site is down. What remains available:
 
-- **Locally**, at once: run the container image (`GIT_SHA=$(git rev-parse HEAD) docker compose up -d --wait frontend`,
-  then open `http://127.0.0.1:8080`). This serves the identical site for inspection, but only on this machine.
+- **Locally**, at once: build and run the container image for the commit production was serving. Take it from the last
+  known `/version.json` or the Cloudflare deployment list, since production may have been rolled back to an older
+  commit than your checkout:
+  ```bash
+  git worktree add --detach ../arl-live <commit> && cd ../arl-live
+  GIT_SHA=<commit> docker compose up -d --wait frontend     # then open http://127.0.0.1:8080
+  ```
+  This is a fresh build of that commit, not the original deployment artifact; builds are reproducible from git
+  ([`BACKUP_AND_RESTORE.md`](BACKUP_AND_RESTORE.md)). It is visible only on this machine.
 - **Publicly**, only after a decision: a host plus a host name that the no-purchase rule allows. None is set up. The
   [Oracle checklist](ORACLE_CLOUD_SETUP.md#if-it-is-ever-needed-checklist-not-executed-not-tested-on-oracle) covers the host
   but not the name; see its note before step 4.
