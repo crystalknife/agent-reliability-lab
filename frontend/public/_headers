@@ -1,0 +1,14 @@
+# Cloudflare Pages response headers (https://developers.cloudflare.com/pages/configuration/headers/).
+# Mirrors docker/nginx.conf so every host serves the same headers. Other hosts serve this file as plain text;
+# it holds no secrets. Pages adds X-Content-Type-Options and Referrer-Policy itself; they are repeated here
+# so the intent is explicit.
+/*
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  Referrer-Policy: strict-origin-when-cross-origin
+
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable
+
+/version.json
+  Cache-Control: no-store

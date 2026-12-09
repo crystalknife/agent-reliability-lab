@@ -23,8 +23,13 @@ def site(files):
 class TestDeployArtifact(unittest.TestCase):
     def test_expected_static_site_passes(self):
         with site({"index.html": b"<div id=root>", "version.json": b"{}", "assets/index-Ab1.js": b"x",
-                   "assets/font.woff2": b"\0", "data/exp-001.json": b"[]"}) as d:
+                   "assets/font.woff2": b"\0", "data/exp-001.json": b"[]",
+                   "_headers": b"/*\n  X-Frame-Options: DENY\n"}) as d:
             self.assertEqual(check.problems(Path(d)), [])
+
+    def test_credential_in_headers_file_is_refused(self):
+        with site({"index.html": b"", "_headers": b"/*\n  X-Key: ghp_" + b"a" * 30 + b"\n"}) as d:
+            self.assertEqual(check.problems(Path(d)), ["credential-shaped string: _headers"])
 
     def test_unexpected_files_are_refused(self):
         with site({"index.html": b"", "f0-review/notes.md": b"x", ".env": b"K=1", "assets/app.js.map": b"{}"}) as d:

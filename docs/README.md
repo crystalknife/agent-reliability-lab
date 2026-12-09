@@ -70,5 +70,6 @@ Start with the [project README](../README.md). This index lists every document, 
 |---|---|
 | [CI/CD and staging](operations/CI_CD_AND_STAGING.md) | Pipeline jobs, Docker, staging, secrets and rollback |
 | [Releasing](operations/RELEASE.md) | How a release is cut and checked |
+| [Zero-cost deployment](deployment/ZERO_COST_TARGET_ARCHITECTURE.md) | Cloudflare Pages + GitHub Actions: [audit](deployment/ZERO_COST_INFRASTRUCTURE_AUDIT.md), [setup](deployment/CLOUDFLARE_SETUP.md), [deployment guide](deployment/DEPLOYMENT_GUIDE.md), [variables](deployment/ENVIRONMENT_VARIABLES.md), [backup](deployment/BACKUP_AND_RESTORE.md), [rollback](deployment/ROLLBACK_PROCEDURE.md), [security](deployment/SECURITY_CHECKLIST.md), [cost](deployment/COST_AND_FREE_TIER_LIMITS.md), [runbook](deployment/OPERATIONS_RUNBOOK.md), [Oracle (not used)](deployment/ORACLE_CLOUD_SETUP.md) |
 | [PR completion report](operations/PR_COMPLETION_REPORT.md) | A historical report (2026-12-01 to 2026-12-02) |
 | [Contributing](../CONTRIBUTING.md) | Setup, checks and the rules that keep results valid |
