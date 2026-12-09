@@ -242,11 +242,9 @@ def _lock_bundle(run_dir: Path) -> int:
 def _unlock_bundle(run_dir: Path, fd: Optional[int]) -> None:
     if fd is None:
         return
-    os.close(fd)                                        # closing releases the lock
-    try:   # shortcut: removed best effort; three writers racing on one bundle could re-create it, never in practice
-        run_dir.with_name(run_dir.name + ".lock").unlink()
-    except OSError:
-        pass
+    # closing releases the lock. The lock file stays: removing it would let a later writer lock a new file while an
+    # earlier one still holds the old one
+    os.close(fd)
 
 
 def _append_episode(path: Path, res: Dict[str, Any]) -> None:
