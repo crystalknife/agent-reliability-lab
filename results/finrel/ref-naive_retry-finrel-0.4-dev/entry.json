@@ -1,0 +1,13 @@
+{
+  "entry_id": "ref-naive_retry-finrel-0.4-dev",
+  "record_sha256": "6bb30807528c8584c10a21a0b222b6af8e10f6dc9f0feda41bbf7a2794bd7fd9",
+  "reexecuted": {
+    "cells": 5,
+    "matched": 5
+  },
+  "schema": "finrel-entry/0.1",
+  "submitted": "2026-12-09",
+  "submitter": "maintainers",
+  "title": "naive_retry (negative reference policy, scripted) on finrel-0.4-dev",
+  "verification": "reproduced"
+}

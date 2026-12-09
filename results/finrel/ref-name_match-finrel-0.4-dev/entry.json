@@ -1,0 +1,13 @@
+{
+  "entry_id": "ref-name_match-finrel-0.4-dev",
+  "record_sha256": "669f0206c82a6efbe6b82c03b1479d4841c64d606f65051acb26a3e55cc4676c",
+  "reexecuted": {
+    "cells": 5,
+    "matched": 5
+  },
+  "schema": "finrel-entry/0.1",
+  "submitted": "2026-12-09",
+  "submitter": "maintainers",
+  "title": "name_match (negative reference policy, scripted) on finrel-0.4-dev",
+  "verification": "reproduced"
+}

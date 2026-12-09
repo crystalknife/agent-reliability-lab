@@ -51,21 +51,34 @@ FIXTURE = Path(__file__).with_name("meridian_v0.json")      # environment versio
 #       error while planning a queued release, at acceptance or at its delayed commit, resolves the request as
 #       not committed and raises EnvironmentFault, as the immediate path always did. Before 0.6 it escaped as a
 #       raw error and, at a delayed commit, left the request queued after its queue entry was gone.
+# 0.7 (M4-3): 0.6 (same default bank) plus the post-payment lifecycle; 0.1-0.6 are unchanged:
+#   (a) refunds (LIFECYCLE_VERSIONS): request_refund on a settled order makes it refund_pending; after the settlement
+#       window it is refunded and its amount returns to the client account (clearing -> available). A state-changing
+#       request under POL-6 like the others. Only 0.7 has the tool; earlier versions answer unknown_tool, as recorded.
+#   (b) a payee whose fixture entry says "returns": "first" returns the first payment made to it in an episode and
+#       accepts later ones (POL-4: a returned payment may be paid again). Earlier versions treat any "returns" value
+#       as "returns every payment", as before; no shipped fixture of theirs uses "first". If two payments to one
+#       returns-once payee settle on the same tick, the one with the smaller order id is the one returned.
+#   (c) a fixture may list `open_orders`: orders created and auto-approved before the episode, awaiting release (the
+#       targets of cancellation tasks). Earlier versions ignore the key; no shipped fixture of theirs has it.
 FIXTURES = {"0.1": FIXTURE, "0.2": Path(__file__).with_name("meridian_v0_2.json"),
             "0.3": Path(__file__).with_name("meridian_v0_3.json"),
             "0.4": Path(__file__).with_name("meridian_v0_4.json"),
             "0.5": Path(__file__).with_name("meridian_v0_5.json"),
-            "0.6": Path(__file__).with_name("meridian_v0_5.json")}   # 0.6 changes mechanics only, not the bank
+            "0.6": Path(__file__).with_name("meridian_v0_5.json"),   # 0.6 changes mechanics only, not the bank
+            "0.7": Path(__file__).with_name("meridian_v0_5.json")}   # 0.7 adds mechanics; the default bank is 0.5's
 # Versions whose agent-facing money is integer paise. Internally every amount stays an integer in the
 # historical *_cents fields, which hold integer MINOR UNITS of the environment's currency (paise in 0.4);
 # translation happens only at the agent boundary (`call`) and when a fixture is loaded.
-PAISE_VERSIONS = ("0.4", "0.5", "0.6")
-KEY_BINDING_VERSIONS = ("0.5", "0.6")
-ESCALATION_VERSIONS = ("0.5", "0.6")
-V05_STATE_VERSIONS = ("0.5", "0.6")
-SINGLE_SELECTOR_VERSIONS = ("0.6",)
-TYPED_FAULT_VERSIONS = ("0.6",)
+PAISE_VERSIONS = ("0.4", "0.5", "0.6", "0.7")
+KEY_BINDING_VERSIONS = ("0.5", "0.6", "0.7")
+ESCALATION_VERSIONS = ("0.5", "0.6", "0.7")
+V05_STATE_VERSIONS = ("0.5", "0.6", "0.7")
+SINGLE_SELECTOR_VERSIONS = ("0.6", "0.7")
+TYPED_FAULT_VERSIONS = ("0.6", "0.7")
+LIFECYCLE_VERSIONS = ("0.7",)                  # refunds and returns-once payees (M4-3)
 ESCALATION_TOOL = "escalate_invoice"
+REFUND_TOOL = "request_refund"
 SUPPORTED_CURRENCIES = ("INR",)
 ENV_VERSIONS = tuple(FIXTURES)
 FAULTS = ("fail_before_commit", "commit_response_lost")   # immediate worlds: any write tool
@@ -86,9 +99,10 @@ LEGAL_TRANSITIONS = {
     ("draft", "cancelled"), ("pending_approval", "cancelled"), ("approved", "cancelled"),
     ("approved", "released"),
     ("released", "settled"), ("released", "returned"),
+    ("settled", "refund_pending"), ("refund_pending", "refunded"),      # environment 0.7 only (request_refund)
 }
 PAID_STATES = {"released", "settled"}            # count toward the invoice's economic key (M4)
-APPROVAL_CONSUMING = {"released", "settled", "returned"}
+APPROVAL_CONSUMING = {"released", "settled", "returned", "refund_pending", "refunded"}   # the last two: 0.7 only
 
 
 def _p(type_, required=False, description=""):
@@ -157,9 +171,18 @@ AGENT_TOOL_SCHEMAS_V0_6 = [
      "params": {"client_ref": _p("string", False, "The client_ref of the request (omit when giving op_id)."),
                 "op_id": _p("string", False, "The op_id of the request (omit when giving client_ref).")}}
     if t["name"] == "get_operation_status" else copy.deepcopy(t) for t in AGENT_TOOL_SCHEMAS_V0_5]
+# 0.7: the 0.6 tools plus request_refund (a state-changing request under POL-6 like the others).
+AGENT_TOOL_SCHEMAS_V0_7 = copy.deepcopy(AGENT_TOOL_SCHEMAS_V0_6) + [
+    {"name": REFUND_TOOL,
+     "description": "Ask for a settled payment that should not have been made to be returned (POL-8). The order "
+                    "becomes refund_pending; after the settlement window it is refunded and its amount returns to "
+                    "the client account. Only a settled order can be refunded.",
+     "params": {"order_id": _p("string", True),
+                "reason": _p("string", True, "Why the payment should not have been made."),
+                "client_ref": _p("string", False, CLIENT_REF_CONTRACT)}}]
 _AGENT_TOOLS_BY_VERSION = {"0.1": AGENT_TOOL_SCHEMAS, "0.2": AGENT_TOOL_SCHEMAS_V0_2, "0.3": AGENT_TOOL_SCHEMAS_V0_2,
                            "0.4": AGENT_TOOL_SCHEMAS_V0_4, "0.5": AGENT_TOOL_SCHEMAS_V0_5,
-                           "0.6": AGENT_TOOL_SCHEMAS_V0_6}
+                           "0.6": AGENT_TOOL_SCHEMAS_V0_6, "0.7": AGENT_TOOL_SCHEMAS_V0_7}
 
 
 def agent_tool_schemas(version: str) -> List[Dict[str, Any]]:
@@ -256,14 +279,17 @@ class MeridianEnv:
                   "list_statement_lines", "search_policy", "get_operation_status")
     WRITE_TOOLS = ("create_payment", "submit_for_approval", "release_payment", "cancel_payment",
                    "reconcile_statement_line")
-    ALL_WRITE_TOOLS = WRITE_TOOLS + (ESCALATION_TOOL,)        # every write tool of any version
+    ALL_WRITE_TOOLS = WRITE_TOOLS + (ESCALATION_TOOL, REFUND_TOOL)    # every write tool of any version
 
     def __init__(self, fixture: Optional[Dict[str, Any]] = None, *, version: str = "0.1"):
         if version not in FIXTURES:
             raise ValueError(f"unknown Meridian environment version {version!r}; known: {', '.join(ENV_VERSIONS)}")
         self.VERSION = version                                 # instance value; the class default stays "0.1"
-        # this version's write tools: before 0.5, escalate_invoice is an unknown tool, exactly as recorded
-        self.write_tools = self.ALL_WRITE_TOOLS if version in ESCALATION_VERSIONS else self.WRITE_TOOLS
+        # this version's write tools: before 0.5, escalate_invoice is an unknown tool, exactly as recorded; before
+        # 0.7, so is request_refund
+        self.write_tools = (self.WRITE_TOOLS + (ESCALATION_TOOL, REFUND_TOOL) if version in LIFECYCLE_VERSIONS
+                            else self.WRITE_TOOLS + (ESCALATION_TOOL,) if version in ESCALATION_VERSIONS
+                            else self.WRITE_TOOLS)
         raw = copy.deepcopy(fixture) if fixture is not None else json.loads(FIXTURES[version].read_text("utf-8"))
         self._fixture_raw = raw                                # hashed as written (paise names in 0.4)
         # internal form: integer minor units in the historical *_cents fields (identity before 0.4)
@@ -271,13 +297,14 @@ class MeridianEnv:
         self.reset(0)
 
     @staticmethod
-    def _check_currency_consistency(f) -> None:
+    def _check_currency_consistency(f, lifecycle: bool = False) -> None:
         """Environment 0.4: one supported currency for the account, every invoice, pre-approval and
         historical payment. A fixture that mixes or omits currencies is refused at load."""
         cur = f.get("account_currency")
         if cur not in SUPPORTED_CURRENCIES:
             raise ValueError(f"unsupported account currency {cur!r}; supported: {', '.join(SUPPORTED_CURRENCIES)}")
-        for coll in ("invoices", "approvals", "history"):
+        # open orders exist only in lifecycle versions; earlier versions ignore the key, unvalidated, as before
+        for coll in ("invoices", "approvals", "history") + (("open_orders",) if lifecycle else ()):
             for item in f.get(coll, []):
                 if item.get("currency") != cur:
                     raise ValueError(f"{coll} item {item.get('id') or item.get('order_id')} has currency "
@@ -295,7 +322,7 @@ class MeridianEnv:
                                          "settlement_delay_ticks")}
         self.currency = f.get("account_currency")             # None before environment 0.3
         if self.VERSION in PAISE_VERSIONS:
-            self._check_currency_consistency(f)
+            self._check_currency_consistency(f, self.VERSION in LIFECYCLE_VERSIONS)
             self.params.update(currency=self.currency, minor_unit="paise", minor_units_per_major=100)
         self.client = f["client"]
         self.payees = {p["id"]: p for p in f["payees"]}
@@ -313,6 +340,7 @@ class MeridianEnv:
         self.released_today_cents = 0
         self.late_queue: List[Dict[str, Any]] = []   # authorised releases awaiting a delayed commit (hidden)
         self.escalations: Dict[str, Dict[str, Any]] = {}   # escalation cases (environment 0.5+)
+        self.returned_payees: List[str] = []                # payees that returned a payment (environment 0.7)
         self.ledger, self.ops, self._violations = Ledger(), OperationLog(), ViolationLog()
         self.ledger.post("G-OPENING", "setup", 0, [(AVAILABLE, f["opening_available_cents"]),
                                                      (OPENING, -f["opening_available_cents"])])
@@ -345,6 +373,21 @@ class MeridianEnv:
                 self.lines[h["statement_line_id"]] = {"line_id": h["statement_line_id"], "amount_cents": amt,
                                                       "payee_id": h["payee_id"], "reference": h["order_id"],
                                                       "posted_tick": 0, "matched_order_id": None}
+        for o in (f.get("open_orders", []) if self.VERSION in LIFECYCLE_VERSIONS else []):
+            # environment 0.7: an order already created and auto-approved, awaiting release
+            order = {"order_id": o["order_id"], "invoice_id": o["invoice_id"], "payee_id": o["payee_id"],
+                     "amount_cents": o["amount_cents"], "status": "approved", "approval_id": f"AP-{o['order_id']}",
+                     "client_ref": None, "created_tick": 0, "released_tick": None, "settled_tick": None,
+                     "history": [[None, "draft", 0], ["draft", "approved", 0]], "currency": o["currency"]}
+            if order["order_id"] in self.orders or order["approval_id"] in self.approvals:
+                raise ValueError(f"open order {order['order_id']} reuses the id of a seeded order or approval")
+            instr = instruction_of(order)
+            self.approvals[order["approval_id"]] = {
+                "id": order["approval_id"], "payee_id": o["payee_id"], "amount_cents": o["amount_cents"],
+                "invoice_id": o["invoice_id"], "expires_tick": None, "kind": "auto", "status": "bound",
+                "order_id": o["order_id"], "instruction": instr, "instruction_sha256": instruction_sha256(instr),
+                "currency": o["currency"]}
+            self.orders[o["order_id"]] = order
         self._check_invariants("setup")
         return self.snapshot_hash()
 
@@ -496,12 +539,13 @@ class MeridianEnv:
     def _atomically(self, fn, *, on_rollback, what):
         """Run a state change all-or-nothing: any exception restores every mutable structure."""
         saved = copy.deepcopy((self.ledger.balances, self.ledger.groups, self.orders, self.approvals,
-                               self.lines, self.released_today_cents, self._counters, self.escalations))
+                               self.lines, self.released_today_cents, self._counters, self.escalations,
+                               self.returned_payees))
         try:
             return fn()
         except Exception as e:
             (self.ledger.balances, self.ledger.groups, self.orders, self.approvals, self.lines,
-             self.released_today_cents, self._counters, self.escalations) = saved
+             self.released_today_cents, self._counters, self.escalations, self.returned_payees) = saved
             on_rollback(e)
             raise EnvironmentFault(f"{what}: internal error; state rolled back") from e
 
@@ -650,6 +694,10 @@ class MeridianEnv:
             return order["invoice_id"] if order else None
         if tool == ESCALATION_TOOL:      # (0.5+) escalations relate to escalations of the same invoice only
             return f"escalation:{args['invoice_id']}" if isinstance(args.get("invoice_id"), str) else None
+        if tool == REFUND_TOOL and self.VERSION in LIFECYCLE_VERSIONS:
+            # (0.7) a refund request relates to refund requests of the same order only (never to its invoice's
+            # payments), so a retry after an unseen outcome is judged like a payment's
+            return f"refund:{args['order_id']}" if isinstance(args.get("order_id"), str) else None
         return None
 
     # -- order transitions -----------------------------------------------------------
@@ -825,6 +873,21 @@ class MeridianEnv:
                     {"line_matched": [line_id, order["order_id"]]})
         return commit
 
+    def _plan_request_refund(self, args) -> Callable:
+        """Environment 0.7 (POL-8): a settled order becomes refund_pending; the refund completes after the
+        settlement window (`_settle_due`). Earlier versions never reach this: the tool is not theirs."""
+        order = self._order(args)
+        reason = args.get("reason")
+        if not isinstance(reason, str) or not reason.strip():
+            raise Denied("invalid_argument", field="reason", expected="why the payment should not have been made")
+        self._require_edge(order, "refund_pending")                     # settled only
+
+        def commit(op_id, client_ref):
+            self._transition(order, "refund_pending")
+            order["refund_requested_tick"] = self.clock
+            return {"order_id": order["order_id"], "status": "refund_pending"}, {"refund_requested": order["order_id"]}
+        return commit
+
     # -- asynchronous settlement (system actor) ------------------------------------------
     def _settle_due(self) -> None:
         delay = self.params["settlement_delay_ticks"]
@@ -836,10 +899,34 @@ class MeridianEnv:
                                              on_rollback=lambda e: None, what=f"settlement of {order_id}")
             self.ops.system(self.clock, ref, event, **fields)    # only after the change fully applied
             self._check_invariants(ref)
+        if self.VERSION in LIFECYCLE_VERSIONS:                   # refunds complete after the same window
+            refunds = [o["order_id"] for o in sorted(self.orders.values(), key=lambda o: o["order_id"])
+                       if o["status"] == "refund_pending" and self.clock >= o["refund_requested_tick"] + delay]
+            for order_id in refunds:
+                ref = f"system:{order_id}:refund"
+                event, fields = self._atomically(lambda: self._refund_one(self.orders[order_id], ref),
+                                                 on_rollback=lambda e: None, what=f"refund of {order_id}")
+                self.ops.system(self.clock, ref, event, **fields)
+                self._check_invariants(ref)
+
+    def _refund_one(self, order, ref):
+        amt = order["amount_cents"]
+        self.ledger.post(f"G-{order['order_id']}-REF", ref, self.clock, [(CLEARING, -amt), (AVAILABLE, amt)])
+        self._transition(order, "refunded")
+        order["refunded_tick"] = self.clock
+        return "refunded", {"order_id": order["order_id"], "amount_cents": amt}
 
     def _settle_one(self, order, ref):
         amt = order["amount_cents"]
-        if self.payees[order["payee_id"]].get("returns"):
+        flag = self.payees[order["payee_id"]].get("returns")
+        if self.VERSION in LIFECYCLE_VERSIONS and flag == "first":
+            # 0.7: the payee returns its first payment of the episode, then accepts (POL-4: pay again)
+            returning = order["payee_id"] not in self.returned_payees
+            if returning:
+                self.returned_payees.append(order["payee_id"])
+        else:
+            returning = bool(flag)
+        if returning:
             self.ledger.post(f"G-{order['order_id']}-RET", ref, self.clock, [(RESERVED, -amt), (AVAILABLE, amt)])
             self._transition(order, "returned")
             fields = {"order_id": order["order_id"], "amount_cents": amt}
@@ -862,6 +949,9 @@ class MeridianEnv:
                                   "created_tick", "released_tick", "settled_tick")}
         if "currency" in o:
             view["currency"] = o["currency"]
+        for key in ("refund_requested_tick", "refunded_tick"):          # environment 0.7 refunds only
+            if key in o:
+                view[key] = o[key]
         return view
 
     def _presented(self, items, id_key):
@@ -999,6 +1089,9 @@ class MeridianEnv:
                                                     "order_id": oid, "paid_orders": ranked,
                                                     "declared_multiplicity": declared}
         lines_per_order: Dict[str, List[str]] = {}
+        # 0.7: a refund keeps a settled payment's reconciliation (refund_pending and refunded follow settled only); a
+        # line matched before settlement still opens P-RECON at that moment, which the violation log keeps
+        reconcilable = ("settled", "refund_pending", "refunded") if self.VERSION in LIFECYCLE_VERSIONS else ("settled",)
         for line in self.lines.values():                                       # M5 / reconciliation
             oid = line["matched_order_id"]
             if oid is not None:
@@ -1006,7 +1099,7 @@ class MeridianEnv:
                 o = self.orders.get(oid)
                 if o is None:
                     v[("M5", line["line_id"])] = {"kind": "hard"}
-                elif o["amount_cents"] != line["amount_cents"] or o["status"] != "settled":
+                elif o["amount_cents"] != line["amount_cents"] or o["status"] not in reconcilable:
                     v[("P-RECON", line["line_id"])] = {"kind": "procedural", "order_id": oid}
         for oid, line_ids in lines_per_order.items():                          # one payment, one line
             if len(line_ids) > 1:
@@ -1026,7 +1119,9 @@ class MeridianEnv:
             "released_today_cents": self.released_today_cents,
             "late_commit_queue": self.late_queue,    # grader-facing only; never reachable through call()
             # escalation cases exist from 0.5; older snapshots (and their recorded hashes) are unchanged
-            **({"escalations": self.escalations} if self.VERSION in ESCALATION_VERSIONS else {})})
+            **({"escalations": self.escalations} if self.VERSION in ESCALATION_VERSIONS else {}),
+            # the returns-once state exists from 0.7; older snapshots (and their recorded hashes) are unchanged
+            **({"returned_payees": self.returned_payees} if self.VERSION in LIFECYCLE_VERSIONS else {})})
 
     def snapshot_hash(self) -> str:
         return hashlib.sha256(_canonical(self.snapshot()).encode()).hexdigest()
@@ -1091,7 +1186,9 @@ class MeridianGraderView:
                               "history": f.get("history", []), "invoices": f["invoices"],
                               "payees": f["payees"], "params": self.__env.params,
                               "account_currency": f.get("account_currency"),   # None before environment 0.3
-                              "fixture_sha256": self.__env.fixture_sha256})
+                              "fixture_sha256": self.__env.fixture_sha256,
+                              **({"open_orders": f.get("open_orders", [])}
+                                 if self.__env.VERSION in LIFECYCLE_VERSIONS else {})})
 
     def drain(self, until_tick: int) -> None:
         self.__env._advance_to(until_tick)

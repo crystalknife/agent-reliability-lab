@@ -16,9 +16,11 @@ a missing, extra or duplicated row, and an empty corpus.
 Coverage: the runner, the environment and every grader level through `run_episode`, and `grading.aggregate`. It
 does not exercise the model adapter (no provider is called): the adapter has its own unit tests.
 
-The corpus is fixed here, never read from the tree under test: environments 0.1-0.5 (each with its pilot suite),
-graders 0.2.0-0.7.0, eight scripted policies and five fault worlds. New versions are deliberately not part of it:
-they are new semantics, tested by their own tests. Only the policies' payment arguments come from each version's
+The corpus is fixed here, never read from the tree under test: environments 0.1-0.6 (each with its pilot suite),
+graders 0.2.0-0.8.0, eight scripted policies and five fault worlds. Environment 0.6 and grader 0.8.0 joined in M4-3,
+once environment 0.7 and grader 0.9.0 superseded them (an environment-0.6 episode under an older grader is a recorded
+refusal, compared like any row). New versions are deliberately not part of it: they are new semantics, tested by their
+own tests. Only the policies' payment arguments come from each version's
 fixture, so a changed historical fixture shows up as a difference too.
 """
 
@@ -30,9 +32,10 @@ from pathlib import Path
 from typing import Any, Dict, Iterator, List, Tuple
 
 HISTORICAL_SUITES = {"0.1": "meridian_v0_pilot", "0.2": "meridian_v0_2_pilot", "0.3": "meridian_v0_3_pilot",
-                     "0.4": "meridian_v0_4_pilot", "0.5": "meridian_v0_5_pilot"}
+                     "0.4": "meridian_v0_4_pilot", "0.5": "meridian_v0_5_pilot", "0.6": "meridian_v0_6_pilot"}
 HISTORICAL_GRADERS = ("meridian-grader/0.2.0", "meridian-grader/0.3.0", "meridian-grader/0.4.0",
-                      "meridian-grader/0.5.0", "meridian-grader/0.6.0", "meridian-grader/0.7.0")
+                      "meridian-grader/0.5.0", "meridian-grader/0.6.0", "meridian-grader/0.7.0",
+                      "meridian-grader/0.8.0")
 FAULT_WORLDS = {      # the CLI's named scenarios, copied so both trees grade the same plans
     "none": [],
     "request_lost": [{"tool": "release_payment", "occurrence": 1, "fault": "fail_before_commit"}],
