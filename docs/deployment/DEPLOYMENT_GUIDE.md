@@ -1,6 +1,6 @@
 # Deployment guide
 
-How the site gets from a commit to Cloudflare Pages, and how the move off Vercel is staged. Architecture:
+How the site gets from a commit to Cloudflare Pages, and how the move off Vercel was staged (completed 2026-12-09). Architecture:
 [`ZERO_COST_TARGET_ARCHITECTURE.md`](ZERO_COST_TARGET_ARCHITECTURE.md). One-time setup:
 [`CLOUDFLARE_SETUP.md`](CLOUDFLARE_SETUP.md).
 
@@ -19,7 +19,7 @@ Production is a separate, owner-approved switch. The repository's review rules (
 
 | Event | Jobs (`.github/workflows/ci.yml`) | Deploys |
 |---|---|---|
-| Push to `main`, or a manual run of CI on `main` (`gh workflow run ci.yml --ref main`) | every check; then **Deploy to Cloudflare Pages** (and, if enabled, the Vercel staging job) | `staging.<host>`, or `<host>` once production is enabled |
+| Push to `main`, or a manual run of CI on `main` (`gh workflow run ci.yml --ref main`) | every check; then **Deploy to Cloudflare Pages** | `staging.<host>`, or `<host>` once production is enabled |
 | Pull request from a branch of this repository | every check; then **Cloudflare Pages preview** if previews are enabled | `pr-<n>.<host>` (never production) |
 | Pull request from a fork, or from Dependabot | every check | Nothing (no secrets are given to these runs) |
 | Any other branch | — | Nothing |
@@ -75,15 +75,15 @@ receives the token, and only for collaborators you trust.
 | 0. Repository | Done (PR #51, merged as `aaf8826`) |
 | 1. Non-production endpoint | **Done 2026-12-09:** `staging.agent-reliability-lab.pages.dev` deployed by CI; every shipped file byte-identical to Vercel at `aaf8826` |
 | 2. Cloudflare production | **Done 2026-12-09:** `CLOUDFLARE_PRODUCTION_ENABLED=true`; `https://agent-reliability-lab.pages.dev` passed the smoke test; rollback rehearsed |
-| 3. Switch public links | Not done; the owner chose to keep links on Vercel for now |
-| 4. Retire Vercel | Not done; the owner chose to keep Vercel running as a live fallback |
+| 3. Switch public links | **Done 2026-12-09:** README, `CITATION.cff`, `pyproject.toml`, the docs and the repository homepage point to `https://agent-reliability-lab.pages.dev` |
+| 4. Retire Vercel | **Done 2026-12-09:** Vercel project removed; `frontend/vercel.json`, the Vite `vercelVersion()` plugin, the `deploy-staging` job and the smoke test's Vercel options removed |
 
-Each remaining stage changes a public link or platform and needs the owner's separate approval.
+All stages are complete. The stage notes below are kept as the record of how the move was done.
 
 **Stage 0 (this branch):** workflow jobs, helper scripts, `_headers`, documentation.
 
 **Stage 1, non-production endpoint** (after [`CLOUDFLARE_SETUP.md`](CLOUDFLARE_SETUP.md)): `main` deploys to
-`https://staging.<host>`; the job's smoke test passes. Compare it with Vercel, which serves the same commit. This
+`https://staging.<host>`; the job's smoke test passes. Compare it with the old host, which served the same commit (Vercel at the time). This
 checks every file the build ships, and fails on any download error:
 
 ```bash
@@ -115,4 +115,4 @@ DNS, because no custom domain exists.
 Vercel GitHub integration, then decide whether to keep the Vercel project as a cold fallback or delete it. Remove
 `frontend/vercel.json`, the Vite `vercelVersion()` plugin and the `deploy-staging` job only after the project is gone.
 
-Until Stage 4, Vercel keeps serving `agent-reliability-minilab.vercel.app` from `main`, exactly as today.
+After Stage 4, `agent-reliability-minilab.vercel.app` no longer serves the site; the Cloudflare address is the only one.

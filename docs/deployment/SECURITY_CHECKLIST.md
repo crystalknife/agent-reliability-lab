@@ -34,4 +34,4 @@ listed so the absence is deliberate, not overlooked.
 - A leaked token allows publishing or rolling back the site (not reading other account data). Response: revoke in
   Cloudflare, roll back, rotate ([`OPERATIONS_RUNBOOK.md`](OPERATIONS_RUNBOOK.md)).
 - Anyone with write access to the repository can change the workflow and therefore use the secrets. This is the same
-  trust model as the existing Vercel staging job; protect `main` and keep collaborators few.
+  trust model as any workflow that uses secrets; protect `main` and keep collaborators few.

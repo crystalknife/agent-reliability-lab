@@ -1,4 +1,4 @@
-# CI/CD and private staging
+# CI/CD and staging
 
 What ships today is the **static frontend** (`frontend/`, Vite/React reading the committed JSON exports).
 The Python evaluation engine (`src/minilab`) is a **CLI**: it runs locally or in its container and is never
@@ -8,21 +8,18 @@ hosted. There is no backend API, database, queue or worker in this version, so n
 
 ```
 pull request (any base) ──► CI: python · python-min · differential · frontend ─► e2e · data-integrity · security · docker
-push to main ─────────────► same checks ─► deploy-staging (only if every check passed and
-                                            vars.STAGING_DEPLOY_ENABLED == 'true')
-                                            └─ deploys THIS run's frontend artifact as a Vercel preview
-                                               deployment (protected by Vercel Authentication), then smoke-tests it
-push to main ─────────────► Vercel GitHub integration (unchanged): public production site
+push to main / manual run ► same checks ─► deploy-cloudflare (only if every check passed)
+                                            └─ deploys THIS run's frontend artifact to Cloudflare Pages, smoke-tests it,
+                                               and rolls production back if the smoke test fails
 ```
 
 - **Build once:** the `frontend` job builds `frontend/dist` and stamps `version.json`. That artifact is what the
-  E2E job tests and what staging deploys; nothing is rebuilt for deployment.
-- **Production is untouched:** it is still deployed by Vercel's GitHub integration from `main`. This workflow
-  never passes `--prod`.
-  Vercel's own build stamps `/version.json` with its commit (`frontend/vite.config.ts`), so the smoke test can check
-  which commit production serves. Releases: `docs/operations/RELEASE.md`.
-- **Zero-cost hosting (prepared):** the `deploy-cloudflare` job deploys the same artifact to a non-production
-  Cloudflare Pages alias once `CLOUDFLARE_PAGES_PROJECT` is set (production only after an approved cutover). See [`docs/deployment/`](../deployment/DEPLOYMENT_GUIDE.md).
+  E2E job tests and what Cloudflare Pages serves; nothing is rebuilt for deployment.
+- **Production:** `https://agent-reliability-lab.pages.dev`, deployed only by `deploy-cloudflare` from `main`
+  (`CLOUDFLARE_PRODUCTION_ENABLED=true`). Staging alias: `https://staging.agent-reliability-lab.pages.dev`, used when
+  production is switched off. Full guide: [`docs/deployment/`](../deployment/DEPLOYMENT_GUIDE.md). Releases:
+  `docs/operations/RELEASE.md`.
+- Vercel hosted the site until 2026-12-09 and has been retired.
 
 ## 2. GitHub Actions checks (`.github/workflows/ci.yml`)
 
@@ -36,10 +33,11 @@ push to main ─────────────► Vercel GitHub integratio
 | `Protected data integrity` | `scripts/check_protected_data.py` against `data-integrity/protected-data.sha256` | recommended |
 | `Security scan` | gitleaks (history + tree, redacted), pip-audit (blocking), npm audit (critical production advisories block; the rest are warnings) | recommended |
 | `Docker build and container smoke` | builds both images, health-checked container, smoke test, offline harness run | recommended |
-| `Deploy to private staging` | push to `main` only; see section 6 | no |
+| `Deploy to Cloudflare Pages` | push to `main` or a manual run on `main`; see section 6 | no |
+| `Cloudflare Pages preview` | same-repository pull requests, only if previews are enabled | no |
 
 Standards: workflow token is `contents: read`; actions are pinned to commit SHAs (Dependabot updates them);
-every job has a timeout; PR runs cancel superseded runs; staging deploys are serialised and never cancelled.
+every job has a timeout; PR runs cancel superseded runs; deployments are serialised and never cancelled.
 
 **Adding the recommended checks to the ruleset** (after their first green run on `main`; the pull-request-only
 `BankOps differential` never runs on `main`, so add it after its first green pull-request run): Settings → Rules →
@@ -95,58 +93,34 @@ docker compose down --volumes
 - **Runtime hardening:** base images are pinned by digest. Compose runs both services read-only, with all capabilities
   dropped, `no-new-privileges` and CPU/memory limits.
 
-## 6. Private staging
+## 6. Deployment (Cloudflare Pages)
 
-**Where:** Vercel, in the existing project (`crystalknifes-projects/agent-reliability-lab`). Every deployment URL
-(`*-crystalknifes-projects.vercel.app`) is protected by Vercel Authentication. Unauthenticated requests are
-redirected to Vercel SSO; this was verified on 2026-12-01. Only the production domain is public. HTTPS, logs and
-deployment history come from Vercel. There are no new accounts and no cost.
+**Where:** Cloudflare Pages project `agent-reliability-lab` on the Free plan. HTTPS, the CDN, deployment history and
+rollback come from Cloudflare. Setup, switches and secrets: [`docs/deployment/CLOUDFLARE_SETUP.md`](../deployment/CLOUDFLARE_SETUP.md).
 
-**Flow:** on each push to `main`, once every check passes, `deploy-staging` runs these steps:
+**Flow:** once every check passes, `deploy-cloudflare` runs these steps:
 1. It skips if `main` has already moved on, so a stale commit is never deployed.
-2. It checks that the required secrets exist.
-3. It downloads this run's `frontend-dist` and re-runs the allowlist check.
-4. It packages the artifact for Vercel's Build Output API and runs `vercel deploy --prebuilt`. That creates a
-   **preview** deployment; production is never targeted.
-5. It smoke-tests the deployment:
-   - an unauthenticated request must be refused;
-   - the app shell, the deep-route fallback, `data/manifest.json` and every referenced asset must load;
-   - `version.json` must report this commit;
-   - the bundles must contain no credential-shaped strings.
+2. It records the live production deployment (the rollback target).
+3. It downloads this run's `frontend-dist`, re-runs the allowlist check and deploys it with Wrangler.
+4. It smoke-tests the target: the app shell, the deep-route fallback, `data/manifest.json` and every referenced asset
+   must load; `version.json` must report this commit; the bundles must contain no credential-shaped strings.
+5. On a failed production smoke test it rolls back to the recorded deployment, verifies it, and fails the job.
 
-A failed step fails the job (red), and earlier deployments are left untouched. The URL of each staging deployment
-is recorded in GitHub → Environments → `staging`.
-
-**What staging exposes:** the same content as the public production site, including the trajectory exports already
-published there, but behind authentication. Internal evidence folders cannot ship, because the deploy allowlist
-permits only `index.html`, `version.json`, `assets/*` and `data/*.json`.
-
-### Secrets setup (names only; values never go in the repository or chat)
-
-| Where | Name | Purpose |
-|---|---|---|
-| GitHub → Settings → Environments → **`staging`** (deployment branches: `main` only) | `VERCEL_TOKEN` | Vercel access token (Account Settings → Tokens; scope to the team; set an expiry) |
-| same environment | `VERCEL_ORG_ID` | Vercel team ID (Team Settings → General) |
-| same environment | `VERCEL_PROJECT_ID` | Project ID (Project Settings → General) |
-| same environment | `VERCEL_AUTOMATION_BYPASS_SECRET` | Project Settings → Deployment Protection → *Protection Bypass for Automation*; lets the smoke test through Vercel Authentication |
-| GitHub → Settings → Variables → Actions (repository) | `STAGING_DEPLOY_ENABLED` | set to `true` to turn staging deployment on |
-
-Keep Vercel **Deployment Protection** on Standard Protection, which is the current setting. The smoke test fails if staging ever
-answers unauthenticated requests.
+The token is the `cloudflare` environment secret (deployment branches: `main` only) and reaches only the steps that
+call Cloudflare. Only allowlisted files can ship (`index.html`, `version.json`, `_headers`, `assets/*`, `data/*.json`).
 
 ## 7. Rollback
 
-- **Bad change:** revert it on `main` through a PR. The revert passes CI and deploys a new staging deployment.
-- **Immediate:** Vercel deployments are immutable. The previous staging deployment stays reachable at its own URL
-  (GitHub → Environments → `staging` → deployment history). Nothing needs to be restored.
-- **Production:** unchanged by this pipeline; use Vercel's dashboard (Instant Rollback) as before.
+- **Bad change:** revert it on `main` through a PR; CI deploys the revert.
+- **Immediate:** Cloudflare keeps every deployment; roll back in the dashboard or with
+  `scripts/ci/cloudflare_pages.py rollback <id>` ([`ROLLBACK_PROCEDURE.md`](../deployment/ROLLBACK_PROCEDURE.md)).
 
 ## 8. Health and version endpoints
 
 | Endpoint | Where | Meaning |
 |---|---|---|
 | `/healthz` | container | nginx is serving (used by the Docker `HEALTHCHECK` and `compose up --wait`) |
-| `/version.json` | container and Vercel | `{"service","commit","built_at", …}` of the deployed build |
+| `/version.json` | container and Cloudflare Pages | `{"service","commit","built_at", …}` of the deployed build |
 
 ## 9. Environment variables
 
@@ -155,8 +129,8 @@ answers unauthenticated requests.
 | `GIT_SHA` | compose | image tag and `version.json` commit (default `dev`) |
 | `FRONTEND_PORT` | compose | host port, bound to 127.0.0.1 (default 8080) |
 | `E2E_BASE_URL` | Playwright | test an already-running site instead of `vite preview` |
-| `SMOKE_BYPASS_SECRET`, `SMOKE_EXPECT_PRIVATE`, `SMOKE_HEALTHZ` | `scripts/ci/smoke_static_site.sh` | bypass header (never printed), require privacy, check `/healthz` |
-| `STAGING_DEPLOY_ENABLED` | workflow (repository variable) | turn staging deployment on |
+| `SMOKE_HEALTHZ` | `scripts/ci/smoke_static_site.sh` | also check `/healthz` (container image) |
+| `CLOUDFLARE_*` | workflow (repository variables, `cloudflare` environment secret) | see [`ENVIRONMENT_VARIABLES.md`](../deployment/ENVIRONMENT_VARIABLES.md) |
 | `GEMINI_API_KEY`, `GROQ_API_KEY`, `OPENROUTER_API_KEY`, `OPENROUTER_REFERER`, `OPENROUTER_TITLE`, `OMNIROUTE_API_KEY`, `LOCAL_API_KEY`, `OPENAI_API_KEY` | harness model adapters | real-model runs only; pass at `docker run -e …` time. CI never uses them, and they are never built into images |
 
 ## 10. Troubleshooting
@@ -167,7 +141,6 @@ answers unauthenticated requests.
 | `unlisted:` | A new file under `results/`, `frontend/public/data/` or `docs/experiments/`. Add it via `--write` once approved. |
 | Tree-clean step fails | A test or build wrote into the repository. Make it write to a temporary directory. |
 | `npm audit` warnings | Known advisories. Only critical advisories in production dependencies block. |
-| `deploy-staging` skipped | `STAGING_DEPLOY_ENABLED` not `true`, the event is not a push to `main`, or a check failed. |
-| "staging secrets missing" | Configure the `staging` environment secrets (section 6). |
-| Smoke: "unauthenticated request was NOT refused" | Vercel Deployment Protection was weakened. Restore Standard Protection; the deployment must be treated as public. |
+| `Deploy to Cloudflare Pages` skipped | `CLOUDFLARE_PAGES_PROJECT` unset, the run is not on `main`, a check failed, or `main` moved on. |
+| Deploy job red | Read [`OPERATIONS_RUNBOOK.md`](../deployment/OPERATIONS_RUNBOOK.md#incidents): it may have rolled back, or the failed version may be live. |
 | Python import errors locally | Set `PYTHONPATH=src`; an editable install of another checkout may shadow this one. |

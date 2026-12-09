@@ -2,28 +2,16 @@
 # Post-deployment smoke test for the static frontend.
 #   scripts/ci/smoke_static_site.sh BASE_URL [EXPECTED_COMMIT]
 # Environment:
-#   SMOKE_BYPASS_SECRET    Vercel "Protection Bypass for Automation" secret; sent as a header, never printed.
-#   SMOKE_EXPECT_PRIVATE=1 also require that an UNAUTHENTICATED request is refused (401/403 or SSO redirect).
-#   SMOKE_HEALTHZ=1        also check /healthz (the container image; Vercel has no such route).
+#   SMOKE_HEALTHZ=1        also check /healthz (the container image; Cloudflare Pages has no such route).
 set -euo pipefail
 base="${1:?usage: smoke_static_site.sh BASE_URL [EXPECTED_COMMIT]}"; base="${base%/}"
 expected="${2:-}"
 PY=$(command -v python3 || command -v python) || { echo "FAIL python not found"; exit 1; }
-auth=()
-[ -n "${SMOKE_BYPASS_SECRET:-}" ] && auth=(-H "x-vercel-protection-bypass: ${SMOKE_BYPASS_SECRET}")
 fail=0
 ok()  { echo "ok   $*"; }
 bad() { echo "FAIL $*"; fail=1; }
-get() { curl -sS --max-time 20 "${auth[@]}" "$@"; }
-code() { curl -s -o /dev/null --max-time 20 -w '%{http_code}' "${auth[@]}" "$@"; }
-
-if [ "${SMOKE_EXPECT_PRIVATE:-0}" = "1" ]; then
-  anon=$(curl -s -o /dev/null --max-time 20 -w '%{http_code} %{redirect_url}' "$base/")
-  case "$anon" in
-    401*|403*|30[1278]\ https://vercel.com/sso*) ok "private: unauthenticated request refused ($anon)" ;;
-    *) bad "private: unauthenticated request was NOT refused ($anon)" ;;
-  esac
-fi
+get() { curl -sS --max-time 20 "$@"; }
+code() { curl -s -o /dev/null --max-time 20 -w '%{http_code}' "$@"; }
 
 [ "$(code "$base/")" = 200 ] && get "$base/" | grep -q '<div id="root">' && ok "/ serves the app shell" || bad "/ (app shell)"
 [ "$(code "$base/experiments/exp-001/trials")" = 200 ] && ok "SPA fallback on a deep route" || bad "SPA fallback"

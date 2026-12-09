@@ -51,8 +51,7 @@ A rollback is overwritten by the next push to `main`. If the bad change is in `m
 
 ## 5. Platform-level fallback
 
-Until the cutover is approved and done, Vercel keeps serving `https://agent-reliability-minilab.vercel.app` from
-`main`, independently of Cloudflare. After cutover, the container image is the fallback on any host
+Vercel was retired on 2026-12-09, so there is no second live host. The fallback is the container image on any host
 ([`ORACLE_CLOUD_SETUP.md`](ORACLE_CLOUD_SETUP.md#if-it-is-ever-needed-checklist-not-executed-not-tested-on-oracle)).
 
 ## Rehearsal

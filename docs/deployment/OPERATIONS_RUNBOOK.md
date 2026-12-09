@@ -33,7 +33,7 @@ at that moment.
 | Deploy job red with "Rollback failed", "Rollback not verified" or "No rollback target" | Roll back by hand to a known-good deployment ([`ROLLBACK_PROCEDURE.md`](ROLLBACK_PROCEDURE.md#2-manual-from-the-dashboard-fastest)), then smoke-test. |
 | "Cloudflare Pages API: CLOUDFLARE_… is missing or malformed" | A secret or the variable is unset or wrong ([`ENVIRONMENT_VARIABLES.md`](ENVIRONMENT_VARIABLES.md)). |
 | "HTTP 401" or "HTTP 403" from the API, or Wrangler authentication errors | Token expired, revoked or under-scoped: rotate it. |
-| Site down while GitHub and the job are fine | Check <https://www.cloudflarestatus.com/>. Vercel still serves the site until cutover. |
+| Site down while GitHub and the job are fine | Check <https://www.cloudflarestatus.com/>. If Cloudflare is down for long, serve the container image elsewhere ([`ROLLBACK_PROCEDURE.md`](ROLLBACK_PROCEDURE.md#5-platform-level-fallback)). |
 | Deploy job skipped | Expected when `CLOUDFLARE_PAGES_PROJECT` is unset, on non-`main` refs, or when `main` moved on (stale guard). |
 | Suspected token leak | Revoke the token in Cloudflare at once, check **Deployments** for unknown entries and roll back if needed, then rotate. |
 
@@ -52,9 +52,9 @@ at that moment.
 
 ## Open follow-ups
 
-- **Rename the account's `workers.dev` subdomain** (owner, dashboard): Wrangler's automatic Workers setup set it to
-  `arl-m2-diff` from a folder name during setup ([`CLOUDFLARE_SETUP.md`](CLOUDFLARE_SETUP.md#2-create-the-pages-project-direct-upload)).
-  Nothing uses it; rename under **Workers & Pages → Settings → Subdomain** if you want a cleaner name.
+- **`workers.dev` subdomain**: renamed from `arl-m2-diff` to `agent-reliability-lab` on 2026-12-09 (nothing uses it).
+- **Vercel GitHub App** (optional, owner): the Vercel project is deleted, so the app no longer deploys anything. To
+  remove it entirely: GitHub → Settings → Applications → Vercel → Configure → remove this repository or uninstall.
 - **Token expiry**: rotate `github-actions-arl-pages` before the expiry date chosen when it was created.
 
 ## Logs and observability

@@ -20,7 +20,7 @@ classifiers = [
 ]
 
 [project.urls]
-Homepage = "https://agent-reliability-minilab.vercel.app/"
+Homepage = "https://agent-reliability-lab.pages.dev/"
 Repository = "https://github.com/crystalknife/agent-reliability-lab"
 Documentation = "https://github.com/crystalknife/agent-reliability-lab/blob/main/docs/README.md"
 Changelog = "https://github.com/crystalknife/agent-reliability-lab/blob/main/CHANGELOG.md"

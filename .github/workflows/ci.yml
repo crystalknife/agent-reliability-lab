@@ -1,13 +1,10 @@
 # CI/CD for Agent Reliability Lab. Overview and operations: docs/operations/CI_CD_AND_STAGING.md
 #
 # Pull requests (any target branch, so stacked PRs are validated too) and pushes to main run every check.
-# On a push to main, once every check has passed, the frontend artifact built and tested in THIS run is
-# deployed to the private staging environment (Vercel deployment protected by Vercel Authentication).
-# Staging deploys only when the repository variable STAGING_DEPLOY_ENABLED is "true"; Vercel production
-# deployment stays with Vercel's existing GitHub integration and is never triggered from here.
-# Cloudflare Pages (the zero-cost host, docs/deployment/) deploys main to a non-production staging alias once the
-# repository variable CLOUDFLARE_PAGES_PROJECT is set; production only after an approved cutover sets
-# CLOUDFLARE_PRODUCTION_ENABLED. Pull request previews are a separate opt-in (CLOUDFLARE_PREVIEWS_ENABLED).
+# On a push to main (or a manual run on main), once every check has passed, the frontend artifact built and
+# tested in THIS run is deployed to Cloudflare Pages (docs/deployment/): to the staging alias, or to production
+# when the repository variable CLOUDFLARE_PRODUCTION_ENABLED is "true". Nothing deploys until
+# CLOUDFLARE_PAGES_PROJECT is set. Pull request previews are a separate opt-in (CLOUDFLARE_PREVIEWS_ENABLED).
 #
 # REQUIRED STATUS CHECKS: the `main` ruleset ("main protection") requires the job names
 #   "Python tests (204)"  and  "Frontend tests, typecheck, build".
@@ -287,76 +284,12 @@ jobs:
       - if: always()
         run: docker compose down --volumes
 
-  deploy-staging:
-    name: Deploy to private staging
-    needs: [python, python-min, frontend, e2e, data-integrity, security, docker]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.STAGING_DEPLOY_ENABLED == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    environment:
-      name: staging
-      url: ${{ steps.deploy.outputs.url }}
-    concurrency:
-      group: staging-deploy           # one deployment at a time, in order; never cancelled mid-flight
-      cancel-in-progress: false
-    env:
-      VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
-      VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Skip if main has moved on (never deploy a stale commit; a failed lookup fails the job)
-        id: guard
-        run: bash scripts/ci/staging_head_guard.sh "https://github.com/${GITHUB_REPOSITORY}.git" main "$GITHUB_SHA"
-      - name: Required secrets are configured
-        if: steps.guard.outputs.stale != 'true'
-        env:
-          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-          BYPASS: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
-        run: |
-          missing=""
-          for v in VERCEL_TOKEN VERCEL_ORG_ID VERCEL_PROJECT_ID BYPASS; do [ -n "${!v}" ] || missing="$missing $v"; done
-          if [ -n "$missing" ]; then echo "::error::staging secrets missing:$missing (see docs/operations/CI_CD_AND_STAGING.md)"; exit 1; fi
-      - name: Download the validated artifact from this run
-        if: steps.guard.outputs.stale != 'true'
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: frontend-dist
-          path: deploy/dist
-      - name: Re-check the artifact and package it (Vercel Build Output API)
-        if: steps.guard.outputs.stale != 'true'
-        working-directory: deploy
-        run: |
-          python3 ../scripts/ci/check_deploy_artifact.py dist
-          mkdir -p .vercel/output
-          cp -r dist .vercel/output/static
-          printf '%s\n' '{"version":3,"routes":[{"handle":"filesystem"},{"src":"/(.*)","dest":"/index.html"}]}' > .vercel/output/config.json
-      - name: Deploy prebuilt artifact as a protected preview deployment (never production)
-        id: deploy
-        if: steps.guard.outputs.stale != 'true'
-        working-directory: deploy
-        env:
-          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-        run: |
-          url=$(npx --yes vercel@68.0.0 deploy --prebuilt --yes --token "$VERCEL_TOKEN" \
-                  --meta githubCommitSha="$GITHUB_SHA" --meta githubRunId="$GITHUB_RUN_ID")
-          case "$url" in https://*.vercel.app) ;; *) echo "::error::unexpected deploy output"; exit 1 ;; esac
-          echo "url=$url" >> "$GITHUB_OUTPUT"
-          echo "### Staging deployment: $url (commit $GITHUB_SHA)" >> "$GITHUB_STEP_SUMMARY"
-      - name: Post-deployment smoke test (privacy, app shell, data, version, assets)
-        if: steps.guard.outputs.stale != 'true'
-        env:
-          SMOKE_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
-          SMOKE_EXPECT_PRIVATE: "1"
-        run: bash scripts/ci/smoke_static_site.sh "${{ steps.deploy.outputs.url }}" "$GITHUB_SHA"
-
   # Zero-cost hosting on Cloudflare Pages (docs/deployment/). Off until the repository variable
   # CLOUDFLARE_PAGES_PROJECT names an existing Pages project. Deploys the artifact built and tested in THIS run
   # (a push to main, or a manual run on main) after every check has passed.
   # Target: the non-production alias staging.<host> by default. Only when the owner approves the cutover and sets
   # CLOUDFLARE_PRODUCTION_ENABLED to "true" does it deploy production, with an automatic rollback to the previous
-  # production deployment if the smoke test fails. Vercel is not touched.
+  # production deployment if the smoke test fails.
   deploy-cloudflare:
     name: Deploy to Cloudflare Pages
     needs: [python, python-min, frontend, e2e, data-integrity, security, docker]

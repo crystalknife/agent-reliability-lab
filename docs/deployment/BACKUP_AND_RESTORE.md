@@ -9,7 +9,7 @@ must survive is the repository, the release assets, and the maintainer's private
 |---|---|---|---|
 | Source, published results, data exports, docs | GitHub (`crystalknife/agent-reliability-lab`) | Every clone; the encrypted bundle below | Clone and rebuild |
 | Public dataset archive | GitHub Release assets (SHA-256 in the release notes) | Rebuildable with `scripts/package_finrel_dataset.py` from the tagged commit | Re-download, or re-package and compare the digest |
-| Deployed site | Cloudflare Pages: the current production deployment plus the 100 most recent deployments (others deleted after 30 days) | Vercel production (until retired); any commit can be rebuilt | Roll back ([`ROLLBACK_PROCEDURE.md`](ROLLBACK_PROCEDURE.md)), or redeploy from git |
+| Deployed site | Cloudflare Pages: the current production deployment plus the 100 most recent deployments (others deleted after 30 days) | Any commit can be rebuilt from git | Roll back ([`ROLLBACK_PROCEDURE.md`](ROLLBACK_PROCEDURE.md)), or redeploy from git |
 | Held-out seeds, admission records, raw run bundles | The maintainer's private store outside the repository (`~/.arl/`) | The maintainer's private off-machine copy | Never published; out of scope for hosting, listed so it is not forgotten |
 
 ## Restore the site from git (tested)

@@ -1,7 +1,7 @@
 """The staging stale-commit guard (scripts/ci/staging_head_guard.sh) fails closed.
 
 A fake `git` (via the GIT override) controls the lookup's output and exit status exactly; one test uses a real
-local repository. No network, GitHub or Vercel access is involved.
+local repository. No network, GitHub or Cloudflare access is involved.
 """
 
 import os
