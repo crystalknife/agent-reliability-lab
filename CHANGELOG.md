@@ -6,6 +6,11 @@
   map, citation); `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, `SECURITY.md` and `CITATION.cff`; issue and pull request
   templates; a documentation index (`docs/README.md`); the MiniLab guide moved to `docs/MINILAB.md`; package metadata
   (description, keywords, classifiers, project URLs).
+- **Zero-cost hosting (prepared, not live):** Cloudflare Pages deployment from CI. `deploy-cloudflare` deploys `main`
+  to a non-production `staging` alias, and to production with automatic rollback only after an approved cutover sets
+  `CLOUDFLARE_PRODUCTION_ENABLED`; `preview-cloudflare` (opt-in, approval-gated) previews same-repository pull
+  requests. Everything is off until `CLOUDFLARE_PAGES_PROJECT` is set; `frontend/public/_headers`; `scripts/ci/cloudflare_pages.py`; documentation in
+  `docs/deployment/`. Vercel production is unchanged.
 
 ## v1.0.1: the Stage 0 pilot
 

@@ -3,8 +3,11 @@
 # Pull requests (any target branch, so stacked PRs are validated too) and pushes to main run every check.
 # On a push to main, once every check has passed, the frontend artifact built and tested in THIS run is
 # deployed to the private staging environment (Vercel deployment protected by Vercel Authentication).
-# Staging deploys only when the repository variable STAGING_DEPLOY_ENABLED is "true"; production
+# Staging deploys only when the repository variable STAGING_DEPLOY_ENABLED is "true"; Vercel production
 # deployment stays with Vercel's existing GitHub integration and is never triggered from here.
+# Cloudflare Pages (the zero-cost host, docs/deployment/) deploys main to a non-production staging alias once the
+# repository variable CLOUDFLARE_PAGES_PROJECT is set; production only after an approved cutover sets
+# CLOUDFLARE_PRODUCTION_ENABLED. Pull request previews are a separate opt-in (CLOUDFLARE_PREVIEWS_ENABLED).
 #
 # REQUIRED STATUS CHECKS: the `main` ruleset ("main protection") requires the job names
 #   "Python tests (204)"  and  "Frontend tests, typecheck, build".
@@ -347,3 +350,178 @@ jobs:
           SMOKE_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
           SMOKE_EXPECT_PRIVATE: "1"
         run: bash scripts/ci/smoke_static_site.sh "${{ steps.deploy.outputs.url }}" "$GITHUB_SHA"
+
+  # Zero-cost hosting on Cloudflare Pages (docs/deployment/). Off until the repository variable
+  # CLOUDFLARE_PAGES_PROJECT names an existing Pages project. Deploys the artifact built and tested in THIS run
+  # (a push to main, or a manual run on main) after every check has passed.
+  # Target: the non-production alias staging.<host> by default. Only when the owner approves the cutover and sets
+  # CLOUDFLARE_PRODUCTION_ENABLED to "true" does it deploy production, with an automatic rollback to the previous
+  # production deployment if the smoke test fails. Vercel is not touched.
+  deploy-cloudflare:
+    name: Deploy to Cloudflare Pages
+    needs: [python, python-min, frontend, e2e, data-integrity, security, docker]
+    if: >-
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
+      github.ref == 'refs/heads/main' && vars.CLOUDFLARE_PAGES_PROJECT != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 30                 # above the step budgets below (8 + 6 + 10), so recovery is never cut off
+    environment:
+      name: cloudflare                  # holds CLOUDFLARE_API_TOKEN; deployment branches: main only
+      url: ${{ steps.target.outputs.url }}
+    concurrency:
+      group: cloudflare-deploy          # one deployment at a time, in order; never cancelled mid-flight
+      cancel-in-progress: false
+    env:
+      CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+      CLOUDFLARE_PAGES_PROJECT: ${{ vars.CLOUDFLARE_PAGES_PROJECT }}
+      PRODUCTION: ${{ vars.CLOUDFLARE_PRODUCTION_ENABLED == 'true' }}
+      WRANGLER_SEND_METRICS: "false"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Skip if main has moved on (never deploy a stale commit; a failed lookup fails the job)
+        id: guard
+        run: bash scripts/ci/staging_head_guard.sh "https://github.com/${GITHUB_REPOSITORY}.git" main "$GITHUB_SHA"
+      - name: Record the live production deployment (the rollback target) and the project host
+        id: before
+        if: steps.guard.outputs.stale != 'true'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: python3 scripts/ci/cloudflare_pages.py current
+      - name: Choose the target (staging alias unless production is enabled)
+        id: target
+        if: steps.guard.outputs.stale != 'true'
+        env:
+          HOST: ${{ steps.before.outputs.host }}
+        run: |
+          if [ "$PRODUCTION" = true ]; then branch=main url="https://$HOST"; else branch=staging url="https://staging.$HOST"; fi
+          echo "branch=$branch" >> "$GITHUB_OUTPUT"
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+          echo "### Cloudflare Pages: $url (branch $branch, commit $GITHUB_SHA)" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        if: steps.guard.outputs.stale != 'true'
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: Download the validated artifact from this run
+        if: steps.guard.outputs.stale != 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: frontend-dist
+          path: deploy/dist
+      - name: Re-check the artifact
+        if: steps.guard.outputs.stale != 'true'
+        run: python3 scripts/ci/check_deploy_artifact.py deploy/dist
+      - name: Deploy (wrangler direct upload)
+        id: deploy
+        if: steps.guard.outputs.stale != 'true'
+        timeout-minutes: 8
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          BRANCH: ${{ steps.target.outputs.branch }}
+        run: |
+          npx --yes wrangler@4.172.1 pages deploy deploy/dist --project-name "$CLOUDFLARE_PAGES_PROJECT" \
+            --branch "$BRANCH" --commit-hash "$GITHUB_SHA" --commit-message "CI run $GITHUB_RUN_ID" --commit-dirty=false
+      - name: Smoke test the deployment (retried while it propagates)
+        if: steps.guard.outputs.stale != 'true'
+        timeout-minutes: 6
+        env:
+          URL: ${{ steps.target.outputs.url }}
+        run: |
+          for i in 1 2 3 4 5 6; do
+            bash scripts/ci/smoke_static_site.sh "$URL" "$GITHUB_SHA" && exit 0
+            echo "attempt $i failed"; sleep 10
+          done
+          exit 1
+      - name: Roll production back to the previous deployment and verify it
+        if: >-
+          failure() && env.PRODUCTION == 'true' && steps.before.outputs.id != '' &&
+          (steps.deploy.outcome == 'success' || steps.deploy.outcome == 'failure')
+        timeout-minutes: 10
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          HOST: ${{ steps.before.outputs.host }}
+          PREVIOUS_ID: ${{ steps.before.outputs.id }}
+          PREVIOUS_COMMIT: ${{ steps.before.outputs.commit }}
+        run: |
+          if ! python3 scripts/ci/cloudflare_pages.py rollback "$PREVIOUS_ID"; then
+            echo "::error title=Rollback failed::production may still serve $GITHUB_SHA; roll back by hand (docs/deployment/ROLLBACK_PROCEDURE.md)"
+            exit 1
+          fi
+          for i in 1 2 3 4 5 6; do
+            if bash scripts/ci/smoke_static_site.sh "https://$HOST" "$PREVIOUS_COMMIT"; then
+              echo "::error title=Deployment rolled back::$GITHUB_SHA failed; production is back on $PREVIOUS_ID ($PREVIOUS_COMMIT)"
+              echo "### Deployment of $GITHUB_SHA failed and was rolled back to $PREVIOUS_ID ($PREVIOUS_COMMIT)" >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            echo "attempt $i failed"; sleep 10
+          done
+          echo "::error title=Rollback not verified::production did not pass the smoke test after rolling back to $PREVIOUS_ID"
+          exit 1
+      - name: Production has no earlier deployment to restore
+        if: failure() && env.PRODUCTION == 'true' && steps.before.outputs.id == '' && steps.deploy.outcome != 'skipped'
+        run: |
+          echo "::error title=No rollback target::this was the first production deployment; it may be live and broken (docs/deployment/ROLLBACK_PROCEDURE.md)"
+          exit 1
+
+  # Previews of same-repository pull requests (never production). Separately opt-in, because Cloudflare tokens cannot
+  # be limited to preview branches: the token given to this job could deploy production, and a pull request controls
+  # the code this job runs. Enable only with required reviewers on the cloudflare-preview environment, so each
+  # preview is approved before the job receives the token. Fork and Dependabot pull requests are skipped.
+  preview-cloudflare:
+    name: Cloudflare Pages preview
+    needs: [frontend, e2e]
+    if: >-
+      github.event_name == 'pull_request' && vars.CLOUDFLARE_PAGES_PROJECT != '' &&
+      vars.CLOUDFLARE_PREVIEWS_ENABLED == 'true' &&
+      github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment:
+      name: cloudflare-preview          # holds its own CLOUDFLARE_API_TOKEN; require reviewers
+      url: ${{ steps.deploy.outputs.url }}
+    env:
+      CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+      CLOUDFLARE_PAGES_PROJECT: ${{ vars.CLOUDFLARE_PAGES_PROJECT }}
+      WRANGLER_SEND_METRICS: "false"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Look up the project's pages.dev host
+        id: project
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: python3 scripts/ci/cloudflare_pages.py current
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: Download the validated artifact from this run
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: frontend-dist
+          path: deploy/dist
+      - name: Re-check the artifact
+        run: python3 scripts/ci/check_deploy_artifact.py deploy/dist
+      - name: Deploy a preview (branch alias pr-<number>)
+        id: deploy
+        timeout-minutes: 8
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          PR: ${{ github.event.pull_request.number }}
+          HOST: ${{ steps.project.outputs.host }}
+        run: |
+          npx --yes wrangler@4.172.1 pages deploy deploy/dist --project-name "$CLOUDFLARE_PAGES_PROJECT" \
+            --branch "pr-$PR" --commit-hash "$GITHUB_SHA" --commit-message "PR #$PR, CI run $GITHUB_RUN_ID" --commit-dirty=false
+          echo "url=https://pr-$PR.$HOST" >> "$GITHUB_OUTPUT"
+          echo "### Preview: https://pr-$PR.$HOST (commit $GITHUB_SHA)" >> "$GITHUB_STEP_SUMMARY"
+      - name: Smoke test the preview
+        timeout-minutes: 6
+        env:
+          URL: ${{ steps.deploy.outputs.url }}
+        run: |
+          for i in 1 2 3 4 5 6; do
+            bash scripts/ci/smoke_static_site.sh "$URL" "$GITHUB_SHA" && exit 0
+            echo "attempt $i failed"; sleep 10
+          done
+          exit 1
