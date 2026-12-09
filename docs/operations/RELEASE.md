@@ -11,6 +11,7 @@ Vercel's GitHub integration deploys from `main`. Releases need the owner's appro
 - Locally, on a clean checkout of that commit:
 
 ```bash
+pip install -e ".[openai,gemini,langchain]"     # the provider extras the tests import, as CI installs them
 PYTHONPATH=src python -m unittest discover -s tests
 PYTHONPATH=src python -m minilab.finbench.results --check
 python -I scripts/check_protected_data.py
