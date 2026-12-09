@@ -167,15 +167,25 @@ held-out split (83 / 83). The plan, the evidence trail and every decision are in
 
 ## Resuming a stopped run
 
-A run stopped before it was finalised (no `summary.json`: the process was killed) can be finished:
+A run whose process was killed before it was finalised can be finished:
 
 ```bash
-python -m minilab.finbench resume <bundle> [--base-url http://127.0.0.1:8081/v1]
+python -m minilab.finbench resume <bundle> [--base-url http://127.0.0.1:8081/v1] [--spec <held-out spec file>]
 ```
 
-Only the planned cells the bundle lacks run, under the run's own id, plan and model settings. A model run resumes
-only on the server it recorded, as `submit` re-executes. The persisted episodes must be a clean prefix of the plan.
-The manifest records each resumption (when, from which plan index, the code that ran it). One process writes a bundle at a time: a run and a resume hold the same lock (`<out>/<run id>.lock`, which stays beside the bundle; the operating system releases the lock if the process dies), so a bundle whose run is still writing is refused. `verify` then checks every
+Only the planned cells the bundle lacks run, under the run's own id, plan and model settings. A bundle can be resumed
+when all of these hold:
+
+- it has no `summary.json` (a run stopped with Ctrl-C is finalised as incomplete, and is not resumed);
+- its persisted episodes are a clean prefix of the plan: no torn or unparseable line (a process killed during an
+  append can leave one, and the bundle is then refused), each episode the planned cell at its index;
+- for a model run, `--base-url` names the server the run recorded, with the same settings (as `submit` re-executes);
+- for a run of a held-out split, `--spec` gives that spec's file (held-out specs are never in the package); its id
+  and digest must be the recorded ones;
+- no other process is writing the bundle. A run and a resume hold the same lock (`<out>/<run id>.lock`, which stays
+  beside the bundle; the operating system releases the lock if the process dies).
+
+The manifest records each resumption (when, from which plan index, the code that ran it). `verify` then checks every
 episode as for any run, and `submit` re-executes sampled cells.
 
 ## Publishing results (M6)

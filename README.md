@@ -88,9 +88,8 @@ python -m minilab.finbench run --spec finrel-0.2-dev --agent local:<model-id> \
     --base-url http://127.0.0.1:8081/v1 --seeds 1 --temperature 0
 ```
 
-A run whose process was killed before it was finalised (its bundle has no `summary.json`) can be finished with
-`python -m minilab.finbench resume <bundle>`. A run stopped with Ctrl-C is finalised as incomplete and is not resumed. A model run
-resumes only on the server it recorded, so add `--base-url http://127.0.0.1:8081/v1` (with the same server settings).
+A run whose process was killed before it was finalised can be finished with `python -m minilab.finbench resume`; the
+conditions are in [Resuming a stopped run](src/minilab/finbench/README.md#resuming-a-stopped-run).
 
 **Run the tests:**
 
