@@ -88,7 +88,8 @@ python -m minilab.finbench run --spec finrel-0.2-dev --agent local:<model-id> \
     --base-url http://127.0.0.1:8081/v1 --seeds 1 --temperature 0
 ```
 
-A run that was stopped part-way can be finished with `python -m minilab.finbench resume <bundle>`.
+A run that was stopped part-way can be finished with `python -m minilab.finbench resume <bundle>`; a model run
+resumes only on the server it recorded, so add `--base-url http://127.0.0.1:8081/v1` (with the same server settings).
 
 **Run the tests:**
 
@@ -135,7 +136,8 @@ re-executed records (`results/finrel/`). Each entry carries its evidence grade, 
 - *Pilot:* [Stage 0](docs/experiments/FINREL-STAGE0-REPORT.md), a local Qwen3-4B (Q4_K_M) on `finrel-0.2-dev`.
   It succeeded in 2 of 27 agent-attributed episodes, with the grader and the oracle agreeing on all 27. Its
   dominant failure is reusing one idempotency key for different requests (25 of 27), and it made no unsafe payment.
-  Every agent-attributed episode repeated exactly across seven attempts.
+  Every agent-attributed episode that two of its seven attempts shared was identical, apart from the server's
+  prompt-cache counter.
 
 **MiniLab.** Four studies on the MiniBank question-answering suite, all with a local Qwen3-4B at temperature 0:
 
@@ -184,13 +186,16 @@ docker/               Harness and frontend images (see compose.yaml)
 ## Reproducibility
 
 - **Deterministic by design:** the environments, tools, graders and the oracle. The same reference run on the same
-  code produces the same records; a model run at temperature 0 with a fixed sampling seed on one server build
-  repeated exactly across seven attempts (Stage 0).
+  code produces the same records. For a model run at temperature 0 with a fixed sampling seed on one server build
+  (Stage 0), every agent-attributed episode shared by two attempts was identical, apart from the server's
+  prompt-cache counter.
 - **Recorded:** model and server description, sampling settings, pins (environment, fixture, prompt, tools, grader,
   runner), code digests and git state, in every run manifest.
 - **Protected:** historical results, exports and benchmark data are listed in
   [`data-integrity/protected-data.sha256`](data-integrity/protected-data.sha256) and checked in CI.
-- **Never published:** raw model text and held-out instances. Only records and written reports are committed.
+- **Never published for FinRel:** raw episodes, model text and held-out instances. Only records and written reports
+  are committed. The earlier MiniLab studies are different: their published trajectory artifacts include model
+  output, and they are kept as historical evidence.
 
 ## Project status
 

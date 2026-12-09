@@ -41,9 +41,11 @@ and when an individual is officially representing the project in public spaces.
 
 ## Reporting
 
-Report unacceptable behaviour privately to the maintainer, [@crystalknife](https://github.com/crystalknife), through
-GitHub. All reports will be reviewed and investigated promptly and fairly, and the privacy and security of the
-reporter will be respected.
+Report unacceptable behaviour privately through the repository's private reporting form
+(<https://github.com/crystalknife/agent-reliability-lab/security/advisories/new>), starting the title with
+"Code of Conduct report". Only the maintainers can read it. For abusive content on GitHub itself, you can also use
+GitHub's built-in "Report content" option. All reports will be reviewed and investigated promptly and fairly, and the
+privacy and security of the reporter will be respected.
 
 ## Enforcement
 

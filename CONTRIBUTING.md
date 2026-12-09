@@ -56,8 +56,10 @@ merged.
    (results, exports, experiment reports, specs, fixtures, suites) change only when the pull request explains why.
    Regenerate the manifest with `python -I scripts/check_protected_data.py --write` *after* committing the change
    (it hashes committed files).
-4. **No raw model text, credentials or held-out instances in the repository.** Only records and written reports are
-   committed. Run outputs are written outside the repository (the runner refuses a git working tree).
+4. **No raw model text, credentials or held-out instances in new commits.** For FinRel, only records and written
+   reports are committed, and the FinRel runner refuses to write a run bundle inside a git working tree. The MiniLab
+   runner writes to `results/` by default, so pass `--results` and `--trajectories` paths outside the repository for
+   your own runs.
 5. **No rankings from pilot evidence.** Results carry their evidence grade (`harness_validation`, `pilot`); a model
    ranking needs a pre-registered confirmatory study.
 
