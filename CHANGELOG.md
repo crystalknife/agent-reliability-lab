@@ -38,10 +38,17 @@ published results and public dataset. What v1.0 is, and what it is not, is defin
 - `frontend/public/data/finrel-results.json`, built and checked in CI, and the `/finrel` page.
 - **No ranking:** every entry carries its evidence grade (`harness_validation` or `pilot`). Models are not ranked
   before a pre-registered confirmatory study.
-- **Stage 0 (local Qwen3-4B on `finrel-0.2-dev`):** pending a complete run. In three interrupted attempts, every
-  episode two attempts both completed was identical (24 and 23 episodes; `docs/experiments/FINREL-STAGE0-STATUS.md`).
-  The pilot entry is added once a complete run passes `submit` (verification, the recorded server, and sampled
-  re-execution).
+- **Stage 0 (local Qwen3-4B on `finrel-0.2-dev`):** not in v1.0.0 (V1-7). Six attempts on this machine were stopped
+  by Claude Code's memory-pressure reaper (the longest at 28 / 32); every agent-attributed episode they share is
+  identical (`docs/experiments/FINREL-STAGE0-STATUS.md`). The pilot entry follows in v1.0.1, once a complete run
+  passes `submit` (verification, the recorded server and sampled re-execution).
+
+### Release engineering
+- Production (Vercel) serves `/version.json` with its commit, so a release can be checked live;
+  `docs/operations/RELEASE.md` is the release procedure.
+- `submit` compares re-executed cells without the model server's prompt-cache counter, which reflects server state,
+  not the model.
+- Package versions 1.0.0 (`minilab`, `minilab-frontend`).
 
 ### Release artefacts
 - `LICENSE` (Apache-2.0, code), `LICENSE-DATA` (CC BY 4.0, benchmark data and documentation), and
@@ -50,5 +57,6 @@ published results and public dataset. What v1.0 is, and what it is not, is defin
 - `scripts/package_finrel_dataset.py`: a deterministic archive of the public split, attached to the GitHub release.
 
 ### Not in v1.0
+- The Stage 0 pilot entry (v1.0.1).
 - Paid model runs (Stage 1, the pilot and the confirmatory study) wait for the owner's approval of model and
   budget.

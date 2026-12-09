@@ -19,6 +19,8 @@ push to main ─────────────► Vercel GitHub integratio
   E2E job tests and what staging deploys; nothing is rebuilt for deployment.
 - **Production is untouched:** it is still deployed by Vercel's GitHub integration from `main`. This workflow
   never passes `--prod`.
+  Vercel's own build stamps `/version.json` with its commit (`frontend/vite.config.ts`), so the smoke test can check
+  which commit production serves. Releases: `docs/operations/RELEASE.md`.
 
 ## 2. GitHub Actions checks (`.github/workflows/ci.yml`)
 
