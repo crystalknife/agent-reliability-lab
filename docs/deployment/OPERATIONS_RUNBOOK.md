@@ -50,6 +50,13 @@ at that moment.
    job whose deploy steps were skipped (because `main` moved on) proves nothing; run it again.
 5. Cloudflare: delete the old token.
 
+## Open follow-ups
+
+- **Rename the account's `workers.dev` subdomain** (owner, dashboard): Wrangler's automatic Workers setup set it to
+  `arl-m2-diff` from a folder name during setup ([`CLOUDFLARE_SETUP.md`](CLOUDFLARE_SETUP.md#2-create-the-pages-project-direct-upload)).
+  Nothing uses it; rename under **Workers & Pages → Settings → Subdomain** if you want a cleaner name.
+- **Token expiry**: rotate `github-actions-arl-pages` before the expiry date chosen when it was created.
+
 ## Logs and observability
 
 - Deployment history: Cloudflare **Deployments** (commit, time, status) and the GitHub Actions runs.

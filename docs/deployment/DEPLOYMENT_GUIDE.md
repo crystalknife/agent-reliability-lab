@@ -12,9 +12,8 @@ How the site gets from a commit to Cloudflare Pages, and how the move off Vercel
 | `CLOUDFLARE_PRODUCTION_ENABLED` | `main` deploys to the **non-production** alias `https://staging.<host>` | `true`: `main` deploys **production** `https://<host>`, with automatic rollback. Set only at the approved cutover |
 | `CLOUDFLARE_PREVIEWS_ENABLED` | No pull request previews | `true`: same-repository pull requests get `https://pr-<n>.<host>` (see the warning under [Previews](#previews)) |
 
-The repository's review rules (`.coderabbit.yaml`) say deploy steps must never target production. That is why
-production is a separate, owner-approved switch. Turning it on is the owner's decision to change that rule; update
-`.coderabbit.yaml` in the same change.
+Production is a separate, owner-approved switch. The repository's review rules (`.coderabbit.yaml`) allow only the
+`deploy-cloudflare` job, behind this switch, to target production; the owner approved that cutover on 2026-12-09.
 
 ## What runs when
 
@@ -71,7 +70,15 @@ receives the token, and only for collaborators you trust.
 
 ## Cutover
 
-**Nothing below has been done.** Each stage changes a public link or platform and needs your separate approval.
+| Stage | Status |
+|---|---|
+| 0. Repository | Done (PR #51, merged as `aaf8826`) |
+| 1. Non-production endpoint | **Done 2026-12-09:** `staging.agent-reliability-lab.pages.dev` deployed by CI; every shipped file byte-identical to Vercel at `aaf8826` |
+| 2. Cloudflare production | **Done 2026-12-09:** `CLOUDFLARE_PRODUCTION_ENABLED=true`; `https://agent-reliability-lab.pages.dev` passed the smoke test; rollback rehearsed |
+| 3. Switch public links | Not done; the owner chose to keep links on Vercel for now |
+| 4. Retire Vercel | Not done; the owner chose to keep Vercel running as a live fallback |
+
+Each remaining stage changes a public link or platform and needs the owner's separate approval.
 
 **Stage 0 (this branch):** workflow jobs, helper scripts, `_headers`, documentation.
 
@@ -83,16 +90,17 @@ checks every file the build ships, and fails on any download error:
 set -euo pipefail
 cd frontend && npm ci && npm run build && cd ..          # only to list the files the site ships
 VERCEL=https://agent-reliability-minilab.vercel.app; CF=https://staging.<host>
-for base in "$VERCEL" "$CF"; do curl -fsS "$base/version.json" | python -c 'import json,sys; print(json.load(sys.stdin)["commit"])'; done
+for base in "$VERCEL" "$CF"; do curl -fsSL "$base/version.json" | python -c 'import json,sys; print(json.load(sys.stdin)["commit"])'; done
 bad=0
 while IFS= read -r f; do
-  a=$(curl -fsS "$VERCEL/$f" | sha256sum) && b=$(curl -fsS "$CF/$f" | sha256sum) || { echo "FETCH FAILED $f"; bad=1; continue; }
+  a=$(curl -fsSL "$VERCEL/$f" | sha256sum) && b=$(curl -fsSL "$CF/$f" | sha256sum) || { echo "FETCH FAILED $f"; bad=1; continue; }
   [ "$a" = "$b" ] || { echo "DIFFERENT $f"; bad=1; }
 done < <(cd frontend/dist && find . -type f ! -name _headers ! -name version.json | sed 's|^\./||')
 [ "$bad" = 0 ] && echo "every file identical"
 ```
 
-Both commits printed must be equal before the file comparison means anything. Then open the main pages in a browser:
+Both commits printed must be equal before the file comparison means anything. `-L` matters: Pages answers
+`/index.html` with a 308 redirect to `/` (clean URLs), so without it the check compares an empty body. Then open the main pages in a browser:
 home, experiments, an experiment's trials, `/finrel`, and `/live` showing "no backend".
 
 **Stage 2, Cloudflare production** (approval needed): update the `.coderabbit.yaml` rule, set

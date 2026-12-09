@@ -116,7 +116,7 @@ Not tested: native Ampere hardware, and performance (emulated timings are not me
 
 | State | Status on 2026-12-09 |
 |---|---|
-| Implemented in the repository | Yes (this branch) |
+| Implemented in the repository | Yes (PR #51) |
 | Tested locally | Yes: unit tests, workflow lint, local Pages emulation with the production smoke test, header checks, restore-from-git reproduction, arm64 images |
-| Provisioned | **No.** The Cloudflare account and project are manual steps ([`CLOUDFLARE_SETUP.md`](CLOUDFLARE_SETUP.md)) |
-| Live in production | **No.** Vercel remains production |
+| Provisioned | **Yes.** Cloudflare Free account, Pages project `agent-reliability-lab`, scoped token in the `cloudflare` environment ([`CLOUDFLARE_SETUP.md`](CLOUDFLARE_SETUP.md)) |
+| Live | **Yes.** `https://agent-reliability-lab.pages.dev` is Cloudflare production, deployed by CI from `main` with smoke test and rollback (rollback rehearsed). Staging alias verified byte-identical to Vercel. Vercel also stays live, and the public links (README, citation, repository homepage) still point to Vercel |

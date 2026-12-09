@@ -289,7 +289,9 @@ reviews:
         - Removing or weakening the "Protected data integrity" job is CRITICAL.
         - Required check names ("Python tests (204)", "Frontend tests, typecheck, build") are referenced by
           the branch ruleset. Renaming them silently breaks merge protection.
-        - Deploy steps must never target production.
+        - Only the `deploy-cloudflare` job may target production (Cloudflare Pages), and only on main, after every
+          check, behind the CLOUDFLARE_PRODUCTION_ENABLED switch (owner-approved cutover, 2026-12-09), with its
+          stale-commit guard, smoke test and rollback. Any other deploy step must never target production.
         - Images: non-root users, digest-pinned bases, no secrets or private evidence in the build context
           (.dockerignore is an allowlist).
 

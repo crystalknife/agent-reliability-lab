@@ -63,5 +63,9 @@ Run once after the first two production deployments exist, and record the result
 2. Roll back to the previous production deployment (dashboard or step 3).
 3. Smoke-test with the previous commit; then roll forward again to the newest deployment and smoke-test.
 
-Status: **not yet rehearsed against Cloudflare** (no account exists yet). The API calls are covered by unit tests
-against a local fake (`tests/test_cloudflare_pages.py`) that follows Cloudflare's documented endpoints.
+Status: **rehearsed on 2026-12-09 against real Cloudflare production**, with `scripts/ci/cloudflare_pages.py`.
+Two production deployments of `aaf8826` existed, told apart by the CI run id in `/version.json`: `572693c3` (run
+48307897504) and `dbc44c92` (run 48309315237, live). Rolling back to `572693c3` took effect (the live run id
+switched) and passed the smoke test; rolling forward to `dbc44c92` did the same, and `current` reported the expected
+deployment after each step. The API calls are also covered by unit tests against a local fake
+(`tests/test_cloudflare_pages.py`).
