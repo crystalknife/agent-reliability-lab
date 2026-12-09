@@ -175,7 +175,7 @@ python -m minilab.finbench resume <bundle> [--base-url http://127.0.0.1:8081/v1]
 
 Only the planned cells the bundle lacks run, under the run's own id, plan and model settings. A model run resumes
 only on the server it recorded, as `submit` re-executes. The persisted episodes must be a clean prefix of the plan.
-The manifest records each resumption (when, from which plan index, the code that ran it). `verify` then checks every
+The manifest records each resumption (when, from which plan index, the code that ran it). One process writes a bundle at a time: a run and a resume hold the same lock (`<out>/<run id>.lock`, released by the operating system if the process dies), so a bundle whose run is still writing is refused. `verify` then checks every
 episode as for any run, and `submit` re-executes sampled cells.
 
 ## Publishing results (M6)

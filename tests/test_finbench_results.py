@@ -79,10 +79,10 @@ class Submission(unittest.TestCase):
             stopped = R.run(SPEC, "careful", out).run_dir
         (stopped / "summary.json").unlink()                                  # as when the process is killed
         self.assertEqual(len(R.read_persisted(stopped / "episodes.jsonl")[0]), 3)
-        (stopped / ".resume.lock").write_text("", encoding="utf-8")         # another resume holds it
-        with self.assertRaisesRegex(R.RunRefused, "another resume holds this bundle"):
+        held = R._lock_bundle(stopped)                                       # a run or a resume still writing
+        with self.assertRaisesRegex(R.RunRefused, "another process .* is writing this bundle"):
             R.resume(stopped)
-        (stopped / ".resume.lock").unlink()
+        R._unlock_bundle(stopped, held)
         manifest_before = (stopped / "manifest.json").read_bytes()
         lines = (stopped / "episodes.jsonl").read_text(encoding="utf-8").splitlines(keepends=True)
         wrong = json.loads(lines[0]); wrong["finbench"]["world"] = "elsewhere"

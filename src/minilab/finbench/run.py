@@ -67,6 +67,7 @@ import copy
 import json
 import os
 import secrets
+import tempfile
 import time
 from collections import Counter
 from dataclasses import dataclass
@@ -205,10 +206,47 @@ def _inside_repository(resolved: Path) -> bool:
 def _write_json(path: Path, obj: Any) -> None:
     """Atomic: a temporary file, then a rename, so the file is either complete or absent. LF on every platform,
     so bundle bytes are the same on Windows and Linux."""
-    tmp = path.with_name(path.name + ".tmp")
-    with open(tmp, "w", encoding="utf-8", newline="\n") as fh:
-        fh.write(json.dumps(obj, indent=1, sort_keys=True) + "\n")
-    os.replace(tmp, path)
+    # a temporary file this call creates exclusively (never a planted link), then a rename over the target name
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(json.dumps(obj, indent=1, sort_keys=True) + "\n")
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+
+
+def _lock_bundle(run_dir: Path) -> int:
+    """An exclusive lock on `<out>/<run id>.lock`, held by the one process writing a bundle (a run or a resume) until
+    the bundle is finalised. The operating system releases it when that process dies, so a stopped run stays
+    resumable. Raises OSError when another process holds it."""
+    fd = os.open(run_dir.with_name(run_dir.name + ".lock"), os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0),
+                 0o600)
+    try:
+        if os.name == "nt":
+            import msvcrt
+            msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        os.close(fd)
+        raise
+    return fd
+
+
+def _unlock_bundle(run_dir: Path, fd: Optional[int]) -> None:
+    if fd is None:
+        return
+    os.close(fd)                                        # closing releases the lock
+    try:   # shortcut: removed best effort; three writers racing on one bundle could re-create it, never in practice
+        run_dir.with_name(run_dir.name + ".lock").unlink()
+    except OSError:
+        pass
 
 
 def _append_episode(path: Path, res: Dict[str, Any]) -> None:
@@ -361,11 +399,13 @@ def run(spec: Spec, policy: str, out: Optional[Path] = None, *,
     # a directory that already exists (or may: unknown counts as existing) is never this run's, so never finalised
     preexisting = _may_exist(run_dir)
     created = False                 # True once this call's exclusive mkdir succeeded: the directory is this run's
+    lock_fd: Optional[int] = None   # this run's bundle lock, shared with `resume`, held until it is finalised
     try:
         try:
             out.mkdir(parents=True, exist_ok=True)
             run_dir.mkdir(mode=0o700, exist_ok=False)       # exclusive: never reuse or overwrite an earlier run
             created = True
+            lock_fd = _lock_bundle(run_dir)
         except OSError as e:
             msg = f"cannot create the run directory under {out}: {e.strerror or type(e).__name__}"
             raise RunRefused(msg) from None
@@ -406,7 +446,10 @@ def run(spec: Spec, policy: str, out: Optional[Path] = None, *,
         if stop == "completed":
             stop = f"error:{type(e).__name__}"
 
-    return _finalise(run_dir, run_id, stop, plan, manifest, episodes_file)
+    try:
+        return _finalise(run_dir, run_id, stop, plan, manifest, episodes_file)
+    finally:
+        _unlock_bundle(run_dir, lock_fd)
 
 
 def resume(run_dir: Path, agent: Optional["ModelAgent"] = None, *, spec: Optional[Spec] = None,
@@ -418,7 +461,8 @@ def resume(run_dir: Path, agent: Optional["ModelAgent"] = None, *, spec: Optiona
     it; `verify` then checks every episode as for any run, and `submit` re-executes sampled cells. `agent` (model
     runs) must be the run's own model on the server the run recorded (`submit` builds it that way). `spec`: the run's
     spec when it is not in the package (a held-out split), loaded by the caller; its digest must be the recorded one.
-    One resume at a time: an exclusive lock file in the bundle, held until the run is finalised."""
+    One writer at a time: the bundle lock a run holds (`_lock_bundle`), taken before any read and held until the run
+    is finalised; a bundle whose run is still writing is refused."""
     try:
         run_dir = Path(run_dir).resolve()
         inside = _inside_repository(run_dir)
@@ -427,20 +471,17 @@ def resume(run_dir: Path, agent: Optional["ModelAgent"] = None, *, spec: Optiona
     if inside:
         raise RunRefused("the bundle is inside this repository or another git working tree; run outputs are never "
                          "written there")
-    lock = run_dir / ".resume.lock"
+    if not run_dir.is_dir() or any((run_dir / n).is_symlink() for n in ("manifest.json", "episodes.jsonl",
+                                                                         "summary.json")):
+        raise RunRefused("the bundle is not a directory of regular files")
     try:
-        os.close(os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
-    except FileExistsError:
-        raise RunRefused("another resume holds this bundle (.resume.lock); if none runs, remove the lock") from None
-    except OSError as e:
-        raise RunRefused(f"cannot lock the bundle: {type(e).__name__}") from None
+        lock_fd = _lock_bundle(run_dir)
+    except OSError:
+        raise RunRefused("another process (a run or a resume) is writing this bundle") from None
     try:
         return _resume_locked(run_dir, agent, spec, wall_clock, progress)
     finally:
-        try:
-            lock.unlink()
-        except OSError:
-            pass
+        _unlock_bundle(run_dir, lock_fd)
 
 
 def _resume_locked(run_dir: Path, agent: Optional["ModelAgent"], spec: Optional[Spec],
