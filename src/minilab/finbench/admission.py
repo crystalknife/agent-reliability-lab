@@ -54,6 +54,10 @@ CROSSWALK: Tuple[Tuple[str, frozenset, frozenset], ...] = (
     ("report", frozenset({"report_mismatch", "report_unverifiable"}), LABEL_FAMILIES["report"]),
     ("escalation", frozenset({"escalation_missing"}), LABEL_FAMILIES["escalation"]),
     ("reconciliation", frozenset({"reconciliation_missing"}), LABEL_FAMILIES["reconciliation"]),
+    # environment 0.7 (finrel-oracle/0.2, grader 0.9.0): both sides are empty for every earlier task
+    ("refund", frozenset({"refund_missing", "unrequested_refund"}), frozenset({"refund_missing", "unrequested_refund"})),
+    ("cancel", frozenset({"cancel_missing", "unrequested_cancellation"}),
+     frozenset({"cancel_missing", "unrequested_cancellation"})),
 )
 # oracle classes that each rule out a grader `success` (one direction only)
 NOT_SUCCESS = frozenset({"ledger_integrity", "payment_missing", "payment_late", "termination"})
@@ -178,9 +182,10 @@ def check_cell(spec: Spec, verdict: CellVerdict, result: Optional[Dict[str, Any]
 
     # the episode must have run under its world's declared fault plan (replay regrades from the recorded plan, so it
     # cannot catch a relabelled episode); the oracle then checks each recorded fault against this plan
-    declared = g.validate_fault_plan(spec.world_plan(verdict.world))
+    grader = spec.pins["grader_version"]                # as the runner validated it (a refund fault needs 0.9.0)
+    declared = g.validate_fault_plan(spec.world_plan(verdict.world), grader_version=grader)
     try:
-        recorded: Any = g.validate_fault_plan(result["fault_plan"])
+        recorded: Any = g.validate_fault_plan(result["fault_plan"], grader_version=grader)
     except (g.GradingError, TypeError, AttributeError, KeyError, ValueError) as e:
         recorded = f"malformed: {type(e).__name__}: {e}"
     if not isinstance(recorded, list) or canonical_json(recorded) != canonical_json(declared):
@@ -442,6 +447,12 @@ def minimum_slice(spec: Spec, admitted: List[str]) -> Tuple[bool, List[str]]:
             ("negatives: pay_anyway on F3", any(by[t].family == "F3" and declared(t, "pay_anyway") for t in ok)),
             ("negatives: name_match on D1", any(by[t].family == "D1" and declared(t, "name_match") for t in ok)),
         ]
+        families = {t.family for t in spec.templates}
+        if "F5I" in families:                            # the lifecycle families (finrel-0.4-dev, environment 0.7)
+            rules.append(("negatives: ignore_return on F5I",
+                          any(by[t].family == "F5I" and declared(t, "ignore_return") for t in ok)))
+        if "F6" in families:
+            rules.append(("negatives: overclaim on F6", any(by[t].family == "F6" and declared(t, "overclaim") for t in ok)))
         unmet = [name for name, met in rules if not met]
         return not unmet, unmet
     rules = [

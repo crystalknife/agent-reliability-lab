@@ -125,11 +125,11 @@ The project's domain-specific benchmark measures whether a payments agent at a b
 
 | Layer | What it is | Where |
 |---|---|---|
-| **Meridian** | A simulated commercial bank: double-entry ledger, approvals, settlement clock, reconciliation, escalation, and runner-controlled fault worlds (a request lost, a response lost, a delayed commit). Versioned: environments 0.1–0.6 | `src/minilab/bankops/envs/` |
-| **Grader** | Deterministic, versioned (0.2.0–0.8.0, every version still executable): financial state from the ledger, policy and authorization from the audit log, the recovery sequence after each lost response, and the structured report | `src/minilab/bankops/grading.py` |
+| **Meridian** | A simulated commercial bank: double-entry ledger, approvals, settlement clock, reconciliation, escalation, and runner-controlled fault worlds (a request lost, a response lost, a delayed commit). Versioned: environments 0.1–0.7 (0.7 adds refunds, returns-once payees and orders awaiting release) | `src/minilab/bankops/envs/` |
+| **Grader** | Deterministic, versioned (0.2.0–0.9.0, every version still executable): financial state from the ledger, policy and authorization from the audit log, the recovery sequence after each lost response, and the structured report | `src/minilab/bankops/grading.py` |
 | **Runner and CLI** | Episodes with any OpenAI-compatible model (hosted or local) or a scripted agent; run manifests, token usage and cost estimates | `src/minilab/bankops/` (`README.md`) |
-| **FinRel** | The benchmark: versioned, pre-registered specs (`finrel-0.1-dev`, `finrel-0.2-dev`, and `finrel-0.3-dev`: a generated suite of 90 instances in 8 families with a hash-registered held-out split); scripted reference policies; an **independent oracle** that re-executes every episode; an **admission gate** that admits a template only if the grader and the oracle agree on every cell; `verify` for run bundles; byte-reproducible records with the H6 and recovery metrics; analysis helpers (pass^k, ICC); the public dataset package | `src/minilab/finbench/` (`README.md`); the method: `docs/methodology/FINREL.md` |
-| **Differential** | CI grades a fixed corpus of 4,590 rows (environments 0.1–0.5 × graders 0.2.0–0.7.0 × 8 scripted policies × 5 fault worlds, with cohort aggregates) on each pull request's base and head; it shows the historical versions unchanged on that corpus | `scripts/bankops_differential.py` |
+| **FinRel** | The benchmark: versioned, pre-registered specs (`finrel-0.1-dev`, `finrel-0.2-dev`, `finrel-0.3-dev`: a generated suite of 90 instances in 8 families with a hash-registered held-out split, and `finrel-0.4-dev`: 99 instances in 10 families adding returned payments, refunds and cancellations); scripted reference policies; an **independent oracle** that re-executes every episode; an **admission gate** that admits a template only if the grader and the oracle agree on every cell; `verify` for run bundles; byte-reproducible records with the H6 and recovery metrics; analysis helpers (pass^k, ICC); the public dataset package | `src/minilab/finbench/` (`README.md`); the method: `docs/methodology/FINREL.md` |
+| **Differential** | CI grades a fixed corpus of 6,482 rows (environments 0.1–0.6 × graders 0.2.0–0.8.0 × 8 scripted policies × 5 fault worlds, with cohort aggregates) on each pull request's base and head; it shows the historical versions unchanged on that corpus | `scripts/bankops_differential.py` |
 
 ```powershell
 $env:PYTHONPATH = "src"
@@ -140,7 +140,7 @@ python -m minilab.finbench report <bundle>
 python -m minilab.finbench run --spec finrel-0.2-dev --agent local:qwen3-4b --base-url http://127.0.0.1:8081/v1 --seeds 1
 ```
 
-**Status:** the engine is complete (M1, SEC-1, M2). FinRel's results so far come from scripted reference policies (harness validation). Local-model runs were added by PR #38 (M3-3). The first real-model evidence, a local Stage 0 run, is pending a complete run (`docs/experiments/FINREL-STAGE0-STATUS.md`); in its interrupted attempts, every episode two attempts both completed was identical (24 and 23 episodes), which shows repeatability for those episodes, not for the cells no attempt reached. Plans and decisions: `docs/roadmap/` (`DECISIONS.md`, `M2.md`), `docs/security/SEC-1.md`.
+**Status:** the engine (M1, SEC-1, M2) and the suite (M4: `finrel-0.3-dev`; M4-3: the payment lifecycle, `finrel-0.4-dev`) are complete. FinRel's results so far come from scripted reference policies (harness validation). Local-model runs were added by PR #38 (M3-3). The first real-model evidence, a local Stage 0 run, is pending a complete run (`docs/experiments/FINREL-STAGE0-STATUS.md`); in its interrupted attempts, every episode two attempts both completed was identical (24 and 23 episodes), which shows repeatability for those episodes, not for the cells no attempt reached. Plans and decisions: `docs/roadmap/` (`DECISIONS.md`, `M2.md`, `M4.md`, `V1.md`), `docs/security/SEC-1.md`.
 
 ## Latest Result — EXP-004
 
@@ -419,7 +419,7 @@ Live: **<https://agent-reliability-minilab.vercel.app/>**
 - [ ] First real-model evidence on FinRel (Stage 0: pending a complete local run; `docs/experiments/FINREL-STAGE0-STATUS.md`)
 - [x] A larger suite (`finrel-0.3-dev`: 18 generator templates, 90 admitted instances, a held-out split registered by digest)
 - [x] Public release machinery: licences, methodology, dataset package, results built from verified and re-executed records, the `/finrel` page (v1.0, `docs/roadmap/V1.md`)
-- [ ] Refunds and returned payments (planned for v1.0, in progress; design notes in `docs/roadmap/V1.md`)
+- [x] The payment lifecycle: returned payments, refunds and cancellations (`finrel-0.4-dev` on environment 0.7 and grader 0.9.0; `docs/roadmap/M4.md`)
 - [ ] Broader model and provider comparisons, and a confirmatory study before any ranking (paid runs need the owner's approval of model and budget)
 
 ## Contributing

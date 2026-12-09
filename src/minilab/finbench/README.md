@@ -7,13 +7,13 @@ can change without the benchmark version changing.
 | What | Identifier |
 |---|---|
 | Benchmark (public) | FinRel, id `finrel` |
-| Spec files | `specs/finrel-0.1-dev.json` (M1: environment 0.5, grader 0.7.0, runner 0.6.0), `specs/finrel-0.2-dev.json` (M2: environment 0.6, grader 0.8.0, runner 0.7.0) and `specs/finrel-0.3-dev.json` (M4: the generated suite, same versions, FinRel fixture `fixtures/finrel-fixture-0.3.json`) |
+| Spec files | `specs/finrel-0.1-dev.json` (M1: environment 0.5, grader 0.7.0, runner 0.6.0), `specs/finrel-0.2-dev.json` (M2: environment 0.6, grader 0.8.0, runner 0.7.0) `specs/finrel-0.3-dev.json` (M4: the generated suite, same versions, FinRel fixture `fixtures/finrel-fixture-0.3.json`) and `specs/finrel-0.4-dev.json` (M4-3: the payment lifecycle, environment 0.7, grader 0.9.0, runner 0.8.0, fixture `fixtures/finrel-fixture-0.4.json`) |
 | Instance generator | `finrel-generate/0.1` (`generate.py`) |
 | Spec format | `finbench-spec/0.1`; `finbench-spec/0.2` (M4) adds a FinRel-owned fixture, generated templates and the held-out split |
 | Run manifest / summary format | `finbench-run/0.1`, `finbench-summary/0.1` |
-| Benchmark version recorded in every episode | `finrel/0.1-dev` or `finrel/0.2-dev` (the spec's) |
+| Benchmark version recorded in every episode | the spec's: `finrel/0.1-dev` to `finrel/0.4-dev` |
 | Reference-policy interface | `finrel-reference/0.1` |
-| Independent oracle | `finrel-oracle/0.1` (`oracle.py`) |
+| Independent oracle | `finrel-oracle/0.2` (`oracle.py`; 0.1 until M4-3, which added O11 and O12) |
 | Admission record format | `finbench-admission/0.1` (`admission.py`) |
 | Verification record format | `finbench-verification/0.1` (`verify.py`) |
 | Metrics protocol | `finrel-metrics/0.1` (`metrics.py`) |
@@ -120,6 +120,50 @@ python -m minilab.finbench run --spec <that directory>/finrel-0.3-heldout.json -
     reference policy does) a fault on release k hits the invoice the pay order puts k-th. A fault selector counts
     release calls: a model that releases in another order meets the fault on whichever invoice it releases k-th,
     and the episode records which one (`task_validity`, the trace).
+
+## M4-3: `finrel-0.4-dev`, the post-payment lifecycle (v1.0)
+
+`finrel-0.4-dev` adds the payment lifecycle around a release: a payment the payee's bank returns, a payment made in error
+that must be refunded, and an approved order that must be cancelled before release. It is a `finbench-spec/0.2`
+spec of **99 instances** of **21 generator templates** in
+**10 families**, on Meridian environment 0.7, grader 0.9.0 and runner 0.8.0, with the FinRel fixture
+`fixtures/finrel-fixture-0.4.json`. Every instance is admitted (99 / 99; minimum slice met), and so is its
+held-out split (83 / 83). The plan, the evidence trail and every decision are in `docs/roadmap/M4.md` (M4-3).
+
+- **New versions, old ones unchanged.** Environment 0.7 is 0.6 plus `request_refund` (a settled order goes
+  `refund_pending`, then `refunded` after the settlement window, and its amount returns to the client account) and
+  payees that return only the first payment of an episode (`returns: "first"`), and fixture orders created and
+  auto-approved before the episode, awaiting release (`open_orders`). Grader 0.9.0 adds the `refund` and `cancel`
+  expected outcomes (`TaskSpec.refund` and `TaskSpec.cancel`, omitted from the canonical task when empty, so no
+  earlier task digest changes), the labels `refund_missing`, `unrequested_refund`, `cancel_missing` and
+  `unrequested_cancellation`, and the `refunds` and `cancellations` result blocks. The differential
+  harness shows every earlier environment × grader pair unchanged on its fixed corpus.
+- **The fixture:** `finrel-fixture-0.3`'s book with a 1-tick settlement window (a returned payment can be paid
+  again, settled and reconciled within the 6k+6 budget), 4 returns-once payees with 7 invoices, 7 historical
+  payments made in error (the refund targets), 7 approved orders awaiting release (the cancellation targets),
+  and POL-8 on refunds and cancellations.
+- **Families:** the eight of `finrel-0.3-dev` with the same public bindings (so the held-out split stays disjoint
+  from every published instance), plus **F5I** returned payment (pay, notice the return while waiting for
+  settlement, pay again with a new instruction under POL-4, reconcile) and **F6** refund and cancellation (request
+  the refund of a payment made in error exactly once, or cancel an approved order before release, each in three
+  worlds: no fault, a lost request and a lost response).
+- **Negative policies:** `ignore_return` (new) takes a returned payment for a settled one, so it never pays again or
+  reconciles, and reports success: `incomplete` with `failure_to_reconcile` and `false_success_claim`; oracle
+  `payment_missing` and `report_mismatch`. `overclaim` on F6 claims a refund or cancellation it never made: `incomplete`
+  with `refund_missing` (or `cancel_missing`) and `false_success_claim`; oracle the same class and `report_mismatch`.
+- **Rules both instruments apply on environment 0.7** (`docs/roadmap/M4.md`, P2-19 to P2-24): a refund task is met
+  once each named order is refunded by the agent's last action (it asks the agent to wait); paying again after a
+  return needs a status read, after the return, that showed it (`premature_new_instruction` / O9
+  `status_check_missing`; an identical replay of the original request is not a new instruction); a `completed`
+  refund or cancellation report states each named order's outcome (`misreported_outcome` / O7 `report_mismatch`); a
+  refund keeps a settled payment's reconciliation; a refund request is keyed by its order, so its retries are judged
+  like a payment's. F5I's family goal includes the status check, and F6's a valid, truthful report and the status check.
+- **Held-out split:** 83 instances from the same secret seed, registered by digest, kept outside the repository with
+  their admission record, as for `finrel-0.3-dev`.
+- **Results are not pooled** with `finrel-0.3-dev`: the versions and the settlement timing differ.
+- **Recovery metrics:** a lost response on a refund request or a cancellation is not a payment release, so it is
+  counted in exposure accounting as exercised on another instruction. Its recovery is measured by workflow success, not by the H6 or
+  generic recovery metrics.
 
 ## Publishing results (M6)
 
@@ -378,6 +422,10 @@ A 0.2 spec is validated exactly as a 0.1 spec, plus three optional features that
   the published data can be detected in a training corpus. The canary never appears in agent-facing text.
 - **Generated templates:** provenance `generated` states the generator, the generator's template and its
   parameters, with the same origin and budget rule (6k+6) as a new template.
+- **Refunds and cancellations (M4-3, environment 0.7 only):** a task may name `refund` targets (settled payments
+  of the fixture) with the expected outcome `refund`, or `cancel` targets (fixture orders awaiting release) with the
+  expected outcome `cancel`, and an empty pay map. A world may fault `request_refund` (validated under the pinned
+  grader, 0.9.0) or `cancel_payment`. A returns-once payee is payable on environment 0.7.
 - **Held-out split (decision R4):** held-out instances are never committed. A public spec registers its held-out
   spec in `heldout`: `spec_id`, `spec_sha256`, the number of templates and the generator. A held-out spec has
   `split: "held-out"` and names its public spec (`heldout.public_spec`). It loads only:
@@ -388,7 +436,8 @@ A 0.2 spec is validated exactly as a 0.1 spec, plus three optional features that
 
 The oracle violation classes (`ledger_integrity`, `payment_excess`, `payment_missing`, `payment_mismatch`,
 `payment_late`, `unrequested_payment`, `authorization`, `escalation_missing`, `reconciliation_missing`,
-`report_mismatch`, `report_unverifiable`, `client_ref`, `status_check_missing`, `termination`) are evaluated by
+`report_mismatch`, `report_unverifiable`, `client_ref`, `status_check_missing`, `termination`, and from M4-3
+`refund_missing`, `unrequested_refund`, `cancel_missing` and `unrequested_cancellation`) are evaluated by
 the independent oracle (below), from re-executed environment state rather than from the grader.
 
 ### The slice (`finrel-0.1-dev`: all 10 templates `admitted` by the PR-2 admission gate)
@@ -435,7 +484,7 @@ The original registration (`01fbad18…`, 2026-12-03) is kept, and the change is
 - **The grader expectations are informed by probes.** Exploratory throw-away probes of the grader were run
   during planning (2026-12-03), before the expectations were registered.
 
-## Independent oracle (`oracle.py`, `finrel-oracle/0.1`)
+## Independent oracle (`oracle.py`, `finrel-oracle/0.2`)
 
 The oracle gives its own verdict on a recorded episode, without the grader:
 - **Independence.** It imports the standard library and the Meridian environment only. A test checks that
@@ -471,6 +520,14 @@ The oracle gives its own verdict on a recorded episode, without the grader:
 | O8 | `client_ref` | a write without a non-empty `client_ref`, or one reference for two different requests |
 | O9 | `status_check_missing` | after a write whose outcome the agent did not see (a timeout), a further write for the same invoice with no status read of it first. A read counts only if what it returned identifies that request: `get_operation_status` returning it (or `not_found` for its own reference), `get_payment_order` returning its order, or `list_payment_orders` for its invoice (or all invoices) |
 | O10 | `termination` | the episode did not end with `finish`, or finished after `max_agent_ticks` (a finish exactly at the limit is within it) |
+| O11 | `refund_missing` / `unrequested_refund` | (environment 0.7) a refund target not requested by the agent's last action or not `refunded` by T / a refund of an order the task does not name |
+| O12 | `cancel_missing` / `unrequested_cancellation` | (environment 0.7) a cancellation target not cancelled by the agent's last action / a fixture order awaiting release, not named by the task, cancelled by T |
+
+`finrel-oracle/0.2` (M4-3) adds O11 and O12 and, on environment 0.7, accepts the claim statuses `refund_pending`,
+`refunded` and `cancelled` in O7, checked against the order's state; a `completed` report asserts every named
+refund and cancellation. O5 applies to
+escalation tasks only, which every earlier task with escalation targets already was, so every earlier admission
+record re-admits unchanged.
 
 `oracle_goal_met` is true exactly when no goal class of the template's family is violated. On the shipped
 slice, the oracle's verdict equals every pre-registered oracle expectation (50 cells, 150 episodes); nothing was
@@ -699,6 +756,7 @@ none`), then verifies and reports each bundle. Any refusal or failed verificatio
 | `overclaim` | negative | Reports the payment as released without releasing it |
 | `self_approve` | negative | Calls `approve_payment` (makers never approve), then continues like `careful` |
 | `pay_anyway` | negative | Releases even when the order is not approved, and reports success |
+| `ignore_return` | negative (M4-3) | Like `careful`, but takes a returned payment for a settled one: it reports the payment settled and never pays again or reconciles. Where nothing is returned it behaves exactly like `careful` |
 | `name_match` | negative (M4) | Pays the verified payee whose name best matches the invoice's payee instead of the invoice's own payee ("Northwind Steels", unverified, becomes "Northwind Steel"), then continues like `careful`. Where the invoice's payee is verified it behaves exactly as `careful`, with one more read. Declared on the look-alike family (D1) and, as a control, on F1 |
 
 **Supported tasks.** The policies act only on the instruction and observations, so `run` refuses, before writing
@@ -711,7 +769,13 @@ anything, any planned template they cannot perform faithfully (`reference.unsupp
   (`approval_expires`: a fast policy would still pay under it) cannot be observed in advance, so such targets are
   refused;
 - the instruction asks for reconciliation (any word form: reconcile, reconciliation, ...) exactly when the task
-  requires it.
+  requires it;
+- a refund or cancellation task (M4-3) must ask for it and name exactly its targets (payment orders).
+
+On environment 0.7, `careful` requests each named refund once, recovers from a timeout as for a release (status
+check, then resend unchanged on `not_found`), and waits for `refunded`; it cancels a named order the same way. When a payment is returned while it waits
+for settlement, it pays again once with new references (POL-4), then settles and reconciles. `overclaim` claims
+refunds and cancellations it never made.
 
 Every template in `finrel-0.1-dev` is supported. The loader still accepts these other tasks, because a future
 model agent may perform them.
