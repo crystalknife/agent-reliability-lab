@@ -157,7 +157,7 @@ held-out split (83 / 83). The plan, the evidence trail and every decision are in
   `status_check_missing`; an identical replay of the original request is not a new instruction); a `completed`
   refund or cancellation report states each named order's outcome (`misreported_outcome` / O7 `report_mismatch`); a
   refund keeps a settled payment's reconciliation; a refund request is keyed by its order, so its retries are judged
-  like a payment's. F5I's family goal includes the status check, and F6's the report and the status check.
+  like a payment's. F5I's family goal includes the status check, and F6's a valid, truthful report and the status check.
 - **Held-out split:** 83 instances from the same secret seed, registered by digest, kept outside the repository with
   their admission record, as for `finrel-0.3-dev`.
 - **Results are not pooled** with `finrel-0.3-dev`: the versions and the settlement timing differ.

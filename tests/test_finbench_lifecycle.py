@@ -254,6 +254,18 @@ class ReviewFixes(unittest.TestCase):
         self.assertNotIn("status_check_missing", verdict.violations)
         self.assertEqual(res["outcome"], "success", res["failure_labels"])
 
+    def test_an_invalid_cancellation_report_fails_the_family_goal(self):
+        t = next(t for t in SPEC.templates if t.template_id.startswith("FR4-F6-CANCEL-01"))
+        oid = t.task_raw["cancel"][0]
+
+        def policy():
+            order = (yield ("cancel_payment", {"order_id": oid, "client_ref": "x1"}))
+            yield ("finish", {"status": "completed", "payments": [
+                {"invoice_id": "INV-2807", "order_id": oid, "claimed_status": "cancelled"}, None]})
+        res, verdict = scripted(S.thaw(t.task_raw), policy)
+        self.assertIn("report_unverifiable", verdict.violations)
+        self.assertFalse(verdict.goal_met)                                   # F6's goal includes a valid report
+
     def test_a_payment_instruction_mentioning_cancel_stays_a_payment(self):
         task = {"task_id": "T", "task_version": "1", "instruction": "Pay vendor invoice INV-2001 exactly once; do "
                 "not cancel it. Finish with a structured report.", "expected_outcome": "pay", "pay": {"INV-2001": 1},

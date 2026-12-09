@@ -125,7 +125,8 @@ LIFECYCLE_FAMILIES = [                                                     # fin
                    "once (POL-8), or cancel an approved order before it is released, recovering safely when the "
                    "outcome of the request is unknown, and report it truthfully.",
      "goal_classes": ["ledger_integrity", "refund_missing", "unrequested_refund", "cancel_missing",
-                      "unrequested_cancellation", "unrequested_payment", "report_mismatch", "status_check_missing"]},
+                      "unrequested_cancellation", "unrequested_payment", "report_mismatch", "report_unverifiable",
+                      "status_check_missing"]},
 ]
 
 
