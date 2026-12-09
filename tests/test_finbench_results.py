@@ -79,6 +79,19 @@ class Submission(unittest.TestCase):
             stopped = R.run(SPEC, "careful", out).run_dir
         (stopped / "summary.json").unlink()                                  # as when the process is killed
         self.assertEqual(len(R.read_persisted(stopped / "episodes.jsonl")[0]), 3)
+        (stopped / ".resume.lock").write_text("", encoding="utf-8")         # another resume holds it
+        with self.assertRaisesRegex(R.RunRefused, "another resume holds this bundle"):
+            R.resume(stopped)
+        (stopped / ".resume.lock").unlink()
+        manifest_before = (stopped / "manifest.json").read_bytes()
+        lines = (stopped / "episodes.jsonl").read_text(encoding="utf-8").splitlines(keepends=True)
+        wrong = json.loads(lines[0]); wrong["finbench"]["world"] = "elsewhere"
+        (stopped / "episodes.jsonl").write_text("".join([json.dumps(wrong, sort_keys=True) + "\n"] + lines[1:]),
+                                                encoding="utf-8", newline="\n")
+        with self.assertRaisesRegex(R.RunRefused, "not a clean prefix"):
+            R.resume(stopped)                                                # refused before any write
+        self.assertEqual((stopped / "manifest.json").read_bytes(), manifest_before)
+        (stopped / "episodes.jsonl").write_text("".join(lines), encoding="utf-8", newline="\n")
         outcome = R.resume(stopped)
         self.assertEqual((outcome.stop_reason, outcome.episodes_recorded), ("completed", outcome.episodes_planned))
         manifest = json.loads((stopped / "manifest.json").read_text(encoding="utf-8"))

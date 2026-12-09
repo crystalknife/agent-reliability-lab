@@ -140,7 +140,7 @@ python -m minilab.finbench report <bundle>
 python -m minilab.finbench run --spec finrel-0.2-dev --agent local:qwen3-4b --base-url http://127.0.0.1:8081/v1 --seeds 1
 ```
 
-**Status:** v1.0.1 (2026-12-09; `CHANGELOG.md`, `docs/roadmap/V1.md`). The engine (M1, SEC-1, M2) and the suite (M4: `finrel-0.3-dev`; M4-3: the payment lifecycle, `finrel-0.4-dev`) are complete. FinRel's results so far come from scripted reference policies (harness validation). Local-model runs were added by PR #38 (M3-3). The first real-model evidence, a local Stage 0 run, is pending a complete run (`docs/experiments/FINREL-STAGE0-STATUS.md`); in its interrupted attempts, every episode two attempts both completed was identical (24 and 23 episodes), which shows repeatability for those episodes, not for the cells no attempt reached. Plans and decisions: `docs/roadmap/` (`DECISIONS.md`, `M2.md`, `M4.md`, `V1.md`), `docs/security/SEC-1.md`.
+**Status:** v1.0.1 (2026-12-09; `CHANGELOG.md`, `docs/roadmap/V1.md`). The engine (M1, SEC-1, M2) and the suite (M4: `finrel-0.3-dev`; M4-3: the payment lifecycle, `finrel-0.4-dev`) are complete. FinRel's results are the scripted reference policies' (harness validation) and one `pilot` entry: the Stage 0 run of a local Qwen3-4B on `finrel-0.2-dev`, complete, verified and re-executed (`docs/experiments/FINREL-STAGE0-REPORT.md`). It describes that model on that setup only: no ranking. Local-model runs were added by PR #38 (M3-3). Plans and decisions: `docs/roadmap/` (`DECISIONS.md`, `M2.md`, `M4.md`, `V1.md`), `docs/security/SEC-1.md`.
 
 ## Latest Result — EXP-004
 

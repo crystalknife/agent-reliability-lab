@@ -409,22 +409,53 @@ def run(spec: Spec, policy: str, out: Optional[Path] = None, *,
     return _finalise(run_dir, run_id, stop, plan, manifest, episodes_file)
 
 
-def resume(run_dir: Path, agent: Optional["ModelAgent"] = None, *, wall_clock: Callable[[], float] = time.time,
+def resume(run_dir: Path, agent: Optional["ModelAgent"] = None, *, spec: Optional[Spec] = None,
+           wall_clock: Callable[[], float] = time.time,
            progress: Optional[Callable[[int, int, Dict[str, Any]], None]] = None) -> RunOutcome:
     """Finish a run that was stopped before it was finalised (no summary.json): run only the planned cells it has not
     persisted, under its own run id, plan and model settings, then finalise it. Its episodes are kept as they are.
     The manifest records the resumption (when, from which plan index, the code that ran it), so the bundle discloses
     it; `verify` then checks every episode as for any run, and `submit` re-executes sampled cells. `agent` (model
-    runs) must be the run's own model on the server the run recorded (`submit` builds it that way)."""
-    run_dir = Path(run_dir).resolve()
+    runs) must be the run's own model on the server the run recorded (`submit` builds it that way). `spec`: the run's
+    spec when it is not in the package (a held-out split), loaded by the caller; its digest must be the recorded one.
+    One resume at a time: an exclusive lock file in the bundle, held until the run is finalised."""
+    try:
+        run_dir = Path(run_dir).resolve()
+        inside = _inside_repository(run_dir)
+    except (OSError, RuntimeError) as e:
+        raise RunRefused(f"cannot check whether the bundle is inside a git working tree: {type(e).__name__}") from None
+    if inside:
+        raise RunRefused("the bundle is inside this repository or another git working tree; run outputs are never "
+                         "written there")
+    lock = run_dir / ".resume.lock"
+    try:
+        os.close(os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
+    except FileExistsError:
+        raise RunRefused("another resume holds this bundle (.resume.lock); if none runs, remove the lock") from None
+    except OSError as e:
+        raise RunRefused(f"cannot lock the bundle: {type(e).__name__}") from None
+    try:
+        return _resume_locked(run_dir, agent, spec, wall_clock, progress)
+    finally:
+        try:
+            lock.unlink()
+        except OSError:
+            pass
+
+
+def _resume_locked(run_dir: Path, agent: Optional["ModelAgent"], spec: Optional[Spec],
+                   wall_clock: Callable[[], float],
+                   progress: Optional[Callable[[int, int, Dict[str, Any]], None]]) -> RunOutcome:
     if (run_dir / "summary.json").exists():
         raise RunRefused("the run was finalised; only a run stopped before its summary can be resumed")
     try:
         manifest = json.loads((run_dir / "manifest.json").read_text(encoding="utf-8"))
         records, integrity = read_persisted(run_dir / "episodes.jsonl")
-        spec = load_spec(manifest["spec"]["spec_id"])
+        spec = spec if spec is not None else load_spec(manifest["spec"]["spec_id"])
     except (OSError, ValueError, KeyError, TypeError, SpecError) as e:
         raise RunRefused(f"cannot read the run to resume: {type(e).__name__}: {e}") from None
+    if spec.spec_id != manifest["spec"]["spec_id"]:
+        raise RunRefused("the spec given is not the run's spec")
     if spec.sha256 != manifest["spec"]["sha256"] or spec.pin_mismatches:
         raise RunRefused("the installed spec or code does not match the run's spec digest and pins")
     run_id, policy, model = manifest["run_id"], manifest["agent"]["policy"], manifest["agent"].get("kind") == "model"
@@ -439,8 +470,8 @@ def resume(run_dir: Path, agent: Optional["ModelAgent"] = None, *, wall_clock: C
             for i, c in enumerate(cells)]
     if plan != manifest["plan"]:
         raise RunRefused("the spec's plan for this policy differs from the plan the run recorded")
-    if (any(integrity.values()) or [r.get("finbench", {}).get("index") for r in records] != list(range(len(records)))
-            or any(r.get("finbench", {}).get("run_id") != run_id for r in records)):
+    # every persisted episode is its planned cell (index, template, world, seed, repeat), checked before any write
+    if len(records) > len(plan) or persisted_plan_problem(records, plan[:len(records)], integrity, policy, run_id):
         raise RunRefused("the persisted episodes are not a clean prefix of the run's plan")
     manifest.setdefault("resumed", []).append({
         "utc": time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()), "from_index": len(records),

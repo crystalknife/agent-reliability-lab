@@ -73,6 +73,7 @@ def build_parser() -> argparse.ArgumentParser:
     up = sub.add_parser("resume", help="finish a run stopped before it was finalised: only its missing cells run")
     up.add_argument("bundle", type=Path, help="the stopped run's bundle directory (<out>/<run_id>)")
     up.add_argument("--base-url", default=None, help="a model run's local server: the one the run recorded")
+    up.add_argument("--spec", default=None, help="the run's spec file when it is not in the package (a held-out split)")
     sp = sub.add_parser("submit", help="publish a verified bundle as a results entry (re-executes sampled cells)")
     sp.add_argument("bundle", type=Path, help="the run bundle directory (<out>/<run_id>)")
     sp.add_argument("--entry-id", required=True, help="lower-case id, e.g. ref-careful-finrel-0.3-dev")
@@ -92,8 +93,8 @@ def resume_main(a: argparse.Namespace) -> int:
         manifest = json.loads((a.bundle / "manifest.json").read_text(encoding="utf-8"))
         # a model run resumes only on its own model, settings and the server it recorded (as submit re-executes)
         agent = SUB._model_agent(manifest, a.base_url) if manifest["agent"].get("kind") == "model" else None
-        outcome = R.resume(a.bundle, agent)
-    except (R.RunRefused, SUB.SubmissionRefused, ModelConfigError, OSError, ValueError, KeyError) as e:
+        outcome = R.resume(a.bundle, agent, spec=load_spec(a.spec) if a.spec else None)
+    except (R.RunRefused, SUB.SubmissionRefused, ModelConfigError, SpecError, OSError, ValueError, KeyError) as e:
         print(f"refused: {e}", file=sys.stderr)
         return 2
     print(f"run {outcome.run_dir.name}: {outcome.stop_reason}; {outcome.episodes_recorded}/{outcome.episodes_planned} "
