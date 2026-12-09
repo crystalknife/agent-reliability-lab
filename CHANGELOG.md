@@ -11,6 +11,10 @@
   `CLOUDFLARE_PRODUCTION_ENABLED`; `preview-cloudflare` (opt-in, approval-gated) previews same-repository pull
   requests. Everything is off until `CLOUDFLARE_PAGES_PROJECT` is set; `frontend/public/_headers`; `scripts/ci/cloudflare_pages.py`; documentation in
   `docs/deployment/`. Vercel production is unchanged.
+- **Cloudflare Pages live (2026-12-09):** project `agent-reliability-lab`; CI deploys `main` to
+  `https://agent-reliability-lab.pages.dev` with smoke test and rollback (rehearsed); the staging alias was verified
+  byte-identical to Vercel. Vercel and the public links are unchanged. The smoke test no longer prints "assets load"
+  when an asset failed.
 
 ## v1.0.1: the Stage 0 pilot
 

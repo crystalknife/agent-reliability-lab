@@ -15,11 +15,22 @@ is needed: the site will be served at `<project>.pages.dev`.
 
 The project receives uploads from GitHub Actions; Cloudflare does not need access to the GitHub repository.
 
+Sign up or sign in to the dashboard first; `wrangler login` waits only about two minutes for the browser.
+
 ```bash
-npx --yes wrangler@4.172.1 login          # opens the browser; authorise with your Cloudflare account (OAuth)
-npx --yes wrangler@4.172.1 pages project create agent-reliability-lab --production-branch main
+npx --yes wrangler@4.172.1 login          # opens the browser; click Allow
+cd "$(mktemp -d)"                          # an EMPTY folder: see the warning below
+npx --yes wrangler@4.172.1 pages project create agent-reliability-lab --production-branch main --force
 npx --yes wrangler@4.172.1 whoami          # shows the account ID; copy it for step 5
 ```
+
+> [!WARNING]
+> Without `--force`, Wrangler 4.172 does not create a Pages project. It hands the command to Cloudflare Workers
+> automatic setup, which writes a `wrangler.jsonc` into the current folder, edits `.gitignore`, sets the account's
+> `workers.dev` subdomain from the folder name, and **publishes the folder as a Worker**. That happened during this
+> setup on 2026-12-09, run inside the repository. The stray Worker was deleted at once, and nothing private was
+> exposed (only public repository files, the public build and public npm packages). `--force` creates a classic
+> Pages project; once it exists, `wrangler pages deploy` (used by CI) goes straight to it, as Wrangler confirmed.
 
 The project name becomes the host name. If `agent-reliability-lab.pages.dev` is taken, Cloudflare gives the project
 a different `*.pages.dev` host; the workflow reads the real host from the API, so nothing else changes. Use a
@@ -27,6 +38,11 @@ different name if you prefer; it must be lower case letters, digits and hyphens.
 
 Dashboard alternative: **Workers & Pages → Create → Pages → Upload assets**, name the project, and finish once the
 project exists (an initial upload is not required by the workflow).
+
+**Done on 2026-12-09:** account created, project `agent-reliability-lab` (`https://agent-reliability-lab.pages.dev`),
+token `github-actions-arl-pages` (Account · Cloudflare Pages · Edit) stored as the `cloudflare` environment secret,
+`CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_PAGES_PROJECT` set. The token was moved from the clipboard into GitHub without
+being displayed, after a check against the Pages API.
 
 ## 3. Create a scoped API token
 

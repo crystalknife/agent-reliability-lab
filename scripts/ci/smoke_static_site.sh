@@ -42,13 +42,14 @@ fi
 
 assets=$(get "$base/" | grep -oE '/assets/[A-Za-z0-9._-]+\.(js|css)' | sort -u || true)
 [ -n "$assets" ] || bad "no assets referenced by index.html"
+asset_fail=0
 for a in $assets; do
-  [ "$(code "$base$a")" = 200 ] || { bad "asset $a"; continue; }
+  [ "$(code "$base$a")" = 200 ] || { bad "asset $a"; asset_fail=1; continue; }
   if [[ "$a" == *.js ]] && get "$base$a" | grep -qE '(^|[^A-Za-z0-9])sk-[A-Za-z0-9_-]{20,}|ghp_[A-Za-z0-9]{20,}|AIza[0-9A-Za-z_-]{30,}|BEGIN [A-Z ]*PRIVATE KEY'; then
-    bad "credential-shaped string in $a"
+    bad "credential-shaped string in $a"; asset_fail=1
   fi
 done
-[ -n "$assets" ] && ok "$(echo "$assets" | wc -l | tr -d ' ') assets load; no credential-shaped strings in bundles"
+[ -n "$assets" ] && [ "$asset_fail" = 0 ] && ok "$(echo "$assets" | wc -l | tr -d ' ') assets load; no credential-shaped strings in bundles"
 
 if [ "${SMOKE_HEALTHZ:-0}" = "1" ]; then
   [ "$(code "$base/healthz")" = 200 ] && ok "/healthz" || bad "/healthz"
