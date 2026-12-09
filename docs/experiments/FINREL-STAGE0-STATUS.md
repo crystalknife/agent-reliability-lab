@@ -1,6 +1,6 @@
 # FinRel Stage 0: status (local Qwen3-4B on `finrel-0.2-dev`)
 
-**Status: pending a complete run.** No Stage 0 result is published. An incomplete bundle cannot be verified, and only
+**Status: pending a complete run; not in v1.0.0 (V1-7, reinstated 2026-12-09), the pilot follows in v1.0.1.** No Stage 0 result is published. An incomplete bundle cannot be verified, and only
 verified records become results (`docs/methodology/FINREL.md` §6).
 
 ## What Stage 0 is
