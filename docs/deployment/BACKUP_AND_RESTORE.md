@@ -27,9 +27,16 @@ cd frontend && npm ci && npm run build
 printf '{"service":"arl-frontend","commit":"%s","ref":"manual-restore","run_id":"","built_at":"%s"}\n' \
   "$(git rev-parse HEAD)" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > dist/version.json
 python ../scripts/ci/check_deploy_artifact.py dist
-# then deploy through CI (preferred), or by hand:
-# npx --yes wrangler@4.172.1 pages deploy dist --project-name <project> --branch <staging|main> --commit-hash "$(git rev-parse HEAD)"
+npx --yes wrangler@4.172.1 pages deploy dist --project-name <project> --branch staging --commit-hash "$(git rev-parse HEAD)"
 ```
+
+CI deploys only the current head of `main` (its stale-commit guard skips anything else), so it cannot restore an older
+commit. To bring back an older version of the site, in order of preference:
+
+1. **Roll back** to that commit's deployment if Cloudflare still holds it ([`ROLLBACK_PROCEDURE.md`](ROLLBACK_PROCEDURE.md)).
+2. **Make it the head of `main`** through a reviewed pull request (`git revert` the later changes); CI then deploys it.
+3. **Upload it by hand** as above. The command deploys to the non-production `staging` alias; use `--branch main` only
+   when production is enabled and the owner approves, and expect the next push to `main` to replace it.
 
 ## Encrypted off-platform copy of the repository (tested)
 
@@ -39,6 +46,7 @@ objects, branches and tags, but not GitHub release notes or assets, so save thos
 SHA-256 of each dataset archive, which is how a re-packaged archive is checked.
 
 ```bash
+set -euo pipefail
 git fetch --all --tags
 git bundle create arl-$(date +%F).bundle --all
 git bundle verify arl-$(date +%F).bundle
@@ -48,6 +56,7 @@ rm arl-$(date +%F).bundle
 for t in $(gh release list --repo crystalknife/agent-reliability-lab --json tagName -q '.[].tagName'); do
   mkdir -p "releases/$t"
   gh release view "$t" --repo crystalknife/agent-reliability-lab --json tagName,name,body,assets > "releases/$t/release.json"
+  python -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["tagName"]==sys.argv[2] and d["body"], "empty release metadata"' "releases/$t/release.json" "$t"
   gh release download "$t" --repo crystalknife/agent-reliability-lab --dir "releases/$t" --skip-existing
 done
 ```
@@ -64,7 +73,8 @@ git clone arl.bundle agent-reliability-lab && cd agent-reliability-lab && git fs
 
 Test on 2026-12-09: the bundle (`--all`) verified, was encrypted with AES-256, decrypted, cloned, and checked out at
 `bd51f74` with all tags (`v1.0.0`, `v1.0.1`, `exp004-execution`); `git fsck` reported no errors (one dangling
-commit, which is harmless). The encrypted bundle was 1.5 MB.
+commit, which is harmless). The encrypted bundle was 1.5 MB. The release loop saved `v1.0.0` and `v1.0.1` (notes and
+dataset archive); each archive's SHA-256 matched the digest in its saved notes.
 
 Retention: keep the last 3 monthly bundles and the bundle made at each release.
 
