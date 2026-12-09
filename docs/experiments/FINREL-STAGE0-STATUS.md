@@ -18,7 +18,8 @@ verified records become results (`docs/methodology/FINREL.md` §6).
 | 2 | `c61671c` | `20261208T102551Z-372e70` | 28 / 32 | same |
 | 3 | `9527cdb` | `20261208T135800Z-481cda` | 24 / 32 | same; episode 24 was cut off when the server was stopped |
 | 4 | `7898f23` | `20261208T152614Z-51b1f7` | 9 / 32 | stopped by the reaper while the session was idle |
-| 5 | `7898f23` | `20261208T213403Z-f50615` | in progress | started 2026-12-09 at the owner's request, with the session kept busy |
+| 5 | `7898f23` | `20261208T213403Z-f50615` | 27 / 32 | stopped by the reaper while the session was idle; the server's RAM prompt cache had grown to 6.1 GB |
+| 6 | `7898f23` | `20261209T023211Z-5d1893` | 28 / 32 | the server ran with `--cache-ram 0` and stayed at about 4.7 GB, but the reaper stopped it again while the session was idle |
 
 The bundles stay outside the repository (`~/.arl/finbench/stage0/`, R8). None is verifiable, because none is
 complete.
@@ -29,6 +30,9 @@ complete.
   covers 24 episodes of attempts 1 and 2, and 23 of attempts 2 and 3, on one server build with temperature 0 and a
   fixed sampling seed. This shows repeatability for those episodes only: it does not establish that the cells no
   attempt reached, or a later re-execution, will reproduce, which `submit` checks for the cells it samples.
+- **Every agent-attributed episode repeats exactly.** Comparing attempt 6 with attempts 1–5, every shared episode is
+  identical (tool calls, arguments, responses, outcome, labels, token counts), except three that an earlier attempt
+  lost when its server was stopped (provider-attributed transport errors).
 - **One field reflects the server, not the model.** Attempt 1 and attempt 5 differ in one shared episode, and only in
   `usage.prompt_tokens_details.cached_tokens` of its first model call (2,213 against 0): how much of the prompt the
   server found in its cache, which depends on the request it served before. The tool calls, arguments, outcome and
