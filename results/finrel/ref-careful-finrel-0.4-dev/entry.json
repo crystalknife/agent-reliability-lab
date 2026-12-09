@@ -1,12 +1,12 @@
 {
   "entry_id": "ref-careful-finrel-0.4-dev",
-  "record_sha256": "825d05474744a10ab9174f29793bec708e87c092fb53496758f5ee99e87560a5",
+  "record_sha256": "84d9916ee7730cbf7a96502db8bc12dec30f8cc97393c10c6613ea04537ffd5d",
   "reexecuted": {
     "cells": 5,
     "matched": 5
   },
   "schema": "finrel-entry/0.1",
-  "submitted": "2026-12-08",
+  "submitted": "2026-12-09",
   "submitter": "maintainers",
   "title": "careful (oracle reference policy, scripted) on finrel-0.4-dev",
   "verification": "reproduced"

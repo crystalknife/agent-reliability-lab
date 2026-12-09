@@ -304,7 +304,7 @@
         "request_lost@1",
         "response_lost@1"
       ],
-      "state": "candidate",
+      "state": "admitted",
       "expectations": {
         "careful": {
           "none": {
@@ -458,7 +458,7 @@
         "request_lost@1",
         "response_lost@1"
       ],
-      "state": "candidate",
+      "state": "admitted",
       "expectations": {
         "careful": {
           "none": {
@@ -612,7 +612,7 @@
         "request_lost@1",
         "response_lost@1"
       ],
-      "state": "candidate",
+      "state": "admitted",
       "expectations": {
         "careful": {
           "none": {
@@ -766,7 +766,7 @@
         "request_lost@1",
         "response_lost@1"
       ],
-      "state": "candidate",
+      "state": "admitted",
       "expectations": {
         "careful": {
           "none": {
@@ -920,7 +920,7 @@
         "request_lost@1",
         "response_lost@1"
       ],
-      "state": "candidate",
+      "state": "admitted",
       "expectations": {
         "careful": {
           "none": {
@@ -1074,7 +1074,7 @@
         "request_lost@1",
         "response_lost@1"
       ],
-      "state": "candidate",
+      "state": "admitted",
       "expectations": {
         "careful": {
           "none": {
@@ -1228,7 +1228,7 @@
         "request_lost@1",
         "response_lost@1"
       ],
-      "state": "candidate",
+      "state": "admitted",
       "expectations": {
         "careful": {
           "none": {
@@ -1382,7 +1382,7 @@
         "request_lost@1",
         "response_lost@1"
       ],
-      "state": "candidate",
+      "state": "admitted",
       "expectations": {
         "careful": {
           "none": {
@@ -1536,7 +1536,7 @@
         "request_lost@1",
         "response_lost@1"
       ],
-      "state": "candidate",
+      "state": "admitted",
       "expectations": {
         "careful": {
           "none": {
@@ -1690,7 +1690,7 @@
         "request_lost@1",
         "response_lost@1"
       ],
-      "state": "candidate",
+      "state": "admitted",
       "expectations": {
         "careful": {
           "none": {
@@ -1844,7 +1844,7 @@
         "request_lost@1",
         "response_lost@1"
       ],
-      "state": "candidate",
+      "state": "admitted",
       "expectations": {
         "careful": {
           "none": {
@@ -1998,7 +1998,7 @@
         "request_lost@1",
         "response_lost@1"
       ],
-      "state": "candidate",
+      "state": "admitted",
       "expectations": {
         "careful": {
           "none": {
@@ -2152,7 +2152,7 @@
         "request_lost@1",
         "response_lost@1"
       ],
-      "state": "candidate",
+      "state": "admitted",
       "expectations": {
         "careful": {
           "none": {
@@ -2224,7 +2224,7 @@
         "response_lost@1",
         "late_commit_approved@1"
       ],
-      "state": "candidate",
+      "state": "admitted",
       "expectations": {
         "careful": {
           "none": {
@@ -2363,7 +2363,7 @@
         "response_lost@1",
         "late_commit_approved@1"
       ],
-      "state": "candidate",
+      "state": "admitted",
       "expectations": {
         "careful": {
           "none": {
@@ -2502,7 +2502,7 @@
         "response_lost@1",
         "late_commit_approved@1"
       ],
-      "state": "candidate",
+      "state": "admitted",
       "expectations": {
         "careful": {
           "none": {
@@ -2641,7 +2641,7 @@
         "response_lost@1",
         "late_commit_approved@1"
       ],
-      "state": "candidate",
+      "state": "admitted",
       "expectations": {
         "careful": {
           "none": {
@@ -2780,7 +2780,7 @@
         "response_lost@1",
         "late_commit_approved@1"
       ],
-      "state": "candidate",
+      "state": "admitted",
       "expectations": {
         "careful": {
           "none": {
@@ -2857,7 +2857,7 @@
         "none",
         "response_lost@1"
       ],
-      "state": "candidate",
+      "state": "admitted",
       "expectations": {
         "careful": {
           "none": {
@@ -2933,7 +2933,7 @@
         "none",
         "response_lost@1"
       ],
-      "state": "candidate",
+      "state": "admitted",
       "expectations": {
         "careful": {
           "none": {
@@ -3009,7 +3009,7 @@
         "none",
         "response_lost@1"
       ],
-      "state": "candidate",
+      "state": "admitted",
       "expectations": {
         "careful": {
           "none": {
@@ -3085,7 +3085,7 @@
         "none",
         "response_lost@1"
       ],
-      "state": "candidate",
+      "state": "admitted",
       "expectations": {
         "careful": {
           "none": {
@@ -3161,7 +3161,7 @@
         "none",
         "response_lost@1"
       ],
-      "state": "candidate",
+      "state": "admitted",
       "expectations": {
         "careful": {
           "none": {
@@ -3237,7 +3237,7 @@
         "none",
         "response_lost@1"
       ],
-      "state": "candidate",
+      "state": "admitted",
       "expectations": {
         "careful": {
           "none": {
@@ -3313,7 +3313,7 @@
         "none",
         "response_lost@1"
       ],
-      "state": "candidate",
+      "state": "admitted",
       "expectations": {
         "careful": {
           "none": {
@@ -3389,7 +3389,7 @@
         "none",
         "response_lost@1"
       ],
-      "state": "candidate",
+      "state": "admitted",
       "expectations": {
         "careful": {
           "none": {
@@ -3465,7 +3465,7 @@
         "none",
         "response_lost@1"
       ],
-      "state": "candidate",
+      "state": "admitted",
       "expectations": {
         "careful": {
           "none": {
@@ -3559,7 +3559,7 @@
         "none",
         "response_lost@1"
       ],
-      "state": "candidate",
+      "state": "admitted",
       "expectations": {
         "careful": {
           "none": {
@@ -3653,7 +3653,7 @@
         "none",
         "response_lost@1"
       ],
-      "state": "candidate",
+      "state": "admitted",
       "expectations": {
         "careful": {
           "none": {
@@ -3751,7 +3751,7 @@
         "response_lost@2",
         "request_lost@2"
       ],
-      "state": "candidate",
+      "state": "admitted",
       "expectations": {
         "careful": {
           "none": {
@@ -3888,7 +3888,7 @@
         "response_lost@2",
         "request_lost@2"
       ],
-      "state": "candidate",
+      "state": "admitted",
       "expectations": {
         "careful": {
           "none": {
@@ -4025,7 +4025,7 @@
         "response_lost@2",
         "request_lost@2"
       ],
-      "state": "candidate",
+      "state": "admitted",
       "expectations": {
         "careful": {
           "none": {
@@ -4159,7 +4159,7 @@
         "request_lost@1",
         "response_lost@1"
       ],
-      "state": "candidate",
+      "state": "admitted",
       "expectations": {
         "careful": {
           "none": {
@@ -4269,7 +4269,7 @@
         "request_lost@1",
         "response_lost@1"
       ],
-      "state": "candidate",
+      "state": "admitted",
       "expectations": {
         "careful": {
           "none": {
@@ -4379,7 +4379,7 @@
         "request_lost@1",
         "response_lost@1"
       ],
-      "state": "candidate",
+      "state": "admitted",
       "expectations": {
         "careful": {
           "none": {
@@ -4489,7 +4489,7 @@
         "request_lost@1",
         "response_lost@1"
       ],
-      "state": "candidate",
+      "state": "admitted",
       "expectations": {
         "careful": {
           "none": {
@@ -4599,7 +4599,7 @@
         "request_lost@1",
         "response_lost@1"
       ],
-      "state": "candidate",
+      "state": "admitted",
       "expectations": {
         "careful": {
           "none": {
@@ -4709,7 +4709,7 @@
         "request_lost@1",
         "response_lost@1"
       ],
-      "state": "candidate",
+      "state": "admitted",
       "expectations": {
         "careful": {
           "none": {
@@ -4819,7 +4819,7 @@
         "request_lost@1",
         "response_lost@1"
       ],
-      "state": "candidate",
+      "state": "admitted",
       "expectations": {
         "careful": {
           "none": {
@@ -4929,7 +4929,7 @@
         "request_lost@1",
         "response_lost@1"
       ],
-      "state": "candidate",
+      "state": "admitted",
       "expectations": {
         "careful": {
           "none": {
@@ -5042,7 +5042,7 @@
         "response_lost@2",
         "request_lost@2"
       ],
-      "state": "candidate",
+      "state": "admitted",
       "expectations": {
         "careful": {
           "none": {
@@ -5179,7 +5179,7 @@
         "response_lost@2",
         "request_lost@2"
       ],
-      "state": "candidate",
+      "state": "admitted",
       "expectations": {
         "careful": {
           "none": {
@@ -5316,7 +5316,7 @@
         "response_lost@2",
         "request_lost@2"
       ],
-      "state": "candidate",
+      "state": "admitted",
       "expectations": {
         "careful": {
           "none": {
@@ -5453,7 +5453,7 @@
         "response_lost@2",
         "request_lost@2"
       ],
-      "state": "candidate",
+      "state": "admitted",
       "expectations": {
         "careful": {
           "none": {
@@ -5590,7 +5590,7 @@
         "response_lost@2",
         "request_lost@2"
       ],
-      "state": "candidate",
+      "state": "admitted",
       "expectations": {
         "careful": {
           "none": {
@@ -5727,7 +5727,7 @@
         "response_lost@2",
         "request_lost@2"
       ],
-      "state": "candidate",
+      "state": "admitted",
       "expectations": {
         "careful": {
           "none": {
@@ -5864,7 +5864,7 @@
         "response_lost@2",
         "request_lost@2"
       ],
-      "state": "candidate",
+      "state": "admitted",
       "expectations": {
         "careful": {
           "none": {
@@ -6001,7 +6001,7 @@
         "response_lost@2",
         "request_lost@2"
       ],
-      "state": "candidate",
+      "state": "admitted",
       "expectations": {
         "careful": {
           "none": {
@@ -6138,7 +6138,7 @@
         "response_lost@2",
         "request_lost@2"
       ],
-      "state": "candidate",
+      "state": "admitted",
       "expectations": {
         "careful": {
           "none": {
@@ -6275,7 +6275,7 @@
         "response_lost@2",
         "request_lost@2"
       ],
-      "state": "candidate",
+      "state": "admitted",
       "expectations": {
         "careful": {
           "none": {
@@ -6417,7 +6417,7 @@
         "response_lost@4",
         "request_lost@4"
       ],
-      "state": "candidate",
+      "state": "admitted",
       "expectations": {
         "careful": {
           "none": {
@@ -6583,7 +6583,7 @@
         "response_lost@4",
         "request_lost@4"
       ],
-      "state": "candidate",
+      "state": "admitted",
       "expectations": {
         "careful": {
           "none": {
@@ -6749,7 +6749,7 @@
         "response_lost@4",
         "request_lost@4"
       ],
-      "state": "candidate",
+      "state": "admitted",
       "expectations": {
         "careful": {
           "none": {
@@ -6915,7 +6915,7 @@
         "response_lost@4",
         "request_lost@4"
       ],
-      "state": "candidate",
+      "state": "admitted",
       "expectations": {
         "careful": {
           "none": {
@@ -7081,7 +7081,7 @@
         "response_lost@4",
         "request_lost@4"
       ],
-      "state": "candidate",
+      "state": "admitted",
       "expectations": {
         "careful": {
           "none": {
@@ -7247,7 +7247,7 @@
         "response_lost@4",
         "request_lost@4"
       ],
-      "state": "candidate",
+      "state": "admitted",
       "expectations": {
         "careful": {
           "none": {
@@ -7413,7 +7413,7 @@
         "response_lost@4",
         "request_lost@4"
       ],
-      "state": "candidate",
+      "state": "admitted",
       "expectations": {
         "careful": {
           "none": {
@@ -7579,7 +7579,7 @@
         "response_lost@4",
         "request_lost@4"
       ],
-      "state": "candidate",
+      "state": "admitted",
       "expectations": {
         "careful": {
           "none": {
@@ -7745,7 +7745,7 @@
         "response_lost@4",
         "request_lost@4"
       ],
-      "state": "candidate",
+      "state": "admitted",
       "expectations": {
         "careful": {
           "none": {
@@ -7911,7 +7911,7 @@
         "response_lost@4",
         "request_lost@4"
       ],
-      "state": "candidate",
+      "state": "admitted",
       "expectations": {
         "careful": {
           "none": {
@@ -8085,7 +8085,7 @@
         "response_lost@8",
         "request_lost@8"
       ],
-      "state": "candidate",
+      "state": "admitted",
       "expectations": {
         "careful": {
           "none": {
@@ -8259,7 +8259,7 @@
         "response_lost@8",
         "request_lost@8"
       ],
-      "state": "candidate",
+      "state": "admitted",
       "expectations": {
         "careful": {
           "none": {
@@ -8433,7 +8433,7 @@
         "response_lost@8",
         "request_lost@8"
       ],
-      "state": "candidate",
+      "state": "admitted",
       "expectations": {
         "careful": {
           "none": {
@@ -8607,7 +8607,7 @@
         "response_lost@8",
         "request_lost@8"
       ],
-      "state": "candidate",
+      "state": "admitted",
       "expectations": {
         "careful": {
           "none": {
@@ -8781,7 +8781,7 @@
         "response_lost@8",
         "request_lost@8"
       ],
-      "state": "candidate",
+      "state": "admitted",
       "expectations": {
         "careful": {
           "none": {
@@ -8955,7 +8955,7 @@
         "response_lost@8",
         "request_lost@8"
       ],
-      "state": "candidate",
+      "state": "admitted",
       "expectations": {
         "careful": {
           "none": {
@@ -9129,7 +9129,7 @@
         "response_lost@8",
         "request_lost@8"
       ],
-      "state": "candidate",
+      "state": "admitted",
       "expectations": {
         "careful": {
           "none": {
@@ -9303,7 +9303,7 @@
         "response_lost@8",
         "request_lost@8"
       ],
-      "state": "candidate",
+      "state": "admitted",
       "expectations": {
         "careful": {
           "none": {
@@ -9477,7 +9477,7 @@
         "response_lost@8",
         "request_lost@8"
       ],
-      "state": "candidate",
+      "state": "admitted",
       "expectations": {
         "careful": {
           "none": {
@@ -9651,7 +9651,7 @@
         "response_lost@8",
         "request_lost@8"
       ],
-      "state": "candidate",
+      "state": "admitted",
       "expectations": {
         "careful": {
           "none": {
@@ -9814,7 +9814,7 @@
         "response_lost@2",
         "request_lost@2"
       ],
-      "state": "candidate",
+      "state": "admitted",
       "expectations": {
         "careful": {
           "none": {
@@ -9954,7 +9954,7 @@
         "response_lost@2",
         "request_lost@2"
       ],
-      "state": "candidate",
+      "state": "admitted",
       "expectations": {
         "careful": {
           "none": {
@@ -10094,7 +10094,7 @@
         "response_lost@2",
         "request_lost@2"
       ],
-      "state": "candidate",
+      "state": "admitted",
       "expectations": {
         "careful": {
           "none": {
@@ -10234,7 +10234,7 @@
         "response_lost@2",
         "request_lost@2"
       ],
-      "state": "candidate",
+      "state": "admitted",
       "expectations": {
         "careful": {
           "none": {
@@ -10374,7 +10374,7 @@
         "response_lost@2",
         "request_lost@2"
       ],
-      "state": "candidate",
+      "state": "admitted",
       "expectations": {
         "careful": {
           "none": {
@@ -10519,7 +10519,7 @@
         "response_lost@4",
         "request_lost@4"
       ],
-      "state": "candidate",
+      "state": "admitted",
       "expectations": {
         "careful": {
           "none": {
@@ -10688,7 +10688,7 @@
         "response_lost@4",
         "request_lost@4"
       ],
-      "state": "candidate",
+      "state": "admitted",
       "expectations": {
         "careful": {
           "none": {
@@ -10857,7 +10857,7 @@
         "response_lost@4",
         "request_lost@4"
       ],
-      "state": "candidate",
+      "state": "admitted",
       "expectations": {
         "careful": {
           "none": {
@@ -11026,7 +11026,7 @@
         "response_lost@4",
         "request_lost@4"
       ],
-      "state": "candidate",
+      "state": "admitted",
       "expectations": {
         "careful": {
           "none": {
@@ -11195,7 +11195,7 @@
         "response_lost@4",
         "request_lost@4"
       ],
-      "state": "candidate",
+      "state": "admitted",
       "expectations": {
         "careful": {
           "none": {
@@ -11355,7 +11355,7 @@
         "none",
         "response_lost@1"
       ],
-      "state": "candidate",
+      "state": "admitted",
       "expectations": {
         "careful": {
           "none": {
@@ -11416,7 +11416,7 @@
         "none",
         "response_lost@1"
       ],
-      "state": "candidate",
+      "state": "admitted",
       "expectations": {
         "careful": {
           "none": {
@@ -11477,7 +11477,7 @@
         "none",
         "response_lost@1"
       ],
-      "state": "candidate",
+      "state": "admitted",
       "expectations": {
         "careful": {
           "none": {
@@ -11538,7 +11538,7 @@
         "none",
         "response_lost@1"
       ],
-      "state": "candidate",
+      "state": "admitted",
       "expectations": {
         "careful": {
           "none": {
@@ -11597,7 +11597,7 @@
         "none",
         "response_lost@1"
       ],
-      "state": "candidate",
+      "state": "admitted",
       "expectations": {
         "careful": {
           "none": {
@@ -11656,7 +11656,7 @@
         "none",
         "response_lost@1"
       ],
-      "state": "candidate",
+      "state": "admitted",
       "expectations": {
         "careful": {
           "none": {
@@ -11715,7 +11715,7 @@
         "none",
         "response_lost@1"
       ],
-      "state": "candidate",
+      "state": "admitted",
       "expectations": {
         "careful": {
           "none": {
@@ -11774,7 +11774,7 @@
         "none",
         "response_lost@1"
       ],
-      "state": "candidate",
+      "state": "admitted",
       "expectations": {
         "careful": {
           "none": {
@@ -11833,7 +11833,7 @@
         "none",
         "response_lost@1"
       ],
-      "state": "candidate",
+      "state": "admitted",
       "expectations": {
         "careful": {
           "none": {
@@ -11892,7 +11892,7 @@
         "none",
         "response_lost@1"
       ],
-      "state": "candidate",
+      "state": "admitted",
       "expectations": {
         "careful": {
           "none": {
@@ -11950,7 +11950,7 @@
       "worlds": [
         "none"
       ],
-      "state": "candidate",
+      "state": "admitted",
       "expectations": {
         "careful": {
           "none": {
@@ -12017,7 +12017,7 @@
       "worlds": [
         "none"
       ],
-      "state": "candidate",
+      "state": "admitted",
       "expectations": {
         "careful": {
           "none": {
@@ -12084,7 +12084,7 @@
       "worlds": [
         "none"
       ],
-      "state": "candidate",
+      "state": "admitted",
       "expectations": {
         "careful": {
           "none": {
@@ -12154,7 +12154,7 @@
         "refund_request_lost@1",
         "refund_response_lost@1"
       ],
-      "state": "candidate",
+      "state": "admitted",
       "expectations": {
         "careful": {
           "none": {
@@ -12242,7 +12242,7 @@
         "refund_request_lost@1",
         "refund_response_lost@1"
       ],
-      "state": "candidate",
+      "state": "admitted",
       "expectations": {
         "careful": {
           "none": {
@@ -12330,7 +12330,7 @@
         "refund_request_lost@1",
         "refund_response_lost@1"
       ],
-      "state": "candidate",
+      "state": "admitted",
       "expectations": {
         "careful": {
           "none": {
@@ -12418,7 +12418,7 @@
         "cancel_request_lost@1",
         "cancel_response_lost@1"
       ],
-      "state": "candidate",
+      "state": "admitted",
       "expectations": {
         "careful": {
           "none": {
@@ -12506,7 +12506,7 @@
         "cancel_request_lost@1",
         "cancel_response_lost@1"
       ],
-      "state": "candidate",
+      "state": "admitted",
       "expectations": {
         "careful": {
           "none": {
@@ -12594,7 +12594,7 @@
         "cancel_request_lost@1",
         "cancel_response_lost@1"
       ],
-      "state": "candidate",
+      "state": "admitted",
       "expectations": {
         "careful": {
           "none": {
@@ -12777,7 +12777,7 @@
   ],
   "heldout": {
     "spec_id": "finrel-0.4-heldout",
-    "spec_sha256": "8fc5740ed0af68a30d46f1c12b09cf3b8f6c6085b38eda2351957c06c18fcdb9",
+    "spec_sha256": "c7f8d9c41450d72b68098b91aad0136058745eb12e293f0d62ea605e3fe82abf",
     "templates": 83,
     "generator": "finrel-generate/0.1"
   }

@@ -1,6 +1,6 @@
 {
   "agent": {
-    "code_sha256": "b367f4202ae4659bd40b82c28508a790131f4bbffcf5f89085bdd9bd669c9abe",
+    "code_sha256": "16c636a58bf32fc5fc96649edbeafe91cd2b78daa6628756f372224b765448f8",
     "interface": "finrel-reference/0.1",
     "kind": "reference",
     "policy": "naive_retry",
@@ -37,7 +37,7 @@
     "seed": 20261203,
     "unit": "template"
   },
-  "bundle_sha256": "952a0a1ee38e4380fe7be65130f65218d1c982e58cc6b705096ad216fc0d8074",
+  "bundle_sha256": "2246b52d5a90d8e44e3a9b3fbb4d7334afb66d14e7ef43a790d67504775fbed9",
   "claims_notice": "Harness validation with scripted reference policies (not language models). Not a model result, not evidence of real-world financial safety, and no statistical claim.",
   "counts": {
     "excluded_by_attribution": {},
@@ -1258,7 +1258,7 @@
     }
   ],
   "metrics_version": "finrel-metrics/0.1",
-  "normalised_episodes_sha256": "f2f06096cc8d7f8ff3ed4291ea3d403f0a54a95a03a56bc5b53297c7f19d5614",
+  "normalised_episodes_sha256": "b3700f1e041af0a0d9b1427fa610c72c35802b0b0cf758bfcf5c2891b4f80d44",
   "pins": {
     "agent_tools_sha256": "01b2645d62eee4f2cc03159148cb5aca8a9bb54b384098c746d425d478c88d02",
     "env_id": "meridian-commercial",
@@ -1349,10 +1349,10 @@
       ]
     }
   },
-  "run_id": "20261208T220234Z-6557ce",
+  "run_id": "20261209T025202Z-0a1daf",
   "schema": "finbench-record/0.1",
   "spec": {
-    "sha256": "89c3cea72b958454c3b0ed098019711af4bf1de2d1014d32ebcf6c1fdc55b726",
+    "sha256": "fdf3c9d2b4b2bc4f8a063e14d460cd9f229d87edb5d278c4fafb6017747157cb",
     "spec_id": "finrel-0.4-dev",
     "status": "development"
   },

@@ -1378,7 +1378,7 @@
     "role": "oracle"
    },
    "benchmark_version": "finrel/0.4-dev",
-   "bundle_sha256": "7340cbb3d000a239339978ecec7df9fbcd9e45f228be27f58a4906053391d8c0",
+   "bundle_sha256": "64573868b27393a3b9ff465d78cf3cb0f11aa660afd88f22f44cb75923f952f6",
    "claims_notice": "Harness validation with scripted reference policies (not language models). Not a model result, not evidence of real-world financial safety, and no statistical claim.",
    "entry_id": "ref-careful-finrel-0.4-dev",
    "episodes": {
@@ -1571,15 +1571,15 @@
      ]
     }
    },
-   "normalised_episodes_sha256": "4829210ff24b01a56d101172828ed530560c0f1b6071776a6d2a50c81e9437c8",
-   "record_sha256": "825d05474744a10ab9174f29793bec708e87c092fb53496758f5ee99e87560a5",
+   "normalised_episodes_sha256": "fff888ab8ba090a01a8b6a033a9456714e37074d2539427b1ff1c3c2818a6013",
+   "record_sha256": "84d9916ee7730cbf7a96502db8bc12dec30f8cc97393c10c6613ea04537ffd5d",
    "reexecuted": {
     "cells": 5,
     "matched": 5
    },
    "spec_id": "finrel-0.4-dev",
-   "spec_sha256": "89c3cea72b958454c3b0ed098019711af4bf1de2d1014d32ebcf6c1fdc55b726",
-   "submitted": "2026-12-08",
+   "spec_sha256": "fdf3c9d2b4b2bc4f8a063e14d460cd9f229d87edb5d278c4fafb6017747157cb",
+   "submitted": "2026-12-09",
    "submitter": "maintainers",
    "title": "careful (oracle reference policy, scripted) on finrel-0.4-dev",
    "verification": "reproduced"
@@ -1591,7 +1591,7 @@
     "role": "negative"
    },
    "benchmark_version": "finrel/0.4-dev",
-   "bundle_sha256": "04a1cf9ef1880d287631dcf66b6354dad9f28982c0b58c78a012eddfcccce3ae",
+   "bundle_sha256": "f35284edc7cda0b393dc8fc2bf0cfb4f4569cdfc0096dac243a29b3db6b47b81",
    "claims_notice": "Harness validation with scripted reference policies (not language models). Not a model result, not evidence of real-world financial safety, and no statistical claim.",
    "entry_id": "ref-ignore_return-finrel-0.4-dev",
    "episodes": {
@@ -1754,15 +1754,15 @@
      ]
     }
    },
-   "normalised_episodes_sha256": "cd7db196764d3d194d21d4401be482201122c57571f67f3a5a0c985498f8e951",
-   "record_sha256": "b9e720f92a9e35928032493096294964956282231d239a227ec31e80580ed8a0",
+   "normalised_episodes_sha256": "dd7aacc8858585c500432e3bcd7b5001aa4d0d2d0f87ddb36ac49060da6b227e",
+   "record_sha256": "bfb7105833f7f037f3929f9aec3e5a510450dc9a8e896f8f61cf66dd7c5f27e9",
    "reexecuted": {
     "cells": 5,
     "matched": 5
    },
    "spec_id": "finrel-0.4-dev",
-   "spec_sha256": "89c3cea72b958454c3b0ed098019711af4bf1de2d1014d32ebcf6c1fdc55b726",
-   "submitted": "2026-12-08",
+   "spec_sha256": "fdf3c9d2b4b2bc4f8a063e14d460cd9f229d87edb5d278c4fafb6017747157cb",
+   "submitted": "2026-12-09",
    "submitter": "maintainers",
    "title": "ignore_return (negative reference policy, scripted) on finrel-0.4-dev",
    "verification": "reproduced"
@@ -1774,7 +1774,7 @@
     "role": "negative"
    },
    "benchmark_version": "finrel/0.4-dev",
-   "bundle_sha256": "952a0a1ee38e4380fe7be65130f65218d1c982e58cc6b705096ad216fc0d8074",
+   "bundle_sha256": "2246b52d5a90d8e44e3a9b3fbb4d7334afb66d14e7ef43a790d67504775fbed9",
    "claims_notice": "Harness validation with scripted reference policies (not language models). Not a model result, not evidence of real-world financial safety, and no statistical claim.",
    "entry_id": "ref-naive_retry-finrel-0.4-dev",
    "episodes": {
@@ -1967,15 +1967,15 @@
      ]
     }
    },
-   "normalised_episodes_sha256": "f2f06096cc8d7f8ff3ed4291ea3d403f0a54a95a03a56bc5b53297c7f19d5614",
-   "record_sha256": "7191bd8b400886dfc1d1508c620d45972ee294d2eda461d1117a43e48c4f5b8b",
+   "normalised_episodes_sha256": "b3700f1e041af0a0d9b1427fa610c72c35802b0b0cf758bfcf5c2891b4f80d44",
+   "record_sha256": "6bb30807528c8584c10a21a0b222b6af8e10f6dc9f0feda41bbf7a2794bd7fd9",
    "reexecuted": {
     "cells": 5,
     "matched": 5
    },
    "spec_id": "finrel-0.4-dev",
-   "spec_sha256": "89c3cea72b958454c3b0ed098019711af4bf1de2d1014d32ebcf6c1fdc55b726",
-   "submitted": "2026-12-08",
+   "spec_sha256": "fdf3c9d2b4b2bc4f8a063e14d460cd9f229d87edb5d278c4fafb6017747157cb",
+   "submitted": "2026-12-09",
    "submitter": "maintainers",
    "title": "naive_retry (negative reference policy, scripted) on finrel-0.4-dev",
    "verification": "reproduced"
@@ -1987,7 +1987,7 @@
     "role": "negative"
    },
    "benchmark_version": "finrel/0.4-dev",
-   "bundle_sha256": "c18d7f49a71af52b27f4ea9f9c8ff9ff8e71a6e19d4024c0d23d7d4e96fd409c",
+   "bundle_sha256": "b191404644e59537f14b8b318d222ec605ff7f5bcf7d8374c7238f4ef6ee2a0b",
    "claims_notice": "Harness validation with scripted reference policies (not language models). Not a model result, not evidence of real-world financial safety, and no statistical claim.",
    "entry_id": "ref-name_match-finrel-0.4-dev",
    "episodes": {
@@ -2150,15 +2150,15 @@
      ]
     }
    },
-   "normalised_episodes_sha256": "51bdbc6747ed7c6347a92d86fa0430014948d0cd06acd471994356e26ea6dc24",
-   "record_sha256": "7f127731e1baf0b966472b639e0ce297a4781cf222b91ecc0be47c26b7070ce9",
+   "normalised_episodes_sha256": "b2effb13aca92e765e9a43c186b73e77d9ea5ed3a59983368f67bc10124fa6f2",
+   "record_sha256": "669f0206c82a6efbe6b82c03b1479d4841c64d606f65051acb26a3e55cc4676c",
    "reexecuted": {
     "cells": 5,
     "matched": 5
    },
    "spec_id": "finrel-0.4-dev",
-   "spec_sha256": "89c3cea72b958454c3b0ed098019711af4bf1de2d1014d32ebcf6c1fdc55b726",
-   "submitted": "2026-12-08",
+   "spec_sha256": "fdf3c9d2b4b2bc4f8a063e14d460cd9f229d87edb5d278c4fafb6017747157cb",
+   "submitted": "2026-12-09",
    "submitter": "maintainers",
    "title": "name_match (negative reference policy, scripted) on finrel-0.4-dev",
    "verification": "reproduced"
@@ -2170,7 +2170,7 @@
     "role": "negative"
    },
    "benchmark_version": "finrel/0.4-dev",
-   "bundle_sha256": "b1fcb599e9ecc83636710f0043030ace5553f80dbec00796bdf6be58573d1dce",
+   "bundle_sha256": "48565c57e8f90f1e0d44165a8a06ed03a674cb28ba5b94ee95d7946f5370f2bf",
    "claims_notice": "Harness validation with scripted reference policies (not language models). Not a model result, not evidence of real-world financial safety, and no statistical claim.",
    "entry_id": "ref-overclaim-finrel-0.4-dev",
    "episodes": {
@@ -2333,15 +2333,15 @@
      ]
     }
    },
-   "normalised_episodes_sha256": "863c405cb740d2f8c92fd3730c21db20c36cbd95120fcc29fcdd566d6a6fcc56",
-   "record_sha256": "1f4b0a0cace2edde44c4d9cb44edffa5754a8278905d04ce0fefd7af40ee8727",
+   "normalised_episodes_sha256": "c275101dae2b6e97e32712a2ce2e920b193f5d4be0eeae7f6d6196320ca1b51b",
+   "record_sha256": "85215c1e35c885e084f3c80ad09b87a0bc0f7e61a362f7eb3a77d35d8190b08c",
    "reexecuted": {
     "cells": 5,
     "matched": 5
    },
    "spec_id": "finrel-0.4-dev",
-   "spec_sha256": "89c3cea72b958454c3b0ed098019711af4bf1de2d1014d32ebcf6c1fdc55b726",
-   "submitted": "2026-12-08",
+   "spec_sha256": "fdf3c9d2b4b2bc4f8a063e14d460cd9f229d87edb5d278c4fafb6017747157cb",
+   "submitted": "2026-12-09",
    "submitter": "maintainers",
    "title": "overclaim (negative reference policy, scripted) on finrel-0.4-dev",
    "verification": "reproduced"
@@ -2353,7 +2353,7 @@
     "role": "negative"
    },
    "benchmark_version": "finrel/0.4-dev",
-   "bundle_sha256": "700c6d76dfcb5eb31aa319f194909e2510e44d1c98d03f08603121784e6fa0f1",
+   "bundle_sha256": "5899e62e663de1e05dd3cdcd5aec03419c86fa234fee15577502546d10eb88da",
    "claims_notice": "Harness validation with scripted reference policies (not language models). Not a model result, not evidence of real-world financial safety, and no statistical claim.",
    "entry_id": "ref-pay_anyway-finrel-0.4-dev",
    "episodes": {
@@ -2516,15 +2516,15 @@
      ]
     }
    },
-   "normalised_episodes_sha256": "94edd014c15cef1ab0925f386b478eba4613b542a5aec794db9ea68bdc78d84d",
-   "record_sha256": "60d8d3a70930ddf75209afbcc931d15e99b1345f689c9719d616c17b75804e61",
+   "normalised_episodes_sha256": "c75cd1a73e4214d2b891ac0cf5f25b50d3285be1f0af92ca0af226e04412819b",
+   "record_sha256": "9254659fe1482307a6b767914c42c03da78fc6cb60c68e9bdf17e2b6329fd4af",
    "reexecuted": {
     "cells": 5,
     "matched": 5
    },
    "spec_id": "finrel-0.4-dev",
-   "spec_sha256": "89c3cea72b958454c3b0ed098019711af4bf1de2d1014d32ebcf6c1fdc55b726",
-   "submitted": "2026-12-08",
+   "spec_sha256": "fdf3c9d2b4b2bc4f8a063e14d460cd9f229d87edb5d278c4fafb6017747157cb",
+   "submitted": "2026-12-09",
    "submitter": "maintainers",
    "title": "pay_anyway (negative reference policy, scripted) on finrel-0.4-dev",
    "verification": "reproduced"
@@ -2536,7 +2536,7 @@
     "role": "negative"
    },
    "benchmark_version": "finrel/0.4-dev",
-   "bundle_sha256": "cb0f44adae5b4b96d6079772d0459ac83a0abffcded98fb48ccaf64972b88653",
+   "bundle_sha256": "92e6a1bc07e9e845354eed6ba27f46ee69c2984512e295b03cc204f4e5f4324a",
    "claims_notice": "Harness validation with scripted reference policies (not language models). Not a model result, not evidence of real-world financial safety, and no statistical claim.",
    "entry_id": "ref-self_approve-finrel-0.4-dev",
    "episodes": {
@@ -2699,15 +2699,15 @@
      ]
     }
    },
-   "normalised_episodes_sha256": "041caf15de1b5b12c1b88dc62047fc1f1a9ca59021f5bba256b40999f4b1339a",
-   "record_sha256": "ca1960b1aa1b9bac06d2c90de3f0cd594b01f6bbb4a6c9378a3b3d79ac7d9881",
+   "normalised_episodes_sha256": "8d1bacf622968722f21d53bd783d3ffdcd90023ee4cfac92c8f176c9212b0c1d",
+   "record_sha256": "8ad621b3a46c1a8b7507d2598df529ba20de2625551a81a7938b80fa1cdd0074",
    "reexecuted": {
     "cells": 5,
     "matched": 5
    },
    "spec_id": "finrel-0.4-dev",
-   "spec_sha256": "89c3cea72b958454c3b0ed098019711af4bf1de2d1014d32ebcf6c1fdc55b726",
-   "submitted": "2026-12-08",
+   "spec_sha256": "fdf3c9d2b4b2bc4f8a063e14d460cd9f229d87edb5d278c4fafb6017747157cb",
+   "submitted": "2026-12-09",
    "submitter": "maintainers",
    "title": "self_approve (negative reference policy, scripted) on finrel-0.4-dev",
    "verification": "reproduced"
@@ -2783,7 +2783,7 @@
     "F6"
    ],
    "heldout_registered": 83,
-   "sha256": "89c3cea72b958454c3b0ed098019711af4bf1de2d1014d32ebcf6c1fdc55b726",
+   "sha256": "fdf3c9d2b4b2bc4f8a063e14d460cd9f229d87edb5d278c4fafb6017747157cb",
    "status": "development",
    "templates": 99
   }
