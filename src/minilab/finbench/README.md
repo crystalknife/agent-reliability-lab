@@ -176,7 +176,10 @@ python -m minilab.finbench resume <bundle> [--base-url http://127.0.0.1:8081/v1]
 Only the planned cells the bundle lacks run, under the run's own id, plan and model settings. A bundle can be resumed
 when all of these hold:
 
-- it has no `summary.json` (a run stopped with Ctrl-C is finalised as incomplete, and is not resumed);
+- it has no `summary.json`: the summary's presence decides, not how the run stopped (a run stopped with Ctrl-C
+  normally writes its summary as incomplete and is then not resumed);
+- the installed code matches the run's spec: the same spec digest and the same pins (environment version, fixture,
+  system prompt, tool schemas, grader, contract, result schema and runner), as for a new run;
 - its persisted episodes are a clean prefix of the plan: no torn or unparseable line (a process killed during an
   append can leave one, and the bundle is then refused), each episode the planned cell at its index;
 - for a model run, `--base-url` names the server the run recorded, with the same settings (as `submit` re-executes);
