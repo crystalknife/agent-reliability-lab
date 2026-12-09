@@ -35,8 +35,8 @@ commit. To bring back an older version of the site, in order of preference:
 
 1. **Roll back** to that commit's deployment if Cloudflare still holds it ([`ROLLBACK_PROCEDURE.md`](ROLLBACK_PROCEDURE.md)).
 2. **Make its site the head of `main`** through a reviewed pull request: restore only the site files
-   (`git checkout <commit> -- frontend/`), keeping `.github/` and `scripts/` at head so the deploy job still exists;
-   CI then deploys it.
+   (`git restore --source=<commit> --staged --worktree -- frontend/`, which also deletes files the old commit did not
+   have), keeping `.github/` and `scripts/` at head so the deploy job still exists; CI then deploys it.
 3. **Upload it by hand** as above. The command deploys to the non-production `staging` alias; use `--branch main` only
    when production is enabled and the owner approves, and expect the next push to `main` to replace it.
 
@@ -59,7 +59,9 @@ for t in $(gh release list --repo crystalknife/agent-reliability-lab --limit 100
   mkdir -p "releases/$t"
   gh release view "$t" --repo crystalknife/agent-reliability-lab --json tagName,name,body,assets > "releases/$t/release.json"
   python -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["tagName"]==sys.argv[2] and d["body"], "empty release metadata"' "releases/$t/release.json" "$t"
-  gh release download "$t" --repo crystalknife/agent-reliability-lab --dir "releases/$t" --skip-existing
+  # releases without assets have nothing to download (gh would fail)
+  python -c 'import json,sys; sys.exit(0 if json.load(open(sys.argv[1]))["assets"] else 1)' "releases/$t/release.json" &&
+    gh release download "$t" --repo crystalknife/agent-reliability-lab --dir "releases/$t" --skip-existing
 done
 ```
 
