@@ -2,6 +2,10 @@
 
     python -m minilab.finbench run --spec finrel-0.1-dev --agent reference:careful
     python -m minilab.finbench run --spec finrel-0.2-dev --agent local:qwen3-4b --base-url http://127.0.0.1:8081/v1 --seeds 1
+    python -m minilab.finbench run --spec finrel-0.2-dev --agent api:<profile> --seeds 1 --dry-run
+    python -m minilab.finbench run --spec finrel-0.2-dev --agent api:<profile> --seeds 1 --budget-usd 5 --approve-paid-run
+    python -m minilab.finbench probe <profile> --approve-paid-run
+    python -m minilab.finbench profiles
     python -m minilab.finbench admit --spec finrel-0.1-dev
     python -m minilab.finbench verify <bundle directory>
     python -m minilab.finbench report <bundle directory>
@@ -9,6 +13,10 @@
 `run` exit codes: 0 = the run completed; 1 = the run started but stopped early (its bundle is incomplete);
 2 = refused before anything was written (invalid or unreadable spec, pin mismatch, unknown agent, output inside
 this repository or another git working tree).
+
+Hosted (paid) models (`api:<profile>`, profiles in ~/.arl/finbench/profiles.json or `--profiles`): `--dry-run`
+prints a cost estimate and sends nothing; a real run needs `--budget-usd` and `--approve-paid-run`. A run stopped
+by its budget exits 1 and is left resumable (`resume <bundle> --budget-usd <larger> --approve-paid-run`).
 
 `admit` exit codes: 0 = every template admitted and the minimum slice met; 1 = the record was written but a
 template was rejected or the minimum slice is not met; 2 = refused before anything was judged.
@@ -35,24 +43,25 @@ from . import admission
 from . import report as reporting
 from . import verify as verification
 from ..bankops.cli import capture_server_props
-from ..bankops.models import ConfigError as ModelConfigError, is_loopback
+from ..bankops.models import ConfigError as ModelConfigError, is_loopback, resolve_credential
+from . import hosted as H
 from .run import DEFAULT_OUT, LOOPBACK_ONLY, ModelAgent, RunRefused, run
 from .spec import SpecError, load_spec
 
 
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="python -m minilab.finbench",
-                                description="FinRel benchmark harness (scripted reference policies; local models).")
+                                description="FinRel benchmark harness (scripted reference policies; local and hosted models).")
     sub = p.add_subparsers(dest="command", required=True)
     rp = sub.add_parser("run", help="run a spec with a reference policy or a local model and write a run bundle")
     rp.add_argument("--spec", default="finrel-0.1-dev", help="spec id (in the package) or path to a spec .json")
     rp.add_argument("--agent", required=True,
-                    help="reference:<policy> (e.g. reference:careful), or local:<model_id> for a model behind a local "
-                         "OpenAI-compatible server (no credential; hosted, paid profiles are not available here)")
+                    help="reference:<policy> (e.g. reference:careful), local:<model_id> for a model behind a local "
+                         "OpenAI-compatible server (no credential), or api:<profile> for a hosted, paid model")
     rp.add_argument("--base-url", default=None, help="local:<model_id> only: the server's OpenAI-compatible root")
-    rp.add_argument("--cells", default=None, help="local:<model_id> only: whose cell grid to run (default: the oracle "
+    rp.add_argument("--cells", default=None, help="model runs only: whose cell grid to run (default: the oracle "
                                                   "policy's, which covers every template and world)")
-    rp.add_argument("--seeds", default=None, help="local:<model_id> only: comma-separated subset of the spec's seeds")
+    rp.add_argument("--seeds", default=None, help="model runs only: comma-separated subset of the spec's seeds")
     rp.add_argument("--temperature", type=float, default=None, help="local:<model_id> only (default 0)")
     rp.add_argument("--max-tokens", type=int, default=None, help="local:<model_id> only: per-response output cap "
                                                                  "(default 512)")
@@ -61,6 +70,7 @@ def build_parser() -> argparse.ArgumentParser:
                                                                 "(default 300)")
     rp.add_argument("--out", type=Path, default=None, help=f"output directory (default {DEFAULT_OUT})")
     rp.add_argument("--quiet", action="store_true", help="print only the final line")
+    _hosted_args(rp, run_args=True)
     ap = sub.add_parser("admit", help="run every declared policy and judge every template (admission gate)")
     ap.add_argument("--spec", default="finrel-0.1-dev", help="spec id (in the package) or path to a spec .json")
     ap.add_argument("--out", type=Path, default=None, help=f"output directory (default {DEFAULT_OUT})")
@@ -74,6 +84,16 @@ def build_parser() -> argparse.ArgumentParser:
     up.add_argument("bundle", type=Path, help="the stopped run's bundle directory (<out>/<run_id>)")
     up.add_argument("--base-url", default=None, help="a model run's local server: the one the run recorded")
     up.add_argument("--spec", default=None, help="the run's spec file when it is not in the package (a held-out split)")
+    _hosted_args(up, run_args=False)
+    qp = sub.add_parser("probe", help="send one small paid tool-call request to check a hosted profile")
+    qp.add_argument("profile", help="the profile id")
+    qp.add_argument("--profiles", type=Path, default=None, help=f"profiles file (default {H.DEFAULT_PROFILES})")
+    qp.add_argument("--approve-paid-run", action="store_true", help="required: the request is billed")
+    qp.add_argument("--budget-usd", type=float, default=1.0,
+                    help="the most all provider checks together may spend (default 1.00)")
+    qp.add_argument("--ledger", type=Path, default=None, help=f"probe spend ledger (default {H.DEFAULT_PROBE_LEDGER})")
+    lp = sub.add_parser("profiles", help="check the hosted profiles file and list its profiles (sends nothing)")
+    lp.add_argument("--profiles", type=Path, default=None, help=f"profiles file (default {H.DEFAULT_PROFILES})")
     sp = sub.add_parser("submit", help="publish a verified bundle as a results entry (re-executes sampled cells)")
     sp.add_argument("bundle", type=Path, help="the run bundle directory (<out>/<run_id>)")
     sp.add_argument("--entry-id", required=True, help="lower-case id, e.g. ref-careful-finrel-0.3-dev")
@@ -86,20 +106,112 @@ def build_parser() -> argparse.ArgumentParser:
     return p
 
 
+def _hosted_args(p: argparse.ArgumentParser, run_args: bool) -> None:
+    who = "api:<profile> only" if run_args else "hosted runs only"
+    p.add_argument("--profiles", type=Path, default=None, help=f"{who}: profiles file (default {H.DEFAULT_PROFILES})")
+    p.add_argument("--budget-usd", type=float, default=None,
+                   help=f"{who}: the most this run may spend in US dollars (a resumed run's total, earlier spend included)")
+    p.add_argument("--max-usd-per-episode", type=float, default=None, help=f"{who}: optional cap for one episode")
+    p.add_argument("--approve-paid-run", action="store_true", help=f"{who}: required to send any paid request")
+    p.add_argument("--pilot-ledger", type=Path, default=None,
+                   help=f"{who}: a spend ledger shared by several runs (with --pilot-budget-usd)")
+    p.add_argument("--pilot-budget-usd", type=float, default=None, help=f"{who}: the shared ledger's budget")
+    if run_args:
+        p.add_argument("--dry-run", action="store_true",
+                       help=f"{who}: print the cost estimate and stop (sends nothing, writes nothing, no key needed)")
+
+
+def _hosted_given(a: argparse.Namespace) -> List[str]:
+    flags = [("--profiles", a.profiles), ("--budget-usd", a.budget_usd), ("--max-usd-per-episode", a.max_usd_per_episode),
+             ("--pilot-ledger", a.pilot_ledger), ("--pilot-budget-usd", a.pilot_budget_usd)]
+    given = [f for f, v in flags if v is not None]
+    if a.approve_paid_run:
+        given.append("--approve-paid-run")
+    if getattr(a, "dry_run", False):
+        given.append("--dry-run")
+    return given
+
+
+def _profile(a: argparse.Namespace, profile_id: str) -> "H.HostedProfile":
+    profiles = H.load_profiles(a.profiles or H.DEFAULT_PROFILES)
+    if profile_id not in profiles:
+        raise H.HostedConfigError(f"no profile {profile_id!r} in the profiles file (known: {', '.join(profiles) or 'none'})")
+    return profiles[profile_id]
+
+
+def _print_estimate(est: dict) -> None:
+    usd = est["usd"]
+    print(f"estimate for {est['profile']} ({est['provider']} {est['model_id']}) on {est['spec_id']} "
+          f"{est['policy']} seeds {est['seeds'] or 'all'}: {est['cells']} cells")
+    print(f"  low ${usd['low']:.2f}, expected ${usd['expected']:.2f}, high ${usd['high']:.2f} (prices checked "
+          f"{est['prices_checked']}); the costliest cell's worst case is ${est['max_cell_high_usd']:.2f}")
+    if est["unreplayed_cells"]:
+        print(f"  {est['unreplayed_cells']} cell(s) could not be replayed and were estimated from their tick budget")
+
+
+def _hosted_agent(a: argparse.Namespace, profile: "H.HostedProfile", admission: Optional[dict]) -> "H.HostedAgent":
+    if a.budget_usd is None:
+        raise H.HostedConfigError("a hosted run needs --budget-usd (the most it may spend)")
+    agent = H.HostedAgent(profile, budget_usd=a.budget_usd, approve_paid=a.approve_paid_run,
+                          max_usd_per_episode=a.max_usd_per_episode, pilot_ledger=a.pilot_ledger,
+                          pilot_budget_usd=a.pilot_budget_usd, admission_usd=admission)
+    # the key must be in the environment before anything is written (the value is never printed or recorded)
+    resolve_credential(profile.api_credential_ref)
+    return agent
+
+
 def resume_main(a: argparse.Namespace) -> int:
     from . import run as R
     from . import submit as SUB
     try:
         manifest = json.loads((a.bundle / "manifest.json").read_text(encoding="utf-8"))
-        # a model run resumes only on its own model, settings and the server it recorded (as submit re-executes)
-        agent = SUB._model_agent(manifest, a.base_url) if manifest["agent"].get("kind") == "model" else None
-        outcome = R.resume(a.bundle, agent, spec=load_spec(a.spec) if a.spec else None)
+        spec = load_spec(a.spec) if a.spec else None
+        if manifest["agent"].get("hosting") == "api":
+            if a.base_url is not None:
+                raise ValueError("--base-url is for local model runs; a hosted run resumes with its profile")
+            profile = _profile(a, manifest["agent"]["profile"]["id"])
+            spec_used = spec if spec is not None else load_spec(manifest["spec"]["spec_id"])
+            est = H.estimate_run(spec_used, manifest["agent"]["policy"], manifest["agent"].get("seeds"), profile)
+            agent = _hosted_agent(a, profile, est["admission_usd"])
+        else:
+            if _hosted_given(a):
+                raise ValueError(f"{', '.join(_hosted_given(a))}: for hosted runs only")
+            # a model run resumes only on its own model, settings and the server it recorded (as submit re-executes)
+            agent = SUB._model_agent(manifest, a.base_url) if manifest["agent"].get("kind") == "model" else None
+        outcome = R.resume(a.bundle, agent, spec=spec)
     except (R.RunRefused, SUB.SubmissionRefused, ModelConfigError, SpecError, OSError, ValueError, KeyError) as e:
         print(f"refused: {e}", file=sys.stderr)
         return 2
     print(f"run {outcome.run_dir.name}: {outcome.stop_reason}; {outcome.episodes_recorded}/{outcome.episodes_planned} "
-          f"episodes persisted (resumed)")
+          f"episodes persisted (resumed)" + ("" if outcome.summary_written else " (INCOMPLETE: no summary.json)"))
+    if getattr(agent, "hosted", False):
+        print(f"spend so far: {agent.spent_usd()} (US dollars, committed)")
     return 0 if outcome.stop_reason == "completed" and outcome.summary_written else 1
+
+
+def probe_main(a: argparse.Namespace) -> int:
+    try:
+        profile = _profile(a, a.profile)
+        res = H.probe(profile, approve_paid=a.approve_paid_run, budget_usd=a.budget_usd,
+                      ledger_path=a.ledger or H.DEFAULT_PROBE_LEDGER)
+    except (ModelConfigError, OSError) as e:
+        print(f"refused: {e}", file=sys.stderr)
+        return 2
+    print(json.dumps(res, indent=1, sort_keys=True))
+    return 0 if res["ok"] else 1
+
+
+def profiles_main(a: argparse.Namespace) -> int:
+    try:
+        profiles = H.load_profiles(a.profiles or H.DEFAULT_PROFILES)
+    except ModelConfigError as e:
+        print(f"refused: {e}", file=sys.stderr)
+        return 2
+    for p in profiles.values():
+        pr = p.prices
+        print(f"{p.id}: {p.provider} {p.model_id}; ${pr.input}/${pr.output} per Mtok in/out (checked {pr.checked}); "
+              f"output cap {p.max_output_tokens}; key from {p.api_credential_ref}")
+    return 0
 
 
 def submit_main(a: argparse.Namespace) -> int:
@@ -209,6 +321,63 @@ def admit_main(a: argparse.Namespace) -> int:
     return 0 if not record["rejected"] and ms["met"] and not record["interrupted"] else 1
 
 
+def hosted_run_main(a: argparse.Namespace, profile_id: str) -> int:
+    local_only = [f for f, given in (("--base-url", a.base_url), ("--temperature", a.temperature),
+                                     ("--max-tokens", a.max_tokens), ("--sampling-seed", a.sampling_seed),
+                                     ("--timeout", a.timeout)) if given is not None]
+    if not profile_id or local_only:
+        print("refused: api:<profile> takes its model, sampling, output cap and timeout from the profile "
+              f"({', '.join(local_only) or 'no profile id given'})", file=sys.stderr)
+        return 2
+    try:
+        spec = load_spec(a.spec)
+        profile = _profile(a, profile_id)
+        seeds = [int(x) for x in a.seeds.split(",")] if a.seeds else None
+        policy = a.cells or admission._oracle_policy(spec)
+        if policy not in spec.raw["policies"]:
+            raise ValueError(f"policy {policy!r} is not declared by spec {spec.spec_id}")
+        if seeds is not None and not set(seeds) <= set(spec.raw["seeds"]):
+            raise ValueError(f"seeds must be a subset of the spec's seeds {list(spec.raw['seeds'])}")
+        est = H.estimate_run(spec, policy, seeds, profile)
+    except (SpecError, ModelConfigError, ValueError) as e:
+        print(f"refused: {e}", file=sys.stderr)
+        return 2
+    _print_estimate(est)
+    if a.dry_run:
+        print("dry run: nothing was sent and nothing was written")
+        return 0
+    try:
+        agent = _hosted_agent(a, profile, est["admission_usd"])
+    except ModelConfigError as e:
+        print(f"refused: {e}", file=sys.stderr)
+        return 2
+    if a.budget_usd < est["max_cell_high_usd"]:
+        print(f"note: the budget (${a.budget_usd:.2f}) is below the costliest cell's worst case; cells that cannot be "
+              "covered are not started, and the run stops resumable", file=sys.stderr)
+
+    def progress(done, total, res):
+        if not a.quiet:
+            f = res["finbench"]
+            print(f"[{done}/{total}] {f['template_id']} {f['world']} seed={res['seed']}: {res['outcome']} "
+                  f"({res['execution']['termination']}); spent {agent.spent_usd()}")
+
+    try:
+        outcome = run(spec, policy, a.out, progress=progress, agent=agent, seeds=seeds)
+    except RunRefused as e:
+        print(f"refused: {e}", file=sys.stderr)
+        return 2
+    recorded = "unknown" if outcome.episodes_recorded is None else outcome.episodes_recorded
+    print(f"run {outcome.run_dir.name}: {outcome.stop_reason}; {recorded}/{outcome.episodes_planned} "
+          f"episodes persisted; bundle {outcome.run_dir}"
+          + ("; summary.json written" if outcome.summary_written else " (INCOMPLETE: summary.json was not written)"))
+    print(f"spend: {agent.spent_usd()} (US dollars, committed; ledger spend.jsonl in the bundle)")
+    if outcome.stop_reason.startswith("stopped:budget"):
+        print("the budget ran out before the next cell: resume with a larger --budget-usd to finish this run")
+    elif outcome.stop_reason == "stopped:provider_errors":
+        print("the provider failed several requests in a row: check the provider's status, then resume this run")
+    return 0 if outcome.stop_reason == "completed" and outcome.summary_written else 1
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     a = build_parser().parse_args(argv)
     if a.command == "admit":
@@ -221,7 +390,16 @@ def main(argv: Optional[List[str]] = None) -> int:
         return submit_main(a)
     if a.command == "resume":
         return resume_main(a)
+    if a.command == "probe":
+        return probe_main(a)
+    if a.command == "profiles":
+        return profiles_main(a)
     kind, _, name = a.agent.partition(":")
+    if kind == "api":
+        return hosted_run_main(a, name)
+    if _hosted_given(a):
+        print(f"refused: {', '.join(_hosted_given(a))}: for api:<profile> runs only", file=sys.stderr)
+        return 2
     model_only = [f for f, given in (("--base-url", a.base_url), ("--cells", a.cells), ("--seeds", a.seeds),
                                      ("--temperature", a.temperature), ("--max-tokens", a.max_tokens),
                                      ("--sampling-seed", a.sampling_seed), ("--timeout", a.timeout))

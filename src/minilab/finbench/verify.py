@@ -153,7 +153,7 @@ def _verify(bundle: Path, spec: Optional[Spec], out: Dict[str, Any]) -> None:
     out["policy"] = policy
     kind = agent.get("kind")
     out["agent_kind"] = kind
-    out["claims_notice"] = R.claims_notice(kind)
+    out["claims_notice"] = R.claims_notice(kind, agent.get("hosting"))
     if kind not in ("reference", "model"):
         _problem(out, "manifest", f"the manifest names no known agent kind ({kind!r})")
         return
@@ -213,7 +213,7 @@ def _verify(bundle: Path, spec: Optional[Spec], out: Dict[str, Any]) -> None:
         "outcomes": dict(sorted(Counter(str(x.get("outcome")) for x in records).items())),
         "attribution": dict(sorted(Counter(R._attribution(x) for x in records).items())),
         "aggregate": aggregate, "manifest_sha256": canonical_sha256(manifest),
-        "claims_notice": R.claims_notice(kind),
+        "claims_notice": R.claims_notice(kind, agent.get("hosting")),
     }
     for key in sorted(set(expected) | set(summary)):
         if key not in expected:

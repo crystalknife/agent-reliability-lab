@@ -87,7 +87,7 @@ def build_record(bundle: Path, spec: Optional[Spec] = None) -> Tuple[Optional[Di
         "spec": {"spec_id": spec.spec_id, "sha256": spec.sha256, "status": spec.status},
         # a model's run is pilot evidence about that model on this setup; a reference run validates the harness
         "evidence_grade": "pilot" if manifest["agent"].get("kind") == "model" else spec.raw["evidence_grade"],
-        "claims_notice": R.claims_notice(manifest["agent"].get("kind")),
+        "claims_notice": R.manifest_claims_notice(manifest),
         "run_id": verification["run_id"],
         "bundle_sha256": verification["bundle_sha256"],
         "verification": {"schema": verification["schema"], "verdict": verification["verdict"],
@@ -115,6 +115,10 @@ def _agent_identity(agent: Dict[str, Any]) -> Dict[str, Any]:
         server = agent.get("server") if isinstance(agent.get("server"), dict) else {}
         out.update({k: agent.get(k) for k in ("model_id", "adapter_version", "seeds", "sampling")},
                    server={k: server[k] for k in SERVER_FIELDS if k in server})
+        if agent.get("hosting") == "api":
+            # a hosted model: the provider, the profile (prices included) and the budget, so a reader knows which
+            # endpoint answered; the credential is recorded only as the name of its environment variable
+            out.update({k: agent.get(k) for k in ("hosting", "provider", "profile", "budget")})
     return out
 
 

@@ -168,8 +168,12 @@ class Refusals(unittest.TestCase):
 
     def test_the_cli_offers_only_local_models_and_keeps_model_options_for_them(self):
         with tempfile.TemporaryDirectory() as tmp:
-            for args in (("--agent", "api:some-model", "--base-url", BASE),
-                         ("--agent", "local:m"),                                   # no --base-url
+            # hosted profiles take their endpoint and sampling from the profile file, never from local-model options
+            code, err = self.main("run", "--spec", "finrel-0.2-dev", "--out", tmp, "--agent", "api:some-model",
+                                  "--base-url", BASE)
+            self.assertEqual(code, 2)
+            self.assertIn("takes its model, sampling, output cap and timeout from the profile", err)
+            for args in (("--agent", "local:m"),                                   # no --base-url
                          ("--agent", "reference:careful", "--seeds", "1"),
                          ("--agent", "reference:careful", "--temperature", "1"),   # every model-only option
                          ("--agent", "reference:careful", "--sampling-seed", "7"),

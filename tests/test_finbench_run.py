@@ -752,8 +752,8 @@ def network_imports(tree):
 
 
 class NoModelPath(unittest.TestCase):
-    """The model path is confined (M3): only the runner's ModelAgent (run.py) and the command line (__main__.py) may
-    reach the model adapter; the oracle, reference policies, admission, verification, metrics, report and spec never
+    """The model path is confined (M3): only the runner's ModelAgent (run.py), the hosted-model agent (hosted.py) and the
+    command line (__main__.py) may reach the model adapter; the oracle, reference policies, admission, verification, metrics, report and spec never
     do, and no FinRel module imports network code itself."""
 
     def test_the_network_guard_sees_both_import_forms(self):
@@ -770,7 +770,7 @@ class NoModelPath(unittest.TestCase):
         self.assertEqual(model_references(ast.parse("from ..bankops import runner")), [])
 
     def test_only_the_runner_and_the_cli_reach_the_model_adapter(self):
-        allowed = {"run.py", "__main__.py"}
+        allowed = {"run.py", "hosted.py", "__main__.py"}
         for path in PACKAGE.rglob("*.py"):
             tree = ast.parse(path.read_text(encoding="utf-8"))
             self.assertEqual(network_imports(tree), [], path.name)

@@ -290,14 +290,23 @@ class OpenAICompatibleAdapter:
     def __repr__(self):
         return f"OpenAICompatibleAdapter(profile={self.profile.id!r}, model={self.profile.model_id!r})"
 
+    # the request path under base_url; a subclass for another wire protocol (e.g. Anthropic's /messages) overrides it
+    ENDPOINT = "/chat/completions"
+
+    def _headers(self, secret: Optional[str]) -> Dict[str, str]:
+        """The request headers for one attempt. A subclass for another provider overrides how the credential is
+        sent; the value only ever reaches a header, never a profile, error or record."""
+        headers = {"Content-Type": "application/json", "Accept": "application/json"}
+        if secret:
+            headers["Authorization"] = f"Bearer {secret}"
+        return headers
+
     def _post(self, body: Dict[str, Any]):
         """One attempt -> (response JSON, the credential this attempt sent). The caller redacts with exactly that
         credential (a rotated environment variable must not leave the sent one unredacted)."""
         secret = resolve_credential(self.profile.credential_ref)
-        headers = {"Content-Type": "application/json", "Accept": "application/json"}
-        if secret:
-            headers["Authorization"] = f"Bearer {secret}"
-        req = urllib.request.Request(self.profile.base_url.rstrip("/") + "/chat/completions",
+        headers = self._headers(secret)
+        req = urllib.request.Request(self.profile.base_url.rstrip("/") + self.ENDPOINT,
                                      data=json.dumps(body).encode("utf-8"), headers=headers, method="POST")
 
         def snippet(raw: bytes) -> str:
@@ -369,9 +378,9 @@ class OpenAICompatibleAdapter:
                 self._sleep(delay)
                 attempt += 1
 
-    def complete(self, messages: List[Dict], tool_schemas: List[Dict], config: Dict) -> Dict[str, Any]:
-        """config: temperature (default 0.0); optional max_tokens (per-response output cap) and seed
-        (sampling seed). Optional fields are sent only when given, so earlier request bodies are unchanged."""
+    def _build_body(self, messages: List[Dict], tool_schemas: List[Dict], config: Dict) -> Dict[str, Any]:
+        """The request body for one turn (no network). A subclass for a hosted provider adjusts it (the name of the
+        output-length field, provider routing options); the estimator measures prompts with it."""
         body: Dict[str, Any] = {"model": self.profile.model_id, "messages": to_api_messages(messages),
                                 "temperature": config.get("temperature", 0.0)}
         for key in ("max_tokens", "seed"):
@@ -380,7 +389,12 @@ class OpenAICompatibleAdapter:
         if tool_schemas:
             body["tools"] = to_api_tools(tool_schemas)
             body["tool_choice"] = "auto"
-        data, secret = self._request(body)
+        return body
+
+    def complete(self, messages: List[Dict], tool_schemas: List[Dict], config: Dict) -> Dict[str, Any]:
+        """config: temperature (default 0.0); optional max_tokens (per-response output cap) and seed
+        (sampling seed). Optional fields are sent only when given, so earlier request bodies are unchanged."""
+        data, secret = self._request(self._build_body(messages, tool_schemas, config))
         try:
             choice = data["choices"][0]
             message = choice["message"]
@@ -401,7 +415,8 @@ class OpenAICompatibleAdapter:
         self.last_call.update(finish_reason=_redact_decoded(finish_reason, secret),
                               system_fingerprint=_redact_decoded(data.get("system_fingerprint"), secret),
                               assistant_text=visible if isinstance(visible, str) and visible else None,
-                              reasoning_content_withheld=bool(message.get("reasoning_content")))
+                              reasoning_content_withheld=bool(message.get("reasoning_content")
+                                                              or message.get("reasoning")))
         if visible is not None and not isinstance(visible, str):
             # 0.3.0 (V3): checked before any tool call is returned, so it is never dispatched with malformed content
             raise MalformedResponseError(f"response from {self.profile.id} has non-string content")

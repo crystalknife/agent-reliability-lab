@@ -96,9 +96,49 @@ MODEL_CLAIMS_NOTICE = ("Pilot with one language model on one local setup: descri
 MODEL_INTERFACE = "openai-compatible chat completions (minilab.bankops.models)"
 
 
-def claims_notice(agent_kind: Any) -> str:
-    """The claims notice a run of this agent kind records (reference runs keep the M1 notice exactly)."""
+def claims_notice(agent_kind: Any, hosting: Any = None) -> str:
+    """The claims notice a run of this agent kind records (reference runs keep the M1 notice exactly). A hosted model
+    run (`agent.hosting == "api"`) records the hosted notice."""
+    if agent_kind == "model" and hosting == "api":
+        from .hosted import HOSTED_CLAIMS_NOTICE
+        return HOSTED_CLAIMS_NOTICE
     return MODEL_CLAIMS_NOTICE if agent_kind == "model" else CLAIMS_NOTICE
+
+
+def manifest_claims_notice(manifest: Dict[str, Any]) -> str:
+    """The claims notice for a recorded manifest (its agent kind and hosting)."""
+    agent = manifest.get("agent") if isinstance(manifest.get("agent"), dict) else {}
+    return claims_notice(agent.get("kind"), agent.get("hosting"))
+
+
+def _is_hosted(agent: Any) -> bool:
+    return bool(getattr(agent, "hosted", False))
+
+
+def _is_budget(e: BaseException) -> bool:
+    """A hosted run's resumable stops: a budget ran out, or the provider failed several times in a row."""
+    from .hosted import BudgetExhausted, ProviderOutage
+    return isinstance(e, (BudgetExhausted, ProviderOutage))
+
+
+def _budget_stop(e: Exception) -> str:
+    from .hosted import ProviderOutage
+    if isinstance(e, ProviderOutage):
+        return "stopped:provider_errors"
+    return f"stopped:budget:{getattr(e, 'scope', 'run')}"
+
+
+def _resumable_stop(stop: str) -> bool:
+    return stop.startswith("stopped:budget") or stop == "stopped:provider_errors"
+
+
+def _unfinalised(run_dir: Path, stop: str, plan: List[Dict[str, Any]], episodes_file: Path) -> RunOutcome:
+    """A hosted run stopped by its budget: left without summary.json, so `resume` with a larger budget finishes it."""
+    try:
+        recorded: Optional[int] = len(read_persisted(episodes_file)[0])
+    except OSError:
+        recorded = None
+    return RunOutcome(run_dir, stop, len(plan), recorded, summary_written=False)
 
 
 LOOPBACK_ONLY = ("a model run is local: --base-url must be a loopback address (127.0.0.1, localhost or ::1), so "
@@ -325,7 +365,7 @@ def run(spec: Spec, policy: str, out: Optional[Path] = None, *,
         raise RunRefused("the spec's fixture rules could not be checked against the pinned fixture")
     if policy not in spec.raw["policies"]:
         raise RunRefused(f"policy {policy!r} is not declared by spec {spec.spec_id}")
-    if agent is not None and not m.is_loopback(agent.base_url):
+    if agent is not None and not _is_hosted(agent) and not m.is_loopback(agent.base_url):
         raise RunRefused(LOOPBACK_ONLY)
     if seeds is not None:
         if agent is None:
@@ -374,14 +414,15 @@ def run(spec: Spec, policy: str, out: Optional[Path] = None, *,
                        "adapter_version": m.ADAPTER_VERSION, "seeds": seeds,
                        "sampling": {"temperature": agent.temperature, "max_tokens": agent.max_tokens,
                                     "seed": agent.sampling_seed},
-                       "server": agent.server if agent.server is not None else {"available": False}}),
+                       "server": agent.server if agent.server is not None else {"available": False},
+                       **(agent.manifest_fields() if _is_hosted(agent) else {})}),
             "model_config": g.sanitize_model_config(cfg),
             "plan": plan, "episodes_planned": len(plan),
             # every episode runs on copies of the fixture contents validated at load time (never re-read from disk)
             "fixture": {"source": "validated spec snapshot", "sha256": pins["fixture_sha256"]},
             "provenance": {"code_sha256": g.code_digests(), "minilab_source": run_manifest.source_manifest(),
                            "git": run_manifest.git_state()},
-            "claims_notice": claims_notice(None if agent is None else "model"),
+            "claims_notice": claims_notice(None if agent is None else "model", "api" if _is_hosted(agent) else None),
         }
     except OSError as e:          # provenance that cannot be read is refused, never replaced by an unverified value
         raise RunRefused(f"cannot read the run's provenance (agent code or package sources): "
@@ -415,8 +456,12 @@ def run(spec: Spec, policy: str, out: Optional[Path] = None, *,
         except Exception as e:  # noqa: BLE001 - the manifest is absent; the summary records why
             stop = f"error:startup:{type(e).__name__}"
             raise
+        if _is_hosted(agent):
+            agent.open_run(run_dir)                     # spend ledger and transcripts live in the bundle
         stage = "episodes"
         for item, cell in zip(plan, cells):
+            if _is_hosted(agent):
+                agent.begin_cell(item["index"])         # BudgetExhausted here: nothing of this cell was sent
             res = run_cell(spec, policy, cell, agent=agent, cfg=cfg, wall_clock=wall_clock)
             off_pin = executed_off_pin(res, pins)
             if off_pin:                                 # never written: it did not run on the pinned components
@@ -442,9 +487,11 @@ def run(spec: Spec, policy: str, out: Optional[Path] = None, *,
             stop = "interrupted" if stage == "episodes" else "interrupted:startup"
     except Exception as e:  # noqa: BLE001 - recorded by class only; the bundle stays incomplete
         if stop == "completed":
-            stop = f"error:{type(e).__name__}"
+            stop = _budget_stop(e) if _is_budget(e) else f"error:{type(e).__name__}"
 
     try:
+        if _resumable_stop(stop):
+            return _unfinalised(run_dir, stop, plan, episodes_file)
         return _finalise(run_dir, run_id, stop, plan, manifest, episodes_file)
     finally:
         _unlock_bundle(run_dir, lock_fd)
@@ -500,6 +547,14 @@ def _resume_locked(run_dir: Path, agent: Optional["ModelAgent"], spec: Optional[
     run_id, policy, model = manifest["run_id"], manifest["agent"]["policy"], manifest["agent"].get("kind") == "model"
     if run_id != run_dir.name or model != (agent is not None):
         raise RunRefused("the run directory, its run id and the agent given do not describe the same run")
+    if (manifest["agent"].get("hosting") == "api") != _is_hosted(agent):
+        raise RunRefused("a hosted run resumes only with its hosted profile, and a local run only on its local server")
+    if _is_hosted(agent):
+        recorded = manifest["agent"].get("profile") or {}
+        now = agent.profile.behaviour()
+        changed = sorted(k for k in now if recorded.get(k) != now[k])
+        if changed:
+            raise RunRefused(f"the profile's settings differ from the ones the run recorded: {', '.join(changed)}")
     env = spec.pins["env_version"]
     cfg = model_config(policy, env) if agent is None else agent.config(env)
     if g.sanitize_model_config(cfg) != manifest["model_config"]:
@@ -515,11 +570,17 @@ def _resume_locked(run_dir: Path, agent: Optional["ModelAgent"], spec: Optional[
     manifest.setdefault("resumed", []).append({
         "utc": time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()), "from_index": len(records),
         "code_sha256": g.code_digests(), "minilab_source": run_manifest.source_manifest(),
-        "git": run_manifest.git_state()})
+        "git": run_manifest.git_state(),
+        **({"budget": agent.manifest_fields()["budget"],
+            "prices_usd_per_mtok": agent.profile.prices.to_dict()} if _is_hosted(agent) else {})})
     _write_json(run_dir / "manifest.json", manifest)
     episodes_file, done, stop = run_dir / "episodes.jsonl", len(records), "completed"
     try:
+        if _is_hosted(agent):
+            agent.open_run(run_dir)                     # continues the bundle's own spend ledger
         for item, cell in list(zip(plan, cells))[len(records):]:
+            if _is_hosted(agent):
+                agent.begin_cell(item["index"])
             res = run_cell(spec, policy, cell, agent=agent, cfg=cfg, wall_clock=wall_clock)
             off_pin = executed_off_pin(res, spec.pins)
             if off_pin:
@@ -534,7 +595,9 @@ def _resume_locked(run_dir: Path, agent: Optional["ModelAgent"], spec: Optional[
     except KeyboardInterrupt:
         stop = "interrupted"
     except Exception as e:  # noqa: BLE001 - recorded by class only; the bundle stays incomplete
-        stop = f"error:{type(e).__name__}"
+        stop = _budget_stop(e) if _is_budget(e) else f"error:{type(e).__name__}"
+    if _resumable_stop(stop):
+        return _unfinalised(run_dir, stop, plan, episodes_file)
     return _finalise(run_dir, run_id, stop, plan, manifest, episodes_file)
 
 
@@ -635,7 +698,7 @@ def _finalise(run_dir: Path, run_id: str, stop: str, plan: List[Dict[str, Any]],
                 Counter(_attribution(x) for x in records).items())),
             "aggregate": aggregate,
             "manifest_sha256": canonical_sha256(manifest),
-            "claims_notice": claims_notice(manifest["agent"].get("kind")),
+            "claims_notice": manifest_claims_notice(manifest),
         }
         _write_json(summary_path, summary)
         return RunOutcome(run_dir, stop, len(plan), recorded)
