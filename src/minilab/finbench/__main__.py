@@ -10,7 +10,7 @@
     python -m minilab.finbench verify <bundle directory>
     python -m minilab.finbench report <bundle directory> [--metrics-version 0.2]
     python -m minilab.finbench compare <bundle A> <bundle B> [...] [--plan <plan.json>] [--json <out.json>]
-    python -m minilab.finbench plan-size --delta 0.10 --from-compare <compare.json>
+    python -m minilab.finbench plan-size --delta 0.10 --family-size 4 --from-compare <compare.json>
 
 `run` exit codes: 0 = the run completed; 1 = the run started but stopped early (its bundle is incomplete);
 2 = refused before anything was written (invalid or unreadable spec, pin mismatch, unknown agent, output inside
@@ -27,8 +27,9 @@ template was rejected or the minimum slice is not met; 2 = refused before anythi
 needed to check the bundle is not available). `verification.json` is written into the bundle unless the bundle is
 inside this repository or another git working tree.
 
-`compare` exit codes: 0 = compared; 1 = refused (a bundle does not verify, the bundles are not of one spec and
-version, two bundles are the same agent, or the plan does not match them); 2 = unreadable input or bad options.
+`compare` exit codes: 0 = compared; 1 = refused (a bundle does not verify or changed after verifying, the bundles
+are not of one spec and version, fewer than two distinct agents, two bundles hold the same attempt of one agent, or
+the plan does not match them); 2 = unreadable input (a missing bundle directory, plan or spec) or bad options.
 
 `report` exit codes: 0 = `record.json` written; 1 = refused (the bundle does not verify, changed during reporting,
 or the oracle's exposure disagrees with the grader); 2 = the bundle is unverifiable here, or the record could not be
@@ -93,6 +94,8 @@ def build_parser() -> argparse.ArgumentParser:
     cp.add_argument("--plan", type=Path, default=None,
                     help="a finrel-confirmatory-plan/0.1 file: only its comparisons are tested, at its alpha")
     cp.add_argument("--alpha", type=float, default=0.05, help="family-wise error rate without a plan (default 0.05)")
+    cp.add_argument("--spec", default=None,
+                    help="spec id or path (default: the spec id the manifests name; needed for a held-out spec)")
     cp.add_argument("--json", type=Path, default=None, help="also write the full comparison as JSON here")
     np_ = sub.add_parser("plan-size", help="how many generator templates a study needs (sends nothing, runs nothing)")
     np_.add_argument("--delta", type=float, default=None,
@@ -109,7 +112,9 @@ def build_parser() -> argparse.ArgumentParser:
                      help="a compare --json output (a Stage 1 pilot): uses each comparison's spread")
     np_.add_argument("--sd", type=float, default=None,
                      help="without a pilot: standard deviation of per-generator-template mean differences")
-    np_.add_argument("--alpha", type=float, default=0.05, help="per-comparison alpha after correction (default 0.05)")
+    np_.add_argument("--alpha", type=float, default=0.05, help="family-wise alpha of the study (default 0.05)")
+    np_.add_argument("--family-size", type=int, default=1,
+                     help="comparisons in the plan's Holm family; each is sized at alpha / family size (default 1)")
     np_.add_argument("--power", type=float, default=0.8, help="power (default 0.8)")
     np_.add_argument("--available", type=int, default=None,
                      help="generator templates the suite has (default: finrel-0.4-dev's)")

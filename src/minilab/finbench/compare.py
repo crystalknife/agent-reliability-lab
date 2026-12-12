@@ -45,6 +45,7 @@ disclose the held-out instances.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import itertools
 import json
 import math
@@ -60,7 +61,7 @@ from . import analysis as AN
 from . import metrics as M
 from . import run as R
 from . import verify as V
-from .spec import Spec, SpecError, canonical_sha256, load_spec
+from .spec import Spec, SpecError, _object_without_duplicates, canonical_sha256, load_spec
 
 COMPARE_VERSION = "finrel-compare/0.1"
 PLAN_SCHEMA = "finrel-confirmatory-plan/0.1"
@@ -75,6 +76,10 @@ TIE_TOLERANCE = 1e-12
 NOTICE = ("Paired comparison on the cells both agents ran, clustered by generator template, with Holm-adjusted "
           "p-values. It describes these agents on this spec and setup only. Without a plan registered before the "
           "runs it is exploratory; no result is evidence of real-world financial safety.")
+
+
+class InputError(ValueError):
+    """Input that cannot be read or options that make no sense (exit 2), as opposed to a refusal (exit 1)."""
 
 
 class CompareError(ValueError):
@@ -161,7 +166,7 @@ def paired_difference(a: Dict[Any, List[bool]], b: Dict[Any, List[bool]], cluste
         "rate_a": _r(rate_a / n) if n else None, "rate_b": _r(rate_b / n) if n else None,
         "estimate": _r(sum(s for s, _ in groups) / n) if n else None,
         "cluster_boot95": cluster_bootstrap_mean(groups),
-        "p_value": _r(sign_flip_p([s for s, _ in groups])),
+        "p_value": sign_flip_p([s for s, _ in groups]),     # unrounded: Holm adjusts it, compare() rounds
         # the smallest p-value this many clusters can give (exact test): with 5 or fewer clusters, never below 0.05
         "min_attainable_p": _r(min_attainable_p(len(keys))),
         "cluster_diff_sd": _r(sd),
@@ -178,11 +183,23 @@ def clusters_for_difference(sd: float, delta: float, alpha: float = 0.05, power:
     """Generator templates needed to detect a mean paired difference `delta` (two-sided test at `alpha`, given
     `power`) when per-cluster mean differences have standard deviation `sd`: the normal approximation
     ((z_{1-alpha/2} + z_{power}) sd / delta)^2 plus Guenther's small-sample correction z_{1-alpha/2}^2 / 2,
-    rounded up, at least 2."""
+    rounded up; never fewer than `clusters_able_to_reject(alpha)`, below which the sign-flip test cannot reach
+    `alpha` however large the difference. Plan a Holm family of m comparisons at alpha / m (its strictest step)."""
     if not (sd >= 0 and delta > 0 and 0 < alpha < 1 and 0 < power < 1):
         raise ValueError("need sd >= 0, delta > 0, 0 < alpha < 1 and 0 < power < 1")
     za, zb = _z(1 - alpha / 2), _z(power)
-    return max(2, math.ceil(((za + zb) * sd / delta) ** 2 + za ** 2 / 2 - 1e-9))
+    return max(clusters_able_to_reject(alpha), math.ceil(((za + zb) * sd / delta) ** 2 + za ** 2 / 2 - 1e-9))
+
+
+def clusters_able_to_reject(alpha: float) -> int:
+    """The fewest clusters with which the exact sign-flip test can give p < alpha (2 / 2^G < alpha): 6 at 0.05,
+    8 at 0.0125. At that count only a difference of one sign in every cluster can be significant."""
+    if not 0 < alpha < 1:
+        raise ValueError("need 0 < alpha < 1")
+    g = 2
+    while 2 / 2 ** g >= alpha:
+        g += 1
+    return g
 
 
 def clusters_for_precision(p: float, icc: float, per_cluster: int, half_width: float, confidence: float = 0.95) -> int:
@@ -227,10 +244,19 @@ def load_bundles(paths: Sequence[Path], spec: Optional[Spec] = None) -> Tuple[Sp
     identity = None
     seen = set()
     for path in paths:
+        if not Path(path).is_dir():
+            raise InputError(f"{path}: no such bundle directory")
         verification = V.verify(Path(path), spec)
         if verification["verdict"] != "verified":
-            raise CompareError(f"{path}: the bundle is {verification['verdict']}, not verified")
-        manifest = json.loads((Path(path) / "manifest.json").read_text(encoding="utf-8"))
+            why = "; ".join(str(x) for x in (verification.get("problems") or [])
+                            + (verification.get("unverifiable") or []))[:400]
+            raise CompareError(f"{path}: the bundle is {verification['verdict']}, not verified"
+                               + (f" ({why})" if why else ""))
+        raw = {name: (Path(path) / name).read_bytes() for name in ("manifest.json", "episodes.jsonl")}
+        for name, data in raw.items():           # the bytes compared are the bytes that verified
+            if hashlib.sha256(data).hexdigest() != verification["files"].get(name):
+                raise CompareError(f"{path}: {name} changed after verification")
+        manifest = json.loads(raw["manifest.json"].decode("utf-8"))
         this = (manifest["spec"]["spec_id"], verification["spec"]["sha256"],
                 json.dumps(manifest.get("pins"), sort_keys=True))
         if identity is None:
@@ -243,7 +269,7 @@ def load_bundles(paths: Sequence[Path], spec: Optional[Spec] = None) -> Tuple[Sp
         elif this != identity:
             raise CompareError(f"{path}: another spec, spec digest or set of pins than the first bundle; agents are "
                                "compared only on one spec and version")
-        records, integrity = R.parse_persisted((Path(path) / "episodes.jsonl").read_bytes())
+        records, integrity = R.parse_persisted(raw["episodes.jsonl"])
         if any(integrity.values()):
             raise CompareError(f"{path}: persistence problems {integrity}")
         for rec in records:
@@ -255,8 +281,20 @@ def load_bundles(paths: Sequence[Path], spec: Optional[Spec] = None) -> Tuple[Sp
         group = groups.setdefault(key, {"label": _label(manifest["agent"]), "agent": manifest["agent"],
                                         "bundles": [], "facts": []})
         group["bundles"].append(verification["run_id"])
-        group["facts"] += [M.episode_facts(r, spec) for r in records]
+        facts = [M.episode_facts(r, spec) for r in records]
+        attempts = group.setdefault("_attempts", set())
+        for f in facts:
+            # two bundles holding the same attempt (cell, seed, repeat) of one agent are a replay, not more evidence:
+            # merging them would double counts and inflate pass^k
+            attempt = (f["template_id"], f["world"], f["seed"], f["repeat"])
+            if attempt in attempts:
+                raise CompareError(f"{path}: this agent's attempt (seed {f['seed']}, repeat {f['repeat']}) of a cell "
+                                   "is already in another bundle; bundles of one agent may only add seeds or repeats")
+            attempts.add(attempt)
+        group["facts"] += facts
     agents = list(groups.values())
+    for a in agents:
+        a.pop("_attempts", None)
     labels = Counter(a["label"] for a in agents)
     for a in agents:                       # one model with two settings: make the labels distinct, stably
         if labels[a["label"]] > 1:
@@ -267,13 +305,15 @@ def load_bundles(paths: Sequence[Path], spec: Optional[Spec] = None) -> Tuple[Sp
     return spec, sorted(agents, key=lambda a: a["label"])
 
 
-def load_plan(path: Path) -> Dict[str, Any]:
+def load_plan(path: Path) -> Tuple[Dict[str, Any], str]:
+    """-> (plan, the SHA-256 of the file's bytes: the digest to publish when registering it)."""
     try:
-        plan = json.loads(Path(path).read_text(encoding="utf-8"))
-    except (OSError, ValueError) as e:
-        raise CompareError(f"the plan cannot be read ({type(e).__name__})")
+        data = Path(path).read_bytes()
+        plan = json.loads(data.decode("utf-8"), object_pairs_hook=_object_without_duplicates)
+    except (OSError, ValueError, SpecError) as e:
+        raise InputError(f"the plan {path} cannot be read ({type(e).__name__}: {e})")
     validate_plan(plan)
-    return plan
+    return plan, hashlib.sha256(data).hexdigest()
 
 
 def validate_plan(plan: Any) -> None:
@@ -299,6 +339,11 @@ def validate_plan(plan: Any) -> None:
              and isinstance(next(iter(match.values())), str), f"{a['label']}: match must be {{model_id}} or {{policy}}")
         labels.append(a["label"])
     need(len(set(labels)) == len(labels), "agent labels must be distinct")
+    design = plan.get("design")
+    need(design is None or isinstance(design, dict), "design must be an object")
+    minimum = (design or {}).get("minimum_shared_generator_templates")
+    need(minimum is None or (isinstance(minimum, int) and not isinstance(minimum, bool) and minimum >= 2),
+         "design.minimum_shared_generator_templates must be a whole number of at least 2")
     comps = plan.get("comparisons")
     if comps == "all_pairs":
         return
@@ -344,8 +389,9 @@ def _cells(facts: Iterable[Dict[str, Any]], field: str) -> Tuple[Dict[Any, List[
 
 
 def compare(spec: Spec, agents: List[Dict[str, Any]], plan: Optional[Dict[str, Any]] = None,
-            alpha: float = 0.05) -> Dict[str, Any]:
-    """The comparison result (pure, given the agents' facts)."""
+            alpha: float = 0.05, plan_sha256: Optional[str] = None) -> Dict[str, Any]:
+    """The comparison result (pure, given the agents' facts). `plan_sha256`: the digest of the plan file's bytes
+    (what was registered); without it, the canonical digest of the plan object."""
     if plan is not None:
         _match_plan(plan, spec, agents)
         alpha = plan["alpha"]
@@ -370,10 +416,18 @@ def compare(spec: Spec, agents: List[Dict[str, Any]], plan: Optional[Dict[str, A
     if isinstance(minimum, int) and not isinstance(minimum, bool):
         for c in comparisons:
             c["below_plan_minimum"] = c["clusters"] < minimum
-    adjusted = holm([c["p_value"] for c in comparisons])
+    adjusted = holm([c["p_value"] for c in comparisons])        # on unrounded p-values
     for c, p in zip(comparisons, adjusted):
-        c["p_holm"] = _r(p)
+        c["p_value"], c["p_holm"] = _r(c["p_value"]), _r(p)
         c["significant"] = p is not None and p < alpha
+    if spec.raw.get("split") != "public":
+        # a hand-written template is its own cluster under its template id; outside a public split that id would
+        # name a held-out instance, so such clusters are numbered instead
+        for c in comparisons:
+            hidden = iter(range(1, 10 ** 6))
+            c["cluster_mean_differences"] = {
+                (k if k.startswith("gen:") else f"held-out-cluster-{next(hidden)}"): v
+                for k, v in c["cluster_mean_differences"].items()}
     per_agent = {}
     for a in agents:
         valid = [f for f in a["facts"] if f["valid"]]
@@ -390,7 +444,9 @@ def compare(spec: Spec, agents: List[Dict[str, Any]], plan: Optional[Dict[str, A
         "schema": COMPARE_VERSION, "metrics_version": M.METRICS_V2, "notice": NOTICE,
         "spec": {"spec_id": spec.spec_id, "sha256": spec.sha256},
         "evidence": "as_planned" if plan is not None else "exploratory",
-        "plan": None if plan is None else {"plan_id": plan["plan_id"], "sha256": canonical_sha256(plan)},
+        "plan": None if plan is None else {"plan_id": plan["plan_id"],
+                                           "sha256": plan_sha256 or canonical_sha256(plan),
+                                           "digest_of": "file bytes" if plan_sha256 else "canonical JSON"},
         "reference_policies_only": all(a["evidence_grade"] == "harness_validation" for a in agents),
         "alpha": alpha, "correction": "holm", "family_size": sum(1 for c in comparisons if c["p_value"] is not None),
         "cluster": "generator_template",
@@ -459,9 +515,18 @@ def render_text(result: Dict[str, Any]) -> str:
 
 def compare_main(a: argparse.Namespace) -> int:
     try:
-        plan = load_plan(a.plan) if a.plan else None
-        spec, agents = load_bundles(a.bundles)
-        result = compare(spec, agents, plan, a.alpha)
+        if not 0 < a.alpha < 1:
+            raise InputError("--alpha must be between 0 and 1")
+        plan, plan_sha = load_plan(a.plan) if a.plan else (None, None)
+        try:
+            spec = load_spec(a.spec) if a.spec else None
+        except SpecError as e:
+            raise InputError(f"the spec {a.spec} cannot be loaded ({e})")
+        spec, agents = load_bundles(a.bundles, spec)
+        result = compare(spec, agents, plan, a.alpha, plan_sha)
+    except InputError as e:
+        print(f"refused: {e}", file=sys.stderr)
+        return 2
     except CompareError as e:
         print(f"refused: {e}", file=sys.stderr)
         return 1
@@ -479,9 +544,9 @@ def compare_main(a: argparse.Namespace) -> int:
     return 0
 
 
-def _default_available() -> Optional[int]:
+def _default_available(spec_id: str = "finrel-0.4-dev") -> Optional[int]:
     try:
-        spec = load_spec("finrel-0.4-dev")
+        spec = load_spec(spec_id)
     except SpecError:
         return None
     return len({M.generator_template(spec, t.template_id) for t in spec.templates if t.state == "admitted"})
@@ -510,28 +575,38 @@ def plan_size_main(a: argparse.Namespace) -> int:
         print("refused: give --delta (a difference to detect) or --half-width (precision of one rate)", file=sys.stderr)
         return 2
     try:
+        if not (isinstance(a.family_size, int) and a.family_size >= 1):
+            raise ValueError("--family-size must be at least 1")
+        alpha = a.alpha / a.family_size            # Holm's strictest step: plan every comparison at alpha / m
         if a.from_compare is not None:
             if a.sd is not None:
                 raise ValueError("give --from-compare or --sd, not both")
             data = json.loads(a.from_compare.read_text(encoding="utf-8"))
-            if data.get("schema") != COMPARE_VERSION:
+            if not isinstance(data, dict) or data.get("schema") != COMPARE_VERSION:
                 raise ValueError(f"{a.from_compare} is not a {COMPARE_VERSION} output")
             rows = [(f"{c['metric']}: {c['a']} vs {c['b']}", c["cluster_diff_sd"]) for c in data["comparisons"]]
+            if a.available is None:                # judge reachability on the pilot's own spec
+                available = _default_available(str((data.get("spec") or {}).get("spec_id")))
         elif a.sd is not None:
             rows = [("given sd", a.sd)]
         else:
             raise ValueError("give --from-compare <compare.json> (a pilot) or --sd")
-        print(f"generator templates needed to detect a difference of {a.delta} in the metric (two-sided alpha {a.alpha}, power "
-              f"{a.power}); the suite has {available if available is not None else 'unknown'}")
+        floor = clusters_able_to_reject(alpha)
+        print(f"generator templates needed to detect a difference of {a.delta} in the metric (two-sided alpha "
+              f"{round(alpha, 6)}" + (f" = {a.alpha} / {a.family_size} comparisons" if a.family_size > 1 else "")
+              + f", power {a.power}); the suite has {available if available is not None else 'unknown'}; "
+              f"below {floor} the test can never reach that alpha")
         for name, sd in rows:
             if sd is None:
                 print(f"  {name}: no estimate (fewer than two clusters)")
                 continue
-            need = clusters_for_difference(sd, a.delta, a.alpha, a.power)
+            need = clusters_for_difference(sd, a.delta, alpha, a.power)
             reach = "" if available is None else ("  (reachable)" if need <= available else
                                                   "  (NOT reachable: add generator templates, not instances)")
             print(f"  {name}: sd {sd} -> {need}{reach}")
-    except (OSError, ValueError, KeyError) as e:
+        if a.family_size == 1:
+            print("  (one comparison; for a plan with m comparisons, rerun with --family-size m)")
+    except (OSError, ValueError, KeyError, TypeError) as e:
         print(f"refused: {e}", file=sys.stderr)
         return 2
     return 0

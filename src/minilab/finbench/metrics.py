@@ -7,7 +7,7 @@ Two layers, so the aggregation can be tested on known answers:
 - `compute(facts, spec)` is pure: rate blocks, H6 and generic recovery, depth, attribution and exposure accounting.
 
 Every rate is `{numerator, denominator, rate, wilson95, cluster_boot95, n_clusters, few_clusters}`:
-- the unit is one valid episode (attribution `agent`); provider and environment failures are excluded and counted;
+- the unit is one valid episode (attribution `agent`); provider, environment and harness (spending cap) stops are excluded and counted;
 - `wilson95` treats episodes as independent (they are not: seeds of one template are clustered);
 - `cluster_boot95` resamples templates (the cluster) with replacement, seeded, `BOOTSTRAP_RESAMPLES` times; it is
   null with fewer than two clusters;

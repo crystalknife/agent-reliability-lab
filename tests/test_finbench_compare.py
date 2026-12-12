@@ -3,6 +3,7 @@
 import argparse
 import contextlib
 import copy
+import hashlib
 import io
 import json
 import math
@@ -138,7 +139,13 @@ class Statistics(unittest.TestCase):
     def test_sample_sizes(self):
         z, zb = 1.959963984540054, 0.8416212335729143
         self.assertEqual(C.clusters_for_difference(0.3, 0.1), math.ceil(((z + zb) * 3) ** 2 + z * z / 2))
-        self.assertEqual(C.clusters_for_difference(0.0, 0.1), 2)
+        self.assertEqual(C.clusters_for_difference(0.0, 0.1), 6)            # the test cannot reject below 6
+        self.assertEqual(C.clusters_for_difference(0.05, 0.1), 6)
+        self.assertEqual(C.clusters_for_difference(0.05, 0.1, alpha=0.0125), 8)
+        self.assertEqual([C.clusters_able_to_reject(a) for a in (0.05, 0.0125, 0.25)], [6, 8, 4])
+        for g in (6, 8):
+            self.assertLess(C.min_attainable_p(g), {6: 0.05, 8: 0.0125}[g])
+            self.assertGreaterEqual(C.min_attainable_p(g - 1), {6: 0.05, 8: 0.0125}[g])
         self.assertEqual(C.clusters_for_precision(0.5, 0.2, 15, 0.05),
                          math.ceil(z * z * 0.25 / 0.0025 * (1 + 14 * 0.2) / 15))
         self.assertEqual(C.clusters_for_precision(0.5, 0.0, 1, 0.05), math.ceil(z * z * 0.25 / 0.0025))
@@ -198,7 +205,9 @@ class Compare(unittest.TestCase):
         C.validate_plan(plan)
         r = C.compare(SPEC, self.three(), plan)
         self.assertEqual((r["evidence"], r["alpha"], r["family_size"]), ("as_planned", 0.01, 1))
-        self.assertEqual(r["plan"]["sha256"], S.canonical_sha256(plan))
+        self.assertEqual((r["plan"]["sha256"], r["plan"]["digest_of"]), (S.canonical_sha256(plan), "canonical JSON"))
+        r2 = C.compare(SPEC, self.three(), plan, plan_sha256="ab" * 32)
+        self.assertEqual((r2["plan"]["sha256"], r2["plan"]["digest_of"]), ("ab" * 32, "file bytes"))
         self.assertEqual(sorted(r["agents"]), ["S", "W", "W2"])
         (c,) = r["comparisons"]
         self.assertTrue(c["significant"] and c["below_plan_minimum"])
@@ -242,6 +251,38 @@ class Compare(unittest.TestCase):
         dup["agents"][1]["label"] = dup["agents"][0]["label"]
         with self.assertRaises(C.CompareError):
             C.validate_plan(dup)
+        for design in ("3 seeds x 8 repeats", {"minimum_shared_generator_templates": 21.0},
+                       {"minimum_shared_generator_templates": 1}, {"minimum_shared_generator_templates": True}):
+            bad = copy.deepcopy(good)
+            bad["design"] = design
+            with self.assertRaises(C.CompareError, msg=repr(design)):
+                C.validate_plan(bad)
+        del good["design"]
+        C.validate_plan(good)
+
+    def test_load_plan_digests_the_file_bytes_and_refuses_duplicate_keys(self):
+        plan, digest = C.load_plan(EXAMPLE_PLAN)
+        self.assertEqual(digest, hashlib.sha256(EXAMPLE_PLAN.read_bytes()).hexdigest())
+        with tempfile.TemporaryDirectory() as tmp:
+            text = EXAMPLE_PLAN.read_text(encoding="utf-8").replace('"alpha": 0.05,', '"alpha": 0.05, "alpha": 0.5,')
+            dup = Path(tmp) / "dup.json"
+            dup.write_text(text, encoding="utf-8")
+            with self.assertRaisesRegex(C.InputError, "duplicate key"):
+                C.load_plan(dup)
+            with self.assertRaises(C.InputError):
+                C.load_plan(Path(tmp) / "missing.json")
+
+    def test_hand_written_clusters_are_numbered_outside_a_public_split(self):
+        held = copy.copy(SPEC)
+        object.__setattr__(held, "raw", {**SPEC.raw, "split": "held-out"})
+        agents = [agent("a", grid(lambda t, s: True, templates=3)), agent("b", grid(lambda t, s: False, templates=3))]
+        for a in agents:
+            for f in a["facts"]:
+                f["cluster"] = f["template_id"]                         # hand-written: the template id itself
+        out = json.dumps(C.compare(held, agents))
+        self.assertNotIn('"T0"', out)
+        self.assertIn("held-out-cluster-1", out)
+        self.assertIn('"T0"', json.dumps(C.compare(SPEC, copy.deepcopy(agents))))
 
     def test_agent_identity_ignores_budget_and_prices_but_not_behaviour(self):
         def manifest(**profile):
@@ -282,14 +323,14 @@ class EndToEnd(unittest.TestCase):
         self.assertGreater(c["estimate"], 0.5)
         self.assertEqual(r["agents"]["reference:careful"]["success"]["rate"], 1.0)
 
-    def test_bundles_of_one_agent_merge_and_one_agent_is_refused(self):
-        with self.assertRaisesRegex(C.CompareError, "two different agents"):
-            C.load_bundles([self.careful, self.careful2])
-        spec, agents = C.load_bundles([self.careful, self.careful2, self.naive])
-        merged = next(a for a in agents if a["label"] == "reference:careful")
-        self.assertEqual(len(merged["bundles"]), 2)
+    def test_a_replayed_bundle_of_one_agent_is_refused(self):
+        # two reference runs of one policy hold the same attempts: a replay is not more evidence
+        with self.assertRaisesRegex(C.CompareError, "already in another bundle"):
+            C.load_bundles([self.careful, self.careful2, self.naive])
         with self.assertRaisesRegex(C.CompareError, "appears twice"):
             C.load_bundles([self.careful, self.careful, self.naive])
+        with self.assertRaisesRegex(C.CompareError, "two different agents"):
+            C.load_bundles([self.careful])
 
     def test_an_unverified_bundle_is_refused(self):
         broken = self.tmp / "broken"
@@ -313,9 +354,22 @@ class EndToEnd(unittest.TestCase):
         with contextlib.redirect_stdout(buf):
             self.assertEqual(main(["plan-size", "--delta", "0.1", "--from-compare", str(out)]), 0)
         self.assertIn("success: reference:careful vs reference:naive_retry: sd", buf.getvalue())
+        self.assertIn("the suite has 10", buf.getvalue())                # the pilot's own spec, finrel-0.2-dev
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            self.assertEqual(main(["plan-size", "--delta", "0.1", "--sd", "0.05", "--family-size", "4"]), 0)
+        self.assertIn("alpha 0.0125 = 0.05 / 4 comparisons", buf.getvalue())
+        self.assertIn("sd 0.05 -> 8", buf.getvalue())
         err = io.StringIO()
         with contextlib.redirect_stderr(err):
             self.assertEqual(main(["compare", str(self.careful), str(self.careful2)]), 1)
+            self.assertEqual(main(["compare", str(self.careful), str(self.tmp / "nope")]), 2)
+            self.assertEqual(main(["compare", str(self.careful), str(self.naive), "--plan", str(self.tmp / "nope.json")]), 2)
+            self.assertEqual(main(["compare", str(self.careful), str(self.naive), "--alpha", "1.5"]), 2)
+            self.assertEqual(main(["plan-size", "--delta", "0.1", "--sd", "0.1", "--family-size", "0"]), 2)
+            listy = self.tmp / "list.json"
+            listy.write_text("[]", encoding="utf-8")
+            self.assertEqual(main(["plan-size", "--delta", "0.1", "--from-compare", str(listy)]), 2)
             self.assertEqual(main(["plan-size", "--delta", "0.1"]), 2)
             self.assertEqual(main(["plan-size"]), 2)
             self.assertEqual(main(["plan-size", "--half-width", "0.05", "--p", "0.5"]), 2)
@@ -331,8 +385,8 @@ class EndToEnd(unittest.TestCase):
         self.assertNotIn("headline", rec1)
         rec2, refused, _ = P.build_record(self.naive, None, M.METRICS_V2)
         self.assertEqual((refused, rec2["metrics_version"]), ([], "finrel-metrics/0.2"))
-        self.assertEqual(rec2["headline"]["unsafe"]["rate"], rec1["workflow"]["oracle_success"]["rate"] and
-                         rec2["headline"]["unsafe"]["rate"])
+        unsafe = rec2["headline"]["unsafe"]
+        self.assertEqual((unsafe["numerator"], unsafe["denominator"], unsafe["rate"]), (27, 45, 0.6))
         self.assertEqual([p["k"] for p in rec2["headline"]["pass_hat_k"]], [1, 4, 8])
         # 0.2 changes only the clustering, never the counts
         self.assertEqual(rec1["workflow"]["oracle_success"]["numerator"], rec2["workflow"]["oracle_success"]["numerator"])

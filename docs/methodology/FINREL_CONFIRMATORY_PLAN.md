@@ -10,15 +10,19 @@ procedure; `finrel-confirmatory-plan.example.json` is a filled-in example that `
    $env:PYTHONPATH = "src"
    python -m minilab.finbench compare runs\model-a\<run> runs\model-b\<run> --json pilot-compare.json
    ```
-2. **Size the study.** From the pilot's per-cluster spread, for the smallest difference that matters:
+2. **Size the study.** From the pilot's per-cluster spread, for the smallest difference that matters, with the
+   number of comparisons the plan will list (each is sized at alpha divided by that number, Holm's strictest step):
    ```powershell
-   python -m minilab.finbench plan-size --delta 0.10 --from-compare pilot-compare.json
+   python -m minilab.finbench plan-size --delta 0.10 --family-size 4 --from-compare pilot-compare.json
    ```
+   With G shared generator templates the sign-flip test can never give p below 2 / 2^G, so `plan-size` never answers
+   fewer than 6 at alpha 0.05 or 8 at 0.0125.
    If the needed generator templates exceed the suite's, add generator templates (a new spec), not seeds or
    instances. More instances of the same generator template do not add independent evidence.
 3. **Write the plan** (fields below), copying the example.
-4. **Register it.** Publish the plan's SHA-256 (for example in a commit or a release note) before the first run of the
-   study. Pilot runs may not be reused as study runs.
+4. **Register it.** Publish the SHA-256 of the plan file's bytes (for example in a commit or a release note) before
+   the first run of the study, and do not edit the file afterwards. `compare --plan` prints the same digest, so a
+   reader can match the result to the registration. Pilot runs may not be reused as study runs.
    ```powershell
    (Get-FileHash plan.json -Algorithm SHA256).Hash.ToLower()
    ```
@@ -44,8 +48,10 @@ plan was registered before the runs; the published digest and its date are the e
 | `correction` | yes | `holm` |
 | `agents` | yes | at least two `{label, match}`; `match` is `{model_id}` for a model or `{policy}` for a reference policy; every bundle's agent must match exactly one, and every plan agent must be present |
 | `comparisons` | yes | `"all_pairs"` (every pair on success and unsafe) or a list of `{a, b, metric}` with metric `success` or `unsafe`; no duplicates, no self-comparison |
-| `design.minimum_shared_generator_templates` | no | comparisons on fewer shared clusters are flagged `below_plan_minimum` |
-| `design.*`, `registered`, `notes` | no | free text for readers (seeds, repeats, cells, the sample-size justification) |
+| `design` | no | an object; `design.minimum_shared_generator_templates` (a whole number, at least 2) flags comparisons on fewer shared clusters as `below_plan_minimum`; its other fields are free text for readers (seeds, repeats, cells, the sample-size justification) |
+| `registered`, `notes` | no | free text |
+
+A key may not appear twice in one object (the file would be ambiguous).
 
 ## What the result means
 - `significant`: the Holm-adjusted p is below alpha. The estimate is the mean per-cell difference (a minus b) on the
