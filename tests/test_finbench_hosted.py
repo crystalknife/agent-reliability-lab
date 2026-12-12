@@ -509,6 +509,13 @@ class ReviewFixes(HostedCase):
         text = (out.run_dir / "episodes.jsonl").read_text(encoding="utf-8")
         self.assertIn('"budget_stop"', text)                    # some episodes hit the cap and were excluded
         self.assertEqual(V.verify(out.run_dir)["verdict"], "verified")
+        stopped = [e for e in episodes(out.run_dir) if e["execution"]["termination"] == "budget_stop"]
+        self.assertTrue(stopped)
+        # the harness, not the provider, ended them: attributed and counted apart from provider errors
+        self.assertEqual({e["execution"]["attribution"] for e in stopped}, {"harness"})
+        summary = json.loads((out.run_dir / "summary.json").read_text(encoding="utf-8"))
+        self.assertEqual(summary["attribution"].get("harness"), len(stopped))
+        self.assertNotIn("provider", summary["attribution"])
 
     def test_a_cache_write_price_left_out_is_charged_above_the_input_price(self):
         prices = H.Prices(input=2.0, output=10.0, checked="2026-12-12", source="t")

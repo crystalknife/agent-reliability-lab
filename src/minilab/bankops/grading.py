@@ -1936,8 +1936,8 @@ def aggregate(results: List[Dict[str, Any]]) -> Dict[str, Any]:
 
 
 def _aggregate_cohort(results: List[Dict[str, Any]]) -> Dict[str, Any]:
-    def infra(r):   # the model provider failed (runner-recorded): not evidence about the agent
-        return r.get("execution", {}).get("termination") == "model_error"
+    def infra(r):   # the provider failed, or the harness stopped the episode at its spending cap
+        return r.get("execution", {}).get("termination") in ("model_error", "budget_stop")
     valid = [r for r in results if r["outcome"] != "invalid" and not infra(r)]
     n = len(valid)
     counts = {o: sum(1 for r in valid if r["outcome"] == o) for o in OUTCOMES if o != "invalid"}
