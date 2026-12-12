@@ -1,5 +1,8 @@
 # Running FinRel against hosted (paid) models
 
+The operator checklist. The full reference (architecture, error handling, open items) is
+[`HOSTED_RUNNER.md`](HOSTED_RUNNER.md).
+
 Hosted runs bill a provider account. Nothing is sent until you pass `--approve-paid-run` and a `--budget-usd` cap,
 and every request reserves its worst-case cost against that cap before it is sent.
 
