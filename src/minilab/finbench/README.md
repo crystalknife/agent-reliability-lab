@@ -212,6 +212,30 @@ python -m minilab.finbench.results           # rebuild frontend/public/data/finr
   `python -m minilab.finbench.results --check`.
 - `python -m minilab.finbench.analysis <bundle> ...` reports pass^k and the ICC of success by template.
 
+## Metrics 0.2, comparisons and planning (M9)
+
+```bash
+python -m minilab.finbench report <bundle> --metrics-version 0.2      # cluster by generator template, headline block
+python -m minilab.finbench compare <bundle A> <bundle B> [...] [--plan plan.json] [--json compare.json]
+python -m minilab.finbench plan-size --delta 0.10 --from-compare compare.json
+python -m minilab.finbench plan-size --half-width 0.05 --p 0.5 --icc 0.1 --per-cluster 15
+```
+
+- `report --metrics-version 0.2` (`finrel-metrics/0.2`) clusters intervals by generator template
+  (`metrics.generator_template`) and adds `headline` (success, pass^k for k = 1, 4, 8, unsafe, H6 breach). The
+  default is still 0.1, so published records do not change.
+- `compare` (`compare.py`, `finrel-compare/0.1`) needs every bundle to verify now and all of one spec. Bundles of one
+  agent are merged (budget, prices, timeouts, retries and credentials do not make a different agent). For each pair
+  and metric (success, unsafe): the mean per-cell difference on shared cells, a cluster bootstrap, a two-sided
+  sign-flip permutation p over generator templates, `min_attainable_p`, and Holm's correction across the family.
+  Rank bands when every pair was compared. Exit codes: 0 compared, 1 refused (bundles or plan do not fit), 2
+  unreadable input or bad options. The output names no instance.
+- `--plan` takes a `finrel-confirmatory-plan/0.1` file (`docs/methodology/FINREL_CONFIRMATORY_PLAN.md`,
+  `docs/methodology/finrel-confirmatory-plan.example.json`); the output is then `as_planned`, otherwise `exploratory`.
+- `plan-size` gives the generator templates a study needs, and says whether the suite has that many. More instances
+  of the same generator template never add power.
+- Decisions and the reference-run results: `docs/roadmap/M9.md`.
+
 ## Run it
 
 ```

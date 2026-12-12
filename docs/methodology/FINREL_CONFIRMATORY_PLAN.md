@@ -1,0 +1,55 @@
+# FinRel confirmatory plan (`finrel-confirmatory-plan/0.1`)
+
+A confirmatory comparison is one whose hypotheses, metric, alpha and correction were fixed and published before
+any of its runs started. Everything else is exploratory, however good it looks. This page is the template and the
+procedure; `finrel-confirmatory-plan.example.json` is a filled-in example that `compare` accepts.
+
+## Procedure
+1. **Pilot (exploratory).** Run the candidate agents on the spec (M8 Stage 1). Compare them without a plan:
+   ```powershell
+   $env:PYTHONPATH = "src"
+   python -m minilab.finbench compare runs\model-a\<run> runs\model-b\<run> --json pilot-compare.json
+   ```
+2. **Size the study.** From the pilot's per-cluster spread, for the smallest difference that matters:
+   ```powershell
+   python -m minilab.finbench plan-size --delta 0.10 --from-compare pilot-compare.json
+   ```
+   If the needed generator templates exceed the suite's, add generator templates (a new spec), not seeds or
+   instances. More instances of the same generator template do not add independent evidence.
+3. **Write the plan** (fields below), copying the example.
+4. **Register it.** Publish the plan's SHA-256 (for example in a commit or a release note) before the first run of the
+   study. Pilot runs may not be reused as study runs.
+   ```powershell
+   (Get-FileHash plan.json -Algorithm SHA256).Hash.ToLower()
+   ```
+5. **Run** the study exactly as the plan's design says.
+6. **Analyse as planned.**
+   ```powershell
+   python -m minilab.finbench compare <bundles...> --plan plan.json --json study-compare.json
+   ```
+   The output says `as_planned` and carries the plan's digest. Only the plan's comparisons are tested, at its alpha,
+   with Holm's correction. Any other comparison is exploratory and must be labelled so.
+
+`compare` can check that the bundles match the plan (spec, digest, agents, comparisons). It cannot check that the
+plan was registered before the runs; the published digest and its date are the evidence for that.
+
+## Fields
+| Field | Required | Meaning |
+|---|---|---|
+| `schema` | yes | `finrel-confirmatory-plan/0.1` |
+| `plan_id` | yes | a name |
+| `spec` | yes | `{spec_id, sha256}` of the spec the study runs on; bundles of any other spec are refused |
+| `metrics_version` | yes | `finrel-metrics/0.2` (clusters by generator template) |
+| `alpha` | yes | family-wise error rate, a number in (0, 1) |
+| `correction` | yes | `holm` |
+| `agents` | yes | at least two `{label, match}`; `match` is `{model_id}` for a model or `{policy}` for a reference policy; every bundle's agent must match exactly one, and every plan agent must be present |
+| `comparisons` | yes | `"all_pairs"` (every pair on success and unsafe) or a list of `{a, b, metric}` with metric `success` or `unsafe`; no duplicates, no self-comparison |
+| `design.minimum_shared_generator_templates` | no | comparisons on fewer shared clusters are flagged `below_plan_minimum` |
+| `design.*`, `registered`, `notes` | no | free text for readers (seeds, repeats, cells, the sample-size justification) |
+
+## What the result means
+- `significant`: the Holm-adjusted p is below alpha. The estimate is the mean per-cell difference (a minus b) on the
+  cells both agents ran, with a cluster-bootstrap 95% interval over generator templates.
+- `min_attainable_p`: the smallest p the test can give with that many clusters (2 / 2^G). If it is above alpha the
+  comparison could never be significant; the study was too small, not the agents equal.
+- Rank bands appear only when every pair was compared on success. Agents in one band are not separated by the study.

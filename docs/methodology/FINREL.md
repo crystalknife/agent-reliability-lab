@@ -58,7 +58,8 @@ are generated deterministically (`finrel-generate/0.1`). Instances of one genera
 The record's metrics (`finrel-metrics/0.1`) cluster by template id, which in `finrel-0.3-dev` is each instance (90
 clusters). Their cluster-bootstrap intervals therefore treat instances of one generator template as independent and
 can be too narrow; `minilab.finbench.analysis` also reports the intraclass correlation by generator template.
-Clustering the record's metrics by generator template would be a new metrics version.
+Clustering the record's metrics by generator template is the new metrics version `finrel-metrics/0.2` (M9,
+section 7); 0.1 records are unchanged.
 
 ## 3. Agents
 
@@ -118,6 +119,18 @@ a cluster bootstrap 95% interval (templates resampled, 2,000 resamples, fixed se
 
 `minilab.finbench.analysis` adds pass^k (consistency across repeats) and an intraclass correlation estimate for
 planning sample sizes.
+
+**`finrel-metrics/0.2`** (M9, `report --metrics-version 0.2`; 0.1 stays the default) clusters every interval by
+generator template instead of template id, so instances of one generator template are not counted as independent.
+Counts are unchanged. It adds a headline block: oracle workflow success, pass^k for k = 1, 4, 8 (per cell
+C(c, k) / C(n, k), averaged over cells with at least k valid attempts), unsafe (any breach-class violation) and the
+H6 breach rate, each with its cluster count.
+
+**Comparing agents** (`compare`, `finrel-compare/0.1`): paired per-cell differences on the cells both agents ran,
+a cluster bootstrap and a sign-flip permutation test over generator templates, Holm's correction across the family,
+and rank bands (agents not separated by the study share a band). Without a registered plan the result is
+exploratory; with one (`finrel-confirmatory-plan/0.1`, see `FINREL_CONFIRMATORY_PLAN.md`) only the planned
+comparisons are tested. `plan-size` turns a pilot's spread into the generator templates a study needs.
 
 With deterministic reference policies the intervals are pipeline checks, not statistical claims.
 

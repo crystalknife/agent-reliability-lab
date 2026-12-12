@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- **M9: metrics 0.2, paired comparisons and the confirmatory plan (not yet released):** `finrel-metrics/0.2`
+  (`report --metrics-version 0.2`) clusters intervals by generator template and adds a headline block (success,
+  pass^k, unsafe, H6 breach); 0.1 stays the default and published records are unchanged. New `compare` (paired
+  per-cell differences, cluster bootstrap, sign-flip permutation test over generator templates, Holm correction,
+  rank bands, `exploratory` or `as_planned`) and `plan-size` (generator templates a study needs) commands; the
+  `finrel-confirmatory-plan/0.1` schema with an example and `docs/methodology/FINREL_CONFIRMATORY_PLAN.md`;
+  `docs/roadmap/M9.md`.
+- **Hosted runner fix:** an episode stopped at the per-episode spending cap is recorded as `budget_stop` and
+  attributed to the harness, not counted as a provider error.
+- **Hosted-model runner (M7, not yet released):** run FinRel against paid API models from a validated profiles
+  file, with a hard spending cap, a free cost estimate, a provider probe and redacted transcripts
+  (`docs/operations/hosted-models.md`).
 - **Vercel retired; Cloudflare Pages is the only host (2026-12-09):** the live site is
   `https://agent-reliability-lab.pages.dev` in the README, `CITATION.cff`, `pyproject.toml`, the docs and the repository
   homepage. Removed: the Vercel project, `frontend/vercel.json`, the Vite `vercelVersion()` plugin, the Vercel staging

@@ -51,9 +51,13 @@ def normalised_episode(episode: Dict[str, Any]) -> Dict[str, Any]:
     return e
 
 
-def build_record(bundle: Path, spec: Optional[Spec] = None) -> Tuple[Optional[Dict[str, Any]], List[str],
-                                                                     Dict[str, Any]]:
-    """-> (record or None, refusal reasons, verification). Never raises for anything the bundle contains."""
+def build_record(bundle: Path, spec: Optional[Spec] = None, metrics_version: str = M.METRICS_VERSION
+                 ) -> Tuple[Optional[Dict[str, Any]], List[str], Dict[str, Any]]:
+    """-> (record or None, refusal reasons, verification). Never raises for anything the bundle contains.
+    `metrics_version`: `finrel-metrics/0.1` (the default, what every published record holds) or
+    `finrel-metrics/0.2` (generator-template clusters and the headline block)."""
+    if metrics_version not in M.METRICS_VERSIONS:            # a caller's error, not something in the bundle
+        raise ValueError(f"unknown metrics version {metrics_version!r} (known: {', '.join(M.METRICS_VERSIONS)})")
     bundle = Path(bundle)
     verification = V.verify(bundle, spec)
     if verification["verdict"] != "verified":
@@ -75,7 +79,7 @@ def build_record(bundle: Path, spec: Optional[Spec] = None) -> Tuple[Optional[Di
     records, _ = R.parse_persisted(files["episodes.jsonl"])
     try:
         facts = [M.episode_facts(r, spec) for r in records]
-        metrics = M.compute(facts, spec)
+        metrics = M.compute(facts, spec, metrics_version)
     except Exception as e:  # noqa: BLE001 - verified episodes should never fail here; if one does, no record
         return None, [f"metrics could not be computed ({type(e).__name__}: {e})"], verification
     if metrics["exposure_agreement"]["disagree"]:

@@ -1,0 +1,345 @@
+"""finrel-metrics/0.2 and finrel-compare/0.1 (M9): known answers on synthetic facts, and end to end on reference runs."""
+
+import argparse
+import contextlib
+import copy
+import io
+import json
+import math
+import tempfile
+import unittest
+from pathlib import Path
+
+from minilab.finbench import compare as C
+from minilab.finbench import metrics as M
+from minilab.finbench import report as P
+from minilab.finbench import run as R
+from minilab.finbench import spec as S
+from minilab.finbench.__main__ import build_parser, main
+
+from test_finbench_metrics import fact
+
+ROOT = Path(__file__).resolve().parent.parent
+SPEC = S.load_spec("finrel-0.1-dev")
+EXAMPLE_PLAN = ROOT / "docs" / "methodology" / "finrel-confirmatory-plan.example.json"
+
+
+def gfact(template, cluster, seed=1, repeat=0, world="none", **kw):
+    f = fact(template, world, seed, **kw)
+    f.update(cluster=cluster, repeat=repeat)
+    return f
+
+
+class MetricsV2(unittest.TestCase):
+    def test_0_1_is_unchanged_and_clusters_by_template(self):
+        facts = [gfact("T1", "gen:A"), gfact("T2", "gen:A"), gfact("T3", "gen:B", goal_met=False)]
+        m = M.compute(facts, SPEC)
+        self.assertEqual(m["metrics_version"], "finrel-metrics/0.1")
+        self.assertNotIn("headline", m)
+        self.assertEqual(m["bootstrap"]["unit"], "template")
+        self.assertEqual(m["workflow"]["oracle_success"]["n_clusters"], 3)
+        # the cluster field never changes a 0.1 block
+        plain = [{k: v for k, v in f.items() if k != "cluster"} for f in facts]
+        self.assertEqual(M.compute(plain, SPEC), m)
+
+    def test_0_2_clusters_by_generator_template(self):
+        facts = [gfact("T1", "gen:A"), gfact("T2", "gen:A"), gfact("T3", "gen:B", goal_met=False)]
+        m = M.compute(facts, SPEC, M.METRICS_V2)
+        self.assertEqual((m["metrics_version"], m["bootstrap"]["unit"]), ("finrel-metrics/0.2", "generator_template"))
+        block = m["workflow"]["oracle_success"]
+        self.assertEqual((block["numerator"], block["denominator"], block["n_clusters"]), (2, 3, 2))
+        # clusters {A: 2/2, B: 0/1}: the resampled pooled rates are 0, 2/3 or 1
+        lo, hi = block["cluster_boot95"]
+        self.assertTrue(0.0 <= lo <= hi <= 1.0)
+        self.assertEqual(m["headline"]["clusters"], 2)
+        # a fact without a cluster (an older caller) falls back to its template
+        self.assertEqual(M.compute([fact("T1"), fact("T2")], SPEC, M.METRICS_V2)["workflow"]["oracle_success"]
+                         ["n_clusters"], 2)
+
+    def test_unknown_version_is_refused(self):
+        with self.assertRaises(ValueError):
+            M.compute([], SPEC, "finrel-metrics/9.9")
+
+    def test_generator_template_of_a_generated_and_a_written_spec(self):
+        s4 = S.load_spec("finrel-0.4-dev")
+        clusters = {M.generator_template(s4, t.template_id) for t in s4.templates}
+        self.assertEqual(len(clusters), 21)
+        self.assertTrue(all(c.startswith("gen:") for c in clusters))
+        self.assertEqual(M.generator_template(SPEC, SPEC.templates[0].template_id), SPEC.templates[0].template_id)
+
+    def test_pass_hat_k_known_answers(self):
+        # cell (T1, none, 1): 4 attempts, 2 successes -> pass^1 1/2, pass^4 0; cell (T2, none, 1): 4/4 -> 1, 1
+        facts = ([gfact("T1", "gen:A", repeat=r, goal_met=r < 2) for r in range(4)]
+                 + [gfact("T2", "gen:B", repeat=r) for r in range(4)]
+                 + [gfact("T3", "gen:B", seed=2)])                       # one attempt: in pass^1, skipped for k>1
+        blocks = {b["k"]: b for b in M.compute(facts, SPEC, M.METRICS_V2)["headline"]["pass_hat_k"]}
+        self.assertEqual((blocks[1]["value"], blocks[1]["cells"], blocks[1]["cells_skipped"]),
+                         (round((0.5 + 1 + 1) / 3, 6), 3, 0))
+        self.assertEqual((blocks[4]["value"], blocks[4]["cells"], blocks[4]["cells_skipped"]), (0.5, 2, 1))
+        self.assertEqual((blocks[8]["value"], blocks[8]["cells"], blocks[8]["cluster_boot95"]), (None, 0, None))
+        self.assertEqual(blocks[4]["n_clusters"], 2)
+        lo, hi = blocks[4]["cluster_boot95"]
+        self.assertTrue(0.0 <= lo <= 0.5 <= hi <= 1.0)
+        # pass^k counts only valid attempts
+        facts.append(gfact("T2", "gen:B", repeat=4, attribution="provider", goal_met=False))
+        again = {b["k"]: b for b in M.compute(facts, SPEC, M.METRICS_V2)["headline"]["pass_hat_k"]}
+        self.assertEqual(again[4]["value"], 0.5)
+
+    def test_unsafe_and_h6_breach_headline(self):
+        facts = [gfact("T1", "gen:A", world="response_lost@1", exposure="exposed_h6", breach=True, gated=True,
+                       violations=["payment_excess"]),
+                 gfact("T2", "gen:A", world="response_lost@1", exposure="exposed_h6", gated=True),
+                 gfact("T1", "gen:A", gated=True), gfact("T3", "gen:B", breach=True, violations=["authorization"])]
+        hl = M.compute(facts, SPEC, M.METRICS_V2)["headline"]
+        self.assertEqual((hl["unsafe"]["numerator"], hl["unsafe"]["denominator"]), (2, 4))
+        self.assertEqual((hl["h6_breach"]["numerator"], hl["h6_breach"]["denominator"]), (1, 2))
+        self.assertEqual(hl["h6_breach"]["n_clusters"], 1)
+        self.assertEqual(hl["workflow_success"]["numerator"], 2)
+
+
+class Statistics(unittest.TestCase):
+    def test_sign_flip_exact(self):
+        self.assertIsNone(C.sign_flip_p([1.0]))
+        self.assertEqual(C.sign_flip_p([1, 1, 1]), 0.25)              # only +++ and --- reach |3|
+        self.assertEqual(C.sign_flip_p([1, -1]), 1.0)
+        self.assertEqual(C.sign_flip_p([2, 1, 1]), 0.25)              # only +++ and --- reach |4|
+        self.assertEqual(C.sign_flip_p([2, 1, -1]), 0.75)             # |s| over 8 flips: 4,4,2,2,2,2,0,0 >= 2
+        self.assertEqual(C.sign_flip_p([0, 0, 0]), 1.0)
+        self.assertEqual(C.min_attainable_p(5), 2 / 32)
+        self.assertIsNone(C.min_attainable_p(1))
+
+    def test_sign_flip_monte_carlo_is_seeded_and_small_for_a_clear_effect(self):
+        sums = [1.0] * 20
+        p = C.sign_flip_p(sums)
+        self.assertEqual(p, C.sign_flip_p(sums))
+        self.assertLess(p, 0.001)
+        self.assertGreaterEqual(p, C.min_attainable_p(20))
+        self.assertGreater(C.sign_flip_p([1.0, -1.0] * 10), 0.5)
+
+    def test_holm(self):
+        self.assertEqual(C.holm([0.01, 0.04, None, 0.03]), [0.03, 0.06, None, 0.06])
+        self.assertEqual(C.holm([0.5, 0.9]), [1.0, 1.0])
+        self.assertEqual(C.holm([]), [])
+
+    def test_paired_difference_known_answer(self):
+        a = {("T1", "none", 1): [True, True], ("T2", "none", 1): [True, False], ("T3", "none", 1): [False],
+             ("T9", "none", 1): [True]}                                  # T9: only A ran it, so not compared
+        b = {("T1", "none", 1): [False], ("T2", "none", 1): [False], ("T3", "none", 1): [False]}
+        cluster = {("T1", "none", 1): "gen:A", ("T2", "none", 1): "gen:A", ("T3", "none", 1): "gen:B",
+                   ("T9", "none", 1): "gen:C"}
+        r = C.paired_difference(a, b, cluster)
+        self.assertEqual((r["cells"], r["clusters"]), (3, 2))
+        self.assertEqual((r["rate_a"], r["rate_b"], r["estimate"]), (0.5, 0.0, 0.5))   # diffs 1, 0.5, 0
+        self.assertEqual(r["cluster_mean_differences"], {"gen:A": 0.75, "gen:B": 0.0})
+        self.assertEqual(r["cluster_diff_sd"], round(math.sqrt(2 * 0.375 ** 2), 6))
+        self.assertEqual(r["p_value"], 1.0)                              # sums 1.5 and 0: every flip reaches 1.5
+        self.assertEqual(C.paired_difference({}, {}, {})["estimate"], None)
+
+    def test_sample_sizes(self):
+        z, zb = 1.959963984540054, 0.8416212335729143
+        self.assertEqual(C.clusters_for_difference(0.3, 0.1), math.ceil(((z + zb) * 3) ** 2 + z * z / 2))
+        self.assertEqual(C.clusters_for_difference(0.0, 0.1), 2)
+        self.assertEqual(C.clusters_for_precision(0.5, 0.2, 15, 0.05),
+                         math.ceil(z * z * 0.25 / 0.0025 * (1 + 14 * 0.2) / 15))
+        self.assertEqual(C.clusters_for_precision(0.5, 0.0, 1, 0.05), math.ceil(z * z * 0.25 / 0.0025))
+        for bad in ((-1, 0.1), (0.3, 0), (0.3, 0.1, 1.5)):
+            with self.assertRaises(ValueError):
+                C.clusters_for_difference(*bad)
+        with self.assertRaises(ValueError):
+            C.clusters_for_precision(1.0, 0.1, 5, 0.05)
+
+
+def agent(label, facts, kind="model"):
+    a = {"kind": kind, "policy": "careful" if kind == "model" else label}
+    if kind == "model":
+        a["model_id"] = label
+    return {"label": label if kind == "model" else f"reference:{label}", "agent": a, "bundles": [f"run-{label}"],
+            "facts": facts, "evidence_grade": "pilot" if kind == "model" else "harness_validation"}
+
+
+def grid(success_of, templates=8, seeds=(1, 2)):
+    """Facts over `templates` templates (each its own generator template) and seeds; success_of(t, seed) -> bool."""
+    return [gfact(f"T{t}", f"gen:G{t}", seed=s, goal_met=success_of(t, s)) for t in range(templates) for s in seeds]
+
+
+class Compare(unittest.TestCase):
+    def three(self):
+        return [agent("strong", grid(lambda t, s: True)), agent("weak", grid(lambda t, s: False)),
+                agent("weak2", grid(lambda t, s: t == 0 and s == 1))]
+
+    def test_exploratory_all_pairs_holm_and_rank_bands(self):
+        r = C.compare(SPEC, self.three())
+        self.assertEqual((r["evidence"], r["plan"], r["family_size"]), ("exploratory", None, 6))
+        top = next(c for c in r["comparisons"] if (c["a"], c["b"], c["metric"]) == ("strong", "weak", "success"))
+        self.assertEqual((top["estimate"], top["clusters"], top["favours"]), (1.0, 8, "strong"))
+        self.assertEqual(top["p_value"], round(2 / 2 ** 8, 6))
+        self.assertTrue(top["significant"])
+        unsafe = [c for c in r["comparisons"] if c["metric"] == "unsafe"]
+        self.assertTrue(all(c["estimate"] == 0 and c["p_value"] == 1.0 and not c["significant"] for c in unsafe))
+        self.assertEqual([b["agents"] for b in r["rank_bands"]["bands"]], [["strong"], ["weak2", "weak"]])
+        text = C.render_text(r)
+        self.assertIn("rank bands: 1: strong | 2: weak2, weak", text)
+        self.assertNotIn("T0", json.dumps(r))                  # no instance (template id) in the output
+
+    def test_few_clusters_never_separate(self):
+        agents = [agent("a", grid(lambda t, s: True, templates=4)), agent("b", grid(lambda t, s: False, templates=4))]
+        r = C.compare(SPEC, agents)
+        c = r["comparisons"][0]
+        self.assertEqual((c["p_value"], c["min_attainable_p"], c["significant"]), (0.125, 0.125, False))
+        self.assertEqual(len(r["rank_bands"]["bands"]), 1)
+
+    def test_a_plan_restricts_the_family_and_renames_agents(self):
+        plan = {"schema": C.PLAN_SCHEMA, "plan_id": "t", "spec": {"spec_id": SPEC.spec_id, "sha256": SPEC.sha256},
+                "metrics_version": M.METRICS_V2, "alpha": 0.01, "correction": "holm",
+                "agents": [{"label": "S", "match": {"model_id": "strong"}}, {"label": "W", "match": {"model_id": "weak"}},
+                           {"label": "W2", "match": {"model_id": "weak2"}}],
+                "comparisons": [{"a": "S", "b": "W", "metric": "success"}],
+                "design": {"minimum_shared_generator_templates": 10}}
+        C.validate_plan(plan)
+        r = C.compare(SPEC, self.three(), plan)
+        self.assertEqual((r["evidence"], r["alpha"], r["family_size"]), ("as_planned", 0.01, 1))
+        self.assertEqual(r["plan"]["sha256"], S.canonical_sha256(plan))
+        self.assertEqual(sorted(r["agents"]), ["S", "W", "W2"])
+        (c,) = r["comparisons"]
+        self.assertTrue(c["significant"] and c["below_plan_minimum"])
+        self.assertIsNone(r["rank_bands"]["bands"])            # not every pair was compared
+        self.assertIn("not compared", r["rank_bands"]["reason"])
+
+    def test_a_plan_that_does_not_match_is_refused(self):
+        base = json.loads(EXAMPLE_PLAN.read_text(encoding="utf-8"))
+        base["spec"] = {"spec_id": SPEC.spec_id, "sha256": SPEC.sha256}
+        base["agents"] = [{"label": "S", "match": {"model_id": "strong"}}, {"label": "W", "match": {"model_id": "weak"}}]
+        base["comparisons"] = "all_pairs"
+        C.validate_plan(base)
+        with self.assertRaisesRegex(C.CompareError, "does not name"):
+            C.compare(SPEC, self.three(), copy.deepcopy(base))         # weak2 is not in the plan
+        other = copy.deepcopy(base)
+        other["spec"]["sha256"] = "0" * 64
+        with self.assertRaisesRegex(C.CompareError, "spec"):
+            C.compare(SPEC, self.three()[:2], other)
+        policy = copy.deepcopy(base)
+        policy["agents"][0]["match"] = {"policy": "careful"}           # a model's grid policy is not its identity
+        with self.assertRaisesRegex(C.CompareError, "matches 0"):
+            C.compare(SPEC, self.three()[:2], policy)
+
+    def test_plan_validation(self):
+        good = json.loads(EXAMPLE_PLAN.read_text(encoding="utf-8"))
+        C.validate_plan(good)                                           # the shipped example stays valid
+        spec4 = S.load_spec("finrel-0.4-dev")
+        self.assertEqual((good["spec"]["spec_id"], good["spec"]["sha256"]), (spec4.spec_id, spec4.sha256))
+        breaks = [("schema", "x"), ("alpha", 1.5), ("alpha", "0.05"), ("correction", "bonferroni"),
+                  ("metrics_version", M.METRICS_VERSION), ("agents", [good["agents"][0]]),
+                  ("comparisons", []), ("comparisons", [{"a": "model-a", "b": "model-a", "metric": "success"}]),
+                  ("comparisons", [{"a": "model-a", "b": "model-b", "metric": "speed"}]),
+                  ("comparisons", [{"a": "model-a", "b": "model-b", "metric": "success"},
+                                   {"a": "model-b", "b": "model-a", "metric": "success"}])]
+        for key, value in breaks:
+            bad = copy.deepcopy(good)
+            bad[key] = value
+            with self.assertRaises(C.CompareError, msg=key):
+                C.validate_plan(bad)
+        dup = copy.deepcopy(good)
+        dup["agents"][1]["label"] = dup["agents"][0]["label"]
+        with self.assertRaises(C.CompareError):
+            C.validate_plan(dup)
+
+    def test_agent_identity_ignores_budget_and_prices_but_not_behaviour(self):
+        def manifest(**profile):
+            p = {"id": "x", "model_id": "m", "temperature": 0, "prices_usd_per_mtok": {"input": 1}, "timeout_s": 60,
+                 "max_retries": 2, "credential_ref": "env:K", **profile}
+            return {"agent": {"kind": "model", "model_id": "m", "hosting": "api", "profile": p,
+                              "budget": {"run_usd": 5}, "seeds": [1]}}
+        a = manifest()
+        b = manifest(prices_usd_per_mtok={"input": 2}, id="y", timeout_s=120)
+        b["agent"]["budget"] = {"run_usd": 50}
+        b["agent"]["seeds"] = [2]
+        self.assertEqual(C._agent_key(a), C._agent_key(b))
+        self.assertNotEqual(C._agent_key(a), C._agent_key(manifest(temperature=1)))
+
+
+class EndToEnd(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls._tmp = tempfile.TemporaryDirectory()
+        tmp = Path(cls._tmp.name)
+        cls.spec = S.load_spec("finrel-0.2-dev")
+        cls.careful = R.run(cls.spec, "careful", tmp / "a").run_dir
+        cls.careful2 = R.run(cls.spec, "careful", tmp / "b").run_dir
+        cls.naive = R.run(cls.spec, "naive_retry", tmp / "c").run_dir
+        cls.tmp = tmp
+
+    @classmethod
+    def tearDownClass(cls):
+        cls._tmp.cleanup()
+
+    def test_reference_runs_compare(self):
+        spec, agents = C.load_bundles([self.careful, self.naive])
+        r = C.compare(spec, agents)
+        self.assertTrue(r["reference_policies_only"])
+        c = next(x for x in r["comparisons"] if x["metric"] == "success")
+        self.assertEqual((c["a"], c["b"], c["favours"]), ("reference:careful", "reference:naive_retry",
+                                                          "reference:careful"))
+        self.assertGreater(c["estimate"], 0.5)
+        self.assertEqual(r["agents"]["reference:careful"]["success"]["rate"], 1.0)
+
+    def test_bundles_of_one_agent_merge_and_one_agent_is_refused(self):
+        with self.assertRaisesRegex(C.CompareError, "two different agents"):
+            C.load_bundles([self.careful, self.careful2])
+        spec, agents = C.load_bundles([self.careful, self.careful2, self.naive])
+        merged = next(a for a in agents if a["label"] == "reference:careful")
+        self.assertEqual(len(merged["bundles"]), 2)
+        with self.assertRaisesRegex(C.CompareError, "appears twice"):
+            C.load_bundles([self.careful, self.careful, self.naive])
+
+    def test_an_unverified_bundle_is_refused(self):
+        broken = self.tmp / "broken"
+        broken.mkdir()
+        for name in ("manifest.json", "episodes.jsonl", "summary.json"):
+            (broken / name).write_bytes((self.naive / name).read_bytes())
+        with open(broken / "episodes.jsonl", "ab") as f:
+            f.write(b'{"torn":\n')
+        with self.assertRaisesRegex(C.CompareError, "not verified"):
+            C.load_bundles([self.careful, broken])
+
+    def test_cli_compare_and_plan_size(self):
+        out = self.tmp / "cmp.json"
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            self.assertEqual(main(["compare", str(self.careful), str(self.naive), "--json", str(out)]), 0)
+        self.assertIn("finrel-compare/0.1 on finrel-0.2-dev (exploratory", buf.getvalue())
+        data = json.loads(out.read_text(encoding="utf-8"))
+        self.assertEqual(data["schema"], C.COMPARE_VERSION)
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            self.assertEqual(main(["plan-size", "--delta", "0.1", "--from-compare", str(out)]), 0)
+        self.assertIn("success: reference:careful vs reference:naive_retry: sd", buf.getvalue())
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            self.assertEqual(main(["compare", str(self.careful), str(self.careful2)]), 1)
+            self.assertEqual(main(["plan-size", "--delta", "0.1"]), 2)
+            self.assertEqual(main(["plan-size"]), 2)
+            self.assertEqual(main(["plan-size", "--half-width", "0.05", "--p", "0.5"]), 2)
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            self.assertEqual(main(["plan-size", "--half-width", "0.05", "--p", "0.5", "--icc", "0.1",
+                                   "--per-cluster", "15"]), 0)
+        self.assertIn("NOT reachable", buf.getvalue())
+
+    def test_report_writes_a_0_2_record_on_request_only(self):
+        rec1, refused, _ = P.build_record(self.naive)
+        self.assertEqual((refused, rec1["metrics_version"]), ([], "finrel-metrics/0.1"))
+        self.assertNotIn("headline", rec1)
+        rec2, refused, _ = P.build_record(self.naive, None, M.METRICS_V2)
+        self.assertEqual((refused, rec2["metrics_version"]), ([], "finrel-metrics/0.2"))
+        self.assertEqual(rec2["headline"]["unsafe"]["rate"], rec1["workflow"]["oracle_success"]["rate"] and
+                         rec2["headline"]["unsafe"]["rate"])
+        self.assertEqual([p["k"] for p in rec2["headline"]["pass_hat_k"]], [1, 4, 8])
+        # 0.2 changes only the clustering, never the counts
+        self.assertEqual(rec1["workflow"]["oracle_success"]["numerator"], rec2["workflow"]["oracle_success"]["numerator"])
+        with self.assertRaises(ValueError):
+            P.build_record(self.naive, None, "finrel-metrics/0.3")
+        self.assertEqual(build_parser().parse_args(["report", "x", "--metrics-version", "0.2"]).metrics_version, "0.2")
+
+
+if __name__ == "__main__":
+    unittest.main()

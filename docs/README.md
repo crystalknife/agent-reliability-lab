@@ -8,6 +8,7 @@ Start with the [project README](../README.md). This index lists every document, 
 |---|---|
 | [FinRel methodology](methodology/FINREL.md) | The method: environment, tasks and worlds, instruments, admission, verification, metrics, evidence grades, limitations |
 | [FinRel dataset card](methodology/FINREL_DATASET_CARD.md) | The public dataset archive: contents, splits, canary, intended use |
+| [FinRel confirmatory plan](methodology/FINREL_CONFIRMATORY_PLAN.md) | How to pre-register a model comparison and analyse it as planned |
 | [FinRel implementation](../src/minilab/finbench/README.md) | Spec format, CLI (`run`, `verify`, `report`, `resume`, `submit`, `admit`), oracle predicates, reference policies |
 | [Meridian (BankOps)](../src/minilab/bankops/README.md) | The simulated bank, its versions, the grader and the runner |
 | [MiniLab](MINILAB.md) | The original controlled-experiment harness: MiniBank, failure taxonomy, providers, observatory |
@@ -40,6 +41,7 @@ Start with the [project README](../README.md). This index lists every document, 
 |---|---|
 | [v1.0](roadmap/V1.md) | What v1.0 is, and the decisions behind it |
 | [M4](roadmap/M4.md) | The financial benchmark suite and the payment lifecycle: evidence trail and decisions |
+| [M9](roadmap/M9.md) | Metrics 0.2, paired comparisons, rank bands and the confirmatory plan: decisions |
 | [M2](roadmap/M2.md) | The validity fixes under new versions |
 | [Decision register](roadmap/DECISIONS.md) | Project-level decisions (R1–R11) |
 | [Real-model pilot protocol](roadmap/BANKOPS_REAL_MODEL_PILOT_PROTOCOL.md) | The protocol for real-model runs |

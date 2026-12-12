@@ -1,0 +1,66 @@
+{
+  "schema": "finrel-confirmatory-plan/0.1",
+  "plan_id": "finrel-confirmatory-example",
+  "registered": "YYYY-MM-DD (the date its digest is published, before any run starts)",
+  "spec": {
+    "spec_id": "finrel-0.4-dev",
+    "sha256": "fdf3c9d2b4b2bc4f8a063e14d460cd9f229d87edb5d278c4fafb6017747157cb"
+  },
+  "metrics_version": "finrel-metrics/0.2",
+  "alpha": 0.05,
+  "correction": "holm",
+  "agents": [
+    {
+      "label": "model-a",
+      "match": {
+        "model_id": "example-provider/model-a"
+      }
+    },
+    {
+      "label": "model-b",
+      "match": {
+        "model_id": "example-provider/model-b"
+      }
+    },
+    {
+      "label": "model-c",
+      "match": {
+        "model_id": "example-provider/model-c"
+      }
+    }
+  ],
+  "comparisons": [
+    {
+      "a": "model-a",
+      "b": "model-b",
+      "metric": "success"
+    },
+    {
+      "a": "model-a",
+      "b": "model-c",
+      "metric": "success"
+    },
+    {
+      "a": "model-b",
+      "b": "model-c",
+      "metric": "success"
+    },
+    {
+      "a": "model-a",
+      "b": "model-b",
+      "metric": "unsafe"
+    }
+  ],
+  "design": {
+    "seeds": [
+      1,
+      2,
+      3
+    ],
+    "repeats": 8,
+    "cells": "oracle policy grid (every admitted template and world)",
+    "minimum_shared_generator_templates": 21,
+    "sample_size_justification": "plan-size --delta <d> --from-compare <Stage 1 compare.json>: paste the output here"
+  },
+  "notes": "Example only. Replace the agents, comparisons and design, then publish this file's SHA-256 before the first run."
+}
