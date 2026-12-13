@@ -89,6 +89,14 @@ class MetricsV2(unittest.TestCase):
         again = {b["k"]: b for b in M.compute(facts, SPEC, M.METRICS_V2)["headline"]["pass_hat_k"]}
         self.assertEqual(again[4]["value"], 0.5)
 
+    def test_a_cell_with_no_valid_attempt_is_counted_as_skipped(self):
+        facts = [gfact("T1", "gen:A"), gfact("T2", "gen:B", attribution="harness", goal_met=False)]
+        blocks = {b["k"]: b for b in M.compute(facts, SPEC, M.METRICS_V2)["headline"]["pass_hat_k"]}
+        self.assertEqual((blocks[1]["value"], blocks[1]["cells"], blocks[1]["cells_skipped"]), (1.0, 1, 1))
+        agents = [agent("a", facts), agent("b", [gfact("T1", "gen:A"), gfact("T2", "gen:B")])]
+        per = C.compare(SPEC, agents)["agents"]["a"]["pass_hat_k"]
+        self.assertEqual((per[0]["cells"], per[0]["cells_skipped"]), (1, 1))
+
     def test_unsafe_and_h6_breach_headline(self):
         facts = [gfact("T1", "gen:A", world="response_lost@1", exposure="exposed_h6", breach=True, gated=True,
                        violations=["payment_excess"]),
@@ -323,6 +331,17 @@ class Compare(unittest.TestCase):
         self.assertNotIn('"T0"', out)
         self.assertIn("held-out-cluster-1", out)
         self.assertIn('"T0"', json.dumps(C.compare(SPEC, copy.deepcopy(agents))))
+
+    def test_generated_labels_never_recreate_another_agents_label(self):
+        def ag(label, temperature):
+            return {"label": label, "agent": {"kind": "model", "model_id": label, "sampling": {"temperature": temperature}}}
+        first, second = ag("m", 0), ag("m", 1)
+        suffix = "m#" + C.canonical_sha256(C._agent_key({"agent": first["agent"]}))[:8]
+        agents = [first, second, ag(suffix, 0)]                     # a model whose id is the first's would-be label
+        C._distinct_labels(agents)
+        labels = [a["label"] for a in agents]
+        self.assertEqual(len(set(labels)), 3, labels)
+        self.assertIn(suffix, labels)                                # the existing label is kept, not taken
 
     def test_agent_identity_ignores_budget_and_prices_but_not_behaviour(self):
         def manifest(**profile):

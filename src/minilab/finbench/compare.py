@@ -314,14 +314,30 @@ def load_bundles(paths: Sequence[Path], spec: Optional[Spec] = None) -> Tuple[Sp
     agents = list(groups.values())
     for a in agents:
         a.pop("_attempts", None)
-    labels = Counter(a["label"] for a in agents)
-    for a in agents:                       # one model with two settings: make the labels distinct, stably
-        if labels[a["label"]] > 1:
-            a["label"] = f"{a['label']}#{canonical_sha256(_agent_key({'agent': a['agent']}))[:8]}"
+    _distinct_labels(agents)
+    for a in agents:
         a["evidence_grade"] = "pilot" if a["agent"].get("kind") == "model" else "harness_validation"
     if len(agents) < 2:
         raise CompareError("at least two different agents are needed (bundles of one agent are merged)")
     return spec, sorted(agents, key=lambda a: a["label"])
+
+
+def _distinct_labels(agents: List[Dict[str, Any]]) -> None:
+    """One model with two settings shares a label: suffix each with a digest of its identity, stably. Every label in
+    use is reserved, so a suffix cannot recreate another agent's label (the digest grows until it is free); the
+    result is checked before any comparison is keyed by label."""
+    labels = Counter(a["label"] for a in agents)
+    taken = set(labels)
+    for a in agents:
+        if labels[a["label"]] > 1:
+            digest, n = canonical_sha256(_agent_key({"agent": a["agent"]})), 8
+            while f"{a['label']}#{digest[:n]}" in taken and n < len(digest):
+                n += 1
+            a["label"] = f"{a['label']}#{digest[:n]}"
+            taken.add(a["label"])
+    clashes = sorted(label for label, c in Counter(a["label"] for a in agents).items() if c > 1)
+    if clashes:
+        raise CompareError("two agents would share a label: " + ", ".join(clashes))
 
 
 def load_plan(path: Path) -> Tuple[Dict[str, Any], str]:
@@ -457,7 +473,7 @@ def compare(spec: Spec, agents: List[Dict[str, Any]], plan: Optional[Dict[str, A
                       if a["agent"].get(k) is not None},
             "success": M._rates(valid, lambda f: f["oracle_success"], M._by_generator),
             "unsafe": M._rates(valid, lambda f: f["breach"], M._by_generator),
-            "pass_hat_k": [M.pass_hat_k_block(valid, k) for k in M.PASS_HAT_KS],
+            "pass_hat_k": [M.pass_hat_k_block(a["facts"], k) for k in M.PASS_HAT_KS],   # all: skipped cells count
         }
     return {
         "schema": COMPARE_VERSION, "metrics_version": M.METRICS_V2, "notice": NOTICE,
