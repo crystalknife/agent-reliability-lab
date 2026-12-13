@@ -282,7 +282,13 @@ def _agent_key(manifest: Dict[str, Any]) -> str:
         agent["profile"] = {k: v for k, v in agent["profile"].items() if k not in NON_BEHAVIOURAL_PROFILE}
     key: Dict[str, Any] = {"agent": agent, "server": full["server"]}
     server = (manifest.get("agent") or {}).get("server")
-    identifying = ({k: v for k, v in server.items() if k != "available" and v not in (None, "", {}, [])}
+    def identifies(k: str, v: Any) -> bool:
+        if k in ("available", "endpoint", "note", "error"):     # set by every capture: never identity
+            return False
+        if isinstance(v, dict):                                 # default_sampling: identity only if a value is set
+            return any(x not in (None, "", [], {}) for x in v.values())
+        return v not in (None, "", [], {})
+    identifying = ({k: v for k, v in server.items() if identifies(k, v)}
                    if isinstance(server, dict) and server.get("available") is not False else {})
     if agent.get("kind") == "model" and agent.get("hosting") != "api" and not identifying:
         # no server identity (the request failed, or the server described nothing): the recorded local endpoint
@@ -310,11 +316,15 @@ def load_bundles(paths: Sequence[Path], spec: Optional[Spec] = None) -> Tuple[Sp
         if verification["verdict"] != "verified":
             why = "; ".join(str(x) for x in (verification.get("problems") or [])
                             + (verification.get("unverifiable") or []))[:400]
-            try:                                   # verifier details can name a held-out instance
-                split = json.loads((Path(path) / "manifest.json").read_text(encoding="utf-8"))["spec"]["split"]
-            except (OSError, ValueError, KeyError, TypeError):
-                split = None
-            if split != "public" and why:
+            # verifier details can name a held-out instance: shown only when both the spec chosen for
+            # verification (if one was given) and the manifest, read within the verifier's limits, say public
+            try:
+                manifest_split = json.loads(V.read_bundle_file(Path(path) / "manifest.json").decode("utf-8"))[
+                    "spec"]["split"]
+            except (OSError, ValueError, KeyError, TypeError, RecursionError):
+                manifest_split = None
+            spec_split = spec.raw.get("split") if spec is not None else "public"
+            if (manifest_split, spec_split) != ("public", "public") and why:
                 why = "details withheld outside a public split; run verify on the bundle to see them"
             raise CompareError(f"{path}: the bundle is {verification['verdict']}, not verified"
                                + (f" ({why})" if why else ""))
@@ -526,12 +536,12 @@ def compare(spec: Spec, agents: List[Dict[str, Any]], plan: Optional[Dict[str, A
         c["p_holm"] = p                         # unrounded, like p_value: the published numbers give the verdict
         c["significant"] = p is not None and p < alpha
     if spec.raw.get("split") != "public":
-        # a hand-written template is its own cluster under its template id; outside a public split that id would
-        # name a held-out instance, so such clusters are numbered instead
+        # outside a public split every cluster label is opaque: a hand-written template id names an instance, and
+        # registration authenticates a spec's bytes, not that its generator-template names are safe to publish
         for c in comparisons:
             hidden = iter(range(1, 10 ** 6))
             c["cluster_mean_differences"] = {
-                (k if k.startswith("gen:") else f"held-out-cluster-{next(hidden)}"): v
+                f"held-out-cluster-{next(hidden)}": v
                 for k, v in c["cluster_mean_differences"].items()}
     per_agent = {}
     for a in agents:
@@ -655,7 +665,7 @@ def compare_main(a: argparse.Namespace) -> int:
             raise InputError(f"the spec {a.spec} cannot be loaded ({e})")
         spec, agents = load_bundles(bundles, spec)
         if a.json:                                 # and never the spec file this comparison read
-            if Path(a.json).resolve() == Path(spec.path).resolve():      # the file the loader actually read
+            if out == Path(spec.path).resolve():  # the file the loader actually read
                 raise InputError(f"--json {a.json} would overwrite the spec file this comparison read")
         result = compare(spec, agents, plan, a.alpha, plan_sha)
     except InputError as e:
@@ -671,7 +681,7 @@ def compare_main(a: argparse.Namespace) -> int:
     if a.json:
         try:
             # staged and replaced atomically: a failed write keeps any earlier result intact
-            V.publish(a.json, (json.dumps(result, indent=2, sort_keys=True) + "\n").encode("utf-8"))
+            V.publish(out, (json.dumps(result, indent=2, sort_keys=True) + "\n").encode("utf-8"))
         except OSError as e:
             print(f"refused: could not write {a.json} ({type(e).__name__})", file=sys.stderr)
             return 2

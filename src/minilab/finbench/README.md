@@ -246,7 +246,7 @@ python -m minilab.finbench plan-size --half-width 0.05 --p 0.5 --icc 0.1 --per-c
   Rank bands when every pair was compared. Bundles of one agent may add seeds or repeats, never the same attempt
   twice. `--spec` names a spec outside the package (a held-out spec). Exit codes: 0 compared, 1 refused (bundles or
   plan do not fit), 2 unreadable input or bad options. The output names no instance (outside a public split,
-  hand-written clusters are numbered).
+  every cluster is numbered and verifier details in refusals are withheld).
 - `--plan` takes a `finrel-confirmatory-plan/0.1` file (`docs/methodology/FINREL_CONFIRMATORY_PLAN.md`,
   `docs/methodology/finrel-confirmatory-plan.example.json`); the output is then `as_planned`, otherwise `exploratory`.
 - `plan-size` gives the generator templates a study needs, and says whether the suite has that many. For a plan with

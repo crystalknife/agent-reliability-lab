@@ -342,6 +342,11 @@ class Compare(unittest.TestCase):
         self.assertNotIn('"T0"', out)
         self.assertIn("held-out-cluster-1", out)
         self.assertIn('"T0"', json.dumps(C.compare(SPEC, copy.deepcopy(agents))))
+        # generator-template names are opaque too outside a public split (their publicity is not established)
+        gen = [agent("a", grid(lambda t, s: True, templates=3)), agent("b", grid(lambda t, s: False, templates=3))]
+        out = json.dumps(C.compare(held, gen))
+        self.assertNotIn('"gen:G0"', out)
+        self.assertIn("held-out-cluster-1", out)
 
     def test_generated_labels_never_recreate_another_agents_label(self):
         def ag(label, temperature):
@@ -442,8 +447,14 @@ class Compare(unittest.TestCase):
         self.assertNotEqual(C._agent_key(a), C._agent_key(b))
         self.assertEqual(C._agent_key(a), C._agent_key(manifest("http://127.0.0.1:8081/v1", [2])))
         self.assertNotIn("8081", C._label(a["agent"]))
-        empty = [dict(m, agent=dict(m["agent"], server={"available": True})) for m in (a, b)]   # /props gave {}
+        capture = {"available": True, "endpoint": "/props", "build_info": None, "model_path": None,
+                   "model_ftype": None, "total_slots": None, "n_ctx": None, "chat_template_sha256": None,
+                   "chat_template_caps": None, "default_sampling": {"temperature": None, "seed": None},
+                   "note": "server defaults; ..."}                               # what /props -> {} records
+        empty = [dict(m, agent=dict(m["agent"], server=capture)) for m in (a, b)]
         self.assertNotEqual(C._agent_key(empty[0]), C._agent_key(empty[1]))
+        named = [dict(m, agent=dict(m["agent"], server=dict(capture, build_info="b11435"))) for m in (a, b)]
+        self.assertEqual(C._agent_key(named[0]), C._agent_key(named[1]))       # identified: one server
 
     def test_a_non_string_metric_is_a_plan_refusal(self):
         plan, _ = C.load_plan(EXAMPLE_PLAN)
@@ -635,7 +646,10 @@ class EndToEnd(unittest.TestCase):
         self.assertEqual(packaged.read_bytes(), before)
 
     def test_the_json_result_is_never_written_into_a_git_working_tree(self):
-        target = ROOT / "compare-result-should-not-exist.json"
+        checkout = self.tmp / "checkout"                       # a disposable git working tree, not this repo
+        checkout.mkdir()
+        subprocess.run(["git", "init", "-q", str(checkout)], check=True)
+        target = checkout / "result.json"
         err = io.StringIO()
         with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(main(["compare", str(self.careful), str(self.naive), "--json", str(target)]), 2)
@@ -669,6 +683,26 @@ class EndToEnd(unittest.TestCase):
             with self.assertRaises(C.CompareError) as ctx:                 # a public bundle keeps its details
                 C.load_bundles([self.naive, self.careful])
             self.assertIn("HIDDEN-T5", str(ctx.exception))
+            held_spec = copy.copy(self.spec)                               # a held-out spec chosen for checking
+            object.__setattr__(held_spec, "raw", {**self.spec.raw, "split": "held-out"})
+            with self.assertRaises(C.CompareError) as ctx:                 # the manifest's "public" claim is not enough
+                C.load_bundles([self.naive, self.careful], held_spec)
+            self.assertNotIn("HIDDEN-T5", str(ctx.exception))
+            with mock.patch.object(C.V, "read_bundle_file", side_effect=ValueError("not a regular file")):
+                with self.assertRaises(C.CompareError) as ctx:             # unreadable manifest: withheld, no hang
+                    C.load_bundles([self.naive, self.careful])
+                self.assertNotIn("HIDDEN-T5", str(ctx.exception))
+            with mock.patch.object(C.json, "loads", side_effect=RecursionError):
+                with self.assertRaises(C.CompareError) as ctx:             # too deep to decode: withheld, no traceback
+                    C.load_bundles([self.naive, self.careful])
+                self.assertNotIn("HIDDEN-T5", str(ctx.exception))
+
+    def test_the_result_is_published_through_the_resolved_path(self):
+        target = self.tmp / "sub" / ".." / "resolved.json"
+        (self.tmp / "sub").mkdir(exist_ok=True)
+        with mock.patch.object(C.V, "publish") as publish, contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(main(["compare", str(self.careful), str(self.naive), "--json", str(target)]), 0)
+        self.assertEqual(publish.call_args[0][0], target.resolve())
 
     def test_an_unresolvable_output_path_is_a_refusal(self):
         err = io.StringIO()
