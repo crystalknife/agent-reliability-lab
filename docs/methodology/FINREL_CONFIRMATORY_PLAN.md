@@ -61,8 +61,13 @@ A key may not appear twice in one object (the file would be ambiguous).
   comparison could never be significant; the study was too small, not the agents equal.
 - A comparison is tested only on clean data: if either agent had an attempt excluded (provider, environment or
   spending-cap stop) in a shared cell, it is reported as untestable, because exclusions can depend on how an attempt
-  was going. Plan budgets and caps so that excluded attempts are rare, and rerun the affected cells before the
-  comparison. Different numbers of repeats are fine: the test balances repeats per cell.
+  was going. Plan budgets and caps so that excluded attempts are rare. `compare` cannot add a single replacement
+  attempt next to the original (a bundle covers its whole grid, and overlapping attempts are refused), so the
+  recovery is to rerun the affected seed selection as a new bundle and **replace** the original bundle in the
+  comparison inputs, never append to it. Pre-register that replacement rule in the plan (for example: "a bundle
+  with excluded attempts is replaced by one complete rerun of the same seeds; the rerun is used whatever its
+  outcome"), so replacements are not chosen after seeing results and valid observations are not silently dropped.
+  Different numbers of repeats are fine: the test balances repeats per cell.
 - Rank bands appear only when every pair was compared on success. A band is built by the leader rule: an agent joins
   the current band unless its Holm-adjusted comparison with that band's leader is significant in the leader's
   favour. Only the leader comparisons decide bands, so two agents in one band can still be separated by their own
