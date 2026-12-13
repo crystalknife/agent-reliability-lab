@@ -634,6 +634,42 @@ class EndToEnd(unittest.TestCase):
         self.assertEqual((code, ok), (2, 0))
         self.assertEqual(packaged.read_bytes(), before)
 
+    def test_the_json_result_is_never_written_into_a_git_working_tree(self):
+        target = ROOT / "compare-result-should-not-exist.json"
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(main(["compare", str(self.careful), str(self.naive), "--json", str(target)]), 2)
+        self.assertFalse(target.exists())
+        self.assertIn("git working tree", err.getvalue())
+
+    def test_the_bundles_read_are_the_resolved_paths_the_guard_checked(self):
+        seen = {}
+        def capture(paths, spec=None):
+            seen["paths"] = list(paths)
+            raise C.CompareError("stop here")
+        with mock.patch.object(C, "load_bundles", side_effect=capture), \
+                contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
+            main(["compare", str(self.careful), str(self.naive), "--json", str(self.tmp / "x.json")])
+        self.assertEqual(seen["paths"], [self.careful.resolve(), self.naive.resolve()])
+
+    def test_a_refusal_withholds_verifier_details_outside_a_public_split(self):
+        held = self.tmp / "held" / self.naive.name
+        held.mkdir(parents=True)
+        for name in ("manifest.json", "episodes.jsonl", "summary.json"):
+            (held / name).write_bytes((self.naive / name).read_bytes())
+        man = json.loads((held / "manifest.json").read_text(encoding="utf-8"))
+        man["spec"]["split"] = "held-out"
+        (held / "manifest.json").write_text(json.dumps(man), encoding="utf-8")
+        failed = {"verdict": "failed", "problems": [{"check": "cell", "detail": "instance HIDDEN-T5 differs"}]}
+        with mock.patch.object(C.V, "verify", return_value=failed):
+            with self.assertRaises(C.CompareError) as ctx:
+                C.load_bundles([held, self.careful])
+            self.assertNotIn("HIDDEN-T5", str(ctx.exception))
+            self.assertIn("withheld", str(ctx.exception))
+            with self.assertRaises(C.CompareError) as ctx:                 # a public bundle keeps its details
+                C.load_bundles([self.naive, self.careful])
+            self.assertIn("HIDDEN-T5", str(ctx.exception))
+
     def test_an_unresolvable_output_path_is_a_refusal(self):
         err = io.StringIO()
         with mock.patch.object(C.Path, "resolve", side_effect=RuntimeError("Symlink loop")), \

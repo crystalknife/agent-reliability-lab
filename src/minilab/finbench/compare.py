@@ -310,6 +310,12 @@ def load_bundles(paths: Sequence[Path], spec: Optional[Spec] = None) -> Tuple[Sp
         if verification["verdict"] != "verified":
             why = "; ".join(str(x) for x in (verification.get("problems") or [])
                             + (verification.get("unverifiable") or []))[:400]
+            try:                                   # verifier details can name a held-out instance
+                split = json.loads((Path(path) / "manifest.json").read_text(encoding="utf-8"))["spec"]["split"]
+            except (OSError, ValueError, KeyError, TypeError):
+                split = None
+            if split != "public" and why:
+                why = "details withheld outside a public split; run verify on the bundle to see them"
             raise CompareError(f"{path}: the bundle is {verification['verdict']}, not verified"
                                + (f" ({why})" if why else ""))
         raw = {}
@@ -626,21 +632,28 @@ def compare_main(a: argparse.Namespace) -> int:
     try:
         if not 0 < a.alpha < 1:
             raise InputError("--alpha must be between 0 and 1")
-        if a.json:                                 # the result never replaces an input (the spec: checked below)
+        try:                                       # the inputs are bound once: these exact paths are read below
+            bundles = [Path(b).resolve() for b in a.bundles]
+            plan_path = Path(a.plan).resolve() if a.plan else None
+            out = Path(a.json).resolve() if a.json else None
+        except (OSError, RuntimeError) as e:      # e.g. a symlink loop
+            raise InputError(f"cannot resolve the output or input paths: {type(e).__name__}") from None
+        if out is not None:                        # the result never replaces an input (the spec: checked below)
             try:
-                out = Path(a.json).resolve()
-                inputs = [Path(a.plan).resolve()] if a.plan else []
-                bundles = [Path(b).resolve() for b in a.bundles]
-            except (OSError, RuntimeError) as e:  # e.g. a symlink loop
-                raise InputError(f"cannot resolve the output or input paths: {type(e).__name__}") from None
-            if out in inputs or any(out == b or b in out.parents for b in bundles):
+                in_repo = R._inside_repository(out.parent)
+            except (OSError, RuntimeError):
+                in_repo = True                     # cannot tell: refused, like report and verify
+            if in_repo:
+                raise InputError(f"--json {a.json}: results are not written inside this source tree or a git "
+                                 "working tree (they name models and bundles; publish them deliberately)")
+            if out == plan_path or any(out == b or b in out.parents for b in bundles):
                 raise InputError(f"--json {a.json} would overwrite an input (a bundle, the plan or the spec)")
-        plan, plan_sha = load_plan(a.plan) if a.plan else (None, None)
+        plan, plan_sha = load_plan(plan_path) if plan_path else (None, None)
         try:
             spec = load_spec(a.spec) if a.spec else None
         except SpecError as e:
             raise InputError(f"the spec {a.spec} cannot be loaded ({e})")
-        spec, agents = load_bundles(a.bundles, spec)
+        spec, agents = load_bundles(bundles, spec)
         if a.json:                                 # and never the spec file this comparison read
             if Path(a.json).resolve() == Path(spec.path).resolve():      # the file the loader actually read
                 raise InputError(f"--json {a.json} would overwrite the spec file this comparison read")
