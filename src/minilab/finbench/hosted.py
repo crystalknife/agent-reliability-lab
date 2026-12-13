@@ -662,8 +662,11 @@ class _Metered:
             if self.health is not None:
                 self.health.failed(e.kind)
             raise
-        except BaseException:
+        except BaseException as e:                     # e.g. Ctrl-C while waiting: the request may have been sent
             self.meter.settle(rid, reserve, {"basis": "interrupted_at_reservation"})
+            if self.transcript is not None:
+                self.transcript.write(m._redact_decoded(body, log_secret),
+                                      error={"kind": "interrupted", "status": None, "message": type(e).__name__})
             raise
         norm = normalise_usage(self.hosted.wire, data.get("usage"))
         provider_cost = data.get("usage", {}).get("cost") if isinstance(data.get("usage"), dict) else None
@@ -1046,7 +1049,8 @@ class HostedAgent:
         ledgers = [SpendLedger(self._run_dir / "spend.jsonl", self.budget_usd, "run")]
         if self.pilot_ledger is not None:
             ledgers.append(SpendLedger(Path(self.pilot_ledger), float(self.pilot_budget_usd), "pilot"))
-        ledgers[0].touch()           # before any request: a bundle that may have spent always has its ledger
+        for ledger in ledgers:       # before any request: a run that may have spent always has its ledgers
+            ledger.touch()
         self._ledgers = ledgers
 
     def spent_usd(self) -> Dict[str, float]:

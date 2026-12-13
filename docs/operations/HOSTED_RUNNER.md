@@ -183,8 +183,9 @@ python -m minilab.finbench resume <run_dir> --budget-usd 20 --approve-paid-run
 - Only missing cells run. The episode in flight when the budget ran out is not written; its cell runs again, and its
   spend stays in the ledger.
 - `--budget-usd` on resume is the new total, counting what the ledger already holds.
-- A run capped by a shared pilot ledger resumes only with the same `--pilot-ledger` (the manifest records a digest
-  of its path, not the path). `--pilot-budget-usd` may be raised; when the pilot cap is what ran out, raising only
+- A run capped by a shared pilot ledger resumes only with the same `--pilot-ledger` and a `--pilot-budget-usd` (the
+  two always go together; the manifest records a digest of the ledger's path, not the path), and only while that
+  ledger file exists (it is created when the run starts). `--pilot-budget-usd` may be raised; when the pilot cap is what ran out, raising only
   `--budget-usd` does not help, and the command line says so.
 - A bundle that has sent requests resumes only with its `spend.jsonl`; without it the earlier charges could not be
   counted, so resume refuses.
