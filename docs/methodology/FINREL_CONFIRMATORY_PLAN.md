@@ -67,6 +67,10 @@ A key may not appear twice in one object (the file would be ambiguous).
   comparison inputs, never append to it. Pre-register that replacement rule in the plan (for example: "a bundle
   with excluded attempts is replaced by one complete rerun of the same seeds; the rerun is used whatever its
   outcome"), so replacements are not chosen after seeing results and valid observations are not silently dropped.
+  A clean rerun does **not** restore confirmatory inference: pre-registration fixes when a replacement is made, not
+  which outcomes reached the gate, and an exclusion that can depend on outcomes (a spending-cap stop, for example)
+  may still bias what is tested. So a comparison affected by such an exclusion is reported as **exploratory**, unless
+  the plan states, before any run, an inference method that accounts for the exclusions and why it is justified.
   Different numbers of repeats are fine: the test balances repeats per cell.
 - Rank bands appear only when every pair was compared on success. A band is built by the leader rule: an agent joins
   the current band unless its Holm-adjusted comparison with that band's leader is significant in the leader's
