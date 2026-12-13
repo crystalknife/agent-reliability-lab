@@ -71,6 +71,13 @@ A key may not appear twice in one object (the file would be ambiguous).
   which outcomes reached the gate, and an exclusion that can depend on outcomes (a spending-cap stop, for example)
   may still bias what is tested. So a comparison affected by such an exclusion is reported as **exploratory**, unless
   the plan states, before any run, an inference method that accounts for the exclusions and why it is justified.
+  - How to report it: `compare --plan` labels its whole result `as_planned` (the label records that the planned
+    family was tested, not how clean each comparison's data were), and it has no per-comparison override. In the
+    published write-up, list each affected comparison under a separate "exploratory" heading with the exclusion that
+    caused it, keep the planned family and its Holm adjustment as `compare` computed them, and do not cite those
+    comparisons as confirmatory findings.
+  - If the plan names an exclusion-adjusted method, run that method and report its result for the affected
+    comparisons. `compare`'s sign-flip p-value does not apply it and is not the confirmatory result for them.
   Different numbers of repeats are fine: the test balances repeats per cell.
 - Rank bands appear only when every pair was compared on success. A band is built by the leader rule: an agent joins
   the current band unless its Holm-adjusted comparison with that band's leader is significant in the leader's
