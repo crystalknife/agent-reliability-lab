@@ -327,9 +327,6 @@ the offline wheel build.
 
 ## 14. Known open items
 
-- **Attribution in the summary.** `summary.json` counts episodes excluded as `budget_stop` under attribution
-  `provider`, together with real provider errors. They are told apart only by each episode's `model_error` kind.
-  The next change should give budget stops their own attribution.
 - **No up-front check of the episode cap.** If `--max-usd-per-episode` is below the first request's worst case,
   every episode stops at once as `budget_stop`. The run should refuse that before starting.
 - **OpenRouter provider pinning.** Fallbacks are off, but the upstream provider is not pinned (`provider.only`);
