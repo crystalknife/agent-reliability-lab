@@ -15,8 +15,9 @@ procedure; `finrel-confirmatory-plan.example.json` is a filled-in example that `
    ```powershell
    python -m minilab.finbench plan-size --delta 0.10 --family-size 4 --from-compare pilot-compare.json
    ```
-   With G shared generator templates the sign-flip test can never give p below 2 / 2^G, so `plan-size` never answers
-   fewer than 6 at alpha 0.05 or 8 at 0.0125.
+   With G shared generator templates the sign-flip test can never give p below 2 / 2^G (above 16, below 1/20,001,
+   its Monte Carlo resolution), so `plan-size` never answers fewer than 6 at alpha 0.05 or 8 at 0.0125, and refuses
+   an alpha no cluster count can reach. The spread it uses is weighted by cluster size, like the estimate.
    If the needed generator templates exceed the suite's, add generator templates (a new spec), not seeds or
    instances. More instances of the same generator template do not add independent evidence.
 3. **Write the plan** (fields below), copying the example.
@@ -58,4 +59,7 @@ A key may not appear twice in one object (the file would be ambiguous).
   cells both agents ran, with a cluster-bootstrap 95% interval over generator templates.
 - `min_attainable_p`: the smallest p the test can give with that many clusters (2 / 2^G). If it is above alpha the
   comparison could never be significant; the study was too small, not the agents equal.
-- Rank bands appear only when every pair was compared on success. Agents in one band are not separated by the study.
+- Rank bands appear only when every pair was compared on success. A band is built by the leader rule: an agent joins
+  the current band unless its Holm-adjusted comparison with that band's leader is significant in the leader's
+  favour. Only the leader comparisons decide bands, so two agents in one band can still be separated by their own
+  comparison; read pairwise conclusions from the comparisons, not from the bands.

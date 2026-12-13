@@ -7,6 +7,9 @@ import hashlib
 import io
 import json
 import math
+import os
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -132,9 +135,46 @@ class Statistics(unittest.TestCase):
         self.assertEqual((r["cells"], r["clusters"]), (3, 2))
         self.assertEqual((r["rate_a"], r["rate_b"], r["estimate"]), (0.5, 0.0, 0.5))   # diffs 1, 0.5, 0
         self.assertEqual(r["cluster_mean_differences"], {"gen:A": 0.75, "gen:B": 0.0})
-        self.assertEqual(r["cluster_diff_sd"], round(math.sqrt(2 * 0.375 ** 2), 6))
+        # weighted like the estimate (0.5 over 3 cells): contributions (S_c - n_c * 0.5) / 1.5 = +1/3 and -1/3
+        self.assertEqual(r["cluster_diff_sd"], round(math.sqrt(2 / 9), 6))
         self.assertEqual(r["p_value"], 1.0)                              # sums 1.5 and 0: every flip reaches 1.5
         self.assertEqual(C.paired_difference({}, {}, {})["estimate"], None)
+
+    def test_planning_spread_is_weighted_like_the_estimate(self):
+        cluster = {(f"T{i}", "none", 1): f"gen:{i % 3}" for i in range(6)}           # balanced: 2 cells each
+        a = {c: [i % 2 == 0] for i, c in enumerate(sorted(cluster))}
+        b = {c: [False] for c in cluster}
+        r = C.paired_difference(a, b, cluster)
+        means = list(r["cluster_mean_differences"].values())
+        mean = sum(means) / len(means)
+        self.assertAlmostEqual(r["cluster_diff_sd"],
+                               math.sqrt(sum((x - mean) ** 2 for x in means) / (len(means) - 1)), places=6)
+
+    def test_an_alpha_the_permutation_test_cannot_reach_is_refused(self):
+        with self.assertRaises(ValueError):
+            C.clusters_able_to_reject(0.00001)            # below the exact test at 16 and the Monte Carlo floor
+        with self.assertRaises(ValueError):
+            C.clusters_for_difference(0.0, 0.1, alpha=0.00001)
+        self.assertEqual(C.clusters_able_to_reject(0.00004), 16)                     # exact at 16: 2 / 65536
+        with self.assertRaises(ValueError):            # but a spread that needs 17+ lands on the Monte Carlo floor
+            C.clusters_for_difference(0.1, 0.1, alpha=0.00004)
+        self.assertEqual(C.clusters_for_difference(0.05, 0.1), 6)                    # 0.05: unchanged
+
+    def test_rank_scores_do_not_depend_on_hash_order(self):
+        code = (
+            "from minilab.finbench import compare as C\n"
+            "cells = {('A','success'): ({('t%d'%i,'w',1): v for i, v in enumerate("
+            "[[1,1,1],[1,0,0],[1,0,0],[1,0,0]])},), ('B','success'): ({('t%d'%i,'w',1): v for i, v in enumerate("
+            "[[1,0,0],[1,0,0],[1,0,0],[1,1,1]])},)}\n"
+            "cmp = [{'metric':'success','a':'A','b':'B','significant':False,'favours':None}]\n"
+            "r = C.rank_bands([{'label':'A'},{'label':'B'}], cmp, cells)\n"
+            "print(r['bands'][0]['agents'], r['bands'][0]['success_on_common_cells'])\n")
+        outs = set()
+        for seed in ("0", "8", "123"):
+            env = dict(os.environ, PYTHONHASHSEED=seed, PYTHONPATH=str(Path(__file__).resolve().parent.parent / "src"))
+            outs.add(subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True,
+                                    check=True).stdout)
+        self.assertEqual(len(outs), 1, outs)
 
     def test_sample_sizes(self):
         z, zb = 1.959963984540054, 0.8416212335729143

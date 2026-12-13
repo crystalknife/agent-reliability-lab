@@ -128,7 +128,8 @@ H6 breach rate, each with its cluster count.
 
 **Comparing agents** (`compare`, `finrel-compare/0.1`): paired per-cell differences on the cells both agents ran,
 a cluster bootstrap and a sign-flip permutation test over generator templates, Holm's correction across the family,
-and rank bands (agents not separated by the study share a band). Without a registered plan the result is
+and rank bands (by the leader rule: an agent shares the current band unless its comparison with that band's leader
+is significant; agents in one band may still be separated by their own comparison). Without a registered plan the result is
 exploratory; with one (`finrel-confirmatory-plan/0.1`, see `FINREL_CONFIRMATORY_PLAN.md`) only the planned
 comparisons are tested. `plan-size` turns a pilot's spread into the generator templates a study needs.
 

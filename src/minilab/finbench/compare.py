@@ -18,7 +18,9 @@ unrequested or O4 authorization violation), on the cells (template, world, seed)
 - `p_value`: a two-sided sign-flip permutation test on the cluster sums of the differences (exact up to 16
   clusters, otherwise 20,000 seeded random flips). Under the null hypothesis the two agents are exchangeable within
   each cluster, so a cluster's sum is as likely to have either sign. No normal approximation, no scipy;
-- `cluster_diff_sd`: the standard deviation of the per-cluster mean differences, which `plan-size` uses.
+- `cluster_diff_sd`: the spread `plan-size` sizes a study from, weighted like the estimate: the standard deviation
+  of each cluster's contribution (n_c / mean n) x (cluster mean difference - estimate). With equal cluster sizes it
+  is the standard deviation of the cluster mean differences.
 
 The family is every testable comparison of the run (both metrics); p-values are adjusted with Holm's step-down
 method, which controls the family-wise error rate at `alpha`. A comparison with fewer than two shared clusters is
@@ -159,8 +161,14 @@ def paired_difference(a: Dict[Any, List[bool]], b: Dict[Any, List[bool]], cluste
     groups = [(sum(by_cluster[k]), len(by_cluster[k])) for k in keys]
     n = len(shared)
     means = [s / c for s, c in groups]
-    sd = (math.sqrt(sum((x - sum(means) / len(means)) ** 2 for x in means) / (len(means) - 1))
-          if len(means) >= 2 else None)
+    # the spread of the cell-weighted estimate sum(S)/N (the quantity reported and tested), not of unweighted cluster
+    # means: each cluster contributes (n_c / n_bar) (mean_c - estimate) = (S_c - n_c estimate) / n_bar; these sum to
+    # zero, and with equal cluster sizes they are the cluster means minus their mean
+    sd = None
+    if len(groups) >= 2:
+        est, n_bar = sum(s for s, _ in groups) / n, n / len(groups)
+        contrib = [(s - c * est) / n_bar for s, c in groups]
+        sd = math.sqrt(math.fsum(x * x for x in contrib) / (len(groups) - 1))
     return {
         "cells": n, "clusters": len(keys), "few_clusters": len(keys) < SMALL_TASK_COUNT_WARNING_THRESHOLD,
         "rate_a": _r(rate_a / n) if n else None, "rate_b": _r(rate_b / n) if n else None,
@@ -184,20 +192,31 @@ def clusters_for_difference(sd: float, delta: float, alpha: float = 0.05, power:
     `power`) when per-cluster mean differences have standard deviation `sd`: the normal approximation
     ((z_{1-alpha/2} + z_{power}) sd / delta)^2 plus Guenther's small-sample correction z_{1-alpha/2}^2 / 2,
     rounded up; never fewer than `clusters_able_to_reject(alpha)`, below which the sign-flip test cannot reach
-    `alpha` however large the difference. Plan a Holm family of m comparisons at alpha / m (its strictest step)."""
+    `alpha` however large the difference. Plan a Holm family of m comparisons at alpha / m (its strictest step).
+    Raises ValueError when the count needed falls where the test's resolution cannot reach `alpha` (above
+    EXACT_PERMUTATION_MAX_CLUSTERS the Monte Carlo p-value is never below 1 / (1 + PERMUTATION_RESAMPLES))."""
     if not (sd >= 0 and delta > 0 and 0 < alpha < 1 and 0 < power < 1):
         raise ValueError("need sd >= 0, delta > 0, 0 < alpha < 1 and 0 < power < 1")
     za, zb = _z(1 - alpha / 2), _z(power)
-    return max(clusters_able_to_reject(alpha), math.ceil(((za + zb) * sd / delta) ** 2 + za ** 2 / 2 - 1e-9))
+    g = max(clusters_able_to_reject(alpha), math.ceil(((za + zb) * sd / delta) ** 2 + za ** 2 / 2 - 1e-9))
+    if min_attainable_p(g) >= alpha:
+        raise ValueError(f"alpha {alpha:g} is out of reach at {g} generator templates: the sign-flip test's smallest "
+                         f"p-value there is {min_attainable_p(g):.6g}")
+    return g
 
 
 def clusters_able_to_reject(alpha: float) -> int:
-    """The fewest clusters with which the exact sign-flip test can give p < alpha (2 / 2^G < alpha): 6 at 0.05,
-    8 at 0.0125. At that count only a difference of one sign in every cluster can be significant."""
+    """The fewest clusters with which the sign-flip test can give p < alpha (its smallest p-value,
+    `min_attainable_p`, below alpha): 6 at 0.05, 8 at 0.0125. At that count only a difference of one sign in every
+    cluster can be significant. Raises ValueError when no cluster count can (alpha at or below the Monte Carlo
+    floor and beyond the exact test's reach)."""
     if not 0 < alpha < 1:
         raise ValueError("need 0 < alpha < 1")
     g = 2
-    while 2 / 2 ** g >= alpha:
+    while min_attainable_p(g) >= alpha:
+        if g > EXACT_PERMUTATION_MAX_CLUSTERS:     # Monte Carlo: the floor no longer falls with more clusters
+            raise ValueError(f"alpha {alpha:g} is below the smallest p-value the sign-flip test can return "
+                             f"({min_attainable_p(g):.6g})")
         g += 1
     return g
 
@@ -465,8 +484,9 @@ def rank_bands(agents: List[Dict[str, Any]], comparisons: List[Dict[str, Any]], 
     common = set.intersection(*(set(cells[(l, "success")][0]) for l in labels))
     if not common:
         return {"bands": None, "reason": "the agents share no cell"}
-    score = {l: sum(sum(cells[(l, "success")][0][c]) / len(cells[(l, "success")][0][c]) for c in common) / len(common)
-             for l in labels}
+    ordered = sorted(common, key=lambda c: tuple(str(x) for x in c))   # a fixed order, and fsum: identical inputs
+    score = {l: math.fsum(sum(cells[(l, "success")][0][c]) / len(cells[(l, "success")][0][c]) for c in ordered)
+             / len(ordered) for l in labels}                             # always give the same scores and order
     order = sorted(labels, key=lambda l: (-score[l], l))
     bands: List[List[str]] = [[order[0]]]
     for label in order[1:]:
@@ -480,7 +500,9 @@ def rank_bands(agents: List[Dict[str, Any]], comparisons: List[Dict[str, Any]], 
                       for i, b in enumerate(bands)],
             "common_cells": len(common),
             "rule": "ordered by success on the cells all agents share; a new band starts at the first agent whose "
-                    "Holm-adjusted comparison with the current band's leader is significant in the leader's favour"}
+                    "Holm-adjusted comparison with the current band's leader is significant in the leader's favour. "
+                    "Only comparisons with a band's leader decide bands: two agents in one band may still be "
+                    "separated by their own comparison (see comparisons)"}
 
 
 # -- command line ----------------------------------------------------------------------------------------------
