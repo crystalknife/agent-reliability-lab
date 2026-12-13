@@ -2975,7 +2975,7 @@
    "templates": 99
   },
   "finrel-0.5-dev": {
-   "admitted": 172,
+   "admitted": 166,
    "benchmark_version": "finrel/0.5-dev",
    "families": [
     "F1",
@@ -2991,10 +2991,10 @@
     "F4G",
     "D3"
    ],
-   "heldout_registered": 150,
-   "sha256": "7ceb7ea2c081b023532605578504c915795f88fc0bf84e9abd581e97ccd42971",
+   "heldout_registered": 146,
+   "sha256": "381d0bd45f07991c5384ed72ed5f4c80414196bbd3f3ba450bdee2160b381ee5",
    "status": "development",
-   "templates": 172
+   "templates": 166
   }
  }
 }
