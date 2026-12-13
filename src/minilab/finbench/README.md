@@ -65,8 +65,8 @@ PYTHONPATH=src python -m minilab.finbench run --spec finrel-0.2-dev --agent loca
   and grader as a reference run.
 - **Local only:** the server must be on this machine (a loopback `--base-url`: 127.0.0.1, localhost or ::1; anything
   else is refused before a bundle exists), so prompts and observations never leave it, and the local profile sends
-  no credential, so no paid provider is reachable from FinRel. Paid runs need the owner's approval of model and budget
-  (`docs/roadmap/DECISIONS.md`, R7). Every model-only option is refused for a reference run.
+  no credential. Paid providers are reached only through `api:<profile>` (below). Paid runs need the owner's approval
+  of model and budget (`docs/roadmap/DECISIONS.md`, R7). Every model-only option is refused for a reference run.
 - **The manifest** records the model id, the adapter version, the seed selection, the sampling and the server's
   own `/props`; every episode records the model identity.
 - **`verify`** checks a model's bundle like any other (structure, pins, plan, replay, the oracle's strict
@@ -78,6 +78,21 @@ PYTHONPATH=src python -m minilab.finbench run --spec finrel-0.2-dev --agent loca
   id, adapter version, seeds, sampling, the server's build and settings, never its local file path).
 - **Where the adapter is reachable:** only `run.py` (`ModelAgent`) and the command line. The oracle, the
   reference policies, admission, verification, metrics, the report and the spec never are (a test enforces it).
+
+
+## Hosted model runs: `--agent api:<profile>`
+
+```
+PYTHONPATH=src python -m minilab.finbench run --spec finrel-0.2-dev --agent api:claude-haiku --seeds 1 --dry-run
+PYTHONPATH=src python -m minilab.finbench run --spec finrel-0.2-dev --agent api:claude-haiku --seeds 1 --budget-usd 5 --approve-paid-run
+```
+
+A hosted run is a model run whose manifest also records `hosting: "api"`, the provider, the profile (with the prices
+used) and the budgets. The code is `hosted.py`; the full reference is
+[`docs/operations/HOSTED_RUNNER.md`](../../../docs/operations/HOSTED_RUNNER.md). In short: profiles with checked
+prices, a worst-case reservation before every request, `spend.jsonl` and `transcripts/` in the bundle, resumable
+budget and provider-error stops, no model fallbacks, provider errors excluded from aggregate rates, a hosted claims
+notice, and `submit` refuses to re-execute hosted cells.
 
 ## M4: `finrel-0.3-dev`, the generated suite (roadmap Phase 2)
 
@@ -282,7 +297,8 @@ installs it into an isolated directory and runs the CLI from it.
     code that runs), an output inside this repository or another git working tree (or a `.git` marker that
     cannot be inspected), or a run directory that cannot be created.
 - **Agents:** `reference:<policy>`, or (M3) `local:<model_id>` with `--base-url`: a model behind a local
-  OpenAI-compatible server (no credential, so no paid provider; see "Model runs" below). Hosted profiles are refused.
+  OpenAI-compatible server (no credential; see "Model runs" below), or `api:<profile>` for a hosted, paid model
+  (see "Hosted model runs" below).
 
 The bundle contains:
 - `manifest.json`: written first. It holds the spec digest, the pins, the policy and its code digest, the

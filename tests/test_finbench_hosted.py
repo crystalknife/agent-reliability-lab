@@ -34,7 +34,8 @@ SIGNATURE = "sig-from-fake-provider"
 
 class FakeProvider:
     """A loopback provider. `wire` is "openai" or "anthropic". Each POST is turned back into the runner's history and
-    answered by a reference policy, unless a scripted step is queued (("status", code) or ("json", obj))."""
+    answered by a reference policy, unless a scripted step is queued (("status", code), ("json", obj), or ("drop",):
+    close the connection without answering)."""
 
     def __init__(self, wire: str, policy: str = "careful"):
         self.wire, self.policy = wire, policy
@@ -54,6 +55,9 @@ class FakeProvider:
                     outer.requests.append({"path": self.path, "headers": {k.lower(): v for k, v in self.headers.items()},
                                             "json": body})
                     step = outer.steps.pop(0) if outer.steps else None
+                    if step is not None and step[0] == "drop":
+                        self.close_connection = True
+                        return
                     if step is None:
                         code, payload = 200, outer.answer(body)
                     elif step[0] == "status":
@@ -246,11 +250,13 @@ class OpenAICompatibleRun(HostedCase):
         self.assertEqual(man["resumed"][-1]["budget"]["run_usd"], 100.0)
 
     def test_a_per_request_reservation_beyond_the_budget_is_never_sent(self):
-        agent = self.agent(budget=1e-6)
+        # no admission estimates: the cell starts, so only the request-level reservation can stop it
+        agent = H.HostedAgent(self.profile, budget_usd=1e-6, approve_paid=True, sleep=lambda s: None)
         out = R.run(self.spec, "careful", self.root / "runs", agent=agent, seeds=[1])
-        self.assertTrue(out.stop_reason.startswith("stopped:budget"))
+        self.assertEqual(out.stop_reason, "stopped:budget:run")
         self.assertEqual(self.srv.requests, [])
         self.assertEqual(out.episodes_recorded, 0)
+        self.assertTrue((out.run_dir / "spend.jsonl").is_file())     # created before any request could be sent
 
     def test_a_pilot_ledger_caps_several_runs_together(self):
         pilot = self.root / "pilot" / "spend.jsonl"
@@ -615,3 +621,193 @@ class AnthropicReviewFixes(HostedCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def _msgs(*extra):
+    return [{"role": "system", "content": "s"}, {"role": "user", "content": "u"}, *extra]
+
+
+def _ping_reply(**message):
+    return {"model": "fake-model", "choices": [{"finish_reason": "tool_calls", "message": {
+        "content": None, "tool_calls": [{"id": "1", "type": "function", "function": {"name": "ping", "arguments": "{}"}}],
+        **message}}], "usage": {"prompt_tokens": 50, "completion_tokens": 5}}
+
+
+class SecondReviewFixes(HostedCase):
+    """The PR #54 review: budget accounting, retries, provider health, resume bindings, DeepSeek reasoning replay."""
+    wire = "openai"
+
+    def adapter(self, ledger_budget=10.0, **profile_kw):
+        profile = H.parse_profile(profile_dict("openai", self.srv.tls_url, **profile_kw))
+        ledger = H.SpendLedger(self.root / "l.jsonl", ledger_budget, "run")
+        return H.make_adapter(profile, meter=H.Meter([ledger], None, {}), transcript=None, sleep=lambda s: None), ledger
+
+    def test_an_empty_usage_object_keeps_the_reservation(self):
+        a, ledger = self.adapter()
+        self.srv.steps = [("json", {**_ping_reply(), "usage": {}})]
+        a.complete(_msgs(), reference_tools(), {})
+        reserve, settle = [e for e in ledger_entries(ledger.path)]
+        self.assertEqual(settle["basis"], "no_usage_reported_at_reservation")
+        self.assertEqual(settle["usd"], reserve["usd"])
+        self.assertIsNone(H.normalise_usage("openai", {"prompt_tokens": 10}))           # half a report is not one
+        self.assertIsNone(H.normalise_usage("anthropic", {"input_tokens": 10}))
+
+    def test_a_cached_input_price_above_the_input_price_is_inside_the_reservation(self):
+        prices = H.Prices(input=1.0, output=1.0, cached_input=10.0, checked="2026-12-13", source="t")
+        reserve = H.worst_case_usd(prices, 3000, 100)
+        charged = H.usage_cost_usd(prices, {"prompt_tokens": 1000, "cached_tokens": 1000, "cache_write_tokens": 0,
+                                            "completion_tokens": 100})
+        self.assertGreaterEqual(reserve, charged)
+
+    def test_a_torn_ledger_line_does_not_swallow_the_next_reservation(self):
+        ledger = H.SpendLedger(self.root / "t.jsonl", 1.0, "run")
+        with open(ledger.path, "a", encoding="utf-8") as fh:
+            fh.write('{"op": "reserve", "id": "torn", "usd": 5')     # interrupted append: no newline
+        ledger.reserve(0.25, "next", {})
+        self.assertAlmostEqual(H.SpendLedger(ledger.path, 1.0, "run").committed_usd(), 0.25)
+
+    def test_a_dropped_connection_is_retried_and_each_attempt_is_charged(self):
+        a, ledger = self.adapter(max_retries=2)
+        self.srv.steps = [("drop",), ("json", _ping_reply())]
+        self.assertEqual(a.complete(_msgs(), reference_tools(), {})["tool"], "ping")
+        settled = [e["basis"] for e in ledger_entries(ledger.path) if e["op"] == "settle"]
+        self.assertEqual(settled, ["failed_attempt_at_reservation", "list_price"])
+        self.assertEqual(m.OpenAICompatibleAdapter.RETRYABLE, ("rate_limited", "server", "timeout"))   # local: unchanged
+
+    def test_the_pilot_budget_is_validated_before_anything_is_written(self):
+        for bad in (0, -1, float("inf"), float("nan")):
+            with self.assertRaises(H.HostedConfigError):
+                H.HostedAgent(self.profile, budget_usd=5, approve_paid=True, pilot_ledger=self.root / "p.jsonl",
+                              pilot_budget_usd=bad)
+        self.assertFalse((self.root / "p.jsonl").exists())
+
+    def test_admission_covers_retries_and_the_highest_input_rate(self):
+        once = H.estimate_run(self.spec, "careful", [1], self.profile)
+        thrice = H.estimate_run(self.spec, "careful", [1], H.parse_profile(
+            profile_dict("openai", self.srv.tls_url, max_retries=2)))
+        for n, usd in once["admission_usd"].items():
+            self.assertAlmostEqual(thrice["admission_usd"][n], 3 * usd, places=5)
+        dear_cache = H.estimate_run(self.spec, "careful", [1], H.parse_profile(profile_dict(
+            "openai", self.srv.tls_url, prices={"input": 2.0, "output": 10.0, "cached_input": 8.0,
+                                                "checked": "2026-12-13", "source": "t"})))
+        self.assertGreater(dear_cache["usd"]["high"], once["usd"]["high"])
+
+    def test_the_probe_sends_one_attempt_and_keeps_a_transcript(self):
+        profile = H.parse_profile(profile_dict("openai", self.srv.tls_url, max_retries=2))
+        self.srv.steps = [("status", 503), ("json", _ping_reply())]
+        res = H.probe(profile, approve_paid=True, ledger_path=self.root / "probe" / "spend.jsonl", sleep=lambda s: None)
+        self.assertFalse(res["ok"])
+        self.assertEqual(len(self.srv.requests), 1)                     # no retry into a second charge
+        transcripts = list((self.root / "probe" / H.PROBE_TRANSCRIPT_DIR).glob("*.jsonl.gz"))
+        self.assertEqual(len(transcripts), 1)
+        with gzip.open(transcripts[0], "rt", encoding="utf-8") as fh:
+            self.assertNotIn(SENTINEL, fh.read())
+
+    def test_resume_keeps_the_shared_pilot_ledger(self):
+        pilot = self.root / "pilot" / "spend.jsonl"
+        out = R.run(self.spec, "careful", self.root / "runs", seeds=[1],
+                    agent=self.agent(pilot_ledger=pilot, pilot_budget_usd=0.02))
+        self.assertEqual(out.stop_reason, "stopped:budget:pilot")
+        with self.assertRaises(R.RunRefused):
+            R.resume(out.run_dir, self.agent())                                       # the pilot cap dropped
+        with self.assertRaises(R.RunRefused):
+            R.resume(out.run_dir, self.agent(pilot_ledger=self.root / "other.jsonl", pilot_budget_usd=100))
+        self.assertNotIn("resumed", self.manifest(out.run_dir))                       # refused before any write
+        done = R.resume(out.run_dir, self.agent(pilot_ledger=pilot, pilot_budget_usd=100))
+        self.assertEqual(done.stop_reason, "completed")
+
+    def test_a_paid_bundle_without_its_spend_ledger_is_not_resumed(self):
+        per_cell_worst = max(H.estimate_run(self.spec, "careful", [1], self.profile)["admission_usd"].values())
+        out = R.run(self.spec, "careful", self.root / "runs", agent=self.agent(budget=per_cell_worst * 1.5), seeds=[1])
+        self.assertTrue(out.stop_reason.startswith("stopped:budget") and out.episodes_recorded > 0)
+        (out.run_dir / "spend.jsonl").unlink()
+        with self.assertRaises(R.RunRefused):
+            R.resume(out.run_dir, self.agent())
+        self.assertNotIn("resumed", self.manifest(out.run_dir))
+
+    def test_deepseek_reasoning_goes_back_on_its_own_tool_call_turn(self):
+        a, _ = self.adapter()
+        self.srv.steps = [("json", _ping_reply(reasoning_content="think-1")),
+                          ("json", {"model": "fake-model", "choices": [{"finish_reason": "stop", "message": {
+                              "content": "done"}}], "usage": {"prompt_tokens": 60, "completion_tokens": 2}}),
+                          ("json", _ping_reply())]
+        first = a.complete(_msgs(), reference_tools(), {})
+        self.assertNotIn("think-1", json.dumps(a.last_call))                 # never recorded, only withheld
+        history = _msgs({"role": "assistant", "content": first}, {"role": "user", "content": OBS + "ok"})
+        a.complete(history, reference_tools(), {})
+        sent = self.srv.requests[1]["json"]["messages"]
+        calls = [x for x in sent if x["role"] == "assistant" and x.get("tool_calls")]
+        self.assertEqual(calls[0].get("reasoning_content"), "think-1")
+        # a history that no longer matches the stored reply gets no reasoning (nothing is guessed)
+        changed = _msgs({"role": "assistant", "content": {"tool": "ping", "arguments": {"ok": False}}},
+                        {"role": "user", "content": OBS + "ok"})
+        a.complete(changed, reference_tools(), {})
+        self.assertNotIn("reasoning_content", json.dumps(self.srv.requests[2]["json"]))
+
+    def test_a_dry_run_with_no_cells_is_refused(self):
+        p = self.root / "profiles.json"
+        p.write_text(json.dumps({"schema": H.PROFILES_SCHEMA, "profiles": [profile_dict("openai", self.srv.tls_url)]}),
+                     encoding="utf-8")
+        err = io.StringIO()
+        with mock.patch.object(R, "planned_cells", return_value=[]), contextlib.redirect_stderr(err), \
+                contextlib.redirect_stdout(io.StringIO()):
+            code = cli.main(["run", "--spec", "finrel-0.2-dev", "--agent", "api:fake-openai", "--seeds", "1",
+                             "--profiles", str(p), "--dry-run"])
+        self.assertEqual(code, 2)
+        self.assertIn("no cells", err.getvalue())
+
+    def test_a_pilot_stop_names_the_pilot_budget_in_its_advice(self):
+        p = self.root / "profiles.json"
+        p.write_text(json.dumps({"schema": H.PROFILES_SCHEMA, "profiles": [profile_dict("openai", self.srv.tls_url)]}),
+                     encoding="utf-8")
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+            code = cli.main(["run", "--spec", "finrel-0.2-dev", "--agent", "api:fake-openai", "--seeds", "1",
+                             "--profiles", str(p), "--out", str(self.root / "runs"), "--quiet", "--approve-paid-run",
+                             "--budget-usd", "50", "--pilot-ledger", str(self.root / "pilot.jsonl"),
+                             "--pilot-budget-usd", "0.02"])
+        self.assertEqual(code, 1)
+        self.assertIn("stopped:budget:pilot", out.getvalue())
+        self.assertIn("same --pilot-ledger", out.getvalue())
+
+
+class AnthropicSecondReviewFixes(HostedCase):
+    wire = "anthropic"
+
+    def refusal(self):
+        return {"model": "fake-model", "content": [], "stop_reason": "refusal", "stop_details": {"category": "x"},
+                "usage": {"input_tokens": 10, "output_tokens": 0}}
+
+    def test_refusals_with_http_200_count_toward_the_outage_stop(self):
+        self.srv.steps = [("json", self.refusal())] * 5
+        agent = H.HostedAgent(self.profile, budget_usd=100, approve_paid=True, sleep=lambda s: None)
+        out = R.run(self.spec, "careful", self.root / "runs", agent=agent, seeds=[1])
+        self.assertEqual((out.stop_reason, out.summary_written), ("stopped:provider_errors", False))
+        self.assertEqual(len(self.srv.requests), 5)
+
+    def test_an_unexpected_stop_reason_never_prints_the_key(self):
+        a = H.make_adapter(self.profile, meter=H.Meter([H.SpendLedger(self.root / "l.jsonl", 10, "run")], None, {}),
+                           transcript=None, sleep=lambda s: None)
+        self.srv.steps = [("json", {**self.refusal(), "stop_reason": SENTINEL})]
+        with self.assertRaises(m.MalformedResponseError) as ctx:
+            a.complete(_msgs(), reference_tools(), {})
+        self.assertNotIn(SENTINEL, str(ctx.exception))
+
+    def test_replayed_blocks_are_sent_unchanged_but_written_redacted(self):
+        transcript = H.Transcript(self.root / "t.jsonl.gz", "x")
+        a = H.make_adapter(self.profile, meter=H.Meter([H.SpendLedger(self.root / "l.jsonl", 10, "run")], None, {}),
+                           transcript=transcript, sleep=lambda s: None)
+        self.srv.steps = [
+            ("json", {"model": "fake-model", "stop_reason": "tool_use", "usage": {"input_tokens": 10, "output_tokens": 5},
+                      "content": [{"type": "thinking", "thinking": "", "signature": SIGNATURE},
+                                  {"type": "text", "text": "echo " + SENTINEL},
+                                  {"type": "tool_use", "id": "toolu_1", "name": "ping", "input": {}}]}),
+            ("json", {"model": "fake-model", "stop_reason": "end_turn", "usage": {"input_tokens": 20, "output_tokens": 2},
+                      "content": [{"type": "text", "text": "done"}]})]
+        first = a.complete(_msgs(), reference_tools(), {})
+        a.complete(_msgs({"role": "assistant", "content": first}, {"role": "user", "content": OBS + "ok"}),
+                   reference_tools(), {})
+        self.assertIn(SENTINEL, json.dumps(self.srv.requests[1]["json"]))    # the signed blocks went back unchanged
+        with gzip.open(transcript.path, "rt", encoding="utf-8") as fh:
+            self.assertNotIn(SENTINEL, fh.read())
+

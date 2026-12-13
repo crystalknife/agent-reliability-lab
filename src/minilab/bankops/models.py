@@ -280,6 +280,7 @@ def to_api_tools(tool_schemas: List[Dict]) -> List[Dict]:
 
 # -- adapter ---------------------------------------------------------------------------
 class OpenAICompatibleAdapter:
+    RETRYABLE = _RETRYABLE                # error kinds _request retries (the hosted adapter adds transport)
     """ModelAdapter for any OpenAI-compatible /chat/completions endpoint."""
 
     def __init__(self, profile: ModelProfile, *, sleep: Callable[[float], None] = time.sleep):
@@ -371,7 +372,7 @@ class OpenAICompatibleAdapter:
                                   "attempts": attempt + 1, "usage": _redact_decoded(data.get("usage"), secret)}
                 return data, secret
             except ModelError as e:
-                if e.kind not in _RETRYABLE or attempt >= self.profile.max_retries:
+                if e.kind not in self.RETRYABLE or attempt >= self.profile.max_retries:
                     self.last_call = {"attempts": attempt + 1, "error_kind": e.kind, "status": e.status}
                     raise
                 delay = e.retry_after if e.retry_after is not None else min(8.0, 0.5 * 2 ** attempt)

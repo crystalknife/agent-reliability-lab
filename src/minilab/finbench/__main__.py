@@ -182,7 +182,8 @@ def _print_estimate(est: dict) -> None:
     print(f"estimate for {est['profile']} ({est['provider']} {est['model_id']}) on {est['spec_id']} "
           f"{est['policy']} seeds {est['seeds'] or 'all'}: {est['cells']} cells")
     print(f"  low ${usd['low']:.2f}, expected ${usd['expected']:.2f}, high ${usd['high']:.2f} (prices checked "
-          f"{est['prices_checked']}); the costliest cell's worst case is ${est['max_cell_high_usd']:.2f}")
+          f"{est['prices_checked']}); the costliest cell's worst case, retries included, is "
+          f"${est['max_cell_high_usd']:.2f} (estimates: prompt sizes are known only as the model answers)")
     if est["unreplayed_cells"]:
         print(f"  {est['unreplayed_cells']} cell(s) could not be replayed and were estimated from their tick budget")
 
@@ -383,6 +384,8 @@ def hosted_run_main(a: argparse.Namespace, profile_id: str) -> int:
         if seeds is not None and not set(seeds) <= set(spec.raw["seeds"]):
             raise ValueError(f"seeds must be a subset of the spec's seeds {list(spec.raw['seeds'])}")
         est = H.estimate_run(spec, policy, seeds, profile)
+        if not est["cells"]:                    # the paid path refuses an empty plan; so does the estimate
+            raise ValueError(f"spec {spec.spec_id} declares no cells for policy {policy!r} with these seeds")
     except (SpecError, ModelConfigError, ValueError) as e:
         print(f"refused: {e}", file=sys.stderr)
         return 2
@@ -415,7 +418,10 @@ def hosted_run_main(a: argparse.Namespace, profile_id: str) -> int:
           f"episodes persisted; bundle {outcome.run_dir}"
           + ("; summary.json written" if outcome.summary_written else " (INCOMPLETE: summary.json was not written)"))
     print(f"spend: {agent.spent_usd()} (US dollars, committed; ledger spend.jsonl in the bundle)")
-    if outcome.stop_reason.startswith("stopped:budget"):
+    if outcome.stop_reason == "stopped:budget:pilot":
+        print("the shared pilot budget ran out: resume with the same --pilot-ledger and a larger --pilot-budget-usd "
+              "(a larger --budget-usd alone does not help while the pilot cap is spent)")
+    elif outcome.stop_reason.startswith("stopped:budget"):
         print("the budget ran out before the next cell: resume with a larger --budget-usd to finish this run")
     elif outcome.stop_reason == "stopped:provider_errors":
         print("the provider failed several requests in a row: check the provider's status, then resume this run")
