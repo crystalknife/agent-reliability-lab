@@ -60,6 +60,8 @@ python -m minilab.finbench run --spec finrel-0.2-dev --agent api:or-deepseek-v4-
   A run capped by a pilot ledger resumes with both pilot flags, the same ledger and a pilot budget (keep the current
   one, or raise it if the pilot cap is what ran out):
   `python -m minilab.finbench resume <run_dir> --budget-usd 20 --pilot-ledger <same path> --pilot-budget-usd 50 --approve-paid-run`.
+  A run started with `--max-usd-per-episode` keeps that cap on resume: leave the flag out (the recorded cap is
+  restored) or give the same value; a different cap is refused.
 - All three steps use the same profile, so one key (`OPENROUTER_API_KEY`) is enough; another provider's profile needs
   its own key (section 1) and its own `probe` first.
 - The bundle gains `spend.jsonl` (every reservation and settlement) and `transcripts/` (gzip, one line per attempt,

@@ -564,6 +564,15 @@ def _resume_locked(run_dir: Path, agent: Optional["ModelAgent"], spec: Optional[
         if pilots and not Path(agent.pilot_ledger).is_file():
             raise RunRefused("the shared pilot ledger is missing: its earlier charges cannot be counted against the "
                              "pilot budget, so the run is not resumed")
+        # the per-episode cap decides which episodes are excluded as budget_stop: a resumed run keeps the recorded
+        # cap (restored when the flag is left out) and refuses a different one
+        budgets = [manifest["agent"].get("budget") or {}] + [x.get("budget") or {} for x in manifest.get("resumed", [])]
+        recorded_cap = budgets[-1].get("max_usd_per_episode")
+        if agent.max_usd_per_episode is None and recorded_cap is not None:
+            agent.max_usd_per_episode = float(recorded_cap)
+        elif agent.max_usd_per_episode != recorded_cap:
+            raise RunRefused(f"the run recorded --max-usd-per-episode {recorded_cap}; resume with the same cap "
+                             "(or leave the flag out to keep it)")
         # a bundle that has sent requests keeps its spend ledger; without it the run budget would restart at zero
         if (records or (run_dir / "transcripts").exists()) and not (run_dir / "spend.jsonl").is_file():
             raise RunRefused("the bundle's spend ledger (spend.jsonl) is missing: its earlier charges cannot be "

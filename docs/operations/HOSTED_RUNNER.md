@@ -187,6 +187,8 @@ python -m minilab.finbench resume <run_dir> --budget-usd 20 --approve-paid-run
   two always go together; the manifest records a digest of the ledger's path, not the path), and only while that
   ledger file exists (it is created when the run starts). `--pilot-budget-usd` may be raised; when the pilot cap is what ran out, raising only
   `--budget-usd` does not help, and the command line says so.
+- A run started with `--max-usd-per-episode` keeps the recorded cap on resume: omitted, it is restored; a different
+  value is refused, because the cap decides which episodes are excluded as `budget_stop`.
 - A bundle that has sent requests resumes only with its `spend.jsonl`; without it the earlier charges could not be
   counted, so resume refuses.
 - Resume refuses if the profile's behaviour changed since the run started: provider, wire format, model id, API

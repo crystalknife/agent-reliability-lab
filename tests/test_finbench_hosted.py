@@ -714,6 +714,20 @@ class SecondReviewFixes(HostedCase):
         done = R.resume(out.run_dir, self.agent(pilot_ledger=pilot, pilot_budget_usd=100))
         self.assertEqual(done.stop_reason, "completed")
 
+    def test_resume_keeps_the_recorded_per_episode_cap(self):
+        per_cell_worst = max(H.estimate_run(self.spec, "careful", [1], self.profile)["admission_usd"].values())
+        out = R.run(self.spec, "careful", self.root / "runs", seeds=[1],
+                    agent=self.agent(budget=per_cell_worst * 1.5, max_usd_per_episode=per_cell_worst))
+        self.assertTrue(out.stop_reason.startswith("stopped:budget"))
+        with self.assertRaises(R.RunRefused):
+            R.resume(out.run_dir, self.agent(max_usd_per_episode=per_cell_worst * 2))      # a different cap
+        self.assertNotIn("resumed", self.manifest(out.run_dir))
+        resumed_agent = self.agent()                                                     # flag left out
+        done = R.resume(out.run_dir, resumed_agent)
+        self.assertEqual(done.stop_reason, "completed")
+        self.assertEqual(resumed_agent.max_usd_per_episode, per_cell_worst)             # restored
+        self.assertEqual(self.manifest(out.run_dir)["resumed"][-1]["budget"]["max_usd_per_episode"], per_cell_worst)
+
     def test_resume_refuses_when_the_shared_pilot_ledger_is_gone(self):
         pilot = self.root / "pilot" / "spend.jsonl"
         out = R.run(self.spec, "careful", self.root / "runs", seeds=[1],
