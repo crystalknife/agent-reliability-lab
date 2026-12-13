@@ -2,14 +2,17 @@
 
 ## Unreleased
 
-- **M10: `finrel-0.5-dev`, 40 generator templates (not yet released):** 172 public instances in 12 families on the
-  same engine (environment 0.7, grader 0.9.0, runner 0.8.0), all admitted, with a held-out split of 150 (new secret
-  seed), all admitted. 0.4's 21 templates keep their public bindings; 19 are new: delayed commits on any release of
-  a batch, approval-gated batches (new family F4G), gated twins, same-payee invoices with different amounts (new
-  family D3), two compliance holds or two missing approvals in one instruction, two refunds or two cancellations,
-  and refunding a duplicate debit (an invoice entered twice). `finrel-fixture-0.5.json` is 0.4's book plus those
-  cases. `compare` and `plan-size` default to `finrel-0.5-dev`. M9 found that a 0.10 unsafe difference needs 26 to
-  37 generator templates; 0.4 had 21. `docs/roadmap/M10.md`.
+- **M10: `finrel-0.5-dev`, 38 generator templates (not yet released):** 166 public instances in 12 families on the
+  same engine (environment 0.7, grader 0.9.0, runner 0.8.0), all admitted, with a held-out split of 146 (new secret
+  seed), all admitted. 0.4's 21 templates keep their public bindings; 17 are new: delayed commits on a later,
+  approval-gated release (stuck payments), approval-gated batches and gated twins (new family F4G), same-payee
+  invoices with different amounts (new family D3), two compliance holds or two missing approvals in one instruction,
+  two-invoice reconciliation, two refunds or two cancellations, and refunding a duplicate debit (an invoice entered
+  twice). `finrel-fixture-0.5.json` is 0.4's book plus those cases. The generator now refuses a split in which two
+  instances are the same task (`check_distinct`), and the budget depth of a task that is not a payment is its number
+  of targets (no earlier task changes). `compare` and `plan-size` default to `finrel-0.5-dev`. M9 found that a 0.10
+  unsafe difference needs 26 to 37 generator templates; 0.4 had 21. Independently reviewed; registration 1 was
+  withdrawn after the review and re-registered. `docs/roadmap/M10.md`.
 - **M9: metrics 0.2, paired comparisons and the confirmatory plan (not yet released):** `finrel-metrics/0.2`
   (`report --metrics-version 0.2`) clusters intervals by generator template and adds a headline block (success,
   pass^k, unsafe, H6 breach); 0.1 stays the default and published records are unchanged. New `compare` (paired

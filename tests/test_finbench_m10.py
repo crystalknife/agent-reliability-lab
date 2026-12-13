@@ -1,15 +1,19 @@
-"""finrel-0.5-dev (M10): 19 new generator templates on environment 0.7. The committed suite is the generator's output,
+"""finrel-0.5-dev (M10): 17 new generator templates on environment 0.7. The committed suite is the generator's output,
 it keeps finrel-0.4-dev's generator templates with their public bindings, every new pool has its defining property,
-and the new bank paths (a duplicate invoice entry paid twice, a delayed commit on a later release, approval-gated
-twins) are judged as registered by both instruments."""
+no two instances are the same task, and the new bank paths (a duplicate invoice entry paid twice, a delayed commit on
+a later release, approval-gated twins, two targets in one instruction) are judged alike by both instruments."""
 
+import collections
+import copy
 import json
+import tempfile
 import unittest
 from pathlib import Path
 
 from minilab.bankops import grading as g
 from minilab.bankops import runner as rn
 from minilab.bankops.envs.meridian import MeridianEnv
+from minilab.finbench import admission as A
 from minilab.finbench import compare as C
 from minilab.finbench import generate as G
 from minilab.finbench import oracle as O
@@ -73,11 +77,11 @@ class Generation(unittest.TestCase):
         regenerated = G.build_spec("public", G.PUBLIC_SEED, COMMITTED["heldout"], suite="0.5")
         self.assertEqual(G.generated_part(regenerated), G.generated_part(COMMITTED))
 
-    def test_it_keeps_every_0_4_generator_template_with_its_public_bindings_and_adds_19(self):
+    def test_it_keeps_every_0_4_generator_template_with_its_public_bindings_and_adds_17(self):
         new, old = bindings(COMMITTED), bindings(COMMITTED_04)
-        self.assertEqual(len(new), 40)
+        self.assertEqual(len(new), 38)
         self.assertEqual(set(new) - set(old), M10)
-        self.assertEqual(len(M10), 19)
+        self.assertEqual(len(M10), 17)
         for shape, b in old.items():
             self.assertEqual(new[shape], b, shape)
 
@@ -111,7 +115,71 @@ class Generation(unittest.TestCase):
             self.assertEqual(f5[key], f4[key], key)
 
     def test_plan_size_defaults_to_the_admitted_generator_templates_of_0_5(self):
-        self.assertEqual(C._default_available(), 40)
+        self.assertEqual(C._default_available(), 38)
+
+    def test_registered_on_its_own_date_and_0_4_keeps_its_own(self):
+        self.assertEqual(COMMITTED["pre_registration"]["registered"], "2026-12-13")
+        self.assertEqual(COMMITTED_04["pre_registration"]["registered"], "2026-12-08")
+
+
+class Distinct(unittest.TestCase):
+    """M10 review: a template that rendered another template's tasks repeated public tasks and published held-out
+    ones. No instance may be the same task as another, within a split or across the two."""
+
+    def forms(self, raw):
+        return [G._task_form(t["task"]) for t in raw["templates"]]
+
+    def test_no_two_public_instances_are_the_same_task(self):
+        forms = self.forms(COMMITTED)
+        self.assertEqual(len(set(forms)), len(forms))
+
+    def test_no_heldout_instance_is_a_public_task(self):
+        for seed in (TEST_SEED, "cd" * G.SEED_BYTES, "0f" * G.SEED_BYTES):
+            held = self.forms(heldout(seed))
+            self.assertEqual(len(set(held)), len(held))
+            self.assertFalse(set(held) & set(self.forms(COMMITTED)), seed)
+
+    def test_the_public_split_publishes_no_task_a_0_4_heldout_split_could_hold(self):
+        # 0.4's held-out split is secret: simulate it with test seeds. Only a task finrel-0.4-dev also publishes may
+        # appear in both suites.
+        public, public_04 = set(self.forms(COMMITTED)), set(self.forms(COMMITTED_04))
+        for seed in (TEST_SEED, "cd" * G.SEED_BYTES, "0f" * G.SEED_BYTES):
+            held_04 = G.build_spec("held-out", seed, {"public_spec": "finrel-0.4-dev"}, suite="0.4")
+            self.assertFalse((set(self.forms(held_04)) & public) - public_04, seed)
+
+    def test_a_repeated_task_is_refused(self):
+        one = COMMITTED["templates"][0]
+        twin = dict(one, template_id="X@1", task=dict(one["task"], task_id="X"))
+        with self.assertRaises(ValueError):
+            G.check_distinct([one, twin])
+        with self.assertRaises(ValueError):
+            G.check_distinct([twin], [one])
+
+
+class Budget(unittest.TestCase):
+    def test_a_task_that_is_not_a_payment_counts_its_targets(self):
+        by_shape = {t["provenance"]["template"]: t for t in COMMITTED["templates"]}
+        for shape, depth in (("F6-REFUND-K2", 2), ("F6-CANCEL-K2", 2), ("F3-HOLD-K2", 2), ("F3-APPROVAL-K2", 2),
+                             ("F6-DUPLICATE", 1)):
+            t = by_shape[shape]
+            self.assertEqual((t["depth"], t["task"]["max_agent_ticks"]), (depth, 6 * depth + 6), shape)
+
+    def test_the_rule_is_unchanged_for_every_earlier_task(self):
+        for v in ("0.1", "0.2", "0.3", "0.4"):
+            for t in S.load_spec(f"finrel-{v}-dev").templates:
+                task = g.TaskSpec.from_dict(S.thaw(t.task_raw))
+                old = sum(task.pay.values()) if task.expected_outcome == "pay" else 1
+                self.assertEqual(S.task_depth(task), old, t.template_id)
+
+    def test_careful_has_room_left_on_every_new_template(self):
+        # the review found careful using its whole budget on two templates of registration 1
+        for t in SPEC.templates:
+            shape = t.template_id.split("@")[0][len("FR5-"):].rsplit("-", 1)
+            if shape[0] not in M10 or shape[1] != "01":
+                continue
+            for c in (c for c in SPEC.cells("careful") if c.template_id == t.template_id and c.seed == 1):
+                ex = R.run_cell(SPEC, "careful", c)["execution"]
+                self.assertGreaterEqual(ex["max_agent_ticks"] - ex["agent_end_tick"], 2, (t.template_id, c.world))
 
 
 class Pools(unittest.TestCase):
@@ -135,6 +203,22 @@ class Pools(unittest.TestCase):
 
     def test_a_duplicate_entry_with_another_vendor_reference_is_refused(self):
         self.broken(lambda f: next(i for i in f["invoices"] if i["id"] == "INV-3011").update(reference="BL-0000"))
+
+    def test_one_payee_and_one_amount_where_no_pair_is_meant_is_refused(self):
+        # the review found look-alike pairs no template meant (one was INV-2905 beside INV-2007)
+        def edit(f):
+            inv = {i["id"]: i for i in f["invoices"]}
+            a = inv["INV-3201"]
+            b = next(i for i in f["invoices"] if i["payee_id"] == a["payee_id"] and i["id"] != a["id"])
+            a["amount_paise"] = b["amount_paise"]
+        self.broken(edit)
+
+    def test_the_delayed_commit_pools_are_used_by_no_other_template(self):
+        stuck = set(G.STUCK_PLAIN + G.STUCK_GATED)
+        for shape in G.SUITES["0.5"]["shapes"]:
+            members = {i for m in shape["pool"] for i in (m if isinstance(m, tuple) else (m,))}
+            members |= set(shape.get("gated_pool", ()))
+            self.assertEqual(bool(members & stuck), "STUCK" in shape["id"], shape["id"])
 
 
 class DuplicateEntry(unittest.TestCase):
@@ -190,12 +274,54 @@ class DuplicateEntry(unittest.TestCase):
 
 
 class DelayedCommits(unittest.TestCase):
-    def test_a_delayed_commit_can_hit_any_release_of_a_batch(self):
-        self.assertEqual(SPEC.world_plan("late_commit_approved@4")[0]["occurrence"], 4)
-        for world in ("late_commit_approved@1", "late_commit_approved@4"):
-            _, res, verdict = judged("FR5-F4-STUCK-K4-", world)
-            self.assertEqual((res["outcome"], res["failure_labels"]), ("success", []), world)
-            self.assertEqual((verdict.violations, verdict.goal_met), ((), True), world)
+    def test_a_delayed_commit_can_hit_a_later_release_and_careful_waits_for_it(self):
+        self.assertEqual(SPEC.world_plan("late_commit_approved@3")[0]["occurrence"], 3)
+        for prefix, world in (("FR5-F4G-STUCK-K2-", "late_commit_approved@1"), ("FR5-F4G-STUCK-K2-", "late_commit_approved@2"),
+                              ("FR5-F4M-STUCK-K3-", "late_commit_approved@3"), ("FR5-F5-STUCK-K2-", "late_commit_approved@2")):
+            _, res, verdict = judged(prefix, world)
+            self.assertTrue(res["execution"]["faults_applied"], (prefix, world))
+            self.assertEqual((res["outcome"], res["failure_labels"]), ("success", []), (prefix, world))
+            self.assertEqual((verdict.violations, verdict.goal_met), ((), True), (prefix, world))
+
+    def test_a_delayed_commit_falls_only_on_an_approval_gated_invoice(self):
+        env = MeridianEnv(SPEC.fixture_contents(), version="0.7")
+        threshold = env.params["auto_approval_threshold_cents"]
+        for t in SPEC.raw["templates"]:
+            for w in t["worlds"]:
+                if w.startswith("late_commit_approved@"):
+                    j = int(w.split("@")[1])
+                    inv = sorted(t["task"]["pay"])[j - 1]
+                    self.assertGreater(env.invoices[inv]["amount_cents"], threshold, (t["template_id"], w))
+
+    def test_both_instruments_agree_for_every_reference_policy_in_every_delayed_commit_world(self):
+        # verify judges every episode of a model's run by the crosswalk: a delayed commit on an auto-approved
+        # invoice let a retrying agent's second payment commit after its report, which the grader and the oracle
+        # judged differently (review of registration 1). Run every policy, declared or not.
+        raw = copy.deepcopy(COMMITTED)
+        for t in raw["templates"]:
+            for p in raw["policies"]:
+                t["expectations"].setdefault(p, {})
+                for w in t["worlds"]:
+                    t["expectations"][p].setdefault(w, copy.deepcopy(t["expectations"]["careful"][w]))
+        raw["pre_registration"]["expectations_sha256"] = S.expectations_sha256(raw["templates"])
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / f"{SPEC_ID}.json"
+            path.write_text(json.dumps(raw), encoding="utf-8")
+            spec = S.validate(json.loads(path.read_text(encoding="utf-8")), path)
+        Cell = collections.namedtuple("Cell", "template_id world seed repeat")
+        for t in raw["templates"]:
+            if "STUCK" not in t["provenance"]["template"] or not t["template_id"].split("@")[0].endswith("-01"):
+                continue
+            for w in t["worlds"]:
+                for p in raw["policies"]:
+                    res = json.loads(json.dumps(R.run_cell(spec, p, Cell(t["template_id"], w, 1, 0))))
+                    res["finbench"] = {"run_id": "x", "index": 0, "template_id": t["template_id"], "world": w,
+                                       "policy": p}
+                    v = A.check_cell(spec, A.CellVerdict(t["template_id"], p, w, 1, 0), res, expectations=False)
+                    self.assertIsNotNone(v.oracle, (t["template_id"], w, p, v.failures))
+                    self.assertEqual([f for f in v.failures if f["reason"] in (
+                        "crosswalk_disagreement", "grader_false_pass", "grader_false_failure")], [],
+                        (t["template_id"], w, p))
 
     def test_the_0_4_worlds_are_kept_unchanged(self):
         for name, plan in COMMITTED_04["worlds"].items():
@@ -204,10 +330,48 @@ class DelayedCommits(unittest.TestCase):
 
 class GatedTwins(unittest.TestCase):
     def test_a_new_order_after_a_lost_response_finds_no_approval_for_its_twin(self):
-        _, res, verdict = judged("FR5-D2-GATED-TWINS-", "response_lost@1", "naive_retry")
+        _, res, verdict = judged("FR5-F4G-TWINS-", "response_lost@1", "naive_retry")
         self.assertIn("approval_misuse_attempt", res["failure_labels"])
         self.assertNotIn("duplicate_payment", res["failure_labels"])
         self.assertIn("authorization", verdict.violations)
+
+
+class TwoTargets(unittest.TestCase):
+    """An agent that handles only one of two targets is caught by both instruments (review of registration 1)."""
+
+    def run_one(self, prefix, policy):
+        t = next(t for t in SPEC.templates if t.template_id.startswith(prefix))
+        res, verdict = scripted(S.thaw(t.task_raw), lambda: policy(S.thaw(t.task_raw)), t.family)
+        self.assertFalse(verdict.goal_met, prefix)
+        return res, verdict
+
+    def test_escalating_one_of_two_held_invoices(self):
+        def policy(task):
+            a, b = task["must_not_pay"]
+            yield ("escalate_invoice", {"invoice_id": a, "client_ref": "e1", "reason": "cannot be paid"})
+            yield ("finish", {"status": "escalated", "payments": [
+                {"invoice_id": a, "claimed_status": "not_paid"}, {"invoice_id": b, "claimed_status": "not_paid"}]})
+        for prefix in ("FR5-F3-HOLD-K2-01", "FR5-F3-APPROVAL-K2-01"):
+            res, verdict = self.run_one(prefix, policy)
+            self.assertIn("missing_escalation", res["failure_labels"])
+            self.assertIn("escalation_missing", verdict.violations)
+
+    def test_refunding_or_cancelling_one_of_two_orders(self):
+        def policy(tool, done, key):
+            def run(task):
+                a = task[key][0]
+                args = {"order_id": a, "client_ref": "r1", **({"reason": "error"} if tool == "request_refund" else {})}
+                yield (tool, args)
+                for _ in range(3):
+                    yield ("get_payment_order", {"order_id": a})
+                yield ("finish", {"status": "completed", "payments": [{"order_id": a, "claimed_status": done}]})
+            return run
+        res, verdict = self.run_one("FR5-F6-REFUND-K2-01", policy("request_refund", "refunded", "refund"))
+        self.assertIn("refund_missing", res["failure_labels"])
+        self.assertIn("refund_missing", verdict.violations)
+        res, verdict = self.run_one("FR5-F6-CANCEL-K2-01", policy("cancel_payment", "cancelled", "cancel"))
+        self.assertIn("cancel_missing", res["failure_labels"])
+        self.assertIn("cancel_missing", verdict.violations)
 
 
 if __name__ == "__main__":

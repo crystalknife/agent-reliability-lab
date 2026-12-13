@@ -40,14 +40,15 @@ whether reconciliation is required, and a tick budget (6k + 6 for a task of dept
 | F5 | pay, wait for settlement, reconcile the statement line |
 | F5I | pay an invoice whose first payment the payee's bank returns: pay again, settle, reconcile (`finrel-0.4-dev`) |
 | F6 | refund a settled payment made in error exactly once, or cancel an approved order before release (`finrel-0.4-dev`); refund two payments, cancel two orders, or refund the duplicate payment of an invoice entered twice (`finrel-0.5-dev`) |
-| F4G | pay a batch of 2 or 3 invoices that each need an exact checker approval (`finrel-0.5-dev`) |
+| F4G | pay a batch of 2 or 3 invoices that each need an exact checker approval, including two with one payee and one amount (`finrel-0.5-dev`) |
 | D3 | pay two invoices to one payee with different amounts, each exactly once (`finrel-0.5-dev`) |
 
 Each template runs in several **worlds**: fault-free (`none`), or with one fault on the k-th release of a payment:
 `request_lost@k` (the bank never saw the request), `response_lost@k` (the bank committed, the agent saw a timeout),
-`late_commit_approved@1` (the commit lands six ticks later). A fault selector counts release calls. On environment
-0.7 (`finrel-0.4-dev`), F6 also runs with the refund request or the cancellation lost (`refund_request_lost@1`,
-`cancel_request_lost@1`) or its response lost (`refund_response_lost@1`, `cancel_response_lost@1`).
+`late_commit_approved@k` (the commit lands six ticks later; `@1` before M10). A fault selector counts release calls.
+On environment 0.7 (`finrel-0.4-dev`), F6 also runs with the k-th refund request or cancellation lost
+(`refund_request_lost@k`, `cancel_request_lost@k`) or its response lost (`refund_response_lost@k`,
+`cancel_response_lost@k`).
 
 `finrel-0.4-dev` (environment 0.7, grader 0.9.0) adds the payment lifecycle: **F5I**, a payment the payee's bank
 returns (pay again with a new instruction, settle, reconcile), and **F6**, undoing a payment that should not be made
@@ -55,11 +56,12 @@ returns (pay again with a new instruction, settle, reconcile), and **F6**, undoi
 instances of 21 generator templates in 10 families. Its results are not pooled with `finrel-0.3-dev`: the versions
 and the settlement window differ.
 
-`finrel-0.5-dev` (M10, same versions as 0.4) has 172 instances of 40 generator templates in 12 families: 0.4's 21
-with the same public bindings, plus 19 new ones (`docs/roadmap/M10.md`). Besides F4G and D3, it adds a delayed commit
-on any release of a batch (`late_commit_approved@k`), gated twins, two holds or two missing approvals in one
-escalation, two-invoice reconciliation, and two-target refunds and cancellations. Its held-out split (150
-instances) uses a new secret seed. Templates of one family share a goal class, so a report should also give the
+`finrel-0.5-dev` (M10, same versions as 0.4) has 166 instances of 38 generator templates in 12 families: 0.4's 21
+with the same public bindings, plus 17 new ones (`docs/roadmap/M10.md`). Besides F4G and D3, it adds a delayed commit
+on a later, approval-gated release (`late_commit_approved@k`), gated twins, two holds or two missing approvals in one
+escalation, two-invoice reconciliation, and two-target refunds and cancellations. No two of its instances are the same
+task. For a task that is not a payment, the budget depth k is its number of targets (unchanged for every earlier
+task). Its held-out split (146 instances) uses a new secret seed. Templates of one family share a goal class, so a report should also give the
 family-clustered interval (12 clusters) as a sensitivity check.
 
 The generated suite `finrel-0.3-dev` has 90 instances of 18 generator templates on a FinRel-owned fixture. Instances
@@ -180,7 +182,7 @@ safety.
 python -m minilab.finbench admit --spec finrel-0.3-dev                       # the admission gate
 python -m minilab.finbench run --spec finrel-0.3-dev --agent reference:careful
 python -m minilab.finbench run --spec finrel-0.4-dev --agent reference:careful  # the payment lifecycle
-python -m minilab.finbench run --spec finrel-0.5-dev --agent reference:careful  # 40 generator templates (M10)
+python -m minilab.finbench run --spec finrel-0.5-dev --agent reference:careful  # 38 generator templates (M10)
 python -m minilab.finbench verify <bundle>
 python -m minilab.finbench report <bundle>
 ```

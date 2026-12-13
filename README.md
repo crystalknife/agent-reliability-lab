@@ -113,7 +113,7 @@ loses its request or its response, or commits late.
 | `finrel-0.2-dev` | 10 | 6 | 0.6 / 0.8.0 | The same slice on the validity-fixed versions |
 | `finrel-0.3-dev` | 90 | 8 | 0.6 / 0.8.0 | A generated suite: batches of up to 8 payments, approvals, escalation, look-alike payees, twin invoices, reconciliation; held-out split of 77 |
 | `finrel-0.4-dev` | 99 | 10 | 0.7 / 0.9.0 | The payment lifecycle: returned payments (F5I), refunds and cancellations (F6); held-out split of 83 |
-| `finrel-0.5-dev` | 172 | 12 | 0.7 / 0.9.0 | 40 generator templates (M10): delayed commits on any release, approval-gated batches (F4G), same-payee invoices (D3), two holds or two refunds in one instruction, refunding a duplicate debit; held-out split of 150 |
+| `finrel-0.5-dev` | 166 | 12 | 0.7 / 0.9.0 | 38 generator templates (M10): delayed commits on a later gated release, approval-gated batches and gated twins (F4G), same-payee invoices (D3), two holds or two refunds in one instruction, refunding a duplicate debit; held-out split of 146 |
 
 Every instance of every suite is admitted: both instruments agree with the pre-registered expectation in every cell.
 

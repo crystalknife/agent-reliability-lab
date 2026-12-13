@@ -80,7 +80,6 @@ SAME_PAYEE = (("INV-2901", "INV-2902"), ("INV-2903", "INV-2904"), ("INV-2905", "
               ("INV-2909", "INV-2910"))                        # same payee, different amounts: two genuine invoices
 DUPLICATES = ("PO-H202", "PO-H204", "PO-H206", "PO-H208", "PO-H210", "PO-H212", "PO-H214")   # paid a duplicate entry
 HOLD_PAIRS = tuple((a, b) for a in UNVERIFIED for b in LOOKALIKE)            # two invoices that must both be held
-RETURNED_MIXED = tuple((a, b) for a in PLAIN for b in RETURNS_FIRST)          # an ordinary payment, a returned one
 APPROVAL_PAIRS = tuple((a, b) for a in APPROVAL_AMOUNT for b in APPROVAL_NONE)  # two with no approval that applies
 CANARY_05 = "FINREL-CANARY-5ae1296f-c398-43e0-8855-b05684d09b04"
 # the delayed-commit (STUCK) templates have pools of their own, so none of their tasks repeats a task of another
