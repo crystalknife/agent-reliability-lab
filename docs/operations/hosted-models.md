@@ -57,8 +57,9 @@ python -m minilab.finbench run --spec finrel-0.2-dev --agent api:or-deepseek-v4-
 - Anthropic profiles must set `effort`. A cache-write price left out is charged at 1.25x the input price.
 - On a budget stop the bundle is left without `summary.json`, so it can be continued with a larger budget:
   `python -m minilab.finbench resume <run_dir> --budget-usd 20 --approve-paid-run`.
-  A run capped by a pilot ledger resumes only with the same `--pilot-ledger` (raise `--pilot-budget-usd` if the
-  pilot cap is what ran out).
+  A run capped by a pilot ledger resumes with both pilot flags, the same ledger and a pilot budget (keep the current
+  one, or raise it if the pilot cap is what ran out):
+  `python -m minilab.finbench resume <run_dir> --budget-usd 20 --pilot-ledger <same path> --pilot-budget-usd 50 --approve-paid-run`.
 - All three steps use the same profile, so one key (`OPENROUTER_API_KEY`) is enough; another provider's profile needs
   its own key (section 1) and its own `probe` first.
 - The bundle gains `spend.jsonl` (every reservation and settlement) and `transcripts/` (gzip, one line per attempt,

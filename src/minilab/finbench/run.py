@@ -561,6 +561,9 @@ def _resume_locked(run_dir: Path, agent: Optional["ModelAgent"], spec: Optional[
         if pilots and agent.pilot_ledger_id() != pilots[-1]:
             raise RunRefused("this run is capped by a shared pilot ledger: resume with the same --pilot-ledger "
                              "(a larger --pilot-budget-usd is allowed)")
+        if pilots and not Path(agent.pilot_ledger).is_file():
+            raise RunRefused("the shared pilot ledger is missing: its earlier charges cannot be counted against the "
+                             "pilot budget, so the run is not resumed")
         # a bundle that has sent requests keeps its spend ledger; without it the run budget would restart at zero
         if (records or (run_dir / "transcripts").exists()) and not (run_dir / "spend.jsonl").is_file():
             raise RunRefused("the bundle's spend ledger (spend.jsonl) is missing: its earlier charges cannot be "

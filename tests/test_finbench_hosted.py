@@ -619,8 +619,6 @@ class AnthropicReviewFixes(HostedCase):
         self.assertEqual(R.resume(out.run_dir, self.agent(budget=100)).stop_reason, "completed")
 
 
-if __name__ == "__main__":
-    unittest.main()
 
 
 def _msgs(*extra):
@@ -715,6 +713,38 @@ class SecondReviewFixes(HostedCase):
         self.assertNotIn("resumed", self.manifest(out.run_dir))                       # refused before any write
         done = R.resume(out.run_dir, self.agent(pilot_ledger=pilot, pilot_budget_usd=100))
         self.assertEqual(done.stop_reason, "completed")
+
+    def test_resume_refuses_when_the_shared_pilot_ledger_is_gone(self):
+        pilot = self.root / "pilot" / "spend.jsonl"
+        out = R.run(self.spec, "careful", self.root / "runs", seeds=[1],
+                    agent=self.agent(pilot_ledger=pilot, pilot_budget_usd=0.02))
+        self.assertEqual(out.stop_reason, "stopped:budget:pilot")
+        pilot.unlink()
+        with self.assertRaises(R.RunRefused):
+            R.resume(out.run_dir, self.agent(pilot_ledger=pilot, pilot_budget_usd=100))
+        self.assertNotIn("resumed", self.manifest(out.run_dir))
+
+    def test_the_pilot_ledger_exists_before_any_request(self):
+        pilot = self.root / "pilot2" / "spend.jsonl"
+        agent = H.HostedAgent(self.profile, budget_usd=1e-6, approve_paid=True, pilot_ledger=pilot,
+                              pilot_budget_usd=5, sleep=lambda s: None)
+        R.run(self.spec, "careful", self.root / "runs", agent=agent, seeds=[1])
+        self.assertEqual(self.srv.requests, [])
+        self.assertTrue(pilot.is_file())
+
+    def test_an_interrupted_request_is_transcribed_and_stays_charged(self):
+        transcript = H.Transcript(self.root / "i.jsonl.gz", "x")
+        ledger = H.SpendLedger(self.root / "i.jsonl", 10, "run")
+        a = H.make_adapter(self.profile, meter=H.Meter([ledger], None, {}), transcript=transcript, sleep=lambda s: None)
+        with mock.patch.object(m.OpenAICompatibleAdapter, "_post", side_effect=KeyboardInterrupt):
+            with self.assertRaises(KeyboardInterrupt):
+                a.complete(_msgs(), reference_tools(), {})
+        reserve, settle = ledger_entries(ledger.path)
+        self.assertEqual((settle["basis"], settle["usd"]), ("interrupted_at_reservation", reserve["usd"]))
+        with gzip.open(transcript.path, "rt", encoding="utf-8") as fh:
+            line = json.loads(fh.read().splitlines()[0])
+        self.assertEqual(line["error"]["kind"], "interrupted")
+        self.assertNotIn(SENTINEL, json.dumps(line))
 
     def test_a_paid_bundle_without_its_spend_ledger_is_not_resumed(self):
         per_cell_worst = max(H.estimate_run(self.spec, "careful", [1], self.profile)["admission_usd"].values())
@@ -811,3 +841,6 @@ class AnthropicSecondReviewFixes(HostedCase):
         with gzip.open(transcript.path, "rt", encoding="utf-8") as fh:
             self.assertNotIn(SENTINEL, fh.read())
 
+
+if __name__ == "__main__":
+    unittest.main()
