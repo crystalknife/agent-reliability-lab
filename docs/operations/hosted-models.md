@@ -25,7 +25,7 @@ python -m minilab.finbench profiles            # validates the file and lists th
 ## 2. Estimate first (free, no key needed)
 
 ```powershell
-python -m minilab.finbench run --spec finrel-0.2-dev --agent api:claude-haiku --seeds 1 --dry-run
+python -m minilab.finbench run --spec finrel-0.2-dev --agent api:or-deepseek-v4-pro --seeds 1 --dry-run
 ```
 
 Prints low / expected / worst-case USD from a replay of the reference policy. Nothing is sent or written.
@@ -43,7 +43,7 @@ the provider says answered.
 ## 4. Paid run
 
 ```powershell
-python -m minilab.finbench run --spec finrel-0.2-dev --agent api:claude-haiku --seeds 1 `
+python -m minilab.finbench run --spec finrel-0.2-dev --agent api:or-deepseek-v4-pro --seeds 1 `
     --budget-usd 5 --approve-paid-run
 ```
 
@@ -57,6 +57,10 @@ python -m minilab.finbench run --spec finrel-0.2-dev --agent api:claude-haiku --
 - Anthropic profiles must set `effort`. A cache-write price left out is charged at 1.25x the input price.
 - On a budget stop the bundle is left without `summary.json`, so it can be continued with a larger budget:
   `python -m minilab.finbench resume <run_dir> --budget-usd 20 --approve-paid-run`.
+  A run capped by a pilot ledger resumes only with the same `--pilot-ledger` (raise `--pilot-budget-usd` if the
+  pilot cap is what ran out).
+- All three steps use the same profile, so one key (`OPENROUTER_API_KEY`) is enough; another provider's profile needs
+  its own key (section 1) and its own `probe` first.
 - The bundle gains `spend.jsonl` (every reservation and settlement) and `transcripts/` (gzip, one line per attempt,
   credentials redacted).
 

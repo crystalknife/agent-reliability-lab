@@ -37,7 +37,7 @@ agent's score.
 | Transcripts | `hosted.py` (`Transcript`) | One gzip file per cell with every request and reply |
 | Agent | `hosted.py` (`HostedAgent`) | What `run` and `resume` drive: one adapter per episode, budget admission before each cell |
 | Estimate | `hosted.py` (`estimate_run`) | Replays the reference policy to price a run without sending anything |
-| Provider check | `hosted.py` (`probe`) | One tiny tool-call request to confirm a key and a model |
+| Provider check | `hosted.py` (`probe`) | One tiny tool-call request to confirm a key and a model: one attempt (never retried), with a transcript beside the probe ledger |
 | Run and resume | `src/minilab/finbench/run.py` | Records hosting fields in the manifest, maps budget and outage stops, compares profiles on resume |
 | Command line | `src/minilab/finbench/__main__.py` | `run --agent api:<id>`, `resume`, `probe`, `profiles`, `--dry-run`, budget flags |
 | Verify, report, submit | `verify.py`, `report.py`, `submit.py` | Hosted claims notice; submit refuses to re-execute hosted cells |
@@ -132,23 +132,26 @@ python -m minilab.finbench profiles
 Every paid request is reserved before it is sent, so a run cannot spend more than its budget except by at most one
 request when a provider bills beyond its own output cap.
 
-- **Worst-case reservation.** Before each attempt the runner reserves the request's prompt priced as if nothing were
-  cached (prompt bytes / 3 as tokens, plus 500 tokens of overhead) plus the full output cap. If that does not fit,
-  the request is not sent.
+- **Worst-case reservation.** Before each attempt the runner reserves the request's prompt at the highest input rate
+  the profile allows (uncached, cache write or cache read; prompt bytes / 3 as tokens, plus 500 tokens of overhead)
+  plus the full output cap. If that does not fit, the request is not sent.
 - **Settlement.** After the reply the reservation is settled at the cost of the reported usage: the larger of the
-  list-price cost and the provider's own reported cost when it gives one. A cache-write price left out of a profile
-  is charged at 1.25x the input price.
+  list-price cost and the provider's own reported cost when it gives one. Usage counts only when it carries both the
+  input and the output counter; an empty or partial `usage` (with no provider cost) keeps the reservation. A
+  cache-write price left out of a profile is charged at 1.25x the input price.
 - **Failed attempts.** A timeout, transport error or 5xx stays charged at its reservation, because its billing is
   unknown. A 4xx refusal is settled at zero.
 - **Three budgets.** `--budget-usd` caps the run (a resumed run's total, earlier spend included).
   `--max-usd-per-episode` caps one episode. `--pilot-ledger` with `--pilot-budget-usd` caps several runs together;
   the shared ledger is locked, so parallel runs cannot over-commit.
 - **Admission before each cell.** A cell starts only if the remaining budget covers its worst case from the
-  estimate. Otherwise the run stops cleanly, nothing sent.
-- **The ledger.** `spend.jsonl` in the bundle is append-only, one line per reservation and per settlement, each with
-  the reason (`list_price`, `provider_reported`, `http_4xx_unbilled`, `failed_attempt_at_reservation`, ...), the
-  usage and the model the provider says answered. A process that dies mid-request leaves its reservation counted,
-  which over-states spend and never under-states it.
+  estimate, with every turn retried `max_retries` times at its reservation. Otherwise the run stops cleanly, nothing
+  sent. Like every estimate here, it cannot know future prompt sizes; the per-request reservation is the hard cap.
+- **The ledger.** `spend.jsonl` in the bundle is created when the run starts and is append-only, one line per
+  reservation and per settlement, each with the reason (`list_price`, `provider_reported`, `http_4xx_unbilled`,
+  `failed_attempt_at_reservation`, ...), the usage and the model the provider says answered. A process that dies
+  mid-request leaves its reservation counted, which over-states spend and never under-states it. A line torn by an
+  interrupted write is terminated before the next entry, so later entries stay readable.
 
 ## 5. Dry-run estimate
 
@@ -159,9 +162,10 @@ scripted reference policy, builds the exact request bodies the adapter would sen
 |---|---|---|---|---|
 | low | the reference's | prompt bytes / 4 | after the first turn | 100 tokens |
 | expected | the reference's | bytes / 3.5 | after the first turn | `typical_output_tokens` |
-| high | tick budget + 1 (the runner's maximum) | bytes / 3 plus overhead | none | the full output cap |
+| high | tick budget + 1 (the runner's maximum) | bytes / 3 plus overhead, at the highest input rate | none | the full output cap |
 
-The high figure is also each cell's admission amount. Example (Haiku profile, `finrel-0.2-dev`, seed 1, 32 cells):
+Each cell's admission amount is its high figure times (1 + `max_retries`), as failed attempts are charged. An
+estimate that finds no cells for the policy and seeds is refused, as the paid run would be. Example (Haiku profile, `finrel-0.2-dev`, seed 1, 32 cells):
 low $0.03, expected $0.14, high $2.90.
 
 ```powershell
@@ -179,6 +183,11 @@ python -m minilab.finbench resume <run_dir> --budget-usd 20 --approve-paid-run
 - Only missing cells run. The episode in flight when the budget ran out is not written; its cell runs again, and its
   spend stays in the ledger.
 - `--budget-usd` on resume is the new total, counting what the ledger already holds.
+- A run capped by a shared pilot ledger resumes only with the same `--pilot-ledger` (the manifest records a digest
+  of its path, not the path). `--pilot-budget-usd` may be raised; when the pilot cap is what ran out, raising only
+  `--budget-usd` does not help, and the command line says so.
+- A bundle that has sent requests resumes only with its `spend.jsonl`; without it the earlier charges could not be
+  counted, so resume refuses.
 - Resume refuses if the profile's behaviour changed since the run started: provider, wire format, model id, API
   root, output cap, temperature, seed, token-limit field, `extra_body`, effort, Anthropic version or accepted served
   names. It names the changed fields. Prices and notes may be corrected between sessions.
@@ -216,11 +225,12 @@ as a provider's problem.
 | Situation | What happens | Counted in the agent's rates? |
 |---|---|---|
 | Model returns a bad or missing tool call | Normal model behaviour, graded as usual | Yes |
-| Timeout, 5xx, transport error | Retried (default 2 retries with backoff), each attempt metered; if all fail the episode ends as `model_error`, attribution `provider` | No |
+| Timeout, 5xx, transport error (dropped connection) | Retried (default 2 retries with backoff), each attempt metered at its own reservation; if all fail the episode ends as `model_error`, attribution `provider` | No |
+| Provider refusal or malformed reply with HTTP 200 | Episode ends as `model_error`, attribution `provider`; counts toward the outage streak below | No |
 | 4xx refusal (bad request, auth, content filter) | Settled at zero; episode ends as `model_error`, attribution `provider` | No |
 | Episode reaches `--max-usd-per-episode` | Next request not sent; episode excluded as `budget_stop`; the run goes on | No |
 | Provider answers with another model | Reply not used; episode excluded as `model_mismatch` | No |
-| 5 failed requests in a row (any episodes) | Run stops as `stopped:provider_errors`, unfinished and resumable | No |
+| 5 failed requests in a row (any episodes; HTTP errors, refusals, malformed replies and model mismatches, not the agent's own invalid tool calls) | Run stops as `stopped:provider_errors`, unfinished and resumable | No |
 | Run budget or pilot budget cannot cover the next request or cell | Run stops as `stopped:budget:<scope>`, unfinished and resumable | No |
 
 Every typed error carries a kind and an origin. Only errors whose origin is the model count against the agent; the

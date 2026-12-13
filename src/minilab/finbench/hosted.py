@@ -41,7 +41,7 @@ import os
 import re
 import secrets
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
@@ -52,6 +52,7 @@ from ..bankops import runner as r
 PROFILES_SCHEMA = "finbench-hosted-profiles/0.1"
 DEFAULT_PROFILES = Path.home() / ".arl" / "finbench" / "profiles.json"
 DEFAULT_PROBE_LEDGER = Path.home() / ".arl" / "finbench" / "probe-spend.jsonl"
+PROBE_TRANSCRIPT_DIR = "probe-transcripts"     # beside the probe ledger: one gzip transcript per probe
 HOSTED_ADAPTER_VERSION = "finbench-hosted/0.1.0"
 ANTHROPIC_VERSION = "2026-10-21"
 HOSTED_CLAIMS_NOTICE = ("Pilot with hosted language models through provider APIs: descriptive only. Provider-side "
@@ -392,6 +393,11 @@ def normalise_usage(wire: str, usage: Any) -> Optional[Dict[str, Any]]:
     completion_tokens (all output, including reasoning or thinking). None when the provider reported none."""
     if not isinstance(usage, dict):
         return None
+    # a usable report carries both the input and the output counter; `usage: {}` (or half of it) is not a reported
+    # charge of zero, so the caller keeps the reservation instead of settling at list price on missing counters
+    needed = ("input_tokens", "output_tokens") if wire == "anthropic" else ("prompt_tokens", "completion_tokens")
+    if not all(isinstance(usage.get(k), int) and not isinstance(usage.get(k), bool) and usage[k] >= 0 for k in needed):
+        return None
     if wire == "anthropic":
         uncached, read, write = (_int(usage, "input_tokens"), _int(usage, "cache_read_input_tokens"),
                                  _int(usage, "cache_creation_input_tokens"))
@@ -414,10 +420,16 @@ def usage_cost_usd(prices: Prices, norm: Dict[str, Any]) -> float:
             + norm["completion_tokens"] * prices.output) / 1e6
 
 
+def attempt_input_price(prices: Prices) -> float:
+    """The highest input rate any prompt token can be billed at (USD per million tokens)."""
+    return max(prices.input, prices.write_price, prices.cached_input or 0.0)
+
+
 def worst_case_usd(prices: Prices, body_bytes: int, output_limit: int) -> float:
     """The most one attempt can cost: the prompt (bytes / 3 tokens, plus overhead) at the full input price, and the
-    whole output cap at the output price. Cache-write prices above the input price are covered too."""
-    input_price = max(prices.input, prices.write_price)
+    whole output cap at the output price. Every accepted input rate (uncached, cache write, cache read) is
+    covered, so a cached-input price above the uncached one cannot settle above the reservation."""
+    input_price = attempt_input_price(prices)
     tokens_in = math.ceil(body_bytes / CHARS_PER_TOKEN_UPPER) + REQUEST_OVERHEAD_TOKENS
     return (tokens_in * input_price + output_limit * prices.output) / 1e6
 
@@ -498,10 +510,26 @@ class SpendLedger:
             os.close(fd)
 
     def _append(self, entry: Dict[str, Any]) -> None:
+        """Called only under the ledger lock. A torn final line (an append interrupted before its newline) is
+        terminated first, so the new entry starts on its own line and stays readable."""
+        line = json.dumps(entry, sort_keys=True) + "\n"
+        try:
+            with open(self.path, "rb") as fh:
+                fh.seek(0, os.SEEK_END)
+                if fh.tell() > 0:
+                    fh.seek(-1, os.SEEK_END)
+                    if fh.read(1) != b"\n":
+                        line = "\n" + line
+        except FileNotFoundError:
+            pass
         with open(self.path, "a", encoding="utf-8", newline="\n") as fh:
-            fh.write(json.dumps(entry, sort_keys=True) + "\n")
+            fh.write(line)
             fh.flush()
             os.fsync(fh.fileno())
+
+    def touch(self) -> None:
+        """Create the (empty) ledger file, so a bundle that may spend always carries one."""
+        self._locked(lambda: self.path.touch(exist_ok=True))
 
     def reserve(self, usd: float, rid: str, meta: Dict[str, Any]) -> None:
         def go():
@@ -595,6 +623,10 @@ class _Metered:
     transcript: Optional[Transcript]
     health: Optional[Health] = None
     last_served_model: Any = None
+    last_data: Any = None
+    # a hosted request is metered per attempt, so a dropped connection is retried like a 5xx (each attempt keeps its
+    # own reservation); local runs keep the shared retry list
+    RETRYABLE = m._RETRYABLE + ("transport",)
 
     def _output_limit(self, body: Dict[str, Any]) -> int:
         for k in ("max_tokens", "max_completion_tokens"):
@@ -606,6 +638,9 @@ class _Metered:
         if self.meter is None:
             raise HostedConfigError("a hosted adapter sends only with a spend meter (an approved, budgeted run)")
         reserve = worst_case_usd(self.hosted.prices, len(json.dumps(body).encode("utf-8")), self._output_limit(body))
+        # the transcript copy of every request is redacted with the credential this request sends (replayed
+        # provider blocks are sent unchanged, but never written to disk with the key in them)
+        log_secret = m.resolve_credential(self.profile.credential_ref)
         try:
             rid = self.meter.reserve(reserve)
         except BudgetExhausted as e:
@@ -621,7 +656,9 @@ class _Metered:
                               {"basis": "http_4xx_unbilled" if unbilled else "failed_attempt_at_reservation",
                                "error_kind": e.kind, "status": e.status})
             if self.transcript is not None:
-                self.transcript.write(body, error={"kind": e.kind, "status": e.status, "message": str(e)})
+                self.transcript.write(m._redact_decoded(body, log_secret),
+                                      error={"kind": e.kind, "status": e.status, "message": str(e)})
+            e.health_counted = True                     # counted here, not again after classification
             if self.health is not None:
                 self.health.failed(e.kind)
             raise
@@ -644,16 +681,40 @@ class _Metered:
                                      "served_model": served, "served_model_matches": matches,
                                      "served_provider": m._redact_decoded(data.get("provider"), secret)})
         if self.transcript is not None:
-            self.transcript.write(body, response=m._redact_decoded(data, secret), charged_usd=round(usd, 8))
+            self.transcript.write(m._redact_decoded(body, secret), response=m._redact_decoded(data, secret),
+                                  charged_usd=round(usd, 8))
         if not matches:
-            if self.health is not None:
-                self.health.failed(ModelMismatchError.kind)
-            raise ModelMismatchError(f"{self.hosted.id} asked for {self.hosted.model_id!r} but the provider says "
+            err = ModelMismatchError(f"{self.hosted.id} asked for {self.hosted.model_id!r} but the provider says "
                                      f"{served!r} answered; the answer is not used (if that name is the same "
                                      "model, list it in the profile's accepted_served_models)")
+            err.health_counted = True
+            if self.health is not None:
+                self.health.failed(ModelMismatchError.kind)
+            raise err
+        self.last_data = data
+        # health is updated by _classified_complete, after the adapter has classified the reply (an HTTP 200 can
+        # still be a provider refusal or a malformed response)
+        return data, secret
+
+    def _classified_complete(self, messages, tool_schemas, config):
+        """complete(), then the run's provider-health streak: a provider-attributed failure that arrived with HTTP
+        200 (a refusal, a malformed reply) counts toward MAX_CONSECUTIVE_PROVIDER_ERRORS; the agent's own invalid or
+        truncated output does not (the provider answered); a usable reply resets the streak."""
+        try:
+            out = self.complete(messages, tool_schemas, config)    # type: ignore[attr-defined]
+        except m.ModelError as e:
+            if self.health is not None and not getattr(e, "health_counted", False):
+                if e.origin == "provider":
+                    self.health.failed(e.kind)
+                elif e.origin == "model":
+                    self.health.ok()
+            raise
         if self.health is not None:
             self.health.ok()
-        return data, secret
+        return out
+
+    def as_model_fn(self):
+        return self._classified_complete
 
 
 class HostedOpenAIAdapter(_Metered, m.OpenAICompatibleAdapter):
@@ -663,12 +724,54 @@ class HostedOpenAIAdapter(_Metered, m.OpenAICompatibleAdapter):
                  sleep: Callable[[float], None] = time.sleep):
         super().__init__(hosted.model_profile(), sleep=sleep)
         self.hosted, self.meter, self.transcript = hosted, meter, transcript
+        # (calls, reasoning_content) of each tool-calling reply that carried reasoning (DeepSeek thinking mode)
+        self._reasoning: List[Tuple[List[Dict[str, Any]], str]] = []
 
     def __repr__(self):
         return f"HostedOpenAIAdapter(profile={self.hosted.id!r}, model={self.hosted.model_id!r})"
 
+    def complete(self, messages, tool_schemas, config):
+        out = super().complete(messages, tool_schemas, config)
+        msg = None
+        try:
+            msg = self.last_data["choices"][0]["message"]
+        except (KeyError, IndexError, TypeError):
+            pass
+        rc = msg.get("reasoning_content") if isinstance(msg, dict) else None
+        if isinstance(rc, str) and rc and "final" not in out:
+            # kept only for the wire (DeepSeek requires it back on the assistant turn in later tool requests);
+            # the runner's trace and exports never see it, and transcripts are redacted
+            self._reasoning.append((copy.deepcopy(out["calls"] if "calls" in out else [out]), rc))
+        return out
+
+    def _attach_reasoning(self, api_messages: List[Dict[str, Any]]) -> None:
+        """Put each stored reasoning text on the first assistant message of the reply it came with, while the
+        history still matches the stored replies in order; at the first mismatch, stop (nothing is guessed)."""
+        k = j = 0
+        for msg in api_messages:
+            if k >= len(self._reasoning):
+                return
+            if msg.get("role") != "assistant" or not msg.get("tool_calls"):
+                continue
+            calls, rc = self._reasoning[k]
+            for tc in msg["tool_calls"]:
+                fn = tc.get("function") or {}
+                try:
+                    args = json.loads(fn.get("arguments") or "{}")
+                except ValueError:
+                    return
+                if j >= len(calls) or fn.get("name") != calls[j]["tool"] or args != (calls[j].get("arguments") or {}):
+                    return
+                if j == 0:
+                    msg["reasoning_content"] = rc
+                j += 1
+                if j == len(calls):
+                    k, j = k + 1, 0
+
     def _build_body(self, messages, tool_schemas, config):
         body = super()._build_body(messages, tool_schemas, config)
+        if self._reasoning and tool_schemas:
+            self._attach_reasoning(body["messages"])
         if self.hosted.temperature is None:
             body.pop("temperature", None)
         if "max_tokens" in body and self.hosted.token_limit_field != "max_tokens":
@@ -819,7 +922,8 @@ class AnthropicAdapter(_Metered, m.OpenAICompatibleAdapter):
                 f"{'present' if any(b.get('type') == 'tool_use' for b in content) else 'absent'})",
                 partial_content=text[:2000])
         if stop not in ("end_turn", "tool_use", "stop_sequence"):
-            raise m.MalformedResponseError(f"response from {self.profile.id} has stop_reason {stop!r}")
+            raise m.MalformedResponseError(f"response from {self.profile.id} has stop_reason "
+                                           f"{m._redact_decoded(stop, secret)!r}")
         uses = [b for b in content if b.get("type") == "tool_use"]
         if uses:
             parsed = []
@@ -869,6 +973,8 @@ class HostedAgent:
             raise HostedConfigError("--max-usd-per-episode must be a positive number")
         if (pilot_ledger is None) != (pilot_budget_usd is None):
             raise HostedConfigError("--pilot-ledger and --pilot-budget-usd go together")
+        if pilot_budget_usd is not None and not _finite_positive(pilot_budget_usd, allow_zero=False):
+            raise HostedConfigError("--pilot-budget-usd must be a positive number of US dollars")
         self.profile = profile
         self.budget_usd, self.max_usd_per_episode = float(budget_usd), max_usd_per_episode
         self.pilot_ledger, self.pilot_budget_usd = pilot_ledger, pilot_budget_usd
@@ -925,13 +1031,22 @@ class HostedAgent:
                 "profile": self.profile.public_dict(),
                 "budget": {"run_usd": self.budget_usd, "max_usd_per_episode": self.max_usd_per_episode,
                            "pilot_budget_usd": self.pilot_budget_usd,
-                           "pilot_ledger": None if self.pilot_ledger is None else "external (path not recorded)"}}
+                           "pilot_ledger": None if self.pilot_ledger is None else "external (path not recorded)",
+                           "pilot_ledger_id": self.pilot_ledger_id()}}
+
+    def pilot_ledger_id(self) -> Optional[str]:
+        """Identifies the shared pilot ledger without recording its path: a resumed run must keep charging it."""
+        if self.pilot_ledger is None:
+            return None
+        import hashlib
+        return hashlib.sha256(str(Path(self.pilot_ledger).expanduser().resolve()).encode("utf-8")).hexdigest()[:16]
 
     def open_run(self, run_dir: Path) -> None:
         self._run_dir = Path(run_dir)
         ledgers = [SpendLedger(self._run_dir / "spend.jsonl", self.budget_usd, "run")]
         if self.pilot_ledger is not None:
             ledgers.append(SpendLedger(Path(self.pilot_ledger), float(self.pilot_budget_usd), "pilot"))
+        ledgers[0].touch()           # before any request: a bundle that may have spent always has its ledger
         self._ledgers = ledgers
 
     def spent_usd(self) -> Dict[str, float]:
@@ -994,8 +1109,10 @@ def estimate_run(spec: Any, policy: str, seeds: Optional[Sequence[int]], profile
       tokens a turn;
     - expected: the reference's turns; bytes / 3.5, cached as in low; the profile's typical_output_tokens a turn;
     - high: the tick budget + 1 turns (the runner's maximum), prompts growing as in the replay; bytes / 3 plus
-      overhead, uncached; the full output cap every turn. This is also each cell's admission amount: a run starts a
-      cell only if its remaining budget covers it.
+      overhead, uncached, at the highest input rate the meter can charge; the full output cap every turn.
+    - admission (per cell): the high case with every turn retried the profile's max_retries times, each failed
+      attempt kept at its reservation, as the meter charges them. A run starts a cell only if its remaining budget
+      covers it. All of these are estimates: future prompt sizes are not known until the model answers.
     A cell the reference policy cannot replay is estimated from its tick budget alone (counted in `unreplayed`)."""
     from . import reference
     from . import run as R
@@ -1035,12 +1152,13 @@ def estimate_run(spec: Any, policy: str, seeds: Optional[Sequence[int]], profile
         growth = (bodies[-1] - bodies[0]) / (len(bodies) - 1) if len(bodies) > 1 else 1200.0
         growth = max(growth, 300.0)
 
-        def cost(prompt_tokens: List[float], out_per_turn: float, cached: bool) -> Tuple[float, float, float]:
+        def cost(prompt_tokens: List[float], out_per_turn: float, cached: bool,
+                 input_price: float = prices.input) -> Tuple[float, float, float]:
             usd, p_total = 0.0, 0.0
             prev = 0.0
             for pt in prompt_tokens:
                 hit = min(prev, pt) if cached else 0.0
-                usd += ((pt - hit) * prices.input + hit * cached_price + out_per_turn * prices.output) / 1e6
+                usd += ((pt - hit) * input_price + hit * cached_price + out_per_turn * prices.output) / 1e6
                 p_total += pt
                 prev = pt
             return usd, p_total, out_per_turn * len(prompt_tokens)
@@ -1050,8 +1168,8 @@ def estimate_run(spec: Any, policy: str, seeds: Optional[Sequence[int]], profile
         high_bodies = [bodies[k] if k < len(bodies) else bodies[-1] + (k - len(bodies) + 1) * growth
                        for k in range(max_turns)]
         high, hp, hc = cost([b / CHARS_PER_TOKEN_UPPER + REQUEST_OVERHEAD_TOKENS for b in high_bodies],
-                            profile.max_output_tokens, False)
-        per_cell[n] = round(high, 6)
+                            profile.max_output_tokens, False, attempt_input_price(prices))
+        per_cell[n] = round(high * (1 + profile.max_retries), 6)
         totals["low"] += low
         totals["expected"] += exp
         totals["high"] += high
@@ -1085,8 +1203,11 @@ def probe(profile: HostedProfile, *, approve_paid: bool, budget_usd: float = 1.0
         raise HostedConfigError("a provider check sends one paid request: it needs --approve-paid-run")
     ledger = SpendLedger(ledger_path, budget_usd, "probe")
     meter = Meter([ledger], None, {"probe": profile.id, "model_id": profile.model_id})
-    transcript = Transcript(transcript_path, f"probe-{secrets.token_hex(3)}") if transcript_path else None
-    adapter = make_adapter(profile, meter=meter, transcript=transcript, sleep=sleep)
+    if transcript_path is None:                 # every paid request leaves a transcript, the probe's too
+        transcript_path = Path(ledger_path).parent / PROBE_TRANSCRIPT_DIR / f"{profile.id}-{_utc().replace(':', '')}.jsonl.gz"
+    transcript = Transcript(transcript_path, f"probe-{secrets.token_hex(3)}")
+    # one paid attempt at most: a check must not retry into a second charge
+    adapter = make_adapter(replace(profile, max_retries=0), meter=meter, transcript=transcript, sleep=sleep)
     out: Dict[str, Any] = {"profile": profile.id, "provider": profile.provider, "model_id": profile.model_id,
                            "ok": False}
     start = time.monotonic()
