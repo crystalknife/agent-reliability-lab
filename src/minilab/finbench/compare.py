@@ -66,7 +66,7 @@ from . import analysis as AN
 from . import metrics as M
 from . import run as R
 from . import verify as V
-from .spec import SPEC_DIR, Spec, SpecError, _object_without_duplicates, canonical_sha256, load_spec
+from .spec import Spec, SpecError, _object_without_duplicates, canonical_sha256, load_spec
 
 COMPARE_VERSION = "finrel-compare/0.1"
 PLAN_SCHEMA = "finrel-confirmatory-plan/0.1"
@@ -160,7 +160,8 @@ def paired_difference(a: Dict[Any, List[bool]], b: Dict[Any, List[bool]], cluste
     shared cell, the first k valid repeats of each agent (by repeat index, so the choice does not depend on outcomes),
     k the smaller count. `cells_trimmed_for_test` says how many cells that changed.
 
-    `censored`: cells where either agent had attempts excluded (provider, environment or spending-cap stops). Which
+    `censored`: cells both agents recorded in which either had attempts excluded (provider, environment or
+    spending-cap stops), including a cell where one agent has no valid attempt left (the caller works it out). Which
     attempts are excluded can depend on how they were going (a cap stop is likelier in a long, failing episode), so
     balancing the counts does not restore exchangeability: when a shared cell is censored no p-value is reported
     (`untestable_reason`), and the descriptive estimate stands alone."""
@@ -193,7 +194,7 @@ def paired_difference(a: Dict[Any, List[bool]], b: Dict[Any, List[bool]], cluste
     sd = weighted_sd([s for s, _ in groups])                        # descriptive: every valid repeat
     test_sd = weighted_sd([test_sums[k] for k in keys])            # what plan-size sizes from: the tested statistic
     test_total = math.fsum(test_sums[k] for k in keys)
-    censored_shared = len(set(censored) & set(shared))
+    censored_shared = len(set(censored))
     return {
         "cells": n, "clusters": len(keys), "few_clusters": len(keys) < SMALL_TASK_COUNT_WARNING_THRESHOLD,
         "rate_a": _r(rate_a / n) if n else None, "rate_b": _r(rate_b / n) if n else None,
@@ -281,9 +282,11 @@ def _agent_key(manifest: Dict[str, Any]) -> str:
         agent["profile"] = {k: v for k, v in agent["profile"].items() if k not in NON_BEHAVIOURAL_PROFILE}
     key: Dict[str, Any] = {"agent": agent, "server": full["server"]}
     server = (manifest.get("agent") or {}).get("server")
-    if (agent.get("kind") == "model" and agent.get("hosting") != "api"
-            and (not isinstance(server, dict) or server.get("available") is False)):
-        # no server identity: the recorded local endpoint tells two servers apart (never shown in labels)
+    identifying = ({k: v for k, v in server.items() if k != "available" and v not in (None, "", {}, [])}
+                   if isinstance(server, dict) and server.get("available") is not False else {})
+    if agent.get("kind") == "model" and agent.get("hosting") != "api" and not identifying:
+        # no server identity (the request failed, or the server described nothing): the recorded local endpoint
+        # tells two servers apart (never shown in labels)
         key["endpoint"] = (manifest.get("model_config") or {}).get("base_url")
     return json.dumps(key, sort_keys=True)
 
@@ -493,6 +496,7 @@ def compare(spec: Spec, agents: List[Dict[str, Any]], plan: Optional[Dict[str, A
     cells = {(a["label"], m): _cells(a["facts"], field) for a in agents for m, field in METRICS.items()}
     censored = {a["label"]: {(f["template_id"], f["world"], f["seed"]) for f in a["facts"] if not f["valid"]}
                 for a in agents}
+    recorded = {a["label"]: {(f["template_id"], f["world"], f["seed"]) for f in a["facts"]} for a in agents}
     labels = sorted(by_label)
     if plan is None or plan["comparisons"] == "all_pairs":
         wanted = [(x, y, m) for m in METRICS for x, y in itertools.combinations(labels, 2)]
@@ -501,7 +505,8 @@ def compare(spec: Spec, agents: List[Dict[str, Any]], plan: Optional[Dict[str, A
     comparisons = []
     for x, y, m in wanted:
         (ca, cluster_a), (cb, cluster_b) = cells[(x, m)], cells[(y, m)]
-        result = paired_difference(ca, cb, {**cluster_b, **cluster_a}, censored[x] | censored[y])
+        result = paired_difference(ca, cb, {**cluster_b, **cluster_a},
+                                   (censored[x] | censored[y]) & recorded[x] & recorded[y])
         sign = result.pop("test_sign")         # significance and bands follow the statistic the p-value tests
         better = (x if (sign > 0) == HIGHER_IS_BETTER[m] else y) if sign else None
         comparisons.append({"a": x, "b": y, "metric": m, "difference": "a minus b", "favours": better,
@@ -512,7 +517,7 @@ def compare(spec: Spec, agents: List[Dict[str, Any]], plan: Optional[Dict[str, A
             c["below_plan_minimum"] = c["clusters"] < minimum
     adjusted = holm([c["p_value"] for c in comparisons])        # on unrounded p-values
     for c, p in zip(comparisons, adjusted):
-        c["p_value"], c["p_holm"] = _r(c["p_value"]), _r(p)
+        c["p_holm"] = p                         # unrounded, like p_value: the published numbers give the verdict
         c["significant"] = p is not None and p < alpha
     if spec.raw.get("split") != "public":
         # a hand-written template is its own cluster under its template id; outside a public split that id would
@@ -621,11 +626,14 @@ def compare_main(a: argparse.Namespace) -> int:
     try:
         if not 0 < a.alpha < 1:
             raise InputError("--alpha must be between 0 and 1")
-        if a.json:                                 # the result never replaces an input
-            out = Path(a.json).resolve()
-            inputs = [Path(x).resolve() for x in (a.plan, a.spec) if x]
-            if out in inputs or any(out == Path(b).resolve() or Path(b).resolve() in out.parents
-                                    for b in a.bundles):
+        if a.json:                                 # the result never replaces an input (the spec: checked below)
+            try:
+                out = Path(a.json).resolve()
+                inputs = [Path(a.plan).resolve()] if a.plan else []
+                bundles = [Path(b).resolve() for b in a.bundles]
+            except (OSError, RuntimeError) as e:  # e.g. a symlink loop
+                raise InputError(f"cannot resolve the output or input paths: {type(e).__name__}") from None
+            if out in inputs or any(out == b or b in out.parents for b in bundles):
                 raise InputError(f"--json {a.json} would overwrite an input (a bundle, the plan or the spec)")
         plan, plan_sha = load_plan(a.plan) if a.plan else (None, None)
         try:
@@ -709,8 +717,10 @@ def plan_size_main(a: argparse.Namespace) -> int:
             data = json.loads(a.from_compare.read_text(encoding="utf-8"))
             if not isinstance(data, dict) or data.get("schema") != COMPARE_VERSION:
                 raise ValueError(f"{a.from_compare} is not a {COMPARE_VERSION} output")
-            # the spread of the statistic the study will test (older outputs: the descriptive spread)
-            rows = [(f"{c['metric']}: {c['a']} vs {c['b']}", c.get("test_diff_sd", c["cluster_diff_sd"]))
+            # the spread of the statistic the study will test (older outputs: the descriptive spread); a censored
+            # row has no usable test basis, so it is skipped with its reason
+            rows = [(f"{c['metric']}: {c['a']} vs {c['b']}",
+                     "censored" if c.get("censored_cells") else c.get("test_diff_sd", c["cluster_diff_sd"]))
                     for c in data["comparisons"]]
             if a.available is None:                # judge reachability on the pilot's own spec
                 pilot_spec = data.get("spec") or {}
@@ -725,6 +735,9 @@ def plan_size_main(a: argparse.Namespace) -> int:
               + f", power {a.power}); the suite has {available if available is not None else 'unknown'}; "
               f"below {floor} the test can never reach that alpha")
         for name, sd in rows:
+            if sd == "censored":
+                print(f"  {name}: skipped (attempts were excluded in shared cells: no usable test basis)")
+                continue
             if sd is None:
                 print(f"  {name}: no estimate (fewer than two clusters)")
                 continue
@@ -732,6 +745,8 @@ def plan_size_main(a: argparse.Namespace) -> int:
             reach = "" if available is None else ("  (reachable)" if need <= available else
                                                   "  (NOT reachable: add generator templates, not instances)")
             print(f"  {name}: sd {sd} -> {need}{reach}")
+        if a.from_compare is not None and all(sd in (None, "censored") for _, sd in rows):
+            print("  no pilot-based recommendation: no row has a usable spread (give a justified --sd instead)")
         if a.family_size == 1:
             print("  (one comparison; for a plan with m comparisons, rerun with --family-size m)")
     except RecursionError:

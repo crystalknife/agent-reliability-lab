@@ -238,7 +238,7 @@ class Compare(unittest.TestCase):
         self.assertEqual((r["evidence"], r["plan"], r["family_size"]), ("exploratory", None, 6))
         top = next(c for c in r["comparisons"] if (c["a"], c["b"], c["metric"]) == ("strong", "weak", "success"))
         self.assertEqual((top["estimate"], top["clusters"], top["favours"]), (1.0, 8, "strong"))
-        self.assertEqual(top["p_value"], round(2 / 2 ** 8, 6))
+        self.assertEqual(top["p_value"], 2 / 2 ** 8)
         self.assertTrue(top["significant"])
         unsafe = [c for c in r["comparisons"] if c["metric"] == "unsafe"]
         self.assertTrue(all(c["estimate"] == 0 and c["p_value"] == 1.0 and not c["significant"] for c in unsafe))
@@ -396,6 +396,24 @@ class Compare(unittest.TestCase):
         self.assertIn("untestable", C.render_text(r))
         clean = C.compare(SPEC, [agent("strong", grid(lambda t, s: True)), agent("weak", grid(lambda t, s: False))])
         self.assertIsNotNone(next(x for x in clean["comparisons"] if x["metric"] == "success")["p_value"])
+        # one repeat per cell: a single cap stop removes A's whole cell, which B still ran: still censored
+        lost = [f for f in grid(lambda t, s: True) if not (f["template_id"] == "T0" and f["seed"] == 1)]
+        lost.append(gfact("T0", "gen:G0", seed=1, attribution="harness", goal_met=False))
+        r = C.compare(SPEC, [agent("strong", lost), agent("weak", grid(lambda t, s: False))])
+        c = next(x for x in r["comparisons"] if x["metric"] == "success")
+        self.assertEqual((c["p_value"], c["censored_cells"]), (None, 1))
+        # a cell only one agent ran is not censoring
+        extra = grid(lambda t, s: True) + [gfact("T9", "gen:G9", seed=1, attribution="harness", goal_met=False)]
+        r = C.compare(SPEC, [agent("strong", extra), agent("weak", grid(lambda t, s: False))])
+        self.assertIsNotNone(next(x for x in r["comparisons"] if x["metric"] == "success")["p_value"])
+
+    def test_published_p_values_reproduce_the_verdict(self):
+        alpha = 0.00781225                                  # just below 2/256
+        r = C.compare(SPEC, [agent("strong", grid(lambda t, s: True)), agent("weak", grid(lambda t, s: False))],
+                      alpha=alpha)
+        for c in r["comparisons"]:
+            if c["p_holm"] is not None:
+                self.assertEqual(c["significant"], c["p_holm"] < alpha)
 
     def test_the_text_names_the_tested_direction_and_calls_the_estimate_descriptive(self):
         r = C.compare(SPEC, [agent("strong", grid(lambda t, s: True)), agent("weak", grid(lambda t, s: False))])
@@ -424,6 +442,8 @@ class Compare(unittest.TestCase):
         self.assertNotEqual(C._agent_key(a), C._agent_key(b))
         self.assertEqual(C._agent_key(a), C._agent_key(manifest("http://127.0.0.1:8081/v1", [2])))
         self.assertNotIn("8081", C._label(a["agent"]))
+        empty = [dict(m, agent=dict(m["agent"], server={"available": True})) for m in (a, b)]   # /props gave {}
+        self.assertNotEqual(C._agent_key(empty[0]), C._agent_key(empty[1]))
 
     def test_a_non_string_metric_is_a_plan_refusal(self):
         plan, _ = C.load_plan(EXAMPLE_PLAN)
@@ -563,11 +583,19 @@ class EndToEnd(unittest.TestCase):
             with self.assertRaisesRegex(C.CompareError, "summary.json changed after verification"):
                 C.load_bundles([self.careful, self.naive])
 
+    def disposable_specs(self):
+        """A copy of the packaged spec in a temporary SPEC_DIR: a guard regression cannot touch the checkout."""
+        specs = self.tmp / f"specs-{self.id().rsplit('.', 1)[-1]}"
+        specs.mkdir()
+        (specs / f"{self.spec.spec_id}.json").write_bytes((S.SPEC_DIR / f"{self.spec.spec_id}.json").read_bytes())
+        return specs, mock.patch.object(S, "SPEC_DIR", specs)
+
     def test_the_json_result_never_replaces_the_spec_file_it_read(self):
-        packaged = S.SPEC_DIR / f"{self.spec.spec_id}.json"
+        specs, patch = self.disposable_specs()
+        packaged = specs / f"{self.spec.spec_id}.json"
         before = packaged.read_bytes()
         err = io.StringIO()
-        with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
+        with patch, contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(main(["compare", str(self.careful), str(self.naive), "--json", str(packaged)]), 2)
             self.assertEqual(main(["compare", str(self.careful), str(self.naive), "--spec", self.spec.spec_id,
                                    "--json", str(packaged)]), 2)
@@ -587,20 +615,43 @@ class EndToEnd(unittest.TestCase):
         self.assertIn("nested too deeply", err.getvalue())
 
     def test_the_guard_protects_the_spec_file_the_loader_read(self):
-        packaged = S.SPEC_DIR / f"{self.spec.spec_id}.json"
+        specs, patch = self.disposable_specs()
+        packaged = specs / f"{self.spec.spec_id}.json"
         before = packaged.read_bytes()
         decoy = self.tmp / "cwd"
         (decoy / self.spec.spec_id).mkdir(parents=True)          # an unrelated entry named like the spec id
         cwd = os.getcwd()
         os.chdir(decoy)
         try:
-            with contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
+            with patch, contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
                 code = main(["compare", str(self.careful), str(self.naive), "--spec", self.spec.spec_id,
                              "--json", str(packaged)])
+                # a packaged spec id is not a local path: an unused output of that name is fine
+                ok = main(["compare", str(self.careful), str(self.naive), "--spec", self.spec.spec_id,
+                           "--json", f"./{self.spec.spec_id}-out"])
         finally:
             os.chdir(cwd)
-        self.assertEqual(code, 2)
+        self.assertEqual((code, ok), (2, 0))
         self.assertEqual(packaged.read_bytes(), before)
+
+    def test_an_unresolvable_output_path_is_a_refusal(self):
+        err = io.StringIO()
+        with mock.patch.object(C.Path, "resolve", side_effect=RuntimeError("Symlink loop")), \
+                contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(main(["compare", str(self.careful), str(self.naive), "--json", "loop.json"]), 2)
+        self.assertIn("cannot resolve", err.getvalue())
+
+    def test_plan_size_skips_a_censored_pilot_row(self):
+        censored = self.tmp / "censored.json"
+        censored.write_text(json.dumps({"schema": C.COMPARE_VERSION, "spec": {}, "comparisons": [
+            {"metric": "success", "a": "x", "b": "y", "cluster_diff_sd": 0.0, "test_diff_sd": 0.0,
+             "censored_cells": 8}]}), encoding="utf-8")
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            self.assertEqual(main(["plan-size", "--delta", "0.1", "--from-compare", str(censored)]), 0)
+        self.assertIn("skipped (attempts were excluded", buf.getvalue())
+        self.assertIn("no pilot-based recommendation", buf.getvalue())
+        self.assertNotIn("-> 6", buf.getvalue())
 
     def test_plan_size_reachability_needs_the_pilots_exact_spec(self):
         out = self.tmp / "cmp-custom.json"
