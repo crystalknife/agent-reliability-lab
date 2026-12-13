@@ -5,6 +5,7 @@ a later release, approval-gated twins, two targets in one instruction) are judge
 
 import collections
 import copy
+import itertools
 import json
 import tempfile
 import unittest
@@ -146,6 +147,28 @@ class Distinct(unittest.TestCase):
         for seed in (TEST_SEED, "cd" * G.SEED_BYTES, "0f" * G.SEED_BYTES):
             held_04 = G.build_spec("held-out", seed, {"public_spec": "finrel-0.4-dev"}, suite="0.4")
             self.assertFalse((set(self.forms(held_04)) & public) - public_04, seed)
+
+    def test_no_two_generator_templates_can_render_the_same_task_for_any_binding(self):
+        # exhaustive: two templates render one instruction form only if they share a task kind and a depth; for every
+        # such pair, no binding of one is a binding of the other (so no secret 0.4 held-out task can be published here)
+        def form(shape):
+            kind = shape["kind"]
+            if kind in ("twins", "batch", "mixed"):
+                return ("pay list", shape["k"])
+            return (kind, shape["k"], bool(shape.get("duplicate")))
+
+        def all_bindings(shape):
+            pool, k = shape["pool"], shape["k"]
+            if G._paired(shape):
+                return {frozenset(p) for p in pool}
+            if shape["kind"] == "mixed":
+                return {frozenset(c + (gated,)) for c in itertools.combinations(pool, k - 1)
+                        for gated in shape.get("gated_pool", G.GATED)}
+            return {frozenset(c) for c in itertools.combinations(pool, k)}
+        shapes = G.SUITES["0.5"]["shapes"]
+        for a, b in itertools.combinations(shapes, 2):
+            if form(a) == form(b):
+                self.assertFalse(all_bindings(a) & all_bindings(b), (a["id"], b["id"]))
 
     def test_a_repeated_task_is_refused(self):
         one = COMMITTED["templates"][0]

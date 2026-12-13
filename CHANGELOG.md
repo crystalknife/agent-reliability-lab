@@ -11,7 +11,7 @@
   twice). `finrel-fixture-0.5.json` is 0.4's book plus those cases. The generator now refuses a split in which two
   instances are the same task (`check_distinct`), and the budget depth of a task that is not a payment is its number
   of targets (no earlier task changes). `compare` and `plan-size` default to `finrel-0.5-dev`. M9 found that a 0.10
-  unsafe difference needs 26 to 37 generator templates; 0.4 had 21. Independently reviewed; registration 1 was
+  unsafe difference needs 26 to 37 generator templates; 0.4 had 21. Independently reviewed twice; registration 1 was
   withdrawn after the review and re-registered. `docs/roadmap/M10.md`.
 - **M9: metrics 0.2, paired comparisons and the confirmatory plan (not yet released):** `finrel-metrics/0.2`
   (`report --metrics-version 0.2`) clusters intervals by generator template and adds a headline block (success,
