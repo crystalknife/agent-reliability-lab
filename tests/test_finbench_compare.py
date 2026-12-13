@@ -355,18 +355,46 @@ class Compare(unittest.TestCase):
         self.assertIn(suffix, labels)                                # the existing label is kept, not taken
 
     def test_the_test_is_balanced_when_valid_repeat_counts_differ(self):
-        # one valid repeat for A and eight for B in each of 8 cells; A happens to succeed everywhere and B fails
-        # once per cell: on all data that looks one-sided, but the balanced test compares repeat 0 with repeat 0
+        # A: one valid repeat (a success); B: eight (one success, then seven failures). On every repeat A looks
+        # better in all 8 clusters (p = 2/256), but repeat 0 against repeat 0 is a tie everywhere (p = 1)
         cluster = {(f"T{i}", "none", 1): f"gen:{i}" for i in range(8)}
         a = {c: [True] for c in cluster}
-        b = {c: [False] + [True] * 7 for c in cluster}
+        b = {c: [True] + [False] * 7 for c in cluster}
         r = C.paired_difference(a, b, cluster)
-        self.assertEqual(r["cells_trimmed_for_test"], 8)
-        self.assertAlmostEqual(r["estimate"], 1 / 8, places=6)                 # descriptive: all repeats
-        balanced = C.paired_difference(a, {c: [False] for c in cluster}, cluster)
-        self.assertEqual(r["p_value"], balanced["p_value"])                     # the test saw repeat 0 only
-        equal = C.paired_difference(a, {c: [True] for c in cluster}, cluster)
-        self.assertEqual((equal["cells_trimmed_for_test"], equal["p_value"]), (0, 1.0))
+        self.assertEqual((r["cells_trimmed_for_test"], r["p_value"]), (8, 1.0))
+        self.assertAlmostEqual(r["estimate"], 7 / 8, places=6)                  # descriptive: every repeat
+        self.assertEqual((r["test_sign"], r["test_diff_sd"]), (0, 0.0))
+        equal = C.paired_difference(a, {c: [False] for c in cluster}, cluster)
+        self.assertEqual(equal["cells_trimmed_for_test"], 0)
+        self.assertAlmostEqual(equal["p_value"], 2 / 2 ** 8)
+
+    def test_favours_and_planning_follow_the_tested_statistic(self):
+        # full repeats favour A slightly in every cluster; the balanced repeats favour B in every cluster
+        cluster = {(f"T{i}", "none", 1): f"gen:{i}" for i in range(8)}
+        a = {c: [False, False, True, True, True, True, True, True] for c in cluster}    # 6/8; repeats 0-1: 0/2
+        b = {c: [True, False] for c in cluster}                                            # 1/2; repeats 0-1: 1/2
+        agents = [agent("A", []), agent("B", [])]
+        with mock.patch.object(C, "_cells", side_effect=lambda facts, field: (
+                (a if facts is agents[0]["facts"] else b) if field == "oracle_success" else ({}, {}),
+                cluster) if field == "oracle_success" else ({}, {})):
+            r = C.compare(SPEC, agents)
+        c = next(x for x in r["comparisons"] if x["metric"] == "success")
+        self.assertGreater(c["estimate"], 0)                                  # descriptive: A ahead
+        self.assertEqual((c["favours"], c["favours_basis"]), ("B", "the tested (balanced) statistic"))
+        self.assertTrue(c["significant"])
+
+    def test_labels_do_not_depend_on_bundle_order(self):
+        def ag(url):
+            agent_rec = {"kind": "model", "model_id": "m", "server": {"available": False}}
+            return {"label": "m", "agent": agent_rec,
+                    "key": C._agent_key({"agent": agent_rec, "model_config": {"base_url": url}})}
+        one = [ag("http://127.0.0.1:8081/v1"), ag("http://127.0.0.1:9091/v1")]
+        two = [ag("http://127.0.0.1:9091/v1"), ag("http://127.0.0.1:8081/v1")]
+        C._distinct_labels(one)
+        C._distinct_labels(two)
+        self.assertEqual({a["key"]: a["label"] for a in one}, {a["key"]: a["label"] for a in two})
+        self.assertEqual(len({a["label"] for a in one}), 2)
+        self.assertFalse(any("8081" in a["label"] for a in one))
 
     def test_local_runs_on_different_endpoints_without_server_identity_stay_apart(self):
         def manifest(url, seeds):
@@ -423,9 +451,10 @@ class EndToEnd(unittest.TestCase):
         ids = mock.MagicMock(wraps=R.secrets)
         ids.token_hex.side_effect = lambda n: next(suffixes)
         with mock.patch.object(R, "time", clock), mock.patch.object(R, "secrets", ids):
-            cls.careful = R.run(cls.spec, "careful", tmp / "a").run_dir
-            cls.careful2 = R.run(cls.spec, "careful", tmp / "b").run_dir
-            cls.naive = R.run(cls.spec, "naive_retry", tmp / "c").run_dir
+            fixed = lambda: 1796000000.0                                   # every episode's wall_utc too
+            cls.careful = R.run(cls.spec, "careful", tmp / "a", wall_clock=fixed).run_dir
+            cls.careful2 = R.run(cls.spec, "careful", tmp / "b", wall_clock=fixed).run_dir
+            cls.naive = R.run(cls.spec, "naive_retry", tmp / "c", wall_clock=fixed).run_dir
         cls.tmp = tmp
 
     @classmethod
@@ -499,6 +528,32 @@ class EndToEnd(unittest.TestCase):
         self.assertEqual(out.read_text(encoding="utf-8"), '{"old": true}')       # the earlier result survives
         self.assertEqual([x.name for x in self.tmp.glob(".keep.json.*")], [])     # no staged file left behind
 
+    def test_a_file_swapped_for_a_non_regular_one_after_verification_is_refused(self):
+        real_read, real_verify, verified = C.V.read_bundle_file, C.V.verify, []
+        def verify(path, spec=None):
+            out = real_verify(path, spec)
+            verified.append(path)
+            return out
+        def swapped(path):                       # after verification only: the reread finds a non-regular file
+            if verified and Path(path).name == "summary.json":
+                raise ValueError("not a regular file")
+            return real_read(path)
+        with mock.patch.object(C.V, "verify", side_effect=verify), \
+                mock.patch.object(C.V, "read_bundle_file", side_effect=swapped):
+            with self.assertRaisesRegex(C.CompareError, "summary.json changed after verification"):
+                C.load_bundles([self.careful, self.naive])
+
+    def test_the_json_result_never_replaces_the_spec_file_it_read(self):
+        packaged = S.SPEC_DIR / f"{self.spec.spec_id}.json"
+        before = packaged.read_bytes()
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(main(["compare", str(self.careful), str(self.naive), "--json", str(packaged)]), 2)
+            self.assertEqual(main(["compare", str(self.careful), str(self.naive), "--spec", self.spec.spec_id,
+                                   "--json", str(packaged)]), 2)
+        self.assertIn("spec file this comparison read", err.getvalue())
+        self.assertEqual(packaged.read_bytes(), before)
+
     def test_plan_size_reachability_needs_the_pilots_exact_spec(self):
         out = self.tmp / "cmp-custom.json"
         with contextlib.redirect_stdout(io.StringIO()):
@@ -522,6 +577,13 @@ class EndToEnd(unittest.TestCase):
             self.assertEqual(main(["plan-size", "--delta", "1e-200", "--sd", "0.05"]), 2)
         self.assertIn("between 0 and 1", err.getvalue())
         self.assertIn("numerical range", err.getvalue())
+        # invalid options are refused even when no row of the pilot has a spread to size from
+        sparse = self.tmp / "sparse.json"
+        sparse.write_text(json.dumps({"schema": C.COMPARE_VERSION, "spec": {}, "comparisons": [
+            {"metric": "success", "a": "x", "b": "y", "cluster_diff_sd": None, "test_diff_sd": None}]}), encoding="utf-8")
+        with contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(main(["plan-size", "--delta", "-0.1", "--from-compare", str(sparse)]), 2)
+            self.assertEqual(main(["plan-size", "--delta", "0.1", "--from-compare", str(sparse)]), 0)
 
     def test_cli_compare_and_plan_size(self):
         out = self.tmp / "cmp.json"

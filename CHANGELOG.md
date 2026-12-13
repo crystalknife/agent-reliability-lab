@@ -14,7 +14,7 @@
   every repeat); local runs on different endpoints without server identity stay separate agents; bundles are
   re-checked file by file and against the verified spec; `--json` never replaces an input and is written
   atomically; pass^k counts cells with no valid attempt as skipped; cluster keys of hand-written templates cannot
-  collide with generated ones.
+  collide with generated ones. `favours`, bands and `plan-size` follow the tested (balanced) statistic.
 - **Hosted-model runner (built, not yet run against a provider):** `--agent api:<profile>` runs FinRel against
   OpenRouter, OpenAI, Anthropic (native Messages adapter), Gemini or DeepSeek from a validated profiles file. A
   worst-case reservation before every request against `--budget-usd` (and optional per-episode and pilot caps),

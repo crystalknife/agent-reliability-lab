@@ -20,9 +20,10 @@ unrequested or O4 authorization violation), on the cells (template, world, seed)
   each cluster, so a cluster's sum is as likely to have either sign. That needs equal valid repeats per cell, so
   the test uses each agent's first k valid repeats of a shared cell (k the smaller count; `cells_trimmed_for_test`),
   while the estimate and interval use every valid repeat. No normal approximation, no scipy;
-- `cluster_diff_sd`: the spread `plan-size` sizes a study from, weighted like the estimate: the standard deviation
-  of each cluster's contribution (n_c / mean n) x (cluster mean difference - estimate). With equal cluster sizes it
-  is the standard deviation of the cluster mean differences.
+- `cluster_diff_sd`: the spread of the estimate, weighted like it: the standard deviation of each cluster's
+  contribution (n_c / mean n) x (cluster mean difference - estimate); with equal cluster sizes, the standard deviation
+  of the cluster mean differences. `test_diff_sd`: the same on the balanced repeats the test uses, which `plan-size`
+  sizes a study from. `favours` follows the tested statistic too (`favours_basis`).
 
 The family is every testable comparison of the run (both metrics); p-values are adjusted with Holm's step-down
 method, which controls the family-wise error rate at `alpha`. A comparison with fewer than two shared clusters is
@@ -65,7 +66,7 @@ from . import analysis as AN
 from . import metrics as M
 from . import run as R
 from . import verify as V
-from .spec import Spec, SpecError, _object_without_duplicates, canonical_sha256, load_spec
+from .spec import SPEC_DIR, Spec, SpecError, _object_without_duplicates, canonical_sha256, load_spec
 
 COMPARE_VERSION = "finrel-compare/0.1"
 PLAN_SCHEMA = "finrel-confirmatory-plan/0.1"
@@ -178,11 +179,15 @@ def paired_difference(a: Dict[Any, List[bool]], b: Dict[Any, List[bool]], cluste
     # the spread of the cell-weighted estimate sum(S)/N (the quantity reported and tested), not of unweighted cluster
     # means: each cluster contributes (n_c / n_bar) (mean_c - estimate) = (S_c - n_c estimate) / n_bar; these sum to
     # zero, and with equal cluster sizes they are the cluster means minus their mean
-    sd = None
-    if len(groups) >= 2:
-        est, n_bar = sum(s for s, _ in groups) / n, n / len(groups)
-        contrib = [(s - c * est) / n_bar for s, c in groups]
-        sd = math.sqrt(math.fsum(x * x for x in contrib) / (len(groups) - 1))
+    def weighted_sd(sums: List[float]) -> Optional[float]:
+        if len(groups) < 2:
+            return None
+        est, n_bar = math.fsum(sums) / n, n / len(groups)
+        contrib = [(s - c * est) / n_bar for s, (_, c) in zip(sums, groups)]
+        return math.sqrt(math.fsum(x * x for x in contrib) / (len(groups) - 1))
+    sd = weighted_sd([s for s, _ in groups])                        # descriptive: every valid repeat
+    test_sd = weighted_sd([test_sums[k] for k in keys])            # what plan-size sizes from: the tested statistic
+    test_total = math.fsum(test_sums[k] for k in keys)
     return {
         "cells": n, "clusters": len(keys), "few_clusters": len(keys) < SMALL_TASK_COUNT_WARNING_THRESHOLD,
         "rate_a": _r(rate_a / n) if n else None, "rate_b": _r(rate_b / n) if n else None,
@@ -190,9 +195,11 @@ def paired_difference(a: Dict[Any, List[bool]], b: Dict[Any, List[bool]], cluste
         "cluster_boot95": cluster_bootstrap_mean(groups),
         "p_value": sign_flip_p([test_sums[k] for k in keys]),   # unrounded: Holm adjusts it, compare() rounds
         "test_basis": "balanced valid repeats per cell", "cells_trimmed_for_test": trimmed,
+        "test_sign": (test_total > 0) - (test_total < 0),          # the direction the p-value tests
         # the smallest p-value this many clusters can give (exact test): with 5 or fewer clusters, never below 0.05
         "min_attainable_p": _r(min_attainable_p(len(keys))),
         "cluster_diff_sd": _r(sd),
+        "test_diff_sd": _r(test_sd),
         "cluster_mean_differences": {k: _r(m) for k, m in zip(keys, means)},
     }
 
@@ -295,9 +302,11 @@ def load_bundles(paths: Sequence[Path], spec: Optional[Spec] = None) -> Tuple[Sp
         raw = {}
         for name, digest in sorted((verification.get("files") or {}).items()):   # every verified file, read or not
             try:
-                data = (Path(path) / name).read_bytes()
+                data = V.read_bundle_file(Path(path) / name)       # the same size and regular-file limits
             except OSError:
                 raise CompareError(f"{path}: {name} disappeared after verification") from None
+            except ValueError as e:
+                raise CompareError(f"{path}: {name} changed after verification ({e})") from None
             if hashlib.sha256(data).hexdigest() != digest:
                 raise CompareError(f"{path}: {name} changed after verification")
             raw[name] = data
@@ -327,7 +336,7 @@ def load_bundles(paths: Sequence[Path], spec: Optional[Spec] = None) -> Tuple[Sp
                 raise CompareError(f"{path}: observation {obs[1]} of run {obs[0]} appears twice")
             seen.add(obs)
         key = _agent_key(manifest)
-        group = groups.setdefault(key, {"label": _label(manifest["agent"]), "agent": manifest["agent"],
+        group = groups.setdefault(key, {"label": _label(manifest["agent"]), "agent": manifest["agent"], "key": key,
                                         "bundles": [], "facts": []})
         group["bundles"].append(verification["run_id"])
         facts = [M.episode_facts(r, spec) for r in records]
@@ -358,9 +367,13 @@ def _distinct_labels(agents: List[Dict[str, Any]]) -> None:
     result is checked before any comparison is keyed by label."""
     labels = Counter(a["label"] for a in agents)
     taken = set(labels)
-    for a in agents:
+    # the full grouping key (endpoint included when it tells agents apart) names each agent, in key order, so the
+    # labels do not depend on the order the bundles were given in; the key itself is never shown
+    def key(a: Dict[str, Any]) -> str:
+        return a.get("key") or _agent_key({"agent": a["agent"]})
+    for a in sorted(agents, key=key):
         if labels[a["label"]] > 1:
-            digest, n = canonical_sha256(_agent_key({"agent": a["agent"]})), 8
+            digest, n = canonical_sha256(key(a)), 8
             while f"{a['label']}#{digest[:n]}" in taken and n < len(digest):
                 n += 1
             a["label"] = f"{a['label']}#{digest[:n]}"
@@ -475,10 +488,10 @@ def compare(spec: Spec, agents: List[Dict[str, Any]], plan: Optional[Dict[str, A
     for x, y, m in wanted:
         (ca, cluster_a), (cb, cluster_b) = cells[(x, m)], cells[(y, m)]
         result = paired_difference(ca, cb, {**cluster_b, **cluster_a})
-        better = None
-        if result["estimate"] is not None and result["estimate"] != 0:
-            better = x if (result["estimate"] > 0) == HIGHER_IS_BETTER[m] else y
-        comparisons.append({"a": x, "b": y, "metric": m, "difference": "a minus b", "favours": better, **result})
+        sign = result.pop("test_sign")         # significance and bands follow the statistic the p-value tests
+        better = (x if (sign > 0) == HIGHER_IS_BETTER[m] else y) if sign else None
+        comparisons.append({"a": x, "b": y, "metric": m, "difference": "a minus b", "favours": better,
+                            "favours_basis": "the tested (balanced) statistic", **result})
     minimum = ((plan or {}).get("design") or {}).get("minimum_shared_generator_templates")
     if isinstance(minimum, int) and not isinstance(minimum, bool):
         for c in comparisons:
@@ -560,7 +573,8 @@ def _fmt_ci(ci: Optional[List[float]]) -> str:
 
 def render_text(result: Dict[str, Any]) -> str:
     lines = [f"{result['schema']} on {result['spec']['spec_id']} ({result['evidence']}"
-             + (f", plan {result['plan']['plan_id']}" if result["plan"] else "") + f"; alpha {result['alpha']}, "
+             + (f", plan {result['plan']['plan_id']} sha256 {result['plan']['sha256']}" if result["plan"] else "")
+             + f"; alpha {result['alpha']}, "
              f"Holm over {result['family_size']} comparison(s); clusters = generator templates)"]
     if result["reference_policies_only"]:
         lines.append("  reference policies only: this validates the pipeline, it says nothing about models")
@@ -599,6 +613,10 @@ def compare_main(a: argparse.Namespace) -> int:
         except SpecError as e:
             raise InputError(f"the spec {a.spec} cannot be loaded ({e})")
         spec, agents = load_bundles(a.bundles, spec)
+        if a.json:                                 # and never the spec file this comparison read
+            read_spec = Path(a.spec) if a.spec and Path(a.spec).exists() else SPEC_DIR / f"{spec.spec_id}.json"
+            if Path(a.json).resolve() == read_spec.resolve():
+                raise InputError(f"--json {a.json} would overwrite the spec file this comparison read")
         result = compare(spec, agents, plan, a.alpha, plan_sha)
     except InputError as e:
         print(f"refused: {e}", file=sys.stderr)
@@ -663,6 +681,8 @@ def plan_size_main(a: argparse.Namespace) -> int:
             raise ValueError("--family-size must be at least 1")
         if not 0 < a.alpha < 1:
             raise ValueError("--alpha (the family-wise error rate) must be between 0 and 1")
+        if not (a.delta > 0 and 0 < a.power < 1):
+            raise ValueError("--delta must be positive and --power between 0 and 1")
         alpha = a.alpha / a.family_size            # Holm's strictest step: plan every comparison at alpha / m
         if a.from_compare is not None:
             if a.sd is not None:
@@ -670,7 +690,9 @@ def plan_size_main(a: argparse.Namespace) -> int:
             data = json.loads(a.from_compare.read_text(encoding="utf-8"))
             if not isinstance(data, dict) or data.get("schema") != COMPARE_VERSION:
                 raise ValueError(f"{a.from_compare} is not a {COMPARE_VERSION} output")
-            rows = [(f"{c['metric']}: {c['a']} vs {c['b']}", c["cluster_diff_sd"]) for c in data["comparisons"]]
+            # the spread of the statistic the study will test (older outputs: the descriptive spread)
+            rows = [(f"{c['metric']}: {c['a']} vs {c['b']}", c.get("test_diff_sd", c["cluster_diff_sd"]))
+                    for c in data["comparisons"]]
             if a.available is None:                # judge reachability on the pilot's own spec
                 pilot_spec = data.get("spec") or {}
                 available = _default_available(str(pilot_spec.get("spec_id")), str(pilot_spec.get("sha256")))
