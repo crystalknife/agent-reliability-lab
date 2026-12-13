@@ -68,6 +68,7 @@ Start with the [project README](../README.md). This index lists every document, 
 
 | Document | What it covers |
 |---|---|
+| [Hosted-model runner](operations/HOSTED_RUNNER.md) | Paid model runs: profiles, spending cap, estimate, resume, transcripts, errors, PowerShell steps ([checklist](operations/hosted-models.md)) |
 | [CI/CD and staging](operations/CI_CD_AND_STAGING.md) | Pipeline jobs, Docker, staging, secrets and rollback |
 | [Releasing](operations/RELEASE.md) | How a release is cut and checked |
 | [Zero-cost deployment](deployment/ZERO_COST_TARGET_ARCHITECTURE.md) | Cloudflare Pages + GitHub Actions: [audit](deployment/ZERO_COST_INFRASTRUCTURE_AUDIT.md), [setup](deployment/CLOUDFLARE_SETUP.md), [deployment guide](deployment/DEPLOYMENT_GUIDE.md), [variables](deployment/ENVIRONMENT_VARIABLES.md), [backup](deployment/BACKUP_AND_RESTORE.md), [rollback](deployment/ROLLBACK_PROCEDURE.md), [security](deployment/SECURITY_CHECKLIST.md), [cost](deployment/COST_AND_FREE_TIER_LIMITS.md), [runbook](deployment/OPERATIONS_RUNBOOK.md), [Oracle (not used)](deployment/ORACLE_CLOUD_SETUP.md) |

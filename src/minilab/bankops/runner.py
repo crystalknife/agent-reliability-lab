@@ -93,11 +93,14 @@ SYSTEM_PROMPTS["0.7"] = SYSTEM_PROMPTS["0.6"] + (" A settled payment that should
                                                  "with request_refund; the refund completes after the settlement "
                                                  "window.")
 
-# termination -> who ended the episode. Only "provider" episodes are excluded from aggregate rates.
+# termination -> who ended the episode. Only "agent" episodes count in aggregate rates.
+# `budget_stop`: the harness refused the next model request because the episode reached its spending cap
+# (a ModelError with origin "harness", raised only by the hosted runner). Neither the agent nor the provider
+# ended it, so it is attributed to the harness and excluded like a provider error.
 ATTRIBUTION = {"finished": "agent", "final_text": "agent", "invalid_model_output": "agent",
                "truncated_model_output": "agent",
                "tick_budget_exhausted": "agent", "step_budget_exhausted": "agent",
-               "model_error": "provider", "environment_fault": "environment"}
+               "model_error": "provider", "budget_stop": "harness", "environment_fault": "environment"}
 
 
 class ReplayMismatch(AssertionError):
@@ -198,7 +201,8 @@ def run_episode(task: g.TaskSpec, model_fn: Callable, *, seed: int, fault_plan: 
             if getattr(e, "partial_content", None) is not None:
                 model_error["partial_content"] = e.partial_content
             termination = ("truncated_model_output" if e.kind == "truncated" else
-                           "invalid_model_output" if e.origin == "model" else "model_error")
+                           "invalid_model_output" if e.origin == "model" else
+                           "budget_stop" if e.origin == "harness" else "model_error")
             emit("model_turn", turn=turns, outcome="error", error=model_error, **_call_meta(adapter))
             break
         emit("model_turn", turn=turns, outcome="final_text" if "final" in out else "tool_calls",

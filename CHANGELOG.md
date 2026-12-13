@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+- **Hosted-model runner (built, not yet run against a provider):** `--agent api:<profile>` runs FinRel against
+  OpenRouter, OpenAI, Anthropic (native Messages adapter), Gemini or DeepSeek from a validated profiles file. A
+  worst-case reservation before every request against `--budget-usd` (and optional per-episode and pilot caps),
+  `spend.jsonl` and redacted `transcripts/` in the bundle, a free `--dry-run` estimate, `probe` and `profiles`
+  commands, resumable budget and provider-error stops, no model fallbacks, provider errors excluded from aggregate
+  rates, a hosted claims notice, and `submit` refuses to re-execute hosted cells. Documentation:
+  `docs/operations/HOSTED_RUNNER.md`.
+  Review hardening: an episode stopped at the per-episode cap is `budget_stop`, attributed to the harness; the
+  reservation covers every input rate (cache reads and writes included); empty or partial `usage` keeps the
+  reservation; a torn ledger line is terminated before the next entry; dropped connections are retried, each attempt
+  metered; provider refusals and malformed HTTP 200 replies count toward the outage stop; DeepSeek thinking-mode
+  reasoning is passed back on its tool-call turn (never recorded); transcripts of replayed Anthropic blocks are
+  redacted; resume keeps a run's pilot ledger and refuses a paid bundle without `spend.jsonl`; cell admission includes
+  retries; the probe sends one attempt and keeps a transcript; empty dry runs and non-positive pilot budgets are
+  refused.
 - **Vercel retired; Cloudflare Pages is the only host (2026-12-09):** the live site is
   `https://agent-reliability-lab.pages.dev` in the README, `CITATION.cff`, `pyproject.toml`, the docs and the repository
   homepage. Removed: the Vercel project, `frontend/vercel.json`, the Vite `vercelVersion()` plugin, the Vercel staging

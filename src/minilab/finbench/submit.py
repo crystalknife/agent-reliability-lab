@@ -91,6 +91,9 @@ def reexecute(bundle: Path, spec: Spec, n: int, base_url: Optional[str] = None) 
     records, _ = R.parse_persisted((bundle / "episodes.jsonl").read_bytes())
     agent_info = manifest["agent"]
     policy = agent_info["policy"]
+    if agent_info.get("hosting") == "api":
+        raise SubmissionRefused("a hosted model run cannot be re-executed: provider APIs are not reproducible bit for "
+                                "bit; publish it with --reexecute 0 (verified, not reproduced)")
     agent = _model_agent(manifest, base_url) if agent_info.get("kind") == "model" else None
     cells = R.planned_cells(spec, policy, agent_info.get("seeds")) if agent is not None else spec.cells(policy)
     if len(cells) != len(records):

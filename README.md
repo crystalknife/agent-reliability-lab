@@ -126,6 +126,14 @@ The method is described in [`docs/methodology/FINREL.md`](docs/methodology/FINRE
 [`docs/methodology/FINREL_DATASET_CARD.md`](docs/methodology/FINREL_DATASET_CARD.md). Each GitHub release attaches
 the public dataset archive with its SHA-256.
 
+### Hosted (paid) models
+
+`--agent api:<profile>` runs a model behind a provider's API (OpenRouter, OpenAI, Anthropic, Gemini, DeepSeek)
+through the same runner, grader and bundle as every other agent. Each request reserves its worst-case cost against a
+`--budget-usd` cap before it is sent, `--dry-run` prices a run without a key, every attempt is kept in a transcript,
+model fallbacks are refused, and provider errors are kept out of the agent's score. Nothing is sent without
+`--approve-paid-run`. See [`docs/operations/HOSTED_RUNNER.md`](docs/operations/HOSTED_RUNNER.md).
+
 ## Results
 
 **FinRel.** The [results page](https://agent-reliability-lab.pages.dev/finrel) is built in CI from verified,
@@ -179,6 +187,7 @@ docker/               Harness and frontend images (see compose.yaml)
 | Architecture and invariants | [`docs/architecture/ARCHITECTURE.md`](docs/architecture/ARCHITECTURE.md) |
 | Experiment reports | [`docs/experiments/`](docs/experiments/) |
 | Roadmap and decision records | [`docs/roadmap/`](docs/roadmap/) (`V1.md`, `M4.md`, `DECISIONS.md`) |
+| Hosted (paid) model runs | [`docs/operations/HOSTED_RUNNER.md`](docs/operations/HOSTED_RUNNER.md) (reference), [`hosted-models.md`](docs/operations/hosted-models.md) (checklist) |
 | CI/CD, Docker and staging | [`docs/operations/CI_CD_AND_STAGING.md`](docs/operations/CI_CD_AND_STAGING.md) |
 | Releasing | [`docs/operations/RELEASE.md`](docs/operations/RELEASE.md) |
 | Full index | [`docs/README.md`](docs/README.md) |
