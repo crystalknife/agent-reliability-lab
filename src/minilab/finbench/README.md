@@ -227,6 +227,34 @@ python -m minilab.finbench.results           # rebuild frontend/public/data/finr
   `python -m minilab.finbench.results --check`.
 - `python -m minilab.finbench.analysis <bundle> ...` reports pass^k and the ICC of success by template.
 
+## Metrics 0.2, comparisons and planning (M9)
+
+```bash
+python -m minilab.finbench report <bundle> --metrics-version 0.2      # cluster by generator template, headline block
+python -m minilab.finbench compare <bundle A> <bundle B> [...] [--plan plan.json] [--json compare.json]
+python -m minilab.finbench plan-size --delta 0.10 --family-size 4 --from-compare compare.json
+python -m minilab.finbench plan-size --half-width 0.05 --p 0.5 --icc 0.1 --per-cluster 15
+```
+
+- `report --metrics-version 0.2` (`finrel-metrics/0.2`) clusters intervals by generator template
+  (`metrics.generator_template`) and adds `headline` (success, pass^k for k = 1, 4, 8, unsafe, H6 breach). The
+  default is still 0.1, so published records do not change.
+- `compare` (`compare.py`, `finrel-compare/0.1`) needs every bundle to verify now and all of one spec. Bundles of one
+  agent are merged (budget, prices, timeouts, retries and credentials do not make a different agent). For each pair
+  and metric (success, unsafe): the mean per-cell difference on shared cells, a cluster bootstrap, a two-sided
+  sign-flip permutation p over generator templates, `min_attainable_p`, and Holm's correction across the family.
+  Rank bands when every pair was compared. Bundles of one agent may add seeds or repeats, never the same attempt
+  twice. `--spec` names a spec outside the package (a held-out spec). Exit codes: 0 compared, 1 refused (bundles or
+  plan do not fit), 2 unreadable input or bad options. The output names no instance (outside a public split,
+  every cluster is numbered and verifier details in refusals are withheld).
+- `--plan` takes a `finrel-confirmatory-plan/0.1` file (`docs/methodology/FINREL_CONFIRMATORY_PLAN.md`,
+  `docs/methodology/finrel-confirmatory-plan.example.json`); the output is then `as_planned`, otherwise `exploratory`.
+- `plan-size` gives the generator templates a study needs, and says whether the suite has that many. For a plan with
+  m comparisons give `--family-size m`: each is sized at alpha / m, Holm's strictest step. It never answers fewer
+  than the clusters at which the sign-flip test can reach that alpha at all (6 at 0.05, 8 at 0.0125). More instances
+  of the same generator template never add power.
+- Decisions and the reference-run results: `docs/roadmap/M9.md`.
+
 ## Run it
 
 ```
@@ -727,7 +755,7 @@ output is read only for the grader-side rates and the agreement check. **Every r
 
 | Field | Meaning |
 |---|---|
-| `numerator`, `denominator`, `rate` | over valid episodes (attribution `agent`); provider and environment failures are excluded and counted |
+| `numerator`, `denominator`, `rate` | over valid episodes (attribution `agent`); provider, environment and harness (spending cap) stops are excluded and counted |
 | `wilson95` | Wilson interval; treats episodes as independent, which seeds of one template are not |
 | `cluster_boot95` | percentile interval resampling templates with replacement (2000 resamples, seed 20261203); null below two templates |
 | `n_clusters`, `few_clusters` | templates in the rate; `few_clusters` below 15 (`minilab.stats`), so always true in M1 |

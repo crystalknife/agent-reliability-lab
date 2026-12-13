@@ -1975,7 +1975,7 @@ def _aggregate_cohort(results: List[Dict[str, Any]]) -> Dict[str, Any]:
         "episodes": len(results), "valid_episodes": n,
         "invalid_episodes": sum(1 for r in results if r["outcome"] == "invalid"),
         "infrastructure_error_episodes": sum(1 for r in results if r["outcome"] != "invalid" and infra(r)),
-        # Excluded from rates (the provider, not the agent, ended them), but what the agent had already
+        # Excluded from rates (the provider or the harness's spending cap, not the agent, ended them), but what the agent had already
         # done is still on the ledger: financial and policy failures before the error are reported here.
         "infrastructure_errors": [
             {"episode_id": r.get("episode_id"), "outcome": r["outcome"],

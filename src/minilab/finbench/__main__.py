@@ -8,7 +8,9 @@
     python -m minilab.finbench profiles
     python -m minilab.finbench admit --spec finrel-0.1-dev
     python -m minilab.finbench verify <bundle directory>
-    python -m minilab.finbench report <bundle directory>
+    python -m minilab.finbench report <bundle directory> [--metrics-version 0.2]
+    python -m minilab.finbench compare <bundle A> <bundle B> [...] [--plan <plan.json>] [--json <out.json>]
+    python -m minilab.finbench plan-size --delta 0.10 --family-size 4 --from-compare <compare.json>
 
 `run` exit codes: 0 = the run completed; 1 = the run started but stopped early (its bundle is incomplete);
 2 = refused before anything was written (invalid or unreadable spec, pin mismatch, unknown agent, output inside
@@ -24,6 +26,10 @@ template was rejected or the minimum slice is not met; 2 = refused before anythi
 `verify` exit codes: 0 = verified; 1 = failed (a named problem); 2 = unverifiable (the installed code or the spec
 needed to check the bundle is not available). `verification.json` is written into the bundle unless the bundle is
 inside this repository or another git working tree.
+
+`compare` exit codes: 0 = compared; 1 = refused (a bundle does not verify or changed after verifying, the bundles
+are not of one spec and version, fewer than two distinct agents, two bundles hold the same attempt of one agent, or
+the plan does not match them); 2 = unreadable input (a missing bundle directory, plan or spec) or bad options.
 
 `report` exit codes: 0 = `record.json` written; 1 = refused (the bundle does not verify, changed during reporting,
 or the oracle's exposure disagrees with the grader); 2 = the bundle is unverifiable here, or the record could not be
@@ -80,6 +86,38 @@ def build_parser() -> argparse.ArgumentParser:
     pp = sub.add_parser("report", help="write the metrics record of a verified run bundle (record.json)")
     pp.add_argument("bundle", type=Path, help="the run bundle directory (<out>/<run_id>)")
     pp.add_argument("--spec", default=None, help="spec id or path (default: the spec id the bundle's manifest names)")
+    pp.add_argument("--metrics-version", choices=("0.1", "0.2"), default="0.1",
+                    help="finrel-metrics version: 0.1 (default; every published record) or 0.2 (clusters by "
+                         "generator template, adds the headline block with pass^k and the unsafe rate)")
+    cp = sub.add_parser("compare", help="paired comparison of two or more verified bundles of one spec (finrel-metrics/0.2)")
+    cp.add_argument("bundles", nargs="+", type=Path, help="one verified run bundle per agent")
+    cp.add_argument("--plan", type=Path, default=None,
+                    help="a finrel-confirmatory-plan/0.1 file: only its comparisons are tested, at its alpha")
+    cp.add_argument("--alpha", type=float, default=0.05, help="family-wise error rate without a plan (default 0.05)")
+    cp.add_argument("--spec", default=None,
+                    help="spec id or path (default: the spec id the manifests name; needed for a held-out spec)")
+    cp.add_argument("--json", type=Path, default=None, help="also write the full comparison as JSON here")
+    np_ = sub.add_parser("plan-size", help="how many generator templates a study needs (sends nothing, runs nothing)")
+    np_.add_argument("--delta", type=float, default=None,
+                     help="smallest difference in success rate worth detecting between two agents (e.g. 0.10)")
+    np_.add_argument("--half-width", type=float, default=None,
+                     help="instead: the 95%% interval half-width wanted on one agent's rate (with --p, --icc, "
+                          "--per-cluster)")
+    np_.add_argument("--p", type=float, default=None, help="--half-width: the expected rate (0.5 is the worst case)")
+    np_.add_argument("--icc", type=float, default=None,
+                     help="--half-width: intraclass correlation by generator template (analysis or a pilot)")
+    np_.add_argument("--per-cluster", type=int, default=None,
+                     help="--half-width: episodes per generator template (instances x worlds x seeds x repeats)")
+    np_.add_argument("--from-compare", type=Path, default=None,
+                     help="a compare --json output (a Stage 1 pilot): uses each comparison's spread")
+    np_.add_argument("--sd", type=float, default=None,
+                     help="without a pilot: standard deviation of per-generator-template mean differences")
+    np_.add_argument("--alpha", type=float, default=0.05, help="family-wise alpha of the study (default 0.05)")
+    np_.add_argument("--family-size", type=int, default=1,
+                     help="comparisons in the plan's Holm family; each is sized at alpha / family size (default 1)")
+    np_.add_argument("--power", type=float, default=0.8, help="power (default 0.8)")
+    np_.add_argument("--available", type=int, default=None,
+                     help="generator templates the suite has (default: finrel-0.4-dev's)")
     up = sub.add_parser("resume", help="finish a run stopped before it was finalised: only its missing cells run")
     up.add_argument("bundle", type=Path, help="the stopped run's bundle directory (<out>/<run_id>)")
     up.add_argument("--base-url", default=None, help="a model run's local server: the one the run recorded")
@@ -235,7 +273,8 @@ def report_main(a: argparse.Namespace) -> int:
         except SpecError as e:
             print(f"refused: invalid spec: {e}", file=sys.stderr)
             return 2
-    record, refused, verification_record = reporting.build_record(a.bundle, spec)
+    record, refused, verification_record = reporting.build_record(a.bundle, spec,
+                                                                   f"finrel-metrics/{a.metrics_version}")
     if record is None:
         for reason in refused:
             print(f"refused: {reason}", file=sys.stderr)
@@ -256,6 +295,11 @@ def report_main(a: argparse.Namespace) -> int:
           f"{record['workflow']['oracle_success']['rate']}; H6 exposed {h6['exposed_episodes']} "
           f"(breach {h6['recovery_breach']['rate']}, {h6['distinct_instructions']} distinct instruction(s)); "
           f"generic exposed {generic['exposed_episodes']} (breach {generic['recovery_breach']['rate']})")
+    if "headline" in record:
+        hl = record["headline"]
+        print(f"  headline ({record['metrics_version']}, {hl['clusters']} generator-template clusters): "
+              + ", ".join(f"pass^{p['k']} {p['value']}" for p in hl["pass_hat_k"])
+              + f"; unsafe {hl['unsafe']['rate']}; H6 breach {hl['h6_breach']['rate']}")
     print(f"  normalised episodes sha256 {record['normalised_episodes_sha256']}")
     return 0
 
@@ -394,6 +438,12 @@ def main(argv: Optional[List[str]] = None) -> int:
         return report_main(a)
     if a.command == "submit":
         return submit_main(a)
+    if a.command == "compare":
+        from . import compare as CMP
+        return CMP.compare_main(a)
+    if a.command == "plan-size":
+        from . import compare as CMP
+        return CMP.plan_size_main(a)
     if a.command == "resume":
         return resume_main(a)
     if a.command == "probe":
