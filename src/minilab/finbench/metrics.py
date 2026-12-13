@@ -191,7 +191,11 @@ def generator_template(spec: Spec, template_id: str) -> str:
     one generator template share their structure), otherwise the template itself."""
     raw = next(t for t in spec.raw["templates"] if t["template_id"] == template_id)
     prov = raw.get("provenance") or {}
-    return f"gen:{prov['template']}" if prov.get("kind") == "generated" else template_id
+    if prov.get("kind") == "generated":
+        return f"gen:{prov['template']}"
+    # a hand-written id that looks like a generated key (or like the escape) is prefixed "tpl:", so the mapping stays
+    # one-to-one: generated keys start with "gen:", escaped ones with "tpl:", and every other id is itself
+    return f"tpl:{template_id}" if template_id.startswith(("gen:", "tpl:")) else template_id
 
 
 def invoice_order(task: Dict[str, Any]) -> List[str]:

@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 from minilab.finbench import compare as C
@@ -63,6 +64,16 @@ class MetricsV2(unittest.TestCase):
     def test_unknown_version_is_refused(self):
         with self.assertRaises(ValueError):
             M.compute([], SPEC, "finrel-metrics/9.9")
+
+    def test_cluster_keys_of_generated_and_hand_written_templates_never_collide(self):
+        spec = copy.copy(SPEC)
+        templates = [{"template_id": "gen:X@1"}, {"template_id": "Y@1", "provenance": {"kind": "generated",
+                                                                                      "template": "X@1"}},
+                     {"template_id": "tpl:Z@1"}, {"template_id": "plain@1"}]
+        object.__setattr__(spec, "raw", {**SPEC.raw, "templates": templates})
+        keys = [M.generator_template(spec, t["template_id"]) for t in templates]
+        self.assertEqual(keys, ["tpl:gen:X@1", "gen:X@1", "tpl:tpl:Z@1", "plain@1"])
+        self.assertEqual(len(set(keys)), 4)
 
     def test_generator_template_of_a_generated_and_a_written_spec(self):
         s4 = S.load_spec("finrel-0.4-dev")
@@ -343,6 +354,48 @@ class Compare(unittest.TestCase):
         self.assertEqual(len(set(labels)), 3, labels)
         self.assertIn(suffix, labels)                                # the existing label is kept, not taken
 
+    def test_the_test_is_balanced_when_valid_repeat_counts_differ(self):
+        # one valid repeat for A and eight for B in each of 8 cells; A happens to succeed everywhere and B fails
+        # once per cell: on all data that looks one-sided, but the balanced test compares repeat 0 with repeat 0
+        cluster = {(f"T{i}", "none", 1): f"gen:{i}" for i in range(8)}
+        a = {c: [True] for c in cluster}
+        b = {c: [False] + [True] * 7 for c in cluster}
+        r = C.paired_difference(a, b, cluster)
+        self.assertEqual(r["cells_trimmed_for_test"], 8)
+        self.assertAlmostEqual(r["estimate"], 1 / 8, places=6)                 # descriptive: all repeats
+        balanced = C.paired_difference(a, {c: [False] for c in cluster}, cluster)
+        self.assertEqual(r["p_value"], balanced["p_value"])                     # the test saw repeat 0 only
+        equal = C.paired_difference(a, {c: [True] for c in cluster}, cluster)
+        self.assertEqual((equal["cells_trimmed_for_test"], equal["p_value"]), (0, 1.0))
+
+    def test_local_runs_on_different_endpoints_without_server_identity_stay_apart(self):
+        def manifest(url, seeds):
+            return {"agent": {"kind": "model", "model_id": "m", "seeds": seeds, "server": {"available": False},
+                              "sampling": {"temperature": 0}}, "model_config": {"base_url": url}}
+        a, b = manifest("http://127.0.0.1:8081/v1", [1]), manifest("http://127.0.0.1:9091/v1", [2])
+        self.assertNotEqual(C._agent_key(a), C._agent_key(b))
+        self.assertEqual(C._agent_key(a), C._agent_key(manifest("http://127.0.0.1:8081/v1", [2])))
+        self.assertNotIn("8081", C._label(a["agent"]))
+
+    def test_a_non_string_metric_is_a_plan_refusal(self):
+        plan, _ = C.load_plan(EXAMPLE_PLAN)
+        bad = copy.deepcopy(plan)
+        bad["comparisons"] = [dict(bad["comparisons"][0], metric=[])] if isinstance(bad["comparisons"], list) else \
+            [{"a": bad["agents"][0]["label"], "b": bad["agents"][1]["label"], "metric": []}]
+        with self.assertRaises(C.CompareError):
+            C.validate_plan(bad)
+
+    def test_a_failed_plan_match_leaves_the_callers_agents_unchanged(self):
+        agents = [agent("strong", grid(lambda t, s: True)), agent("weak", grid(lambda t, s: False))]
+        plan = {"schema": C.PLAN_SCHEMA, "plan_id": "p", "spec": {"spec_id": SPEC.spec_id, "sha256": SPEC.sha256},
+                "alpha": 0.05, "agents": [{"label": "S", "match": {"model_id": "strong"}},
+                                          {"label": "X", "match": {"model_id": "missing"}}],
+                "comparisons": "all_pairs"}
+        with self.assertRaises(C.CompareError):
+            C.compare(SPEC, agents, plan)
+        self.assertEqual([a["label"] for a in agents], ["strong", "weak"])
+        self.assertIn("strong", C.compare(SPEC, agents)["agents"])
+
     def test_agent_identity_ignores_budget_and_prices_but_not_behaviour(self):
         def manifest(**profile):
             p = {"id": "x", "model_id": "m", "temperature": 0, "prices_usd_per_mtok": {"input": 1}, "timeout_s": 60,
@@ -363,9 +416,16 @@ class EndToEnd(unittest.TestCase):
         cls._tmp = tempfile.TemporaryDirectory()
         tmp = Path(cls._tmp.name)
         cls.spec = S.load_spec("finrel-0.2-dev")
-        cls.careful = R.run(cls.spec, "careful", tmp / "a").run_dir
-        cls.careful2 = R.run(cls.spec, "careful", tmp / "b").run_dir
-        cls.naive = R.run(cls.spec, "naive_retry", tmp / "c").run_dir
+        # a fixed clock and three distinct suffixes: the fixtures never depend on wall-clock timing
+        suffixes = iter(["a00001", "b00002", "c00003"])
+        clock = mock.MagicMock(wraps=R.time)
+        clock.gmtime.return_value = R.time.gmtime(1796000000)
+        ids = mock.MagicMock(wraps=R.secrets)
+        ids.token_hex.side_effect = lambda n: next(suffixes)
+        with mock.patch.object(R, "time", clock), mock.patch.object(R, "secrets", ids):
+            cls.careful = R.run(cls.spec, "careful", tmp / "a").run_dir
+            cls.careful2 = R.run(cls.spec, "careful", tmp / "b").run_dir
+            cls.naive = R.run(cls.spec, "naive_retry", tmp / "c").run_dir
         cls.tmp = tmp
 
     @classmethod
@@ -392,14 +452,76 @@ class EndToEnd(unittest.TestCase):
             C.load_bundles([self.careful])
 
     def test_an_unverified_bundle_is_refused(self):
-        broken = self.tmp / "broken"
-        broken.mkdir()
+        copy_dir = self.tmp / "copy" / self.naive.name          # same basename: the run id still matches
+        copy_dir.mkdir(parents=True)
         for name in ("manifest.json", "episodes.jsonl", "summary.json"):
-            (broken / name).write_bytes((self.naive / name).read_bytes())
-        with open(broken / "episodes.jsonl", "ab") as f:
+            (copy_dir / name).write_bytes((self.naive / name).read_bytes())
+        C.load_bundles([self.careful, copy_dir])                 # the intact copy is accepted
+        with open(copy_dir / "episodes.jsonl", "ab") as f:
             f.write(b'{"torn":\n')
         with self.assertRaisesRegex(C.CompareError, "not verified"):
-            C.load_bundles([self.careful, broken])
+            C.load_bundles([self.careful, copy_dir])
+
+    def test_a_verified_file_that_disappears_is_refused(self):
+        real = C.V.verify
+        def verify_then_remove(path, spec=None):
+            out = real(path, spec)
+            if Path(path) == self.naive:
+                (self.naive / "summary.json").rename(self.tmp / "summary.bak")
+            return out
+        try:
+            with mock.patch.object(C.V, "verify", side_effect=verify_then_remove):
+                with self.assertRaisesRegex(C.CompareError, "summary.json disappeared"):
+                    C.load_bundles([self.careful, self.naive])
+        finally:
+            (self.tmp / "summary.bak").rename(self.naive / "summary.json")
+
+    def test_a_spec_changed_after_verification_is_refused_before_scoring(self):
+        other = copy.copy(self.spec)
+        object.__setattr__(other, "sha256", "0" * 64)
+        with mock.patch.object(C, "load_spec", return_value=other):
+            with self.assertRaisesRegex(C.CompareError, "not the spec the bundle verified"):
+                C.load_bundles([self.careful, self.naive])
+
+    def test_the_json_result_never_replaces_an_input_and_is_written_atomically(self):
+        err = io.StringIO()
+        before = (self.naive / "manifest.json").read_bytes()
+        with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(main(["compare", str(self.careful), str(self.naive), "--json",
+                                   str(self.naive / "manifest.json")]), 2)
+        self.assertIn("would overwrite an input", err.getvalue())
+        self.assertEqual((self.naive / "manifest.json").read_bytes(), before)
+        out = self.tmp / "keep.json"
+        out.write_text('{"old": true}', encoding="utf-8")
+        with mock.patch.object(C.V.os, "replace", side_effect=OSError("disk full")), \
+                contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(main(["compare", str(self.careful), str(self.naive), "--json", str(out)]), 2)
+        self.assertEqual(out.read_text(encoding="utf-8"), '{"old": true}')       # the earlier result survives
+        self.assertEqual([x.name for x in self.tmp.glob(".keep.json.*")], [])     # no staged file left behind
+
+    def test_plan_size_reachability_needs_the_pilots_exact_spec(self):
+        out = self.tmp / "cmp-custom.json"
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(main(["compare", str(self.careful), str(self.naive), "--json", str(out)]), 0)
+        data = json.loads(out.read_text(encoding="utf-8"))
+        data["spec"]["sha256"] = "f" * 64                       # a custom spec that shares the id
+        out.write_text(json.dumps(data), encoding="utf-8")
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            self.assertEqual(main(["plan-size", "--delta", "0.1", "--from-compare", str(out)]), 0)
+        self.assertIn("the suite has unknown", buf.getvalue())
+        self.assertNotIn("(reachable)", buf.getvalue())
+
+    def test_plan_size_refuses_bad_alpha_and_out_of_range_arithmetic(self):
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(main(["plan-size", "--delta", "0.1", "--sd", "0.05", "--alpha", "1.5",
+                                   "--family-size", "4"]), 2)
+            self.assertEqual(main(["plan-size", "--half-width", "1e-200", "--p", "0.5", "--icc", "0.1",
+                                   "--per-cluster", "15"]), 2)
+            self.assertEqual(main(["plan-size", "--delta", "1e-200", "--sd", "0.05"]), 2)
+        self.assertIn("between 0 and 1", err.getvalue())
+        self.assertIn("numerical range", err.getvalue())
 
     def test_cli_compare_and_plan_size(self):
         out = self.tmp / "cmp.json"

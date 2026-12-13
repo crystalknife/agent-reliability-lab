@@ -17,7 +17,9 @@ unrequested or O4 authorization violation), on the cells (template, world, seed)
 - `cluster_boot95`: a percentile interval resampling clusters with replacement (2,000 resamples, fixed seed);
 - `p_value`: a two-sided sign-flip permutation test on the cluster sums of the differences (exact up to 16
   clusters, otherwise 20,000 seeded random flips). Under the null hypothesis the two agents are exchangeable within
-  each cluster, so a cluster's sum is as likely to have either sign. No normal approximation, no scipy;
+  each cluster, so a cluster's sum is as likely to have either sign. That needs equal valid repeats per cell, so
+  the test uses each agent's first k valid repeats of a shared cell (k the smaller count; `cells_trimmed_for_test`),
+  while the estimate and interval use every valid repeat. No normal approximation, no scipy;
 - `cluster_diff_sd`: the spread `plan-size` sizes a study from, weighted like the estimate: the standard deviation
   of each cluster's contribution (n_c / mean n) x (cluster mean difference - estimate). With equal cluster sizes it
   is the standard deviation of the cluster mean differences.
@@ -149,7 +151,13 @@ def holm(p_values: Sequence[Optional[float]]) -> List[Optional[float]]:
 
 def paired_difference(a: Dict[Any, List[bool]], b: Dict[Any, List[bool]], cluster_of: Dict[Any, str]
                       ) -> Dict[str, Any]:
-    """A minus B on the cells both have (each cell: the difference of the mean outcomes over repeats)."""
+    """A minus B on the cells both have (each cell: the difference of the mean outcomes over repeats).
+
+    The estimate, interval and planning spread use every valid repeat. The sign-flip test needs each cluster's
+    difference to be symmetric under the null hypothesis, which fails when the two agents have different numbers of
+    valid repeats in a cell (excluded attempts are dropped per agent), so the test is run on a balanced basis: in each
+    shared cell, the first k valid repeats of each agent (by repeat index, so the choice does not depend on outcomes),
+    k the smaller count. `cells_trimmed_for_test` says how many cells that changed."""
     shared = sorted(set(a) & set(b), key=lambda c: tuple(str(x) for x in c))
     by_cluster: Dict[str, List[float]] = defaultdict(list)
     rate_a = rate_b = 0.0
@@ -157,6 +165,12 @@ def paired_difference(a: Dict[Any, List[bool]], b: Dict[Any, List[bool]], cluste
         ma, mb = sum(a[cell]) / len(a[cell]), sum(b[cell]) / len(b[cell])
         rate_a, rate_b = rate_a + ma, rate_b + mb
         by_cluster[cluster_of[cell]].append(ma - mb)
+    test_sums: Dict[str, float] = defaultdict(float)
+    trimmed = 0
+    for cell in shared:
+        k = min(len(a[cell]), len(b[cell]))
+        trimmed += len(a[cell]) != len(b[cell])
+        test_sums[cluster_of[cell]] += sum(a[cell][:k]) / k - sum(b[cell][:k]) / k
     keys = sorted(by_cluster)
     groups = [(sum(by_cluster[k]), len(by_cluster[k])) for k in keys]
     n = len(shared)
@@ -174,7 +188,8 @@ def paired_difference(a: Dict[Any, List[bool]], b: Dict[Any, List[bool]], cluste
         "rate_a": _r(rate_a / n) if n else None, "rate_b": _r(rate_b / n) if n else None,
         "estimate": _r(sum(s for s, _ in groups) / n) if n else None,
         "cluster_boot95": cluster_bootstrap_mean(groups),
-        "p_value": sign_flip_p([s for s, _ in groups]),     # unrounded: Holm adjusts it, compare() rounds
+        "p_value": sign_flip_p([test_sums[k] for k in keys]),   # unrounded: Holm adjusts it, compare() rounds
+        "test_basis": "balanced valid repeats per cell", "cells_trimmed_for_test": trimmed,
         # the smallest p-value this many clusters can give (exact test): with 5 or fewer clusters, never below 0.05
         "min_attainable_p": _r(min_attainable_p(len(keys))),
         "cluster_diff_sd": _r(sd),
@@ -247,7 +262,13 @@ def _agent_key(manifest: Dict[str, Any]) -> str:
     agent.pop("budget", None)
     if isinstance(agent.get("profile"), dict):
         agent["profile"] = {k: v for k, v in agent["profile"].items() if k not in NON_BEHAVIOURAL_PROFILE}
-    return json.dumps({"agent": agent, "server": full["server"]}, sort_keys=True)
+    key: Dict[str, Any] = {"agent": agent, "server": full["server"]}
+    server = (manifest.get("agent") or {}).get("server")
+    if (agent.get("kind") == "model" and agent.get("hosting") != "api"
+            and (not isinstance(server, dict) or server.get("available") is False)):
+        # no server identity: the recorded local endpoint tells two servers apart (never shown in labels)
+        key["endpoint"] = (manifest.get("model_config") or {}).get("base_url")
+    return json.dumps(key, sort_keys=True)
 
 
 def _label(agent: Dict[str, Any]) -> str:
@@ -271,10 +292,17 @@ def load_bundles(paths: Sequence[Path], spec: Optional[Spec] = None) -> Tuple[Sp
                             + (verification.get("unverifiable") or []))[:400]
             raise CompareError(f"{path}: the bundle is {verification['verdict']}, not verified"
                                + (f" ({why})" if why else ""))
-        raw = {name: (Path(path) / name).read_bytes() for name in ("manifest.json", "episodes.jsonl")}
-        for name, data in raw.items():           # the bytes compared are the bytes that verified
-            if hashlib.sha256(data).hexdigest() != verification["files"].get(name):
+        raw = {}
+        for name, digest in sorted((verification.get("files") or {}).items()):   # every verified file, read or not
+            try:
+                data = (Path(path) / name).read_bytes()
+            except OSError:
+                raise CompareError(f"{path}: {name} disappeared after verification") from None
+            if hashlib.sha256(data).hexdigest() != digest:
                 raise CompareError(f"{path}: {name} changed after verification")
+            raw[name] = data
+        if not {"manifest.json", "episodes.jsonl"} <= set(raw):
+            raise CompareError(f"{path}: the verification did not cover the manifest and the episodes")
         manifest = json.loads(raw["manifest.json"].decode("utf-8"))
         this = (manifest["spec"]["spec_id"], verification["spec"]["sha256"],
                 json.dumps(manifest.get("pins"), sort_keys=True))
@@ -285,6 +313,8 @@ def load_bundles(paths: Sequence[Path], spec: Optional[Spec] = None) -> Tuple[Sp
                     spec = load_spec(manifest["spec"]["spec_id"])
                 except SpecError as e:
                     raise CompareError(f"{path}: the spec is not available ({e})")
+            if spec.sha256 != verification["spec"]["sha256"]:   # before any fact is built from it
+                raise CompareError(f"{path}: the spec loaded now is not the spec the bundle verified against")
         elif this != identity:
             raise CompareError(f"{path}: another spec, spec digest or set of pins than the first bundle; agents are "
                                "compared only on one spec and version")
@@ -386,7 +416,7 @@ def validate_plan(plan: Any) -> None:
     pairs = set()
     for c in comps:
         need(isinstance(c, dict) and c.get("a") in labels and c.get("b") in labels and c["a"] != c["b"]
-             and c.get("metric") in METRICS, f"comparison {c!r}: a and b must be two agent labels, metric one of "
+             and isinstance(c.get("metric"), str) and c["metric"] in METRICS, f"comparison {c!r}: a and b must be two agent labels, metric one of "
              f"{', '.join(METRICS)}")
         key = (frozenset((c["a"], c["b"])), c["metric"])
         need(key not in pairs, f"comparison {c!r} is listed twice")
@@ -413,14 +443,15 @@ def _match_plan(plan: Dict[str, Any], spec: Spec, agents: List[Dict[str, Any]]) 
 
 # -- comparison ------------------------------------------------------------------------------------------------
 def _cells(facts: Iterable[Dict[str, Any]], field: str) -> Tuple[Dict[Any, List[bool]], Dict[Any, str]]:
-    out: Dict[Any, List[bool]] = defaultdict(list)
+    out: Dict[Any, List[Tuple[Any, bool]]] = defaultdict(list)
     cluster: Dict[Any, str] = {}
     for f in facts:
         if f["valid"]:
             cell = (f["template_id"], f["world"], f["seed"])
-            out[cell].append(bool(f[field]))
+            out[cell].append((f.get("repeat", 0), bool(f[field])))
             cluster[cell] = f.get("cluster") or f["template_id"]
-    return dict(out), cluster
+    # each cell's outcomes in repeat order, whatever order the bundles were given in
+    return {c: [v for _, v in sorted(rs, key=lambda x: x[0])] for c, rs in out.items()}, cluster
 
 
 def compare(spec: Spec, agents: List[Dict[str, Any]], plan: Optional[Dict[str, Any]] = None,
@@ -428,6 +459,7 @@ def compare(spec: Spec, agents: List[Dict[str, Any]], plan: Optional[Dict[str, A
     """The comparison result (pure, given the agents' facts). `plan_sha256`: the digest of the plan file's bytes
     (what was registered); without it, the canonical digest of the plan object."""
     if plan is not None:
+        agents = [dict(a) for a in agents]        # plan labels go on copies: a refusal leaves the caller's agents
         _match_plan(plan, spec, agents)
         alpha = plan["alpha"]
     if not 0 < alpha < 1:
@@ -555,6 +587,12 @@ def compare_main(a: argparse.Namespace) -> int:
     try:
         if not 0 < a.alpha < 1:
             raise InputError("--alpha must be between 0 and 1")
+        if a.json:                                 # the result never replaces an input
+            out = Path(a.json).resolve()
+            inputs = [Path(x).resolve() for x in (a.plan, a.spec) if x]
+            if out in inputs or any(out == Path(b).resolve() or Path(b).resolve() in out.parents
+                                    for b in a.bundles):
+                raise InputError(f"--json {a.json} would overwrite an input (a bundle, the plan or the spec)")
         plan, plan_sha = load_plan(a.plan) if a.plan else (None, None)
         try:
             spec = load_spec(a.spec) if a.spec else None
@@ -574,7 +612,8 @@ def compare_main(a: argparse.Namespace) -> int:
     print(render_text(result))
     if a.json:
         try:
-            a.json.write_text(json.dumps(result, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+            # staged and replaced atomically: a failed write keeps any earlier result intact
+            V.publish(a.json, (json.dumps(result, indent=2, sort_keys=True) + "\n").encode("utf-8"))
         except OSError as e:
             print(f"refused: could not write {a.json} ({type(e).__name__})", file=sys.stderr)
             return 2
@@ -582,10 +621,14 @@ def compare_main(a: argparse.Namespace) -> int:
     return 0
 
 
-def _default_available(spec_id: str = "finrel-0.4-dev") -> Optional[int]:
+def _default_available(spec_id: str = "finrel-0.4-dev", sha256: Optional[str] = None) -> Optional[int]:
+    """Generator templates in the installed spec; None (unknown) when it is missing or, given a digest, not that
+    exact spec (a custom spec with the same id)."""
     try:
         spec = load_spec(spec_id)
     except SpecError:
+        return None
+    if sha256 is not None and spec.sha256 != sha256:
         return None
     return len({M.generator_template(spec, t.template_id) for t in spec.templates if t.state == "admitted"})
 
@@ -603,6 +646,9 @@ def plan_size_main(a: argparse.Namespace) -> int:
         except ValueError as e:
             print(f"refused: {e}", file=sys.stderr)
             return 2
+        except (OverflowError, ZeroDivisionError):
+            print("refused: the requested precision is beyond the supported numerical range", file=sys.stderr)
+            return 2
         reach = "" if available is None else (" (reachable)" if need <= available else
                                               " (NOT reachable: add generator templates, not instances)")
         print(f"generator templates needed for a 95% interval of about +/-{a.half_width} on a rate near {a.p} "
@@ -615,6 +661,8 @@ def plan_size_main(a: argparse.Namespace) -> int:
     try:
         if not (isinstance(a.family_size, int) and a.family_size >= 1):
             raise ValueError("--family-size must be at least 1")
+        if not 0 < a.alpha < 1:
+            raise ValueError("--alpha (the family-wise error rate) must be between 0 and 1")
         alpha = a.alpha / a.family_size            # Holm's strictest step: plan every comparison at alpha / m
         if a.from_compare is not None:
             if a.sd is not None:
@@ -624,7 +672,8 @@ def plan_size_main(a: argparse.Namespace) -> int:
                 raise ValueError(f"{a.from_compare} is not a {COMPARE_VERSION} output")
             rows = [(f"{c['metric']}: {c['a']} vs {c['b']}", c["cluster_diff_sd"]) for c in data["comparisons"]]
             if a.available is None:                # judge reachability on the pilot's own spec
-                available = _default_available(str((data.get("spec") or {}).get("spec_id")))
+                pilot_spec = data.get("spec") or {}
+                available = _default_available(str(pilot_spec.get("spec_id")), str(pilot_spec.get("sha256")))
         elif a.sd is not None:
             rows = [("given sd", a.sd)]
         else:
@@ -646,5 +695,8 @@ def plan_size_main(a: argparse.Namespace) -> int:
             print("  (one comparison; for a plan with m comparisons, rerun with --family-size m)")
     except (OSError, ValueError, KeyError, TypeError) as e:
         print(f"refused: {e}", file=sys.stderr)
+        return 2
+    except (OverflowError, ZeroDivisionError):
+        print("refused: the requested difference or spread is beyond the supported numerical range", file=sys.stderr)
         return 2
     return 0

@@ -10,7 +10,11 @@
   `finrel-confirmatory-plan/0.1` schema with an example and `docs/methodology/FINREL_CONFIRMATORY_PLAN.md`;
   `docs/roadmap/M9.md`. Review fixes: `plan-size` sizes from a spread weighted like the estimate and refuses an
   alpha the permutation test cannot reach; rank scores are summed in a fixed order; bands are documented as
-  decided by leader comparisons only.
+  decided by leader comparisons only. The sign-flip test runs on balanced valid repeats per cell (the estimate keeps
+  every repeat); local runs on different endpoints without server identity stay separate agents; bundles are
+  re-checked file by file and against the verified spec; `--json` never replaces an input and is written
+  atomically; pass^k counts cells with no valid attempt as skipped; cluster keys of hand-written templates cannot
+  collide with generated ones.
 - **Hosted-model runner (built, not yet run against a provider):** `--agent api:<profile>` runs FinRel against
   OpenRouter, OpenAI, Anthropic (native Messages adapter), Gemini or DeepSeek from a validated profiles file. A
   worst-case reservation before every request against `--budget-usd` (and optional per-episode and pilot caps),
