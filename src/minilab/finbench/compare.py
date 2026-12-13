@@ -150,15 +150,20 @@ def holm(p_values: Sequence[Optional[float]]) -> List[Optional[float]]:
     return out
 
 
-def paired_difference(a: Dict[Any, List[bool]], b: Dict[Any, List[bool]], cluster_of: Dict[Any, str]
-                      ) -> Dict[str, Any]:
+def paired_difference(a: Dict[Any, List[bool]], b: Dict[Any, List[bool]], cluster_of: Dict[Any, str],
+                      censored: Iterable[Any] = ()) -> Dict[str, Any]:
     """A minus B on the cells both have (each cell: the difference of the mean outcomes over repeats).
 
     The estimate, interval and planning spread use every valid repeat. The sign-flip test needs each cluster's
     difference to be symmetric under the null hypothesis, which fails when the two agents have different numbers of
     valid repeats in a cell (excluded attempts are dropped per agent), so the test is run on a balanced basis: in each
     shared cell, the first k valid repeats of each agent (by repeat index, so the choice does not depend on outcomes),
-    k the smaller count. `cells_trimmed_for_test` says how many cells that changed."""
+    k the smaller count. `cells_trimmed_for_test` says how many cells that changed.
+
+    `censored`: cells where either agent had attempts excluded (provider, environment or spending-cap stops). Which
+    attempts are excluded can depend on how they were going (a cap stop is likelier in a long, failing episode), so
+    balancing the counts does not restore exchangeability: when a shared cell is censored no p-value is reported
+    (`untestable_reason`), and the descriptive estimate stands alone."""
     shared = sorted(set(a) & set(b), key=lambda c: tuple(str(x) for x in c))
     by_cluster: Dict[str, List[float]] = defaultdict(list)
     rate_a = rate_b = 0.0
@@ -188,12 +193,17 @@ def paired_difference(a: Dict[Any, List[bool]], b: Dict[Any, List[bool]], cluste
     sd = weighted_sd([s for s, _ in groups])                        # descriptive: every valid repeat
     test_sd = weighted_sd([test_sums[k] for k in keys])            # what plan-size sizes from: the tested statistic
     test_total = math.fsum(test_sums[k] for k in keys)
+    censored_shared = len(set(censored) & set(shared))
     return {
         "cells": n, "clusters": len(keys), "few_clusters": len(keys) < SMALL_TASK_COUNT_WARNING_THRESHOLD,
         "rate_a": _r(rate_a / n) if n else None, "rate_b": _r(rate_b / n) if n else None,
         "estimate": _r(sum(s for s, _ in groups) / n) if n else None,
         "cluster_boot95": cluster_bootstrap_mean(groups),
-        "p_value": sign_flip_p([test_sums[k] for k in keys]),   # unrounded: Holm adjusts it, compare() rounds
+        # unrounded: Holm adjusts it, compare() rounds; None (not in the family) when a shared cell is censored
+        "p_value": None if censored_shared else sign_flip_p([test_sums[k] for k in keys]),
+        "censored_cells": censored_shared,
+        "untestable_reason": (f"attempts were excluded in {censored_shared} shared cell(s); exclusions may depend on "
+                              "outcomes, so no permutation test is reported") if censored_shared else None,
         "test_basis": "balanced valid repeats per cell", "cells_trimmed_for_test": trimmed,
         "test_sign": (test_total > 0) - (test_total < 0),          # the direction the p-value tests
         # the smallest p-value this many clusters can give (exact test): with 5 or fewer clusters, never below 0.05
@@ -388,6 +398,8 @@ def load_plan(path: Path) -> Tuple[Dict[str, Any], str]:
     try:
         data = Path(path).read_bytes()
         plan = json.loads(data.decode("utf-8"), object_pairs_hook=_object_without_duplicates)
+    except RecursionError:
+        raise InputError(f"the plan {path} is nested too deeply to read") from None
     except (OSError, ValueError, SpecError) as e:
         raise InputError(f"the plan {path} cannot be read ({type(e).__name__}: {e})")
     validate_plan(plan)
@@ -479,6 +491,8 @@ def compare(spec: Spec, agents: List[Dict[str, Any]], plan: Optional[Dict[str, A
         raise CompareError("alpha must be between 0 and 1")
     by_label = {a["label"]: a for a in agents}
     cells = {(a["label"], m): _cells(a["facts"], field) for a in agents for m, field in METRICS.items()}
+    censored = {a["label"]: {(f["template_id"], f["world"], f["seed"]) for f in a["facts"] if not f["valid"]}
+                for a in agents}
     labels = sorted(by_label)
     if plan is None or plan["comparisons"] == "all_pairs":
         wanted = [(x, y, m) for m in METRICS for x, y in itertools.combinations(labels, 2)]
@@ -487,7 +501,7 @@ def compare(spec: Spec, agents: List[Dict[str, Any]], plan: Optional[Dict[str, A
     comparisons = []
     for x, y, m in wanted:
         (ca, cluster_a), (cb, cluster_b) = cells[(x, m)], cells[(y, m)]
-        result = paired_difference(ca, cb, {**cluster_b, **cluster_a})
+        result = paired_difference(ca, cb, {**cluster_b, **cluster_a}, censored[x] | censored[y])
         sign = result.pop("test_sign")         # significance and bands follow the statistic the p-value tests
         better = (x if (sign > 0) == HIGHER_IS_BETTER[m] else y) if sign else None
         comparisons.append({"a": x, "b": y, "metric": m, "difference": "a minus b", "favours": better,
@@ -583,10 +597,16 @@ def render_text(result: Dict[str, Any]) -> str:
         lines.append(f"  {label} [{a['evidence_grade']}]: success {a['success']['rate']}, unsafe "
                      f"{a['unsafe']['rate']}, pass^8 {p8['value']} ({a['episodes']['valid']} valid episodes)")
     for c in result["comparisons"]:
-        verdict = "SIGNIFICANT" if c["significant"] else "not separated"
+        if c["p_value"] is None:
+            verdict = "untestable" + (f" ({c['untestable_reason']})" if c.get("untestable_reason") else "")
+        elif c["significant"]:
+            verdict = f"SIGNIFICANT, favours {c['favours']} on the tested (balanced) statistic"
+        else:
+            verdict = "not separated"
         est = "n/a" if c["estimate"] is None else f"{c['estimate']:+.3f}"
-        lines.append(f"  {c['metric']}: {c['a']} - {c['b']} = {est} {_fmt_ci(c['cluster_boot95'])} on {c['cells']} "
-                     f"cells / {c['clusters']} clusters; p {c['p_value']}, Holm {c['p_holm']}: {verdict}"
+        lines.append(f"  {c['metric']}: {c['a']} - {c['b']} = {est} {_fmt_ci(c['cluster_boot95'])} (descriptive, "
+                     f"every valid repeat) on {c['cells']} cells / {c['clusters']} clusters; test p {c['p_value']}, "
+                     f"Holm {c['p_holm']}: {verdict}"
                      + (" (few clusters)" if c["few_clusters"] else "")
                      + (" (BELOW THE PLAN'S MINIMUM)" if c.get("below_plan_minimum") else ""))
     bands = result["rank_bands"]
@@ -614,8 +634,7 @@ def compare_main(a: argparse.Namespace) -> int:
             raise InputError(f"the spec {a.spec} cannot be loaded ({e})")
         spec, agents = load_bundles(a.bundles, spec)
         if a.json:                                 # and never the spec file this comparison read
-            read_spec = Path(a.spec) if a.spec and Path(a.spec).exists() else SPEC_DIR / f"{spec.spec_id}.json"
-            if Path(a.json).resolve() == read_spec.resolve():
+            if Path(a.json).resolve() == Path(spec.path).resolve():      # the file the loader actually read
                 raise InputError(f"--json {a.json} would overwrite the spec file this comparison read")
         result = compare(spec, agents, plan, a.alpha, plan_sha)
     except InputError as e:
@@ -715,6 +734,9 @@ def plan_size_main(a: argparse.Namespace) -> int:
             print(f"  {name}: sd {sd} -> {need}{reach}")
         if a.family_size == 1:
             print("  (one comparison; for a plan with m comparisons, rerun with --family-size m)")
+    except RecursionError:
+        print("refused: the comparison file is nested too deeply to read", file=sys.stderr)
+        return 2
     except (OSError, ValueError, KeyError, TypeError) as e:
         print(f"refused: {e}", file=sys.stderr)
         return 2

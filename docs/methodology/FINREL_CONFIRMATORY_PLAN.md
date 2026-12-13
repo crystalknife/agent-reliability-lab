@@ -59,6 +59,10 @@ A key may not appear twice in one object (the file would be ambiguous).
   cells both agents ran, with a cluster-bootstrap 95% interval over generator templates.
 - `min_attainable_p`: the smallest p the test can give with that many clusters (2 / 2^G). If it is above alpha the
   comparison could never be significant; the study was too small, not the agents equal.
+- A comparison is tested only on clean data: if either agent had an attempt excluded (provider, environment or
+  spending-cap stop) in a shared cell, it is reported as untestable, because exclusions can depend on how an attempt
+  was going. Plan budgets and caps so that excluded attempts are rare, and rerun the affected cells before the
+  comparison. Different numbers of repeats are fine: the test balances repeats per cell.
 - Rank bands appear only when every pair was compared on success. A band is built by the leader rule: an agent joins
   the current band unless its Holm-adjusted comparison with that band's leader is significant in the leader's
   favour. Only the leader comparisons decide bands, so two agents in one band can still be separated by their own

@@ -383,6 +383,26 @@ class Compare(unittest.TestCase):
         self.assertEqual((c["favours"], c["favours_basis"]), ("B", "the tested (balanced) statistic"))
         self.assertTrue(c["significant"])
 
+    def test_a_censored_shared_cell_gives_no_p_value(self):
+        strong = grid(lambda t, s: True)
+        weak = grid(lambda t, s: False)
+        weak.append(gfact("T0", "gen:G0", seed=1, repeat=1, attribution="harness", goal_met=False))  # a cap stop
+        r = C.compare(SPEC, [agent("strong", strong), agent("weak", weak)])
+        c = next(x for x in r["comparisons"] if x["metric"] == "success")
+        self.assertEqual((c["p_value"], c["censored_cells"], c["significant"]), (None, 1, False))
+        self.assertIn("excluded", c["untestable_reason"])
+        self.assertEqual(c["estimate"], 1.0)                                    # the descriptive result stands
+        self.assertEqual(r["family_size"], sum(1 for x in r["comparisons"] if x["p_value"] is not None))
+        self.assertIn("untestable", C.render_text(r))
+        clean = C.compare(SPEC, [agent("strong", grid(lambda t, s: True)), agent("weak", grid(lambda t, s: False))])
+        self.assertIsNotNone(next(x for x in clean["comparisons"] if x["metric"] == "success")["p_value"])
+
+    def test_the_text_names_the_tested_direction_and_calls_the_estimate_descriptive(self):
+        r = C.compare(SPEC, [agent("strong", grid(lambda t, s: True)), agent("weak", grid(lambda t, s: False))])
+        text = C.render_text(r)
+        self.assertIn("(descriptive, every valid repeat)", text)
+        self.assertIn("SIGNIFICANT, favours strong on the tested (balanced) statistic", text)
+
     def test_labels_do_not_depend_on_bundle_order(self):
         def ag(url):
             agent_rec = {"kind": "model", "model_id": "m", "server": {"available": False}}
@@ -552,6 +572,31 @@ class EndToEnd(unittest.TestCase):
             self.assertEqual(main(["compare", str(self.careful), str(self.naive), "--spec", self.spec.spec_id,
                                    "--json", str(packaged)]), 2)
         self.assertIn("spec file this comparison read", err.getvalue())
+        self.assertEqual(packaged.read_bytes(), before)
+
+    def test_json_nested_too_deeply_is_refused_without_a_traceback(self):
+        deep = self.tmp / "deep.json"
+        deep.write_text("[" * 5000 + "0" + "]" * 5000, encoding="utf-8")
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(main(["compare", str(self.careful), str(self.naive), "--plan", str(deep)]), 2)
+            self.assertEqual(main(["plan-size", "--delta", "0.1", "--from-compare", str(deep)]), 2)
+        self.assertIn("nested too deeply", err.getvalue())
+
+    def test_the_guard_protects_the_spec_file_the_loader_read(self):
+        packaged = S.SPEC_DIR / f"{self.spec.spec_id}.json"
+        before = packaged.read_bytes()
+        decoy = self.tmp / "cwd"
+        (decoy / self.spec.spec_id).mkdir(parents=True)          # an unrelated entry named like the spec id
+        cwd = os.getcwd()
+        os.chdir(decoy)
+        try:
+            with contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
+                code = main(["compare", str(self.careful), str(self.naive), "--spec", self.spec.spec_id,
+                             "--json", str(packaged)])
+        finally:
+            os.chdir(cwd)
+        self.assertEqual(code, 2)
         self.assertEqual(packaged.read_bytes(), before)
 
     def test_plan_size_reachability_needs_the_pilots_exact_spec(self):
