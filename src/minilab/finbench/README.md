@@ -7,11 +7,11 @@ can change without the benchmark version changing.
 | What | Identifier |
 |---|---|
 | Benchmark (public) | FinRel, id `finrel` |
-| Spec files | `specs/finrel-0.1-dev.json` (M1: environment 0.5, grader 0.7.0, runner 0.6.0), `specs/finrel-0.2-dev.json` (M2: environment 0.6, grader 0.8.0, runner 0.7.0) `specs/finrel-0.3-dev.json` (M4: the generated suite, same versions, FinRel fixture `fixtures/finrel-fixture-0.3.json`) and `specs/finrel-0.4-dev.json` (M4-3: the payment lifecycle, environment 0.7, grader 0.9.0, runner 0.8.0, fixture `fixtures/finrel-fixture-0.4.json`) |
+| Spec files | `specs/finrel-0.1-dev.json` (M1: environment 0.5, grader 0.7.0, runner 0.6.0), `specs/finrel-0.2-dev.json` (M2: environment 0.6, grader 0.8.0, runner 0.7.0) `specs/finrel-0.3-dev.json` (M4: the generated suite, same versions, FinRel fixture `fixtures/finrel-fixture-0.3.json`) `specs/finrel-0.4-dev.json` (M4-3: the payment lifecycle, environment 0.7, grader 0.9.0, runner 0.8.0, fixture `fixtures/finrel-fixture-0.4.json`) and `specs/finrel-0.5-dev.json` (M10: 40 generator templates, same versions, fixture `fixtures/finrel-fixture-0.5.json`) |
 | Instance generator | `finrel-generate/0.1` (`generate.py`) |
 | Spec format | `finbench-spec/0.1`; `finbench-spec/0.2` (M4) adds a FinRel-owned fixture, generated templates and the held-out split |
 | Run manifest / summary format | `finbench-run/0.1`, `finbench-summary/0.1` |
-| Benchmark version recorded in every episode | the spec's: `finrel/0.1-dev` to `finrel/0.4-dev` |
+| Benchmark version recorded in every episode | the spec's: `finrel/0.1-dev` to `finrel/0.5-dev` |
 | Reference-policy interface | `finrel-reference/0.1` |
 | Independent oracle | `finrel-oracle/0.2` (`oracle.py`; 0.1 until M4-3, which added O11 and O12) |
 | Admission record format | `finbench-admission/0.1` (`admission.py`) |
@@ -135,6 +135,21 @@ python -m minilab.finbench run --spec <that directory>/finrel-0.3-heldout.json -
     reference policy does) a fault on release k hits the invoice the pay order puts k-th. A fault selector counts
     release calls: a model that releases in another order meets the fault on whichever invoice it releases k-th,
     and the episode records which one (`task_validity`, the trace).
+
+## M10: `finrel-0.5-dev`, 40 generator templates
+
+`finrel-0.5-dev` keeps `finrel-0.4-dev`'s 21 generator templates with the same public bindings and adds 19, for
+**172 instances** of **40 generator templates** in **12 families**, on the same versions (environment 0.7, grader
+0.9.0, runner 0.8.0) and `fixtures/finrel-fixture-0.5.json` (0.4's book plus gated twins, same-payee pairs and
+invoices entered twice). New families: **F4G**, a batch whose invoices each need an exact checker approval, and
+**D3**, two invoices to one payee with different amounts. Other new templates put a delayed commit on any release of
+a batch, two holds or two missing approvals in one escalation, two invoices in one reconciliation, two refunds or
+cancellations in one instruction, and the refund of a duplicate debit. Every instance is admitted (172 / 172), and so
+is its held-out split (150 / 150), which uses a new secret seed. Plan, decisions and evidence: `docs/roadmap/M10.md`.
+
+```bash
+python -m minilab.finbench.generate heldout --suite 0.5 --seed-file <seed> --admission <held-out admission.json> --out <new dir>
+```
 
 ## M4-3: `finrel-0.4-dev`, the post-payment lifecycle (v1.0)
 

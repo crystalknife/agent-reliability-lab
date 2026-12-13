@@ -101,8 +101,8 @@ FinRel spec (versioned, pre-registered, protected)          Meridian bank (minil
 - `finbench/admission.py`, `verify.py`, `metrics.py`, `report.py`, `run.py`, `__main__.py`: the gate,
   verification, metrics, records, runs and the command line. Only `run.py` and `__main__.py` reach the model
   adapter.
-- `finbench/generate.py`: the deterministic instance generator of `finrel-0.3-dev`, `finrel-0.4-dev` (`--suite`)
-  and their held-out splits (M4, M4-3).
+- `finbench/generate.py`: the deterministic instance generator of `finrel-0.3-dev`, `finrel-0.4-dev`,
+  `finrel-0.5-dev` (`--suite`) and their held-out splits (M4, M4-3, M10).
 - `finbench/submit.py`, `results.py`: published results. A verified bundle becomes an entry marked `reproduced`
   when its sampled cells re-execute identically (`--reexecute N`, N >= 1, the default 5), or `verified` when it was
   submitted with `--reexecute 0` (verification only, no re-execution). Every entry states which, and the results

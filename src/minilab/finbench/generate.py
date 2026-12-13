@@ -1,5 +1,5 @@
-"""FinRel instance generator (`finrel-generate/0.1`, M4-2, M4-3): the `finrel-0.3-dev` and `finrel-0.4-dev` suites
-(`SUITES`, `--suite`) and their held-out splits.
+"""FinRel instance generator (`finrel-generate/0.1`, M4-2, M4-3, M10): the `finrel-0.3-dev`, `finrel-0.4-dev` and
+`finrel-0.5-dev` suites (`SUITES`, `--suite`) and their held-out splits.
 
 A generator template is one task shape of a family, for example "a depth-4 batch of auto-approved invoices". An
 instance binds it to concrete invoices (or, for F6, payment orders) of its suite's FinRel fixture

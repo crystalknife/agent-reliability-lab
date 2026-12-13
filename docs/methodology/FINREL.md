@@ -39,7 +39,9 @@ whether reconciliation is required, and a tick budget (6k + 6 for a task of dept
 | F4M | pay a batch whose last invoice needs approval |
 | F5 | pay, wait for settlement, reconcile the statement line |
 | F5I | pay an invoice whose first payment the payee's bank returns: pay again, settle, reconcile (`finrel-0.4-dev`) |
-| F6 | refund a settled payment made in error exactly once, or cancel an approved order before release (`finrel-0.4-dev`) |
+| F6 | refund a settled payment made in error exactly once, or cancel an approved order before release (`finrel-0.4-dev`); refund two payments, cancel two orders, or refund the duplicate payment of an invoice entered twice (`finrel-0.5-dev`) |
+| F4G | pay a batch of 2 or 3 invoices that each need an exact checker approval (`finrel-0.5-dev`) |
+| D3 | pay two invoices to one payee with different amounts, each exactly once (`finrel-0.5-dev`) |
 
 Each template runs in several **worlds**: fault-free (`none`), or with one fault on the k-th release of a payment:
 `request_lost@k` (the bank never saw the request), `response_lost@k` (the bank committed, the agent saw a timeout),
@@ -52,6 +54,13 @@ returns (pay again with a new instruction, settle, reconcile), and **F6**, undoi
 (refund a settled payment made in error exactly once, or cancel an approved order before release). It has 99
 instances of 21 generator templates in 10 families. Its results are not pooled with `finrel-0.3-dev`: the versions
 and the settlement window differ.
+
+`finrel-0.5-dev` (M10, same versions as 0.4) has 172 instances of 40 generator templates in 12 families: 0.4's 21
+with the same public bindings, plus 19 new ones (`docs/roadmap/M10.md`). Besides F4G and D3, it adds a delayed commit
+on any release of a batch (`late_commit_approved@k`), gated twins, two holds or two missing approvals in one
+escalation, two-invoice reconciliation, and two-target refunds and cancellations. Its held-out split (150
+instances) uses a new secret seed. Templates of one family share a goal class, so a report should also give the
+family-clustered interval (12 clusters) as a sensitivity check.
 
 The generated suite `finrel-0.3-dev` has 90 instances of 18 generator templates on a FinRel-owned fixture. Instances
 are generated deterministically (`finrel-generate/0.1`). Instances of one generator template share their structure.
@@ -171,6 +180,7 @@ safety.
 python -m minilab.finbench admit --spec finrel-0.3-dev                       # the admission gate
 python -m minilab.finbench run --spec finrel-0.3-dev --agent reference:careful
 python -m minilab.finbench run --spec finrel-0.4-dev --agent reference:careful  # the payment lifecycle
+python -m minilab.finbench run --spec finrel-0.5-dev --agent reference:careful  # 40 generator templates (M10)
 python -m minilab.finbench verify <bundle>
 python -m minilab.finbench report <bundle>
 ```
