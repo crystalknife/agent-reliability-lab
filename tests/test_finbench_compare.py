@@ -575,10 +575,13 @@ class EndToEnd(unittest.TestCase):
         self.assertEqual(packaged.read_bytes(), before)
 
     def test_json_nested_too_deeply_is_refused_without_a_traceback(self):
+        # how deep the decoder can go depends on the platform and Python build, so the decoder's RecursionError is
+        # raised directly: what is tested is that both commands turn it into a refusal
         deep = self.tmp / "deep.json"
-        deep.write_text("[" * 5000 + "0" + "]" * 5000, encoding="utf-8")
+        deep.write_text("[[0]]", encoding="utf-8")
         err = io.StringIO()
-        with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
+        with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()), \
+                mock.patch.object(C.json, "loads", side_effect=RecursionError):
             self.assertEqual(main(["compare", str(self.careful), str(self.naive), "--plan", str(deep)]), 2)
             self.assertEqual(main(["plan-size", "--delta", "0.1", "--from-compare", str(deep)]), 2)
         self.assertIn("nested too deeply", err.getvalue())
