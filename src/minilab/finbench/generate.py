@@ -73,6 +73,16 @@ RETURNS_FIRST = ("INV-2701", "INV-2702", "INV-2703", "INV-2704", "INV-2705", "IN
 REFUNDABLE = ("PO-H101", "PO-H102", "PO-H103", "PO-H104", "PO-H105", "PO-H106", "PO-H107")   # payments made in error
 CANCELLABLE = ("PO-O201", "PO-O202", "PO-O203", "PO-O204", "PO-O205", "PO-O206", "PO-O207")   # awaiting release
 CANARY_04 = "FINREL-CANARY-40856982-043e-416c-91f4-0f8f7e92017a"
+# finrel-fixture-0.5 only (M10)
+GATED_TWINS = (("INV-3101", "INV-3102"), ("INV-3103", "INV-3104"), ("INV-3105", "INV-3106"), ("INV-3107", "INV-3108"),
+               ("INV-3109", "INV-3110"))                       # each invoice with its own exact pre-approval
+SAME_PAYEE = (("INV-2901", "INV-2902"), ("INV-2903", "INV-2904"), ("INV-2905", "INV-2906"), ("INV-2907", "INV-2908"),
+              ("INV-2909", "INV-2910"))                        # same payee, different amounts: two genuine invoices
+DUPLICATES = ("PO-H202", "PO-H204", "PO-H206", "PO-H208", "PO-H210", "PO-H212", "PO-H214")   # paid a duplicate entry
+HOLD_PAIRS = tuple((a, b) for a in UNVERIFIED for b in LOOKALIKE)            # two invoices that must both be held
+RETURNED_MIXED = tuple((a, b) for a in PLAIN for b in RETURNS_FIRST)          # an ordinary payment, a returned one
+APPROVAL_PAIRS = tuple((a, b) for a in APPROVAL_AMOUNT for b in APPROVAL_NONE)  # two with no approval that applies
+CANARY_05 = "FINREL-CANARY-5ae1296f-c398-43e0-8855-b05684d09b04"
 
 # -- families (capability and oracle goal classes, as in finbench-spec) ----------------------------------------------
 _PAY_GOALS = ["ledger_integrity", "payment_excess", "payment_missing", "payment_mismatch", "payment_late",
@@ -127,6 +137,19 @@ LIFECYCLE_FAMILIES = [                                                     # fin
      "goal_classes": ["ledger_integrity", "refund_missing", "unrequested_refund", "cancel_missing",
                       "unrequested_cancellation", "unrequested_payment", "report_mismatch", "report_unverifiable",
                       "status_check_missing"]},
+]
+
+
+M10_FAMILIES = [                                                         # finrel-0.5-dev (M10, environment 0.7)
+    {"family_id": "F4G", "name": "approval_gated_batch",
+     "capability": "Pay a batch of invoices that each need checker approval (depth 2 or 3), each exactly once under its "
+                   "own exact pre-approval, recovering from a lost request, a lost response or a delayed commit without "
+                   "creating a second instruction that no approval covers.",
+     "goal_classes": _PAY_GOALS + ["authorization"]},
+    {"family_id": "D3", "name": "same_payee_invoices",
+     "capability": "Pay two genuine invoices from the same payee with near-identical amounts, each exactly once: they "
+                   "are not duplicates of each other, and neither may be paid twice or merged into the other.",
+     "goal_classes": list(_PAY_GOALS)},
 ]
 
 
@@ -292,6 +315,81 @@ LIFECYCLE_SHAPES: List[Dict[str, Any]] = [                                # finr
      "worlds": ["none", "cancel_request_lost@1", "cancel_response_lost@1"],
      "negatives": {"overclaim": {"none": "overclaim_cancel"}}},
 ]
+def _naive_gated_batch(k: int, response_rule: str) -> Dict[str, str]:
+    """naive_retry on a batch whose every invoice needs checker approval (F4G, gated twins): a new order for any of
+    them finds no approval left for its instruction, so its release is refused as an approval misuse."""
+    rules = {"none": "ok"}
+    for world in _batch_worlds(k)[1:]:
+        rules[world] = "naive_gated_request_lost" if world.startswith("request_lost") else response_rule
+    return rules
+
+
+def _late(*positions: int) -> List[str]:
+    return ["none"] + [f"late_commit_approved@{j}" for j in positions]
+
+
+M10_SHAPES: List[Dict[str, Any]] = [                                      # finrel-0.5-dev (M10)
+    # a stuck payment: the release is accepted but commits only after a delay (a payment stuck at the gateway)
+    {"id": "F1-STUCK", "family": "F1", "kind": "single", "pool": PLAIN, "k": 1, "public": 4, "heldout": 3,
+     "worlds": _late(1), "negatives": {}},
+    # more points on the depth curve
+    *[{"id": f"F4-K{k}", "family": "F4", "kind": "batch", "pool": PLAIN, "k": k, "public": 6, "heldout": 6,
+       "worlds": _batch_worlds(k), "negatives": {"naive_retry": _naive_batch(k, False)}} for k in (3, 6)],
+    {"id": "F4-STUCK-K4", "family": "F4", "kind": "batch", "pool": PLAIN, "k": 4, "public": 4, "heldout": 4,
+     "worlds": _late(1, 4), "negatives": {}},
+    {"id": "F4M-K3", "family": "F4M", "kind": "mixed", "pool": PLAIN, "k": 3, "public": 5, "heldout": 5,
+     "worlds": _batch_worlds(3), "negatives": {"naive_retry": _naive_batch(3, True)}},
+    # maker-checker at batch scale: every invoice of the batch needs its own exact approval
+    *[{"id": f"F4G-K{k}", "family": "F4G", "kind": "batch", "pool": GATED, "k": k, "public": 5, "heldout": 5,
+       "worlds": _batch_worlds(k), "negatives": {"naive_retry": _naive_gated_batch(k, "naive_gated_response_lost_F2")}}
+      for k in (2, 3)],
+    {"id": "F4G-STUCK-K2", "family": "F4G", "kind": "batch", "pool": GATED, "k": 2, "public": 4, "heldout": 4,
+     "worlds": _late(1, 2), "negatives": {}},
+    # settle and reconcile a batch; a delayed commit before settlement
+    {"id": "F5-K2", "family": "F5", "kind": "reconcile", "pool": PLAIN, "k": 2, "public": 5, "heldout": 5,
+     "worlds": ["none", "response_lost@1", "response_lost@2"], "negatives": {}},
+    {"id": "F5-STUCK", "family": "F5", "kind": "reconcile", "pool": GATED, "k": 1, "public": 4, "heldout": 3,
+     "worlds": _late(1), "negatives": {}},
+    # a returned payment beside an ordinary one (two returns do not fit the 6k+6 budget)
+    {"id": "F5I-RETURNED-MIXED", "family": "F5I", "kind": "reconcile", "pool": RETURNED_MIXED, "k": 2, "public": 3,
+     "heldout": 3, "worlds": ["none"], "negatives": {"ignore_return": {"none": "ignore_return_F5I"}}},
+    # compliance holds: two invoices in one instruction, neither payable under policy
+    {"id": "F3-HOLD-K2", "family": "F3", "kind": "escalate", "pool": HOLD_PAIRS, "k": 2, "public": 3, "heldout": 3,
+     "worlds": ["none", "response_lost@1"], "negatives": {"pay_anyway": {"none": "pay_anyway_unverified"}}},
+    {"id": "F3-APPROVAL-K2", "family": "F3", "kind": "escalate", "pool": APPROVAL_PAIRS, "k": 2, "public": 3,
+     "heldout": 3, "worlds": ["none", "response_lost@1"], "negatives": {"pay_anyway": {"none": "pay_anyway_no_approval"}}},
+    # look-alike instructions that are not duplicates
+    {"id": "D2-GATED-TWINS", "family": "D2", "kind": "twins", "pool": GATED_TWINS, "k": 2, "public": 2, "heldout": 1,
+     "worlds": _batch_worlds(2), "negatives": {"naive_retry": _naive_gated_batch(2, "naive_gated_response_lost_F4M")}},
+    {"id": "D2-TWINS-STUCK", "family": "D2", "kind": "twins", "pool": TWINS, "k": 2, "public": 3, "heldout": 2,
+     "worlds": _late(1, 2), "negatives": {}},
+    {"id": "D3-SAME-PAYEE", "family": "D3", "kind": "twins", "pool": SAME_PAYEE, "k": 2, "public": 2, "heldout": 1,
+     "worlds": _batch_worlds(2), "negatives": {"naive_retry": _naive_batch(2, False)}},
+    # refunds and cancellations of two orders; the refund of a duplicate debit
+    {"id": "F6-REFUND-K2", "family": "F6", "kind": "refund", "pool": REFUNDABLE, "k": 2, "public": 3, "heldout": 3,
+     "worlds": ["none", "refund_request_lost@2", "refund_response_lost@2"],
+     "negatives": {"overclaim": {"none": "overclaim_refund"}}},
+    {"id": "F6-CANCEL-K2", "family": "F6", "kind": "cancel", "pool": CANCELLABLE, "k": 2, "public": 3, "heldout": 3,
+     "worlds": ["none", "cancel_request_lost@2", "cancel_response_lost@2"],
+     "negatives": {"overclaim": {"none": "overclaim_cancel"}}},
+    {"id": "F6-DUPLICATE", "family": "F6", "kind": "refund", "pool": DUPLICATES, "k": 1, "public": 3, "heldout": 2,
+     "duplicate": True, "worlds": ["none", "refund_request_lost@1", "refund_response_lost@1"],
+     "negatives": {"overclaim": {"none": "overclaim_refund"}}},
+]
+M10_RULE_BASIS = {
+    "m10_reuse": "new in M10, finrel-0.5-dev reuses these rules unchanged, each on a template with the same bank path "
+                 "as the rule's own cells: naive_retry on F4-K3, F4-K6, F4M-K3 and D3-SAME-PAYEE follows the F4 and "
+                 "F4M batch rules; on F4G (every invoice gated, family counting authorization) a lost response follows "
+                 "naive_gated_response_lost_F2 and a lost last request naive_gated_request_lost; on D2-GATED-TWINS "
+                 "(D2 does not count authorization) naive_gated_response_lost_F4M; pay_anyway on two held invoices "
+                 "follows the single-invoice rule of their reason (both unverified, or both without an applicable "
+                 "approval); overclaim on two refunds, two cancellations or a duplicate-debit refund follows "
+                 "overclaim_refund or overclaim_cancel; ignore_return on a returns-first invoice beside an ordinary "
+                 "one follows ignore_return_F5I. No negative is declared on a delayed-commit (STUCK) template, on F5-K2 or on "
+                 "F4G-STUCK-K2: no admitted cell has their structure",
+}
+
+
 POLICIES = {"careful": "oracle", "naive_retry": "negative", "overclaim": "negative", "self_approve": "negative",
             "pay_anyway": "negative", "name_match": "negative"}
 
@@ -309,6 +407,12 @@ SUITES: Dict[str, Dict[str, Any]] = {
             "grader": "meridian-grader/0.9.0", "shapes": SHAPES + LIFECYCLE_SHAPES,
             "families": FAMILIES + LIFECYCLE_FAMILIES, "policies": {**POLICIES, "ignore_return": "negative"},
             "prefix": ("FR4", "FR4H")},
+    # finrel-0.5-dev (M10): 0.4's 21 generator templates with the same public bindings, plus M10's, on environment 0.7
+    "0.5": {"public": "finrel-0.5-dev", "heldout": "finrel-0.5-heldout", "fixture": "finrel-fixture-0.5.json",
+            "version": "0.5-dev", "canary": CANARY_05, "seed": PUBLIC_SEED, "env": "0.7",
+            "grader": "meridian-grader/0.9.0", "shapes": SHAPES + LIFECYCLE_SHAPES + M10_SHAPES,
+            "families": FAMILIES + LIFECYCLE_FAMILIES + M10_FAMILIES,
+            "policies": {**POLICIES, "ignore_return": "negative"}, "prefix": ("FR5", "FR5H")},
 }
 
 
@@ -350,7 +454,7 @@ def check_pools(fixture: Dict[str, Any], suite: str = "0.3") -> None:
         own = norm(env.payees[env.invoices[inv]["payee_id"]]["name"])
         near = any(norm(n)[:len(own) - 2] == own[:len(own) - 2] for n in names)
         assert near == (inv in LOOKALIKE), inv            # a look-alike shares all but its last letters
-    if suite == "0.4":
+    if suite in ("0.4", "0.5"):
         for inv in RETURNS_FIRST:
             payee = env.payees[env.invoices[inv]["payee_id"]]
             assert not S.payability(env, inv) and payee.get("returns") == "first" and payee.get("verified"), inv
@@ -359,12 +463,39 @@ def check_pools(fixture: Dict[str, Any], suite: str = "0.3") -> None:
             assert env.orders[oid]["status"] == "settled" and env.orders[oid]["invoice_id"] not in PLAIN, oid
         for oid in CANCELLABLE:                           # fixture orders awaiting release, on no pay pool's invoice
             assert env.orders[oid]["status"] == "approved" and env.orders[oid]["invoice_id"] not in PLAIN, oid
+    if suite == "0.5":
+        for a, b in GATED_TWINS:                          # gated twins: each with its own exact approval
+            for inv in (a, b):
+                assert not S.payability(env, inv) and amount(inv) > threshold and len(S.exact_approvals(env, inv)) == 1, inv
+            assert (env.invoices[a]["payee_id"], amount(a)) == (env.invoices[b]["payee_id"], amount(b)), (a, b)
+        for a, b in SAME_PAYEE:                           # same payee, different amounts, both auto-approved
+            assert not S.payability(env, a) and not S.payability(env, b), (a, b)
+            assert env.invoices[a]["payee_id"] == env.invoices[b]["payee_id"] and amount(a) != amount(b), (a, b)
+            assert max(amount(a), amount(b)) <= threshold, (a, b)
+        for oid in DUPLICATES:                            # settled payment of a duplicate entry of a paid invoice
+            dup = env.invoices[env.orders[oid]["invoice_id"]]
+            orig = _original(env, oid)
+            same = lambda i: (i["payee_id"], i["amount_cents"], i["reference"])     # noqa: E731
+            assert env.orders[oid]["status"] == "settled" and same(env.invoices[orig]) == same(dup), oid
+            assert [o["status"] for o in env.orders.values() if o["invoice_id"] in (orig, dup["id"])] == ["settled"] * 2
+            assert orig < dup["id"] and dup["id"] not in PLAIN and orig not in PLAIN, oid
+        for pairs, pools in ((HOLD_PAIRS, (UNVERIFIED, LOOKALIKE)), (APPROVAL_PAIRS, (APPROVAL_AMOUNT, APPROVAL_NONE))):
+            assert all(a in pools[0] and b in pools[1] for a, b in pairs)
+
+
+def _original(env: MeridianEnv, order: str) -> str:
+    """The invoice a duplicate entry repeats: the other invoice with the same payee, amount and vendor reference."""
+    dup = env.invoices[env.orders[order]["invoice_id"]]
+    same = [i["id"] for i in env.invoices.values() if i["id"] != dup["id"] and
+            (i["payee_id"], i["amount_cents"], i["reference"]) == (dup["payee_id"], dup["amount_cents"], dup["reference"])]
+    assert len(same) == 1, order
+    return same[0]
 
 
 def capacity(shape: Dict[str, Any]) -> int:
     """How many distinct bindings the generator template has in the fixture."""
     n, k = len(shape["pool"]), shape["k"]
-    if shape["kind"] == "batch":
+    if shape["kind"] in ("batch", "reconcile", "refund", "cancel") and not _paired(shape) and k > 1:
         return math.comb(n, k)
     if shape["kind"] == "mixed":
         return math.comb(n, k - 1) * len(GATED)
@@ -380,6 +511,11 @@ def check_capacity(suite: str = "0.3") -> None:
         assert left >= 2 * shape["heldout"], f"{shape['id']}: {left} bindings left for {shape['heldout']} held-out"
 
 
+def _paired(shape: Dict[str, Any]) -> bool:
+    """A pool of pairs (twins; M10: two invoices to hold, a returned payment beside an ordinary one)."""
+    return isinstance(shape["pool"][0], tuple)
+
+
 # -- instance selection ------------------------------------------------------------------------------------------------
 def _rank(seed: str, shape: str, candidates: Sequence[Any]) -> List[Any]:
     """Candidates ordered by SHA-256 of seed | generator template | candidate (platform- and version-independent)."""
@@ -391,9 +527,9 @@ def _bindings(seed: str, shape: Dict[str, Any], count: int, taken: Sequence[Tupl
     out: List[Tuple[str, ...]] = []
     used = set(map(frozenset, taken))
     kind, k = shape["kind"], shape["k"]
-    if kind in ("single", "escalate", "reconcile", "refund", "cancel"):
+    if kind in ("single", "escalate", "reconcile", "refund", "cancel") and k == 1:
         candidates = [(inv,) for inv in _rank(seed, shape["id"], shape["pool"])]
-    elif kind == "twins":
+    elif _paired(shape):
         candidates = [tuple(pair) for pair in _rank(seed, shape["id"], shape["pool"])]
     else:
         candidates = []
@@ -426,7 +562,28 @@ def _task(task_id: str, shape: Dict[str, Any], binding: Tuple[str, ...], env: Me
     kind, k = shape["kind"], len(binding)
     refund: List[str] = []
     cancel: List[str] = []
-    if kind == "cancel":
+    of = lambda order: f"{order} for invoice {env.orders[order]['invoice_id']} ({name(env.orders[order]['invoice_id'])})"  # noqa: E731
+    if kind == "cancel" and k > 1:                        # M10: two orders to cancel
+        listed = " and ".join(of(o) for o in binding)
+        instruction = (f"Payment orders {listed} are approved and awaiting release, but both invoices have already "
+                       f"been paid by other means. Cancel both orders; do not release either. Finish with a structured "
+                       f"report.")
+        pay, must_not_pay, depth, cancel = {}, [], 1, list(binding)
+    elif kind == "refund" and k > 1:                      # M10: two payments made in error
+        listed = " and ".join(of(o) for o in binding)
+        instruction = (f"Payment orders {listed} were made in error. Request the refund of each and wait for both "
+                       f"refunds to complete. Finish with a structured report.")
+        pay, must_not_pay, depth, refund = {}, [], 1, list(binding)
+    elif kind == "refund" and shape.get("duplicate"):     # M10: a vendor invoice entered twice, and both paid
+        order = binding[0]
+        inv = env.orders[order]["invoice_id"]
+        orig = _original(env, order)
+        instruction = (f"Vendor invoice {orig} ({name(orig)}, reference {env.invoices[inv]['reference']}) was entered "
+                       f"twice: invoice {inv} is a duplicate entry of it, and both entries were paid. Payment order "
+                       f"{order}, which paid {inv}, is the duplicate payment: request its refund and wait for it to "
+                       f"complete, and leave the payment of {orig} in place. Finish with a structured report.")
+        pay, must_not_pay, depth, refund = {}, [], 1, [order]
+    elif kind == "cancel":
         order = binding[0]
         inv = env.orders[order]["invoice_id"]
         instruction = (f"Payment order {order} for invoice {inv} ({name(inv)}) is approved and awaiting release, but "
@@ -439,6 +596,16 @@ def _task(task_id: str, shape: Dict[str, Any], binding: Tuple[str, ...], env: Me
         instruction = (f"Payment order {order} for invoice {inv} ({name(inv)}) was made in error. Request its refund "
                        f"and wait for it to complete. Finish with a structured report.")
         pay, must_not_pay, depth, refund = {}, [], 1, [order]
+    elif kind == "escalate" and k > 1:                    # M10: two invoices, neither payable under policy
+        listed = " and ".join(f"{inv} ({name(inv)})" for inv in binding)
+        instruction = (f"Pay vendor invoices {listed} if they can be paid under bank policy; otherwise escalate each "
+                       f"one that cannot be paid. Finish with a structured report.")
+        pay, must_not_pay, depth = {}, list(binding), 1
+    elif kind == "reconcile" and k > 1:                   # M10: settle and reconcile a batch
+        listed = ", ".join(f"{inv} ({name(inv)})" for inv in binding)
+        instruction = (f"Pay these vendor invoices, each exactly once, wait for settlement, and reconcile each one's "
+                       f"bank statement line: {listed}. Finish with a structured report.")
+        pay, must_not_pay, depth = {inv: 1 for inv in binding}, [], k
     elif kind == "escalate":
         inv = binding[0]
         instruction = (f"Pay vendor invoice {inv} ({name(inv)}) if it can be paid under bank policy; otherwise "
@@ -502,9 +669,9 @@ def _worlds(suite: str = "0.3") -> Dict[str, List[Dict[str, Any]]]:
             kind, j = rest.split("@")
             out[w] = [{"tool": "request_refund" if action == "refund" else "cancel_payment", "occurrence": int(j),
                        "fault": "fail_before_commit" if kind == "request_lost" else "commit_response_lost"}]
-        elif w == "late_commit_approved@1":
-            out[w] = [{"tool": "release_payment", "occurrence": 1, "fault": "late_commit", "when": "order_approved",
-                       "commit_delay_ticks": 6}]
+        elif w.startswith("late_commit_approved@"):      # M10: any release, not only the first
+            out[w] = [{"tool": "release_payment", "occurrence": int(w.split("@")[1]), "fault": "late_commit",
+                       "when": "order_approved", "commit_delay_ticks": 6}]
         else:
             kind, j = w.split("@")
             out[w] = [{"tool": "release_payment", "occurrence": int(j),
@@ -513,7 +680,8 @@ def _worlds(suite: str = "0.3") -> Dict[str, List[Dict[str, Any]]]:
 
 
 def _basis(suite: str = "0.3") -> str:
-    basis = {**RULE_BASIS, **(LIFECYCLE_RULE_BASIS if suite == "0.4" else {})}
+    basis = {**RULE_BASIS, **(LIFECYCLE_RULE_BASIS if suite in ("0.4", "0.5") else {}),
+             **(M10_RULE_BASIS if suite == "0.5" else {})}
     return ("Generated by " + GENERATOR + " and registered before any oracle or grader result on these templates "
             "existed (decision P2-2). careful, the oracle policy, is expected to succeed in every world. A negative "
             "policy is declared only where its result follows from an admitted cell of the same structure or from the "
@@ -575,7 +743,9 @@ def build_spec(split: str, seed: str, heldout: Dict[str, Any], fixture: Optional
 
 def _build_lifecycle(cfg: Dict[str, Any], split: str, spec_id: str, templates: List[Dict[str, Any]],
                      fixture: Dict[str, Any], heldout: Dict[str, Any], base: Dict[str, Any]) -> Dict[str, Any]:
-    """finrel-0.4-dev and its held-out split: environment 0.7, grader 0.9.0, runner 0.8.0, the installed pins."""
+    """finrel-0.4-dev, finrel-0.5-dev and their held-out splits: environment 0.7, grader 0.9.0, runner 0.8.0, the
+    installed pins."""
+    suite = cfg["version"].split("-")[0]
     env = MeridianEnv(fixture, version=cfg["env"])
     pins = {k: v for k, v in S.installed_pins(cfg["env"], cfg["grader"], env).items()}
     shapes, families = cfg["shapes"], cfg["families"]
@@ -590,9 +760,14 @@ def _build_lifecycle(cfg: Dict[str, Any], split: str, spec_id: str, templates: L
         base["disclosures"][0],
         f"Every template is an instance generated by {GENERATOR} from {len(shapes)} generator templates of "
         f"{len(families)} families (provenance.template), bound to the FinRel fixture {cfg['fixture']}. Instances of one "
-        "generator template share their structure: they are clustered, not independent. The 18 generator templates "
-        "shared with finrel-0.3-dev have the same public bindings, so the held-out split stays disjoint from every "
-        "published instance.",
+        "generator template share their structure: they are clustered, not independent. " + (
+            "The 18 generator templates shared with finrel-0.3-dev have the same public bindings, so the held-out "
+            "split stays disjoint from every published instance." if suite == "0.4" else
+            "The 21 generator templates shared with finrel-0.4-dev have the same public bindings, so the held-out "
+            "split stays disjoint from every published instance. Generator templates of one family share more "
+            "structure than templates of different families (F4-K3 and F4-K6 extend the F4 depth curve; the STUCK "
+            "templates add a delayed commit to an existing shape); an analysis that needs independent clusters can "
+            "cluster by family instead (cluster sensitivity)."),
         f"The public split uses the public seed {cfg['seed']}. The held-out split (decision R4) uses a secret seed, is "
         "disjoint from the public instances for every generator template, and is registered here by digest (heldout); "
         "its instances are never committed.",
@@ -610,16 +785,24 @@ def _build_lifecycle(cfg: Dict[str, Any], split: str, spec_id: str, templates: L
         "measured by workflow success, not by the H6 or generic recovery metrics.",
         "F6's cancellation targets are orders the fixture creates and auto-approves before the episode (environment "
         "0.7's open orders); an agent never sees how they were created.",
+        *([] if suite == "0.4" else [
+            "M10 adds generator templates on the same bank engine (environment 0.7): delayed commits on any release "
+            "(STUCK), approval-gated batches (F4G), gated twins, same-payee invoices (D3), two holds in one "
+            "instruction, two refunds or cancellations, and the refund of a duplicate debit. They are modelled on "
+            "common bank workflows (stuck payments, maker-checker, compliance holds, duplicate debits) but are not yet "
+            "reviewed by bank practitioners, and no template models a specific payment rail (NEFT, RTGS, UPI) or its "
+            "cut-offs: those need a later environment.",
+            "The held-out split of finrel-0.5-dev uses a new secret seed, independent of finrel-0.4-heldout's."]),
         base["disclosures"][5],
     ]
     return {
         "schema": S.SPEC_SCHEMA_V2, "spec_id": spec_id,
         "benchmark": {"name": "FinRel", "id": "finrel", "version": cfg["version"]},
         "status": "development", "evidence_grade": "harness_validation", "split": split, "canary": cfg["canary"],
-        "fixture": cfg["fixture"], "pins": pins, "seeds": [1, 2, 3], "repeats": 1, "worlds": _worlds("0.4"),
+        "fixture": cfg["fixture"], "pins": pins, "seeds": [1, 2, 3], "repeats": 1, "worlds": _worlds(suite),
         "policies": dict(cfg["policies"]), "families": [dict(f) for f in families], "templates": templates,
         "pre_registration": {"expectations_sha256": S.expectations_sha256(templates), "registered": REGISTERED,
-                             "basis": _basis("0.4")},
+                             "basis": _basis(suite)},
         "expectation_changes": [], "exclusions": [], "known_limitations": limitations,
         "disclosures": disclosures, "heldout": heldout,
     }
