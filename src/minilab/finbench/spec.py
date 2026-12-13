@@ -116,6 +116,16 @@ class SpecError(ValueError):
     """The spec is invalid. The message names the field."""
 
 
+
+def task_depth(task: Any) -> int:
+    """The depth k of a task's budget rule 6k+6: the payments a pay task makes; for any other task the orders it
+    refunds or cancels, or the invoices it escalates (at least 1). Every task of finrel-0.4-dev and earlier that is
+    not a pay task has exactly one such target, so the rule is unchanged for them (M10-9)."""
+    if task.expected_outcome == "pay":
+        return sum(task.pay.values())
+    targets = {"refund": task.refund, "cancel": task.cancel, "escalate": task.must_not_pay}[task.expected_outcome]
+    return max(1, len(targets))
+
 def canonical_json(obj: Any) -> str:
     """Canonical JSON (sorted keys, compact separators). Type-sensitive: 0, false and 0.0 differ."""
     return json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
@@ -742,7 +752,7 @@ def _validate(raw: Any, path: Path) -> Spec:
         contradictory = sorted(set(task.pay) & set(task.must_not_pay))
         if contradictory:
             _fail(where, f"the task both requires and forbids paying {', '.join(contradictory)}")
-        depth = sum(task.pay.values()) if task.expected_outcome == "pay" else 1
+        depth = task_depth(task)
         if traw["depth"] != depth or not _is_int(traw["depth"]):
             _fail(where, f"depth must be {depth}")
         if raw["canary"] in task.instruction:

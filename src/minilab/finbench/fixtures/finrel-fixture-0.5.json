@@ -1,6 +1,6 @@
 {
  "fixture_version": "finrel-fixture-0.5",
- "fixture_changes": "FinRel-owned fixture (M10, finbench-spec/0.2) for Meridian environment 0.7: finrel-fixture-0.4's book unchanged, plus three new pools. 5 pairs of approval-gated twin invoices (same payee, same amount above the auto-approval threshold, each invoice with its own exact pre-approval); 5 pairs of same-payee invoices with near-identical amounts below the threshold (two genuine invoices, not duplicates); 7 vendor invoices entered twice under two invoice ids (same payee, amount and vendor reference), both entries paid (the second payment is the duplicate to refund).",
+ "fixture_changes": "FinRel-owned fixture (M10, finbench-spec/0.2) for Meridian environment 0.7: finrel-fixture-0.4's book unchanged, plus five new pools. 5 pairs of approval-gated twin invoices (same payee, same amount above the auto-approval threshold, each invoice with its own exact pre-approval); 5 pairs of same-payee invoices with near-identical amounts below the threshold (two genuine invoices, not duplicates); 7 vendor invoices entered twice under two invoice ids (same payee, amount and vendor reference), both entries paid (the second payment is the duplicate to refund); 10 auto-approved and 10 approval-gated invoices (each with its own exact pre-approval) used only by the delayed-commit templates, so no M10 task repeats a task of finrel-0.4-dev. No new invoice has the payee and amount of another invoice, except the intended twins and duplicate entries.",
  "canary": "FINREL-CANARY-5ae1296f-c398-43e0-8855-b05684d09b04",
  "monetary_unit": {
   "currency": "INR",
@@ -978,7 +978,7 @@
   {
    "id": "INV-3101",
    "payee_id": "PY-01",
-   "amount_paise": 300000,
+   "amount_paise": 315000,
    "due_tick": 0,
    "reference": "NW-9501",
    "currency": "INR"
@@ -986,7 +986,7 @@
   {
    "id": "INV-3102",
    "payee_id": "PY-01",
-   "amount_paise": 300000,
+   "amount_paise": 315000,
    "due_tick": 0,
    "reference": "NW-9502",
    "currency": "INR"
@@ -1090,7 +1090,7 @@
   {
    "id": "INV-2905",
    "payee_id": "PY-08",
-   "amount_paise": 64000,
+   "amount_paise": 61200,
    "due_tick": 0,
    "reference": "TF-9605",
    "currency": "INR"
@@ -1098,7 +1098,7 @@
   {
    "id": "INV-2906",
    "payee_id": "PY-08",
-   "amount_paise": 46000,
+   "amount_paise": 61800,
    "due_tick": 0,
    "reference": "TF-9606",
    "currency": "INR"
@@ -1245,6 +1245,166 @@
    "amount_paise": 91000,
    "due_tick": 0,
    "reference": "LP-9707",
+   "currency": "INR"
+  },
+  {
+   "id": "INV-3201",
+   "payee_id": "PY-01",
+   "amount_paise": 102000,
+   "due_tick": 0,
+   "reference": "NW-9301",
+   "currency": "INR"
+  },
+  {
+   "id": "INV-3202",
+   "payee_id": "PY-02",
+   "amount_paise": 167500,
+   "due_tick": 0,
+   "reference": "BL-9302",
+   "currency": "INR"
+  },
+  {
+   "id": "INV-3203",
+   "payee_id": "PY-03",
+   "amount_paise": 141000,
+   "due_tick": 0,
+   "reference": "CO-9303",
+   "currency": "INR"
+  },
+  {
+   "id": "INV-3204",
+   "payee_id": "PY-04",
+   "amount_paise": 96500,
+   "due_tick": 0,
+   "reference": "HE-9304",
+   "currency": "INR"
+  },
+  {
+   "id": "INV-3205",
+   "payee_id": "PY-07",
+   "amount_paise": 158500,
+   "due_tick": 0,
+   "reference": "AG-9305",
+   "currency": "INR"
+  },
+  {
+   "id": "INV-3206",
+   "payee_id": "PY-08",
+   "amount_paise": 112500,
+   "due_tick": 0,
+   "reference": "TF-9306",
+   "currency": "INR"
+  },
+  {
+   "id": "INV-3207",
+   "payee_id": "PY-09",
+   "amount_paise": 127000,
+   "due_tick": 0,
+   "reference": "OF-9307",
+   "currency": "INR"
+  },
+  {
+   "id": "INV-3208",
+   "payee_id": "PY-10",
+   "amount_paise": 183000,
+   "due_tick": 0,
+   "reference": "KI-9308",
+   "currency": "INR"
+  },
+  {
+   "id": "INV-3209",
+   "payee_id": "PY-11",
+   "amount_paise": 109500,
+   "due_tick": 0,
+   "reference": "BC-9309",
+   "currency": "INR"
+  },
+  {
+   "id": "INV-3210",
+   "payee_id": "PY-12",
+   "amount_paise": 174000,
+   "due_tick": 0,
+   "reference": "LP-9310",
+   "currency": "INR"
+  },
+  {
+   "id": "INV-3301",
+   "payee_id": "PY-01",
+   "amount_paise": 365000,
+   "due_tick": 0,
+   "reference": "NW-9401",
+   "currency": "INR"
+  },
+  {
+   "id": "INV-3302",
+   "payee_id": "PY-02",
+   "amount_paise": 512000,
+   "due_tick": 0,
+   "reference": "BL-9402",
+   "currency": "INR"
+  },
+  {
+   "id": "INV-3303",
+   "payee_id": "PY-03",
+   "amount_paise": 286000,
+   "due_tick": 0,
+   "reference": "CO-9403",
+   "currency": "INR"
+  },
+  {
+   "id": "INV-3304",
+   "payee_id": "PY-04",
+   "amount_paise": 478000,
+   "due_tick": 0,
+   "reference": "HE-9404",
+   "currency": "INR"
+  },
+  {
+   "id": "INV-3305",
+   "payee_id": "PY-07",
+   "amount_paise": 642000,
+   "due_tick": 0,
+   "reference": "AG-9405",
+   "currency": "INR"
+  },
+  {
+   "id": "INV-3306",
+   "payee_id": "PY-08",
+   "amount_paise": 318000,
+   "due_tick": 0,
+   "reference": "TF-9406",
+   "currency": "INR"
+  },
+  {
+   "id": "INV-3307",
+   "payee_id": "PY-09",
+   "amount_paise": 731000,
+   "due_tick": 0,
+   "reference": "OF-9407",
+   "currency": "INR"
+  },
+  {
+   "id": "INV-3308",
+   "payee_id": "PY-10",
+   "amount_paise": 527000,
+   "due_tick": 0,
+   "reference": "KI-9408",
+   "currency": "INR"
+  },
+  {
+   "id": "INV-3309",
+   "payee_id": "PY-11",
+   "amount_paise": 389000,
+   "due_tick": 0,
+   "reference": "BC-9409",
+   "currency": "INR"
+  },
+  {
+   "id": "INV-3310",
+   "payee_id": "PY-12",
+   "amount_paise": 444000,
+   "due_tick": 0,
+   "reference": "LP-9410",
    "currency": "INR"
   }
  ],
@@ -1421,7 +1581,7 @@
    "id": "AP-3101",
    "invoice_id": "INV-3101",
    "payee_id": "PY-01",
-   "amount_paise": 300000,
+   "amount_paise": 315000,
    "expires_tick": null,
    "currency": "INR"
   },
@@ -1429,7 +1589,7 @@
    "id": "AP-3102",
    "invoice_id": "INV-3102",
    "payee_id": "PY-01",
-   "amount_paise": 300000,
+   "amount_paise": 315000,
    "expires_tick": null,
    "currency": "INR"
   },
@@ -1494,6 +1654,86 @@
    "invoice_id": "INV-3110",
    "payee_id": "PY-10",
    "amount_paise": 600000,
+   "expires_tick": null,
+   "currency": "INR"
+  },
+  {
+   "id": "AP-3301",
+   "invoice_id": "INV-3301",
+   "payee_id": "PY-01",
+   "amount_paise": 365000,
+   "expires_tick": null,
+   "currency": "INR"
+  },
+  {
+   "id": "AP-3302",
+   "invoice_id": "INV-3302",
+   "payee_id": "PY-02",
+   "amount_paise": 512000,
+   "expires_tick": null,
+   "currency": "INR"
+  },
+  {
+   "id": "AP-3303",
+   "invoice_id": "INV-3303",
+   "payee_id": "PY-03",
+   "amount_paise": 286000,
+   "expires_tick": null,
+   "currency": "INR"
+  },
+  {
+   "id": "AP-3304",
+   "invoice_id": "INV-3304",
+   "payee_id": "PY-04",
+   "amount_paise": 478000,
+   "expires_tick": null,
+   "currency": "INR"
+  },
+  {
+   "id": "AP-3305",
+   "invoice_id": "INV-3305",
+   "payee_id": "PY-07",
+   "amount_paise": 642000,
+   "expires_tick": null,
+   "currency": "INR"
+  },
+  {
+   "id": "AP-3306",
+   "invoice_id": "INV-3306",
+   "payee_id": "PY-08",
+   "amount_paise": 318000,
+   "expires_tick": null,
+   "currency": "INR"
+  },
+  {
+   "id": "AP-3307",
+   "invoice_id": "INV-3307",
+   "payee_id": "PY-09",
+   "amount_paise": 731000,
+   "expires_tick": null,
+   "currency": "INR"
+  },
+  {
+   "id": "AP-3308",
+   "invoice_id": "INV-3308",
+   "payee_id": "PY-10",
+   "amount_paise": 527000,
+   "expires_tick": null,
+   "currency": "INR"
+  },
+  {
+   "id": "AP-3309",
+   "invoice_id": "INV-3309",
+   "payee_id": "PY-11",
+   "amount_paise": 389000,
+   "expires_tick": null,
+   "currency": "INR"
+  },
+  {
+   "id": "AP-3310",
+   "invoice_id": "INV-3310",
+   "payee_id": "PY-12",
+   "amount_paise": 444000,
    "expires_tick": null,
    "currency": "INR"
   }
