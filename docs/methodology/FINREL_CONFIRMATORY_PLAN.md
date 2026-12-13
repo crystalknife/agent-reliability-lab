@@ -79,9 +79,10 @@ A key may not appear twice in one object (the file would be ambiguous).
     leader comparison is exploratory too, and is reported that way.
   - If the plan names an exclusion-adjusted method, run that method for the affected comparisons and use its
     p-values in place of `compare`'s sign-flip p-values (which do not apply it). Then recompute the planned Holm
-    correction over the whole family with those values, and derive significance, direction and bands from that
-    recomputation and that method (apply the leader rule to the method's own direction of effect), not from
-    `compare`'s `p_holm`, `significant` and `favours` fields.
+    correction over the whole family with those values. Significance for every comparison comes from that
+    recomputation, not from `compare`'s `p_holm` and `significant`. Direction: an affected comparison takes the
+    method's own direction of effect (not `compare`'s `favours`); an unaffected one keeps `compare`'s `favours`.
+    Bands follow the leader rule with those directions and the recomputed significance.
   Different numbers of repeats are fine: the test balances repeats per cell.
 - Rank bands appear only when every pair was compared on success. A band is built by the leader rule: an agent joins
   the current band unless its Holm-adjusted comparison with that band's leader is significant in the leader's
