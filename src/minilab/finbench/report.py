@@ -31,6 +31,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 from . import metrics as M
+from . import taxonomy as TX
 from . import run as R
 from . import verify as V
 from .spec import Spec, SpecError, canonical_sha256, load_spec, thaw
@@ -51,13 +52,27 @@ def normalised_episode(episode: Dict[str, Any]) -> Dict[str, Any]:
     return e
 
 
-def build_record(bundle: Path, spec: Optional[Spec] = None, metrics_version: str = M.METRICS_VERSION
-                 ) -> Tuple[Optional[Dict[str, Any]], List[str], Dict[str, Any]]:
+def _committed_spend(bundle: Path) -> Optional[float]:
+    """A hosted run's committed spend from its ledger (settlements plus open reservations); None without a ledger."""
+    from .hosted import SpendLedger
+    path = Path(bundle) / "spend.jsonl"
+    if not path.is_file():
+        return None
+    return SpendLedger(path, 1e18, "run").committed_usd()
+
+
+def build_record(bundle: Path, spec: Optional[Spec] = None, metrics_version: str = M.METRICS_VERSION,
+                 weights_path: Optional[Path] = None) -> Tuple[Optional[Dict[str, Any]], List[str], Dict[str, Any]]:
     """-> (record or None, refusal reasons, verification). Never raises for anything the bundle contains.
-    `metrics_version`: `finrel-metrics/0.1` (the default, what every published record holds) or
-    `finrel-metrics/0.2` (generator-template clusters and the headline block)."""
+    `metrics_version`: `finrel-metrics/0.1` (the default, what every published record holds),
+    `finrel-metrics/0.2` (generator-template clusters and the headline block) or `finrel-metrics/0.3` (0.2 plus the
+    severity block, family-clustered intervals and cost; `weights_path` overrides the shipped placeholder weights)."""
     if metrics_version not in M.METRICS_VERSIONS:            # a caller's error, not something in the bundle
         raise ValueError(f"unknown metrics version {metrics_version!r} (known: {', '.join(M.METRICS_VERSIONS)})")
+    taxonomy = weights = None
+    if metrics_version == M.METRICS_V3:                      # the caller's files: a bad one is a caller's error
+        taxonomy = TX.load_taxonomy()
+        weights = TX.load_weights(taxonomy, weights_path)
     bundle = Path(bundle)
     verification = V.verify(bundle, spec)
     if verification["verdict"] != "verified":
@@ -79,7 +94,10 @@ def build_record(bundle: Path, spec: Optional[Spec] = None, metrics_version: str
     records, _ = R.parse_persisted(files["episodes.jsonl"])
     try:
         facts = [M.episode_facts(r, spec) for r in records]
-        metrics = M.compute(facts, spec, metrics_version)
+        spend = None
+        if metrics_version == M.METRICS_V3 and manifest["agent"].get("hosting") == "api":
+            spend = _committed_spend(bundle)
+        metrics = M.compute(facts, spec, metrics_version, taxonomy=taxonomy, weights=weights, spend_usd=spend)
     except Exception as e:  # noqa: BLE001 - verified episodes should never fail here; if one does, no record
         return None, [f"metrics could not be computed ({type(e).__name__}: {e})"], verification
     if metrics["exposure_agreement"]["disagree"]:

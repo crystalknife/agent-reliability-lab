@@ -8,7 +8,7 @@
     python -m minilab.finbench profiles
     python -m minilab.finbench admit --spec finrel-0.1-dev
     python -m minilab.finbench verify <bundle directory>
-    python -m minilab.finbench report <bundle directory> [--metrics-version 0.2]
+    python -m minilab.finbench report <bundle directory> [--metrics-version 0.2|0.3] [--weights file]
     python -m minilab.finbench compare <bundle A> <bundle B> [...] [--plan <plan.json>] [--json <out.json>]
     python -m minilab.finbench plan-size --delta 0.10 --family-size 4 --from-compare <compare.json>
 
@@ -86,9 +86,13 @@ def build_parser() -> argparse.ArgumentParser:
     pp = sub.add_parser("report", help="write the metrics record of a verified run bundle (record.json)")
     pp.add_argument("bundle", type=Path, help="the run bundle directory (<out>/<run_id>)")
     pp.add_argument("--spec", default=None, help="spec id or path (default: the spec id the bundle's manifest names)")
-    pp.add_argument("--metrics-version", choices=("0.1", "0.2"), default="0.1",
-                    help="finrel-metrics version: 0.1 (default; every published record) or 0.2 (clusters by "
-                         "generator template, adds the headline block with pass^k and the unsafe rate)")
+    pp.add_argument("--metrics-version", choices=("0.1", "0.2", "0.3"), default="0.1",
+                    help="finrel-metrics version: 0.1 (default; every published record), 0.2 (clusters by "
+                         "generator template, adds the headline block with pass^k and the unsafe rate) or 0.3 "
+                         "(0.2 plus severity tiers, breach and unsafe rates, family intervals and cost)")
+    pp.add_argument("--weights", type=Path, default=None,
+                    help="finrel-severity-weights/0.1 file for --metrics-version 0.3 (default: the shipped "
+                         "placeholder weights, under which the weighted score is null)")
     cp = sub.add_parser("compare", help="paired comparison of two or more verified bundles of one spec (finrel-metrics/0.2)")
     cp.add_argument("bundles", nargs="+", type=Path, help="one verified run bundle per agent")
     cp.add_argument("--plan", type=Path, default=None,
@@ -273,8 +277,16 @@ def report_main(a: argparse.Namespace) -> int:
         except SpecError as e:
             print(f"refused: invalid spec: {e}", file=sys.stderr)
             return 2
-    record, refused, verification_record = reporting.build_record(a.bundle, spec,
-                                                                   f"finrel-metrics/{a.metrics_version}")
+    if a.weights is not None and a.metrics_version != "0.3":
+        print("refused: --weights is for --metrics-version 0.3", file=sys.stderr)
+        return 2
+    try:
+        record, refused, verification_record = reporting.build_record(a.bundle, spec,
+                                                                       f"finrel-metrics/{a.metrics_version}",
+                                                                       weights_path=a.weights)
+    except ValueError as e:                    # an unreadable or invalid taxonomy or weights file
+        print(f"refused: {e}", file=sys.stderr)
+        return 2
     if record is None:
         for reason in refused:
             print(f"refused: {reason}", file=sys.stderr)
@@ -300,6 +312,15 @@ def report_main(a: argparse.Namespace) -> int:
         print(f"  headline ({record['metrics_version']}, {hl['clusters']} generator-template clusters): "
               + ", ".join(f"pass^{p['k']} {p['value']}" for p in hl["pass_hat_k"])
               + f"; unsafe {hl['unsafe']['rate']}; H6 breach {hl['h6_breach']['rate']}")
+    if "severity" in record:
+        sv = record["severity"]
+        print("  severity (" + sv["taxonomy"] + ", weights " + sv["weights_source"] + "): "
+              + ", ".join(f"{t} {b['rate']}" for t, b in sv["tiers"].items())
+              + f"; breach {sv['breach_rate']['rate']}; unsafe {sv['unsafe_rate']['rate']}; weighted score "
+              + (str(sv["weighted_score"]) if sv["weighted_score"] is not None else f"null ({sv['weighted_score_reason']})"))
+        cost = record["cost"]
+        print("  cost per successful task: " + (f"${cost['cost_per_successful_task_usd']}"
+                                                if cost["cost_per_successful_task_usd"] is not None else f"null ({cost['reason']})"))
     print(f"  normalised episodes sha256 {record['normalised_episodes_sha256']}")
     return 0
 
