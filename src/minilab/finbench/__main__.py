@@ -384,6 +384,7 @@ def admit_main(a: argparse.Namespace) -> int:
     if record["interrupted"]:
         print("admission interrupted: later policies were not run, and their cells are rejected")
     print(f"admission record: {path} (sha256 {admission.record_digest(record)})")
+    print(f"decision digest: {record['decision_digest']} (independent of run ids, paths and template states)")
     return 0 if not record["rejected"] and ms["met"] and not record["interrupted"] else 1
 
 
