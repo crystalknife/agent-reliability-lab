@@ -803,7 +803,7 @@ class EndToEnd(unittest.TestCase):
         # 0.2 changes only the clustering, never the counts
         self.assertEqual(rec1["workflow"]["oracle_success"]["numerator"], rec2["workflow"]["oracle_success"]["numerator"])
         with self.assertRaises(ValueError):
-            P.build_record(self.naive, None, "finrel-metrics/0.3")
+            P.build_record(self.naive, None, "finrel-metrics/9.9")    # 0.3 exists since B1
         self.assertEqual(build_parser().parse_args(["report", "x", "--metrics-version", "0.2"]).metrics_version, "0.2")
 
 
