@@ -9,7 +9,10 @@
   (`docs/methodology/FINREL_TAXONOMY.md`); `severity-weights.json` ships as placeholder equal weights.
   `finrel-metrics/0.3` (`report --metrics-version 0.3 [--weights file]`, opt-in) adds per-tier rates, breach and
   unsafe rates, a weighted score (`null` with placeholder weights), family-clustered sensitivity intervals and cost
-  per successful task for hosted runs; 0.1 (the default) and 0.2 are byte-identical. `docs/roadmap/B1.md`.
+  per successful task for hosted runs; 0.1 (the default) and 0.2 are byte-identical. Admission records become
+  `finbench-admission/0.2`, adding a `decision_digest` (decisions and verdicts, without run ids, paths, template
+  states or the held-out digest), which re-admissions are now checked against; the record digest is unchanged.
+  `finrel-0.5-dev`: `e095f1f6…` on M10's admission and two re-admissions. `docs/roadmap/B1.md`.
 - **M10: `finrel-0.5-dev`, 38 generator templates (not yet released):** 166 public instances in 12 families on the
   same engine (environment 0.7, grader 0.9.0, runner 0.8.0), all admitted, with a held-out split of 146 (new secret
   seed), all admitted. 0.4's 21 templates keep their public bindings; 17 are new: delayed commits on a later,
