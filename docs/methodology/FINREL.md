@@ -167,7 +167,8 @@ unchanged) is 0.2 plus:
 - `family_boot95` on each headline and severity rate: the same rate's interval resampling task families, a
   sensitivity check on the clustering (few families, so wide);
 - `cost.cost_per_successful_task_usd` for hosted runs (committed spend over valid oracle successes); `null` with a
-  reason for reference and local runs.
+  reason for reference and local runs. The spend comes from the bundle's spend ledger (`spend.jsonl`), which
+  `verify` does not cover, so the figure is the runner's own accounting, not a verified number.
 
 With deterministic reference policies the intervals are pipeline checks, not statistical claims.
 

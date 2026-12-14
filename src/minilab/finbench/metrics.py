@@ -508,12 +508,14 @@ def compute(facts: List[Dict[str, Any]], spec: Spec, version: str = METRICS_VERS
         successes = out["workflow"]["oracle_success"]["numerator"]
         if spend_usd is None:
             out["cost"] = {"cost_per_successful_task_usd": None, "spend_usd": None,
-                           "reason": "not a hosted run: no spend is recorded"}
+                           "reason": "no spend recorded: a reference or local run, or a hosted bundle without its "
+                                     "spend ledger"}
         elif not successes:
             out["cost"] = {"cost_per_successful_task_usd": None, "spend_usd": _round(spend_usd),
                            "reason": "no oracle success to divide by"}
         else:
             out["cost"] = {"cost_per_successful_task_usd": _round(spend_usd / successes), "spend_usd": _round(spend_usd),
                            "reason": None, "basis": "committed spend (settlements plus open reservations) over "
-                                                     "valid oracle successes"}
+                                                     "valid oracle successes; the spend ledger (spend.jsonl) is not "
+                                                     "covered by bundle verification"}
     return out

@@ -105,7 +105,7 @@ class MetricsV3(unittest.TestCase):
         successes = careful["workflow"]["oracle_success"]["numerator"]
         self.assertAlmostEqual(careful["cost"]["cost_per_successful_task_usd"], 2.0 / successes, places=6)
         self.assertIsNone(self.v3("careful")["cost"]["cost_per_successful_task_usd"])          # not hosted
-        self.assertIn("not a hosted run", self.v3("careful")["cost"]["reason"])
+        self.assertIn("reference or local run", self.v3("careful")["cost"]["reason"])
 
     def test_0_3_needs_the_taxonomy_and_weights(self):
         with self.assertRaises(ValueError):
