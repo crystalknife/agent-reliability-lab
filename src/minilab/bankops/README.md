@@ -14,7 +14,7 @@ It is graded deterministically from the recorded ledger, operation lifecycle and
 |---|---|
 | `ledger.py` | Double-entry ledger, operation lifecycle and audit log, violation history |
 | `envs/meridian.py`, `envs/meridian_v0*.json` | Meridian Commercial Bank environment; fixture per environment version (0.1 frozen; 0.2 adds policy POL-6 stating the `client_ref` contract; 0.3 adds USD, superseded before any run; 0.4: INR in integer paise, agent-facing `*_paise` fields, required currency; 0.5: 0.4 bank state plus `client_ref` binding exactly as POL-6 states it, including queued and denied requests, and escalation as an environment action, `escalate_invoice` and POL-7; 0.6: the 0.5 bank (same fixture file) with a single status selector and typed internal errors on the delayed-release paths, see below; 0.7: 0.6 plus the payment lifecycle, `request_refund`, returns-once payees and fixture `open_orders`, see M4-3 below); runner-controlled fault worlds |
-| `grading.py` | Deterministic grader with versioned semantics (0.2.0 to 0.9.0 all executable; 0.7.0 judges escalation on bank state where the environment has it; 0.8.0 is the M2 grader, see below, and the default for environment 0.6; 0.9.0 adds refund and cancellation tasks and is the only one for environment 0.7) and report parser versions 0.1/0.2/0.3 (0.3: an intention to escalate is not an escalation): report interpretation, recovery evidence, approval states, instruction correctness, task validity, aggregates |
+| `grading.py` | Deterministic grader with versioned semantics (0.2.0 to 0.10.0 all executable; 0.7.0 judges escalation on bank state where the environment has it; 0.8.0 is the M2 grader, see below, and the default for environment 0.6; 0.9.0 adds refund and cancellation tasks and is the default for environment 0.7; 0.10.0 judges a `completed` report as asserting the reconciliation a task requires, matching the oracle, and is pinned only by new specs) and report parser versions 0.1/0.2/0.3 (0.3: an intention to escalate is not an escalation): report interpretation, recovery evidence, approval states, instruction correctness, task validity, aggregates |
 | `runner.py` | Episode loop (runner 0.6.0 for environments 0.1–0.5, 0.7.0 for environment 0.6, 0.8.0 for environment 0.7: `runner_version`), event trace, `replay_episode` (re-grades under the recorded grader version; rejects a trace whose final report or termination contradicts the graded one), `compare_interpretations` (read-only regrade), `trajectory_summary` (grader-independent) |
 | `models.py` | Standard-library OpenAI-compatible model adapter (`api` and `local` profiles) |
 | `cli.py` | Command line: `run`, `parser-eval` |
@@ -129,5 +129,15 @@ environment 0.6 and grader 0.8.0 too: 6,482 rows identical).
 Environment 0.7 is graded only by grader ≥ 0.9.0, its default; `LATEST_GRADER_VERSION` stays 0.8.0, the default for
 environment 0.6. Environment 0.7 is run through FinRel (`finrel-0.4-dev`, `python -m minilab.finbench run`); there is
 no BankOps pilot suite for it.
+
+## B1: grader 0.10.0 (the F5 report row)
+
+Grader 0.9.0 and earlier judge a `completed` report only against the payment goal. On a task that requires
+reconciliation, an agent that pays, does not reconcile and reports `completed` therefore had an accurate report by the
+grader but a `report_mismatch` by the oracle (finrel-oracle/0.2 reads `completed` as asserting the reconciled state):
+the two instruments disagreed on the report row (seen on 0.4's F5-AUTO and F5-GATED; no reference policy reaches it).
+Grader 0.10.0 adds `false_success_claim` in that case. Released graders are unchanged, no environment defaults to
+0.10.0, and every shipped spec keeps its pinned grader; new specs (B2's `finrel-0.6-dev`) pin 0.10.0.
+`tests/test_grader_f5_report.py` covers both versions.
 
 **One real-model run so far:** environment 0.6 with grader 0.8.0 and runner 0.7.0 ran a local model, the FinRel Stage 0 pilot (`docs/experiments/FINREL-STAGE0-REPORT.md`). Apart from that run, environments 0.5 and 0.7 and graders 0.7.0 and 0.9.0 are **not yet validated with a real model**: they have been exercised only with scripted agents (plus, for 0.5/0.7.0, a randomised fuzz in review). No hosted model has been run on any of them.

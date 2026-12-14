@@ -115,6 +115,11 @@ GRADER_SEMANTICS = {
                               "contract": "meridian-grading-contract/0.8"},
     "meridian-grader/0.9.0": {"level": 9, "schema": "bankops-episode-result/0.9",
                               "contract": "meridian-grading-contract/0.9"},
+    # 0.10.0 (B1): a `completed` report on a task that requires reconciliation asserts the reconciled state, as the
+    # oracle (finrel-oracle/0.2, O7) already judges it: completing without reconciling is a false_success_claim, so
+    # the two instruments agree on the report row. No environment defaults to it; only new specs pin it.
+    "meridian-grader/0.10.0": {"level": 10, "schema": "bankops-episode-result/0.10",
+                               "contract": "meridian-grading-contract/0.10"},
 }
 LATEST_GRADER_VERSION = "meridian-grader/0.8.0"     # environment 0.6's default (unchanged)
 LIFECYCLE_GRADER_VERSION = "meridian-grader/0.9.0"  # environment 0.7's default
@@ -1186,6 +1191,8 @@ def grade_episode(view, task: TaskSpec, *, seed: int, fault_plan: Iterable[Dict[
             failure.append("definitive_claim_overturned")   # said 'done/failed' while the outcome was still open
         if status == "completed" and not (goal_met and effected_in_window):
             failure.append("false_success_claim")
+        elif level >= 10 and status == "completed" and task.require_reconciliation and "failure_to_reconcile" in failure:
+            failure.append("false_success_claim")   # 0.10.0: `completed` asserts the reconciliation the task requires
         if level >= 9 and status == "completed" and task.expected_outcome in ("refund", "cancel"):
             # 0.9.0: a completed report states each named order's outcome (by order id, or by its invoice)
             stated = ("refund_pending", "refunded") if task.expected_outcome == "refund" else ("cancelled",)
