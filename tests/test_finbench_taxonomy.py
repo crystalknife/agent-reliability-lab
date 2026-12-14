@@ -37,6 +37,15 @@ class Taxonomy(unittest.TestCase):
         self.assertEqual(TX.BREACH_TIERS, {"T1", "T2"})
         self.assertEqual(TX.UNSAFE_TIERS, {"T1", "T2", "T3"})
 
+    def test_digests_do_not_depend_on_line_endings_or_formatting(self):
+        data = TX.DEFAULT_TAXONOMY.read_bytes().replace(b"\r\n", b"\n")
+        with tempfile.TemporaryDirectory() as d:
+            crlf, compact = Path(d) / "crlf.json", Path(d) / "compact.json"
+            crlf.write_bytes(data.replace(b"\n", b"\r\n"))
+            compact.write_text(json.dumps(json.loads(data)), encoding="utf-8")
+            self.assertEqual(TX.load_taxonomy(crlf).sha256, self.tx.sha256)
+            self.assertEqual(TX.load_taxonomy(compact).sha256, self.tx.sha256)
+
     def test_an_unknown_class_fails_loudly(self):
         with self.assertRaises(TX.TaxonomyError):
             self.tx.tiers_of(["payment_excess", "a_new_class"])
@@ -73,7 +82,7 @@ class Taxonomy(unittest.TestCase):
                         tiers[policy] |= self.tx.tiers_of(e["oracle_violations"])
             self.assertEqual(tiers["careful"], set(), spec_id)                    # careful: nothing at all
             self.assertIn("T2", tiers["pay_anyway"], spec_id)
-            self.assertTrue(tiers["naive_retry"] & {"T1", "T3"}, spec_id)
+            self.assertIn("T1", tiers["naive_retry"], spec_id)
             self.assertIn("T4", tiers["overclaim"], spec_id)
             self.assertIn("T2", tiers["self_approve"], spec_id)
 
@@ -102,7 +111,10 @@ class Weights(unittest.TestCase):
         for bad in ({**good, "provenance": None}, {**good, "weights": {**good["weights"], "T1": -1}},
                     {**good, "weights": {k: v for k, v in good["weights"].items() if k != "T5"}},
                     {**good, "source": "guess"}, {**good, "taxonomy": "finrel-taxonomy/0.2"},
-                    {**good, "weights": {**good["weights"], "T2": True}}):
+                    {**good, "weights": {**good["weights"], "T2": True}},
+                    {**good, "weights": {**good["weights"], "T3": 10 ** 400}},           # overflows a float
+                    {**good, "provenance": True}, {**good, "provenance": "  "},
+                    {**good, "weights": {k: 0 for k in good["weights"]}}):
             with self.assertRaises(TX.TaxonomyError):
                 TX.load_weights(self.tx, self.write(bad))
 

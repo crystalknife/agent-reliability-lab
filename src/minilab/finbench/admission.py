@@ -605,8 +605,10 @@ def stateless_spec_sha256(spec_raw: Dict[str, Any]) -> str:
 def decision_digest(record: Dict[str, Any], spec_raw: Dict[str, Any]) -> str:
     """What admission decided, independent of when and where it ran: the per-template decisions and verdicts, the
     admitted and rejected lists, the minimum slice and interruption, the oracle version, the spec id and the
-    stateless spec digest. Two admissions of one registration agree on it, before and after their states are
-    recorded. `spec_raw` must be the spec the record judged."""
+    stateless spec digest. Two admissions of one registration agree on it, including after its admitted templates are
+    recorded (candidate -> admitted). Recording an exclusion is not covered: an excluded template leaves the judged
+    set and adds an `exclusions` entry, so the digest changes. A rejected template's `failing_cells` may carry run
+    problem text that differs between runs. `spec_raw` must be the spec the record judged."""
     if canonical_sha256(spec_raw) != record["spec"]["sha256"] or spec_raw.get("spec_id") != record["spec"]["spec_id"]:
         raise ValueError("the spec is not the one this admission record judged")
     return canonical_sha256({

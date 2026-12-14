@@ -2,6 +2,7 @@
 
 import contextlib
 import copy
+import hashlib
 import io
 import json
 import tempfile
@@ -62,7 +63,8 @@ class MetricsV3(unittest.TestCase):
                 continue
             self.assertEqual(v3[k], v2[k], k)
         for k in ("workflow_success", "unsafe", "h6_breach"):
-            self.assertEqual({x: y for x, y in v3["headline"][k].items() if x != "family_boot95"}, v2["headline"][k])
+            self.assertEqual({x: y for x, y in v3["headline"][k].items() if x not in ("family_boot95", "n_families")},
+                             v2["headline"][k])
             self.assertIn("family_boot95", v3["headline"][k])
         self.assertEqual(set(v3) - set(v2), {"severity", "cost"})
 
@@ -101,11 +103,42 @@ class MetricsV3(unittest.TestCase):
         self.assertAlmostEqual(sv["weighted_score"], expected, places=6)
 
     def test_cost_per_successful_task(self):
-        careful = self.v3("careful", spend_usd=2.0)
+        careful = self.v3("careful", spend={"usd": 2.0, "ledger_sha256": "ab" * 32})
         successes = careful["workflow"]["oracle_success"]["numerator"]
         self.assertAlmostEqual(careful["cost"]["cost_per_successful_task_usd"], 2.0 / successes, places=6)
-        self.assertIsNone(self.v3("careful")["cost"]["cost_per_successful_task_usd"])          # not hosted
-        self.assertIn("reference or local run", self.v3("careful")["cost"]["reason"])
+        self.assertEqual(careful["cost"]["spend_ledger_sha256"], "ab" * 32)
+        self.assertIn("not covered by bundle verification", careful["cost"]["spend_source"])
+        local = self.v3("careful")["cost"]
+        self.assertIsNone(local["cost_per_successful_task_usd"])
+        self.assertIn("reference or local run", local["reason"])
+        none = M.cost_block(0, {"usd": 1.5, "ledger_sha256": "cd" * 32})           # no success: spend kept, labelled
+        self.assertEqual((none["cost_per_successful_task_usd"], none["spend_usd"]), (None, 1.5))
+        self.assertIn("not covered", none["spend_source"])
+        self.assertEqual(M.cost_block(3, {"unavailable": "why"})["reason"], "why")
+
+    def test_run_spend_reads_only_a_hosted_bundles_ledger(self):
+        hosted = {"kind": "model", "hosting": "api"}
+        with tempfile.TemporaryDirectory() as d:
+            b = Path(d)
+            ledger = (json.dumps({"id": "r1", "op": "reserve", "usd": 0.5}) + "\n"
+                      + json.dumps({"id": "r1", "op": "settle", "usd": 0.25}) + "\n"
+                      + json.dumps({"id": "r2", "op": "reserve", "usd": 0.1}) + "\n").encode()
+            self.assertEqual(P.run_spend(b, hosted)["unavailable"],
+                             "a hosted run whose bundle has no spend ledger (spend.jsonl)")
+            (b / "spend.jsonl").write_bytes(ledger)
+            self.assertIsNone(P.run_spend(b, {"kind": "reference"}))                    # a planted ledger is ignored
+            got = P.run_spend(b, hosted)
+            self.assertAlmostEqual(got["usd"], 0.35, places=9)
+            self.assertEqual(got["ledger_sha256"], hashlib.sha256(ledger).hexdigest())
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "spend.jsonl").mkdir()                                            # unreadable: null, no refusal
+            self.assertIn("could not be read", P.run_spend(Path(d), hosted)["unavailable"])
+
+    def test_the_severity_block_defines_its_rates(self):
+        sv = self.v3("naive_retry")["severity"]
+        self.assertIn("payment_mismatch", sv["definitions"]["breach_rate"])
+        self.assertGreaterEqual(sv["breach_rate"]["n_families"], 1)
+        self.assertIn("n_families", self.v3("naive_retry")["headline"]["h6_breach"])
 
     def test_0_3_needs_the_taxonomy_and_weights(self):
         with self.assertRaises(ValueError):

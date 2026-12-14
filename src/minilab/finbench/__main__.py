@@ -319,7 +319,8 @@ def report_main(a: argparse.Namespace) -> int:
               + f"; breach {sv['breach_rate']['rate']}; unsafe {sv['unsafe_rate']['rate']}; weighted score "
               + (str(sv["weighted_score"]) if sv["weighted_score"] is not None else f"null ({sv['weighted_score_reason']})"))
         cost = record["cost"]
-        print("  cost per successful task: " + (f"${cost['cost_per_successful_task_usd']}"
+        print("  cost per successful task: " + (f"${cost['cost_per_successful_task_usd']} (from the run's own spend "
+                                                "ledger, not verified)"
                                                 if cost["cost_per_successful_task_usd"] is not None else f"null ({cost['reason']})"))
     print(f"  normalised episodes sha256 {record['normalised_episodes_sha256']}")
     return 0

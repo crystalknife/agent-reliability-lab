@@ -29,6 +29,14 @@ class DecisionDigest(unittest.TestCase):
         other["claims_notice"] = "a reworded notice"
         self.assertEqual(A.decision_digest(other, self.raw), self.digest)
 
+    def test_two_assembled_records_differ_only_in_their_runs(self):
+        spec = S.load_spec("finrel-0.5-dev")
+        a = A._assemble(spec, {}, {"careful": {"run_id": "a", "bundle": "/x"}}, False)
+        b = A._assemble(spec, {}, {"careful": {"run_id": "b", "bundle": "C:\\y"}}, False)
+        self.assertNotEqual(A.record_digest(a), A.record_digest(b))
+        self.assertEqual(a["decision_digest"], b["decision_digest"])
+        self.assertEqual(a["decision_digest"], A.decision_digest(a, self.raw))
+
     def test_template_states_and_the_heldout_digest_do_not_count(self):
         registered = copy.deepcopy(self.raw)
         for t in registered["templates"]:

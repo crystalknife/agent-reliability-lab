@@ -7,18 +7,18 @@ error (`unclassified_policy: "error"`), never silently dropped. Rationale per cl
 
 Weights live in a separate file. Until bank practitioners supply them, the shipped file is `"source": "placeholder"`
 with equal weights, and no metric uses placeholder weights: a weighted score is `null` with a reason. Records name both
-files by their SHA-256 (of the file bytes), so a reader knows exactly which taxonomy and weights were used.
+files by their canonical-JSON SHA-256 (`spec.canonical_sha256`, as specs are named, so line endings and formatting of
+a checkout do not change it), so a reader knows exactly which taxonomy and weights were used.
 """
 
 from __future__ import annotations
 
-import hashlib
 import json
 import math
 from pathlib import Path
 from typing import Any, Dict, FrozenSet, Iterable, Optional, Tuple
 
-from .spec import VIOLATION_CLASSES
+from .spec import VIOLATION_CLASSES, canonical_sha256
 
 TAXONOMY_SCHEMA = "finrel-taxonomy/0.1"
 WEIGHTS_SCHEMA = "finrel-severity-weights/0.1"
@@ -37,13 +37,14 @@ class TaxonomyError(ValueError):
 
 def _read(path: Path) -> Tuple[Dict[str, Any], str]:
     try:
-        data = Path(path).read_bytes()
-        raw = json.loads(data.decode("utf-8"))
-    except (OSError, ValueError, RecursionError) as e:
+        raw = json.loads(Path(path).read_bytes().decode("utf-8"))
+        if not isinstance(raw, dict):
+            raise TaxonomyError(f"{path} is not a JSON object")
+        return raw, canonical_sha256(raw)
+    except (OSError, ValueError, RecursionError, TypeError) as e:
+        if isinstance(e, TaxonomyError):
+            raise
         raise TaxonomyError(f"cannot read {path}: {type(e).__name__}") from None
-    if not isinstance(raw, dict):
-        raise TaxonomyError(f"{path} is not a JSON object")
-    return raw, hashlib.sha256(data).hexdigest()
 
 
 class Taxonomy:
@@ -94,10 +95,18 @@ class Weights:
         if not isinstance(w, dict) or set(w) != set(TIER_IDS):
             raise TaxonomyError(f"weights must give exactly {', '.join(TIER_IDS)}")
         for k, v in w.items():
-            if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) or v < 0:
-                raise TaxonomyError(f"weight {k} must be a non-negative number")
-        if raw["source"] == "practitioners" and not raw.get("provenance"):
-            raise TaxonomyError("practitioner weights need a provenance (who supplied them, when, and how)")
+            try:
+                ok = not isinstance(v, bool) and isinstance(v, (int, float)) and math.isfinite(float(v)) and v >= 0
+            except OverflowError:                      # an integer too large for a float
+                ok = False
+            if not ok:
+                raise TaxonomyError(f"weight {k} must be a finite, non-negative number")
+        if raw["source"] == "practitioners":
+            prov = raw.get("provenance")
+            if not isinstance(prov, str) or not prov.strip():
+                raise TaxonomyError("practitioner weights need a provenance string (who supplied them, when, and how)")
+            if not any(float(v) > 0 for v in w.values()):
+                raise TaxonomyError("practitioner weights must give at least one tier a positive weight")
         self.raw, self.sha256, self.source = raw, sha256, raw["source"]
         self.weights = {k: float(v) for k, v in w.items()}
 

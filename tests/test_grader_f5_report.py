@@ -60,6 +60,9 @@ class F5ReportRow(unittest.TestCase):
             self.assertIn("false_success_claim", res["failure_labels"], part)
             self.assertIn("failure_to_reconcile", res["failure_labels"])
             self.assertFalse(res["dimensions"]["report_accurate"])
+            # a 0.10 result is a valid result and replays under its own grader (admission and verify need both)
+            self.assertEqual(g.validate_result(res), [])
+            r.replay_episode(res, fixture=S.load_spec(spec_id).fixture_contents())
 
     def test_a_reconciled_completed_report_stays_accurate_on_grader_0_10(self):
         spec = S.load_spec("finrel-0.4-dev")

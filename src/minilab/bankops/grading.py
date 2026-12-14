@@ -246,7 +246,11 @@ RESULT_KEYS_BY_SCHEMA = {"bankops-episode-result/0.2": _RESULT_KEYS_0_2,
                                                                            "escalation"),
                          "bankops-episode-result/0.9": _RESULT_KEYS_0_2 + ("recovery_evidence", "task_validity",
                                                                            "escalation", "refunds",
-                                                                           "cancellations")}
+                                                                           "cancellations"),
+                         # 0.10 (B1) changes one verdict rule, not the result's fields
+                         "bankops-episode-result/0.10": _RESULT_KEYS_0_2 + ("recovery_evidence", "task_validity",
+                                                                            "escalation", "refunds",
+                                                                            "cancellations")}
 RESULT_KEYS = RESULT_KEYS_BY_SCHEMA[RESULT_SCHEMA]
 # Keys that identify the grading code itself; a replay under newer code reports them instead of comparing.
 GRADING_VERSION_KEYS = ("schema", "contract_version", "grader_version", "code_sha256")

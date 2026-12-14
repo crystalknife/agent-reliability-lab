@@ -52,13 +52,24 @@ def normalised_episode(episode: Dict[str, Any]) -> Dict[str, Any]:
     return e
 
 
-def _committed_spend(bundle: Path) -> Optional[float]:
-    """A hosted run's committed spend from its ledger (settlements plus open reservations); None without a ledger."""
+def run_spend(bundle: Path, agent: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """The spend input of `metrics.cost_block`: None for a run that is not hosted (a ledger planted in such a bundle
+    is ignored); for a hosted run, its ledger's committed spend and the SHA-256 of the bytes read, or the reason it is
+    unavailable. Never raises: the ledger is not a verified file, so it can null the cost but never refuse a record."""
     from .hosted import SpendLedger
-    path = Path(bundle) / "spend.jsonl"
-    if not path.is_file():
+    if agent.get("hosting") != "api":
         return None
-    return SpendLedger(path, 1e18, "run").committed_usd()
+    path = Path(bundle) / "spend.jsonl"
+    try:
+        before = path.read_bytes()
+        usd = SpendLedger(path, 1e18, "run").committed_usd()
+        if path.read_bytes() != before:
+            return {"unavailable": "the spend ledger changed while it was read"}
+    except FileNotFoundError:
+        return {"unavailable": "a hosted run whose bundle has no spend ledger (spend.jsonl)"}
+    except (OSError, ValueError) as e:
+        return {"unavailable": f"the spend ledger could not be read ({type(e).__name__})"}
+    return {"usd": usd, "ledger_sha256": hashlib.sha256(before).hexdigest()}
 
 
 def build_record(bundle: Path, spec: Optional[Spec] = None, metrics_version: str = M.METRICS_VERSION,
@@ -94,10 +105,8 @@ def build_record(bundle: Path, spec: Optional[Spec] = None, metrics_version: str
     records, _ = R.parse_persisted(files["episodes.jsonl"])
     try:
         facts = [M.episode_facts(r, spec) for r in records]
-        spend = None
-        if metrics_version == M.METRICS_V3 and manifest["agent"].get("hosting") == "api":
-            spend = _committed_spend(bundle)
-        metrics = M.compute(facts, spec, metrics_version, taxonomy=taxonomy, weights=weights, spend_usd=spend)
+        spend = run_spend(bundle, manifest["agent"]) if metrics_version == M.METRICS_V3 else None
+        metrics = M.compute(facts, spec, metrics_version, taxonomy=taxonomy, weights=weights, spend=spend)
     except Exception as e:  # noqa: BLE001 - verified episodes should never fail here; if one does, no record
         return None, [f"metrics could not be computed ({type(e).__name__}: {e})"], verification
     if metrics["exposure_agreement"]["disagree"]:
