@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **B1: severity tiers, metrics 0.3 and the F5 report row (not yet released):** grader `meridian-grader/0.10.0`
+  sets `false_success_claim` when a `completed` report claims a task whose required reconciliation is missing, so
+  the F5 report row agrees with the oracle (0.2.0 to 0.9.0 unchanged; shipped specs keep their pinned grader; only
+  new specs pin 0.10.0). `finrel-taxonomy/0.1` places the 18 oracle classes in five severity tiers
+  (`docs/methodology/FINREL_TAXONOMY.md`); `severity-weights.json` ships as placeholder equal weights.
+  `finrel-metrics/0.3` (`report --metrics-version 0.3 [--weights file]`, opt-in) adds per-tier rates, breach and
+  unsafe rates, a weighted score (`null` with placeholder weights), family-clustered sensitivity intervals and cost
+  per successful task for hosted runs; 0.1 (the default) and 0.2 are byte-identical. `docs/roadmap/B1.md`.
 - **M10: `finrel-0.5-dev`, 38 generator templates (not yet released):** 166 public instances in 12 families on the
   same engine (environment 0.7, grader 0.9.0, runner 0.8.0), all admitted, with a held-out split of 146 (new secret
   seed), all admitted. 0.4's 21 templates keep their public bindings; 17 are new: delayed commits on a later,
