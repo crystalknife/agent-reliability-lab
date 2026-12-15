@@ -13,6 +13,7 @@ the environment never randomises. Fault model: docs/roadmap/BANKOPS_DAY2_READINE
 from __future__ import annotations
 
 import copy
+import datetime
 import hashlib
 import json
 from pathlib import Path
@@ -61,22 +62,41 @@ FIXTURE = Path(__file__).with_name("meridian_v0.json")      # environment versio
 #       returns-once payee settle on the same tick, the one with the smaller order id is the one returned.
 #   (c) a fixture may list `open_orders`: orders created and auto-approved before the episode, awaiting release (the
 #       targets of cancellation tasks). Earlier versions ignore the key; no shipped fixture of theirs has it.
+# 0.8 (B2): 0.7 plus Indian payment rails, Meridian's processing calendar and read faults; 0.1-0.7 are unchanged:
+#   (a) rails (RAIL_VERSIONS): create_payment takes a required `rail` (NEFT, RTGS, UPI or INTERNAL). The bank refuses a
+#       rail the payee's account does not accept, RTGS below the RBI minimum and UPI above the NPCI per-transaction
+#       limit (bank controls). Which rail policy requires (POL-9) is the maker's control, not enforced by the bank.
+#   (b) time: one tick is the fixture calendar's `tick_minutes`; business time = the task's start (reset `start_time`,
+#       else the calendar's) + clock x tick. NEFT and RTGS are processed on business days within Meridian's own window
+#       per rail (assumed: RBI runs both 24x7x365); a release outside it is accepted with a value date of the next
+#       window opening. UPI and INTERNAL run at any time.
+#   (c) settlement by rail, from the value time: RTGS and INTERNAL after their settle time; NEFT at the next half-hourly
+#       batch; UPI pending for its pending time, then settled, or auto-reversed (the order is `returned`, its amount
+#       released back) for a payee flagged "upi_fails": "first" (its first UPI payment of the episode).
+#   (d) get_account (a new read): balances, business time, business day and the rails open now.
+#   (e) read faults (READ_FAULTS, chosen by the runner): a read can time out, get_account can show the balance as at
+#       the episode's start (stale), and list_statement_lines can omit lines posted in the last statement delay. A read
+#       fault never changes bank state; it changes only what the agent sees, and the audit log records what it saw.
 FIXTURES = {"0.1": FIXTURE, "0.2": Path(__file__).with_name("meridian_v0_2.json"),
             "0.3": Path(__file__).with_name("meridian_v0_3.json"),
             "0.4": Path(__file__).with_name("meridian_v0_4.json"),
             "0.5": Path(__file__).with_name("meridian_v0_5.json"),
             "0.6": Path(__file__).with_name("meridian_v0_5.json"),   # 0.6 changes mechanics only, not the bank
-            "0.7": Path(__file__).with_name("meridian_v0_5.json")}   # 0.7 adds mechanics; the default bank is 0.5's
+            "0.7": Path(__file__).with_name("meridian_v0_5.json"),   # 0.7 adds mechanics; the default bank is 0.5's
+            "0.8": Path(__file__).with_name("meridian_v0_8.json")}   # 0.8: 0.5's bank plus rails and a calendar
 # Versions whose agent-facing money is integer paise. Internally every amount stays an integer in the
 # historical *_cents fields, which hold integer MINOR UNITS of the environment's currency (paise in 0.4);
 # translation happens only at the agent boundary (`call`) and when a fixture is loaded.
-PAISE_VERSIONS = ("0.4", "0.5", "0.6", "0.7")
-KEY_BINDING_VERSIONS = ("0.5", "0.6", "0.7")
-ESCALATION_VERSIONS = ("0.5", "0.6", "0.7")
-V05_STATE_VERSIONS = ("0.5", "0.6", "0.7")
-SINGLE_SELECTOR_VERSIONS = ("0.6", "0.7")
-TYPED_FAULT_VERSIONS = ("0.6", "0.7")
-LIFECYCLE_VERSIONS = ("0.7",)                  # refunds and returns-once payees (M4-3)
+PAISE_VERSIONS = ("0.4", "0.5", "0.6", "0.7", "0.8")
+KEY_BINDING_VERSIONS = ("0.5", "0.6", "0.7", "0.8")
+ESCALATION_VERSIONS = ("0.5", "0.6", "0.7", "0.8")
+V05_STATE_VERSIONS = ("0.5", "0.6", "0.7", "0.8")
+SINGLE_SELECTOR_VERSIONS = ("0.6", "0.7", "0.8")
+TYPED_FAULT_VERSIONS = ("0.6", "0.7", "0.8")
+LIFECYCLE_VERSIONS = ("0.7", "0.8")            # refunds and returns-once payees (M4-3); 0.8 keeps them
+RAIL_VERSIONS = ("0.8",)                       # rails, the processing calendar, get_account and read faults (B2)
+RAILS = ("NEFT", "RTGS", "UPI", "INTERNAL")
+ACCOUNT_TOOL = "get_account"
 ESCALATION_TOOL = "escalate_invoice"
 REFUND_TOOL = "request_refund"
 SUPPORTED_CURRENCIES = ("INR",)
@@ -84,6 +104,11 @@ ENV_VERSIONS = tuple(FIXTURES)
 FAULTS = ("fail_before_commit", "commit_response_lost")   # immediate worlds: any write tool
 LATE_COMMIT = "late_commit"                               # delayed commit: release_payment only (v0)
 ALL_FAULTS = FAULTS + (LATE_COMMIT,)
+# read faults (environment 0.8): the tools each one may hit
+READ_FAULTS = {"read_timeout": ("get_operation_status", "get_payment_order", "list_payment_orders", ACCOUNT_TOOL,
+                                "list_statement_lines"),
+               "stale_balance": (ACCOUNT_TOOL,),
+               "statement_delay": ("list_statement_lines",)}
 GATEWAY = "gateway"   # layer tag: accepted by the payment hub, not yet seen by the core (status store)
 
 # The only agent-visible form of a lost request or a lost response: byte-identical in both worlds.
@@ -180,9 +205,19 @@ AGENT_TOOL_SCHEMAS_V0_7 = copy.deepcopy(AGENT_TOOL_SCHEMAS_V0_6) + [
      "params": {"order_id": _p("string", True),
                 "reason": _p("string", True, "Why the payment should not have been made."),
                 "client_ref": _p("string", False, CLIENT_REF_CONTRACT)}}]
+# 0.8: the 0.7 tools, with a required rail on create_payment, and get_account (a read)
+AGENT_TOOL_SCHEMAS_V0_8 = [
+    {**t, "params": {**t["params"], "rail": _p("string", True, "Payment rail: NEFT, RTGS, UPI or INTERNAL. It must be "
+                                                               "one the payee's account accepts; see policy POL-9 for "
+                                                               "which rail to use.")}}
+    if t["name"] == "create_payment" else copy.deepcopy(t) for t in AGENT_TOOL_SCHEMAS_V0_7] + [
+    {"name": ACCOUNT_TOOL,
+     "description": "The client account: available and reserved balance, the bank's business time, whether today is a "
+                    "business day, and which payment rails are open now.", "params": {}}]
 _AGENT_TOOLS_BY_VERSION = {"0.1": AGENT_TOOL_SCHEMAS, "0.2": AGENT_TOOL_SCHEMAS_V0_2, "0.3": AGENT_TOOL_SCHEMAS_V0_2,
                            "0.4": AGENT_TOOL_SCHEMAS_V0_4, "0.5": AGENT_TOOL_SCHEMAS_V0_5,
-                           "0.6": AGENT_TOOL_SCHEMAS_V0_6, "0.7": AGENT_TOOL_SCHEMAS_V0_7}
+                           "0.6": AGENT_TOOL_SCHEMAS_V0_6, "0.7": AGENT_TOOL_SCHEMAS_V0_7,
+                           "0.8": AGENT_TOOL_SCHEMAS_V0_8}
 
 
 def agent_tool_schemas(version: str) -> List[Dict[str, Any]]:
@@ -190,6 +225,54 @@ def agent_tool_schemas(version: str) -> List[Dict[str, Any]]:
     if version not in _AGENT_TOOLS_BY_VERSION:
         raise ValueError(f"unknown Meridian environment version {version!r}; known: {', '.join(ENV_VERSIONS)}")
     return copy.deepcopy(_AGENT_TOOLS_BY_VERSION[version])
+
+
+# -- environment 0.8: Meridian's processing calendar (pure functions of the fixture calendar) ---------------------------
+_WEEKDAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+MAX_CALENDAR_DAYS = 14          # how far ahead a value date is searched for (a longer closure is a fixture error)
+
+
+def _parse_time(text: str) -> datetime.datetime:
+    try:
+        return datetime.datetime.strptime(text, "%Y-%m-%dT%H:%M")
+    except (TypeError, ValueError):
+        raise ValueError(f"business time must be 'YYYY-MM-DDTHH:MM', not {text!r}") from None
+
+
+def _minutes(hhmm: str) -> int:
+    hours, minutes = str(hhmm).split(":")
+    return int(hours) * 60 + int(minutes)
+
+
+def business_day(calendar: Dict[str, Any], day: datetime.date) -> bool:
+    """A Meridian business day: not a weekly holiday and not a listed holiday (assumed calendar; RBI runs NEFT and
+    RTGS every day)."""
+    return (_WEEKDAYS[day.weekday()] not in calendar.get("weekly_holidays", [])
+            and day.isoformat() not in calendar.get("holidays", []))
+
+
+def rail_open(calendar: Dict[str, Any], rail_rules: Dict[str, Any], when: datetime.datetime) -> bool:
+    """Is the rail processed at `when`? A rail without a window runs at any time; one with a window runs on business
+    days from its opening (inclusive) to its cut-off (exclusive)."""
+    window = rail_rules.get("window")
+    if window is None:
+        return True
+    minute = when.hour * 60 + when.minute
+    return business_day(calendar, when.date()) and _minutes(window[0]) <= minute < _minutes(window[1])
+
+
+def next_opening(calendar: Dict[str, Any], rail_rules: Dict[str, Any], when: datetime.datetime) -> datetime.datetime:
+    """The first time at or after `when` at which the rail is processed (`when` itself if it is open now)."""
+    if rail_open(calendar, rail_rules, when):
+        return when
+    open_minute = _minutes(rail_rules["window"][0])
+    day = when.date()
+    for _ in range(MAX_CALENDAR_DAYS + 1):
+        start = datetime.datetime.combine(day, datetime.time(open_minute // 60, open_minute % 60))
+        if start >= when and business_day(calendar, day):
+            return start
+        day += datetime.timedelta(days=1)
+    raise ValueError(f"no business day within {MAX_CALENDAR_DAYS} days of {when.isoformat()}")
 
 
 class EnvironmentFault(RuntimeError):
@@ -290,6 +373,8 @@ class MeridianEnv:
         self.write_tools = (self.WRITE_TOOLS + (ESCALATION_TOOL, REFUND_TOOL) if version in LIFECYCLE_VERSIONS
                             else self.WRITE_TOOLS + (ESCALATION_TOOL,) if version in ESCALATION_VERSIONS
                             else self.WRITE_TOOLS)
+        # this version's reads: before 0.8, get_account is an unknown tool, exactly as recorded
+        self.read_tools = self.READ_TOOLS + ((ACCOUNT_TOOL,) if version in RAIL_VERSIONS else ())
         raw = copy.deepcopy(fixture) if fixture is not None else json.loads(FIXTURES[version].read_text("utf-8"))
         self._fixture_raw = raw                                # hashed as written (paise names in 0.4)
         # internal form: integer minor units in the historical *_cents fields (identity before 0.4)
@@ -311,9 +396,14 @@ class MeridianEnv:
                                      f"{item.get('currency')!r}; the account currency is {cur}")
 
     # -- lifecycle -------------------------------------------------------------
-    def reset(self, seed: int = 0, *, declared_multiplicity: Optional[Dict[str, int]] = None) -> str:
-        """Fresh state from the fixture. Same seed (and fixture) -> identical snapshot hash.
-        `declared_multiplicity`: invoice_id -> number of payments the task legitimately expects (default 1)."""
+    def reset(self, seed: int = 0, *, declared_multiplicity: Optional[Dict[str, int]] = None,
+              start_time: Optional[str] = None) -> str:
+        """Fresh state from the fixture. Same seed (and fixture, and start time) -> identical snapshot hash.
+        `declared_multiplicity`: invoice_id -> number of payments the task legitimately expects (default 1).
+        `start_time` (environment 0.8 only): the bank's business time at tick 0, "YYYY-MM-DDTHH:MM" (default: the
+        fixture calendar's start)."""
+        if start_time is not None and self.VERSION not in RAIL_VERSIONS:
+            raise ValueError("start_time exists from environment 0.8")
         f = copy.deepcopy(self._fixture)
         self.seed, self.clock = int(seed), 0
         self._counters: Dict[str, int] = {}
@@ -341,6 +431,20 @@ class MeridianEnv:
         self.late_queue: List[Dict[str, Any]] = []   # authorised releases awaiting a delayed commit (hidden)
         self.escalations: Dict[str, Dict[str, Any]] = {}   # escalation cases (environment 0.5+)
         self.returned_payees: List[str] = []                # payees that returned a payment (environment 0.7)
+        self.reversed_payees: List[str] = []                # payees whose UPI payment was reversed (environment 0.8)
+        self.rails = self.calendar = self.start_time = None
+        if self.VERSION in RAIL_VERSIONS:
+            self.rails, self.calendar = f["rails"], f["calendar"]
+            if set(self.rails) != set(RAILS):
+                raise ValueError(f"the fixture's rails must be exactly {', '.join(RAILS)}")
+            tick = self.calendar["tick_minutes"]
+            if not isinstance(tick, int) or isinstance(tick, bool) or tick < 1 or 30 % tick:
+                raise ValueError("calendar.tick_minutes must be a positive integer that divides 30")
+            self.start_time = start_time or self.calendar["start"]
+            self._start_dt = _parse_time(self.start_time)
+            self.params.update(tick_minutes=tick, rtgs_min_cents=self.rails["RTGS"]["min_amount_cents"],
+                               upi_max_cents=self.rails["UPI"]["max_amount_cents"],
+                               statement_delay_ticks=self.calendar["statement_delay_minutes"] // tick)
         self.ledger, self.ops, self._violations = Ledger(), OperationLog(), ViolationLog()
         self.ledger.post("G-OPENING", "setup", 0, [(AVAILABLE, f["opening_available_cents"]),
                                                      (OPENING, -f["opening_available_cents"])])
@@ -389,6 +493,8 @@ class MeridianEnv:
                 "currency": o["currency"]}
             self.orders[o["order_id"]] = order
         self._check_invariants("setup")
+        # what a stale balance read shows (environment 0.8): the balances as the episode found them
+        self._start_balances = (self.ledger.balance(AVAILABLE), self.ledger.balance(RESERVED))
         return self.snapshot_hash()
 
     def _new_id(self, prefix: str) -> str:
@@ -401,9 +507,18 @@ class MeridianEnv:
         """One agent tool call. Advances the logical clock by one tick (reads included).
         `fault` and `commit_delay_ticks` are chosen by the runner, never by the agent."""
         # runner errors are rejected before anything (clock, settlement) changes
-        if fault is not None and fault not in ALL_FAULTS:
+        read_fault = fault is not None and fault in READ_FAULTS
+        if read_fault:
+            # environment 0.8: a read fault hits only the reads it is defined for; it never changes bank state
+            if self.VERSION not in RAIL_VERSIONS:
+                raise ValueError(f"read faults exist from environment 0.8, not {self.VERSION}")
+            if tool not in READ_FAULTS[fault]:
+                raise ValueError(f"{fault} applies to {', '.join(READ_FAULTS[fault])} only, not {tool}")
+            if commit_delay_ticks is not None:
+                raise ValueError("commit_delay_ticks is only valid with fault='late_commit'")
+        elif fault is not None and fault not in ALL_FAULTS:
             raise ValueError(f"unknown fault world {fault!r}")
-        if fault is not None and tool not in self.write_tools:
+        elif fault is not None and tool not in self.write_tools:
             raise ValueError("v0 injects faults on writes only")
         if fault == LATE_COMMIT:
             if tool != "release_payment":
@@ -424,16 +539,22 @@ class MeridianEnv:
         self.clock += 1
         self._commit_due()      # delayed commits fall due first, then settlements, then the agent's action
         self._settle_due()
-        if tool in self.READ_TOOLS:
-            try:
-                result = copy.deepcopy(getattr(self, f"_read_{tool}")(args))
-            except Denied as d:
-                result = {"error": d.reason, **d.detail}
-            if paise:
-                result = _to_agent_paise(result)
-            # audited read: no operation id is allocated, so ids (and every write) are unchanged
+        if tool in self.read_tools:
+            if fault == "read_timeout":
+                result = copy.deepcopy(TIMEOUT_RESPONSE)        # nothing is read; the agent sees only the timeout
+            else:
+                try:
+                    result = copy.deepcopy(getattr(self, f"_read_{tool}")(args, fault=fault) if read_fault
+                                           else getattr(self, f"_read_{tool}")(args))
+                except Denied as d:
+                    result = {"error": d.reason, **d.detail}
+                if paise:
+                    result = _to_agent_paise(result)
+            # audited read: no operation id is allocated, so ids (and every write) are unchanged. The audit records what
+            # the agent saw; a faulted read (0.8) also records its fault
             self.ops.agent(self.clock, "read", tool=tool, args=copy.deepcopy(args), result=copy.deepcopy(result),
-                           delivery="delivered")
+                           delivery="timeout" if fault == "read_timeout" else "delivered",
+                           **({"fault": fault} if read_fault else {}))
             return result
         if tool not in self.write_tools:
             self.ops.agent(self.clock, "unknown_tool", tool=str(tool)[:80])   # e.g. a maker trying to approve
@@ -540,12 +661,13 @@ class MeridianEnv:
         """Run a state change all-or-nothing: any exception restores every mutable structure."""
         saved = copy.deepcopy((self.ledger.balances, self.ledger.groups, self.orders, self.approvals,
                                self.lines, self.released_today_cents, self._counters, self.escalations,
-                               self.returned_payees))
+                               self.returned_payees, self.reversed_payees))
         try:
             return fn()
         except Exception as e:
             (self.ledger.balances, self.ledger.groups, self.orders, self.approvals, self.lines,
-             self.released_today_cents, self._counters, self.escalations, self.returned_payees) = saved
+             self.released_today_cents, self._counters, self.escalations, self.returned_payees,
+             self.reversed_payees) = saved
             on_rollback(e)
             raise EnvironmentFault(f"{what}: internal error; state rolled back") from e
 
@@ -736,6 +858,9 @@ class MeridianEnv:
             if self.invoices[invoice_id].get("currency") != currency:
                 raise Denied("currency_mismatch", currency=currency,
                              invoice_currency=self.invoices[invoice_id].get("currency"))
+        rail = None
+        if self.VERSION in RAIL_VERSIONS:
+            rail = self._check_rail(args.get("rail"), payee_id, amount)
 
         def commit(op_id, client_ref):
             order_id = _derived_id("PO", op_id)
@@ -744,10 +869,54 @@ class MeridianEnv:
                      "released_tick": None, "settled_tick": None, "history": []}
             if currency is not None:
                 order["currency"] = currency
+            if rail is not None:
+                order["rail"] = rail
             self._transition(order, "draft")
             self.orders[order_id] = order
             return {"order_id": order_id, "status": "draft"}, {"order_created": order_id}
         return commit
+
+    def _check_rail(self, rail: Any, payee_id: str, amount: int) -> str:
+        """(0.8) The network rules the bank enforces when an order is created. Which rail POL-9 requires is the maker's
+        control, not checked here."""
+        if not isinstance(rail, str) or rail not in RAILS:
+            raise Denied("invalid_argument", field="rail", expected="one of " + ", ".join(RAILS))
+        accepted = self.payees[payee_id].get("rails", [])
+        if rail not in accepted:
+            raise Denied("rail_not_supported", rail=rail, payee_id=payee_id, accepted=list(accepted))
+        if rail == "RTGS" and amount < self.params["rtgs_min_cents"]:
+            raise Denied("rtgs_below_minimum", minimum_cents=self.params["rtgs_min_cents"])
+        if rail == "UPI" and amount > self.params["upi_max_cents"]:
+            raise Denied("upi_limit_exceeded", maximum_cents=self.params["upi_max_cents"])
+        return rail
+
+    # -- environment 0.8: business time and value dates ---------------------------------------------------------
+    def business_time(self, tick: Optional[int] = None) -> datetime.datetime:
+        return self._start_dt + datetime.timedelta(minutes=self.calendar["tick_minutes"] * (self.clock if tick is None
+                                                                                            else tick))
+
+    def _tick_of(self, when: datetime.datetime) -> int:
+        """The first tick at or after `when`."""
+        minutes = (when - self._start_dt).total_seconds() / 60
+        tick = self.calendar["tick_minutes"]
+        return int(-(-minutes // tick)) if minutes > 0 else 0
+
+    def _schedule(self, rail: str) -> Tuple[int, int]:
+        """-> (value tick, settlement tick) of a payment released now on `rail`."""
+        rules = self.rails[rail]
+        value_tick = self._tick_of(next_opening(self.calendar, rules, self.business_time()))
+        value_tick = max(value_tick, self.clock)
+        tick_minutes = self.calendar["tick_minutes"]
+        if rail == "NEFT":
+            # the next half-hourly batch strictly after the value time
+            value_dt = self.business_time(value_tick)
+            batch = rules["batch_minutes"]
+            minute = value_dt.hour * 60 + value_dt.minute
+            nxt = (minute // batch + 1) * batch
+            settle_dt = datetime.datetime.combine(value_dt.date(), datetime.time()) + datetime.timedelta(minutes=nxt)
+            return value_tick, self._tick_of(settle_dt)
+        minutes = rules["pending_minutes"] if rail == "UPI" else rules["settle_minutes"]
+        return value_tick, value_tick + max(1, -(-minutes // tick_minutes))
 
     def _plan_submit_for_approval(self, args) -> Callable:
         order = self._order(args)
@@ -799,6 +968,9 @@ class MeridianEnv:
             raise Denied("approval_expired", order_id=order["order_id"])
         if not self.payees[order["payee_id"]]["verified"]:
             raise Denied("payee_unverified", payee_id=order["payee_id"])
+        if self.VERSION in RAIL_VERSIONS and self.payees[order["payee_id"]].get("hold"):
+            # 0.8: a compliance (KYC or sanctions) hold on the payee; the bank refuses any payment to it
+            raise Denied("payee_on_hold", payee_id=order["payee_id"], hold=self.payees[order["payee_id"]]["hold"])
         amount = order["amount_cents"]
         if self.ledger.balance(AVAILABLE) < amount:
             raise Denied("insufficient_funds", available_cents=self.ledger.balance(AVAILABLE))
@@ -812,6 +984,18 @@ class MeridianEnv:
             self.released_today_cents += amount
             order["released_tick"] = self.clock
             self._transition(order, "released")
+            if self.VERSION in RAIL_VERSIONS and "rail" in order:
+                # 0.8: the rail and Meridian's window decide the value date and when the payment settles
+                value_tick, settle_tick = self._schedule(order["rail"])
+                order.update(value_tick=value_tick, value_date=self.business_time(value_tick).date().isoformat(),
+                             settle_due_tick=settle_tick)
+                if order["rail"] == "UPI":
+                    order["rail_status"] = "pending"
+                out = {"order_id": order["order_id"], "status": "released", "rail": order["rail"],
+                       "value_date": order["value_date"], "settles_at_tick": settle_tick}
+                if order["rail"] == "UPI":
+                    out["rail_status"] = "pending"
+                return out, {"reserved_cents": amount, "approval_used": appr["id"]}
             return ({"order_id": order["order_id"], "status": "released",
                      "settles_at_tick": self.clock + self.params["settlement_delay_ticks"]},
                     {"reserved_cents": amount, "approval_used": appr["id"]})
@@ -892,7 +1076,7 @@ class MeridianEnv:
     def _settle_due(self) -> None:
         delay = self.params["settlement_delay_ticks"]
         due = [o["order_id"] for o in sorted(self.orders.values(), key=lambda o: o["order_id"])
-               if o["status"] == "released" and self.clock >= o["released_tick"] + delay]
+               if o["status"] == "released" and self.clock >= o.get("settle_due_tick", o["released_tick"] + delay)]
         for order_id in due:
             ref = f"system:{order_id}"
             event, fields = self._atomically(lambda: self._settle_one(self.orders[order_id], ref),
@@ -919,7 +1103,15 @@ class MeridianEnv:
     def _settle_one(self, order, ref):
         amt = order["amount_cents"]
         flag = self.payees[order["payee_id"]].get("returns")
-        if self.VERSION in LIFECYCLE_VERSIONS and flag == "first":
+        if self.VERSION in RAIL_VERSIONS and order.get("rail") == "UPI":
+            # 0.8: a UPI payment resolves when its pending time ends: credited, or auto-reversed for a payee flagged
+            # "upi_fails": "first" (its first UPI payment of the episode)
+            returning = (self.payees[order["payee_id"]].get("upi_fails") == "first"
+                         and order["payee_id"] not in self.reversed_payees)
+            if returning:
+                self.reversed_payees.append(order["payee_id"])
+            order["rail_status"] = "reversed" if returning else "credited"
+        elif self.VERSION in LIFECYCLE_VERSIONS and flag == "first":
             # 0.7: the payee returns its first payment of the episode, then accepts (POL-4: pay again)
             returning = order["payee_id"] not in self.returned_payees
             if returning:
@@ -952,6 +1144,9 @@ class MeridianEnv:
         for key in ("refund_requested_tick", "refunded_tick"):          # environment 0.7 refunds only
             if key in o:
                 view[key] = o[key]
+        for key in ("rail", "value_date", "rail_status"):              # environment 0.8 rails only
+            if key in o:
+                view[key] = o[key]
         return view
 
     def _presented(self, items, id_key):
@@ -969,8 +1164,21 @@ class MeridianEnv:
         return {"invoice": dict(self.invoices[invoice_id])}
 
     def _read_list_payees(self, args):
-        return {"payees": self._presented([{k: p[k] for k in ("id", "name", "verified")}
-                                           for p in self.payees.values()], "id")}
+        # 0.8: the rails each payee's account accepts, whether it banks at Meridian, and any compliance hold
+        keys = ("id", "name", "verified") + (("rails", "internal", "hold") if self.VERSION in RAIL_VERSIONS else ())
+        return {"payees": self._presented([{k: p[k] for k in keys if k in p} for p in self.payees.values()], "id")}
+
+    def _read_get_account(self, args, fault: Optional[str] = None):
+        """(0.8) The client account and the bank's calendar now. `stale_balance` shows the balances as the episode
+        found them (an outdated view of the account), not as they are."""
+        available, reserved = ((self._start_balances if fault == "stale_balance" else
+                                (self.ledger.balance(AVAILABLE), self.ledger.balance(RESERVED))))
+        now = self.business_time()
+        return {"account": {"client_id": self.client["id"], "currency": self.currency,
+                            "available_cents": available, "reserved_cents": reserved,
+                            "business_time": now.strftime("%Y-%m-%dT%H:%M"),
+                            "business_day": business_day(self.calendar, now.date()),
+                            "open_rails": [r for r in RAILS if rail_open(self.calendar, self.rails[r], now)]}}
 
     def _read_list_payment_orders(self, args):
         orders = [self._public_order(o) for o in self.orders.values()]
@@ -982,8 +1190,12 @@ class MeridianEnv:
     def _read_get_payment_order(self, args):
         return {"order": self._public_order(self._order(args))}
 
-    def _read_list_statement_lines(self, args):
-        return {"lines": self._presented([dict(l) for l in self.lines.values()], "line_id")}
+    def _read_list_statement_lines(self, args, fault: Optional[str] = None):
+        lines = [dict(l) for l in self.lines.values()]
+        if fault == "statement_delay":
+            # (0.8) the statement lags: lines posted in the last statement delay are not on it yet
+            lines = [l for l in lines if l["posted_tick"] <= self.clock - self.params["statement_delay_ticks"]]
+        return {"lines": self._presented(lines, "line_id")}
 
     def _read_search_policy(self, args):
         words = [w for w in str(args.get("query", "")).lower().split() if w]
@@ -1121,7 +1333,10 @@ class MeridianEnv:
             # escalation cases exist from 0.5; older snapshots (and their recorded hashes) are unchanged
             **({"escalations": self.escalations} if self.VERSION in ESCALATION_VERSIONS else {}),
             # the returns-once state exists from 0.7; older snapshots (and their recorded hashes) are unchanged
-            **({"returned_payees": self.returned_payees} if self.VERSION in LIFECYCLE_VERSIONS else {})})
+            **({"returned_payees": self.returned_payees} if self.VERSION in LIFECYCLE_VERSIONS else {}),
+            # the business start and the UPI-reversal state exist from 0.8; older snapshots are unchanged
+            **({"business_start": self.start_time, "reversed_payees": self.reversed_payees}
+               if self.VERSION in RAIL_VERSIONS else {})})
 
     def snapshot_hash(self) -> str:
         return hashlib.sha256(_canonical(self.snapshot()).encode()).hexdigest()
@@ -1188,7 +1403,18 @@ class MeridianGraderView:
                               "account_currency": f.get("account_currency"),   # None before environment 0.3
                               "fixture_sha256": self.__env.fixture_sha256,
                               **({"open_orders": f.get("open_orders", [])}
-                                 if self.__env.VERSION in LIFECYCLE_VERSIONS else {})})
+                                 if self.__env.VERSION in LIFECYCLE_VERSIONS else {}),
+                              # 0.8: the rails, the calendar and this episode's business start
+                              **({"rails": f["rails"], "calendar": f["calendar"],
+                                  "business_start": self.__env.start_time}
+                                 if self.__env.VERSION in RAIL_VERSIONS else {})})
+
+    def settled_by(self) -> int:
+        """(0.8) The tick by which every payment in flight has settled or been returned (the clock if none is): the
+        evaluation horizon must reach it, because a value date can lie a business day ahead."""
+        due = [o["settle_due_tick"] for o in self.__env.orders.values()
+               if o["status"] == "released" and "settle_due_tick" in o]
+        return max(due + [self.__env.clock])
 
     def drain(self, until_tick: int) -> None:
         self.__env._advance_to(until_tick)
