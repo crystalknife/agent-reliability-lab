@@ -1293,7 +1293,8 @@ def main(argv: Optional[List[str]] = None) -> int:
               f"sha256 {S.canonical_sha256(raw)}")
         return 0
     held = json.loads(a.heldout.read_text(encoding="utf-8"))
-    if not (isinstance(held, dict) and held.get("schema") == S.SPEC_SCHEMA_V2 and held.get("split") == "held-out"
+    schema = S.SPEC_SCHEMA_V3 if cfg["env"] == "0.8" else S.SPEC_SCHEMA_V2     # the suite's own schema (B2: 0.3)
+    if not (isinstance(held, dict) and held.get("schema") == schema and held.get("split") == "held-out"
             and held.get("spec_id") == cfg["heldout"] and held.get("heldout") == {"public_spec": cfg["public"]}):
         raise SystemExit(f"refused: {a.heldout} is not a {cfg['heldout']} held-out spec of {cfg['public']}")
     try:

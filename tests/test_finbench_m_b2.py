@@ -124,6 +124,22 @@ class Suite(unittest.TestCase):
         with self.assertRaisesRegex(S.SpecError, "rail_violation"):
             load(raw)
 
+    def test_the_cli_writes_a_held_out_split_and_registers_it_in_the_public_spec(self):
+        # the owner's commands for 0.6 (schema 0.3): heldout --init, then public --heldout (a TEST seed, a temp dir)
+        import contextlib
+        import io
+        with tempfile.TemporaryDirectory() as d:
+            seed, held_dir, out = Path(d) / "seed", Path(d) / "held", Path(d) / "public.json"
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(G.main(["heldout", "--suite", "0.6", "--seed-file", str(seed), "--init",
+                                         "--out", str(held_dir)]), 0)
+                self.assertEqual(G.main(["public", "--suite", "0.6", "--heldout",
+                                         str(held_dir / "finrel-0.6-heldout.json"), "--out", str(out)]), 0)
+            held = json.loads((held_dir / "finrel-0.6-heldout.json").read_text(encoding="utf-8"))
+            public = json.loads(out.read_text(encoding="utf-8"))
+            self.assertEqual(held["schema"], S.SPEC_SCHEMA_V3)
+            self.assertEqual(public["heldout"]["spec_sha256"], S.canonical_sha256(held))
+
     def test_the_fixture_is_the_builders_output(self):
         out = subprocess.run([sys.executable, "-I", str(ROOT / "scripts/build_finrel_fixture_06.py"), "--check"],
                              capture_output=True, text=True)
