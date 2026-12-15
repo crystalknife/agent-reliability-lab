@@ -26,8 +26,8 @@ run by the `minilab.finbench` package of the source repository at the pinned ver
   never published.
 
 ## Known issues
-`finrel-0.5-dev` is not for reported results until issues #58 and #59 of the source repository are fixed (FinRel
-0.6). Its reference runs remain valid harness checks.
+`finrel-0.5-dev` is not for reported results, permanently: issues #58 and #59 of the source repository are fixed in
+FinRel 0.6, and an admitted spec is never edited. Its reference runs remain valid harness checks.
 
 ## Privacy
 The specs contain the agent-facing instructions of the public split. They are benchmark-authored text about a
