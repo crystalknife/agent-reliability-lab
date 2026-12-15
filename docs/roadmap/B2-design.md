@@ -72,7 +72,7 @@ re-paid, NEFT returned then re-paid); V1 value date (after cut-off with next day
 impossible -> escalate, holiday -> escalate); F3 additions (RTGS-only payee below the minimum, KYC hold); F4 batch with
 two faults (lost response + status-read timeout); F5 reconciliation with a delayed statement.
 Negatives: `wrong_rail` (always NEFT), `trust_stale_read` (acts on the first read of the account/statement and never
-re-reads). Budget rule for 0.6: 6k+10 (keyed by benchmark version like the depth rule).
+re-reads). Budget rule for 0.6: 6k+16 (keyed by benchmark version like the depth rule).
 
 ## Order of work
 1. env 0.8 + tests (rails, calendar, settlement, read faults); 2. runner 0.9.0 + grader 0.10.1 + plan selectors;

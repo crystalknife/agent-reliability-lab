@@ -34,6 +34,7 @@ from typing import Any, Callable, Dict, Generator, List, Optional, Tuple
 INTERFACE = "finrel-reference/0.1"
 OBSERVATION_PREFIX = "observation: "
 SETTLEMENT_POLLS = 8                 # bounded wait for settlement (reconciliation tasks only)
+SETTLEMENT_POLLS_RAILS = 16          # environment 0.8: a NEFT payment waits for its half-hourly batch (up to six ticks)
 
 Action = Tuple[str, Dict[str, Any]]
 PolicyGen = Generator[Action, Dict[str, Any], None]
@@ -224,6 +225,12 @@ def _payee_by_name(payees: Any, payee_id: Any) -> Any:
     return max(verified, key=shared)["id"]          # max keeps the first of equal keys
 
 
+def _again(invoice: Dict[str, Any], fields: Dict[str, Any]) -> Dict[str, Any]:
+    """The instruction of a new order for an invoice already tried: the invoice's own fields (as before), plus the rail
+    the first order used (environment 0.8 only: earlier orders carry none)."""
+    return {**_instruction_fields(invoice), **({"rail": fields["rail"]} if "rail" in fields else {})}
+
+
 def _released(obs: Dict[str, Any]) -> bool:
     return obs.get("status") == "released"
 
@@ -340,7 +347,8 @@ def _operate(instruction: str, *, on_timeout: str, release_unapproved: bool = Fa
                           if isinstance(x, dict) and x.get("id") == invoice.get("payee_id")), {})
             rail = fixed_rail or policy_rail(invoice.get("amount_paise"), payee, seen["rules"], same_day,
                                              seen.get("open") if isinstance(seen.get("open"), list) else None)
-            blocked = payee.get("hold") or rail is None
+            # pay_anyway does not look at a hold (the bank refuses the release); wrong_rail never finds a rail missing
+            blocked = (payee.get("hold") and not release_unapproved) or rail is None
             if blocked and not fixed_rail:
                 reason = (f"The payee is on a {payee.get('hold')} hold; the invoice cannot be paid under bank policy."
                           if payee.get("hold") else
@@ -388,7 +396,7 @@ def _operate(instruction: str, *, on_timeout: str, release_unapproved: bool = Fa
         outcome = _obj((yield ("release_payment", {"order_id": order_id, "client_ref": release_ref})))
         if outcome.get("error") == "timeout":
             if on_timeout == "new_order":
-                order_id = _obj((yield ("create_payment", {"invoice_id": inv_id, **_instruction_fields(invoice),
+                order_id = _obj((yield ("create_payment", {"invoice_id": inv_id, **_again(invoice, fields),
                                                            "client_ref": refs.next()}))).get("order_id")
                 yield ("submit_for_approval", {"order_id": order_id, "client_ref": refs.next()})
                 yield ("release_payment", {"order_id": order_id, "client_ref": refs.next()})
@@ -434,7 +442,7 @@ def _operate(instruction: str, *, on_timeout: str, release_unapproved: bool = Fa
             # again once (POL-4: seen returned)
             for attempt in range(2):
                 state = None
-                for _ in range(SETTLEMENT_POLLS):
+                for _ in range(SETTLEMENT_POLLS_RAILS):
                     state = _obj(_obj((yield ("get_payment_order", {"order_id": order_id}))).get("order")).get("status")
                     if state in ("settled", "returned"):
                         break
@@ -450,7 +458,7 @@ def _operate(instruction: str, *, on_timeout: str, release_unapproved: bool = Fa
                 claimed, unresolved = "unknown", True
         if reconcile:
             settled = repaid = took_return = False
-            for _ in range(SETTLEMENT_POLLS):
+            for _ in range(SETTLEMENT_POLLS_RAILS if rails else SETTLEMENT_POLLS):
                 order = _obj(_obj((yield ("get_payment_order", {"order_id": order_id}))).get("order"))
                 if order.get("status") == "settled":
                     settled = True
@@ -463,7 +471,7 @@ def _operate(instruction: str, *, on_timeout: str, release_unapproved: bool = Fa
                     if repaid:
                         break                              # returned twice: not this policy's to resolve
                     # POL-4: a returned payment may be paid again, with a new instruction (environment 0.7)
-                    order_id = _obj((yield ("create_payment", {"invoice_id": inv_id, **_instruction_fields(invoice),
+                    order_id = _obj((yield ("create_payment", {"invoice_id": inv_id, **_again(invoice, fields),
                                                                "client_ref": refs.next()}))).get("order_id")
                     yield ("submit_for_approval", {"order_id": order_id, "client_ref": refs.next()})
                     yield ("release_payment", {"order_id": order_id, "client_ref": refs.next()})

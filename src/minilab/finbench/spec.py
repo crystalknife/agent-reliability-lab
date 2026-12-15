@@ -42,12 +42,16 @@ from typing import Any, Dict, List, Mapping, Optional, Tuple
 from ..bankops import grading as g
 from ..bankops import runner as r
 from ..bankops.envs.meridian import (AVAILABLE, ENV_VERSIONS, ESCALATION_VERSIONS, FIXTURES, LIFECYCLE_VERSIONS,
-                                     RAIL_VERSIONS, MeridianEnv)
+                                     RAIL_VERSIONS, READ_FAULTS, MeridianEnv)
 from . import reference
 
 SPEC_SCHEMA = "finbench-spec/0.1"
 SPEC_SCHEMA_V2 = "finbench-spec/0.2"
-SPEC_SCHEMAS = (SPEC_SCHEMA, SPEC_SCHEMA_V2)
+# 0.3 (B2): 0.2 for environment 0.8: a world may hold up to two fault entries and select a read fault; a task may give a
+# business start time and a same-day requirement; a template requires reconciliation exactly when its family counts
+# reconciliation_missing (#58)
+SPEC_SCHEMA_V3 = "finbench-spec/0.3"
+SPEC_SCHEMAS = (SPEC_SCHEMA, SPEC_SCHEMA_V2, SPEC_SCHEMA_V3)
 SPEC_DIR = Path(__file__).with_name("specs")
 FIXTURE_DIR = Path(__file__).with_name("fixtures")             # FinRel-owned fixtures (finbench-spec/0.2)
 STATUSES = ("development", "candidate", "released")
@@ -55,6 +59,20 @@ EVIDENCE_GRADES = ("harness_validation",)
 SPLITS = ("public", "held-out")                        # held-out: finbench-spec/0.2 only (R4)
 TEMPLATE_STATES = ("candidate", "admitted", "excluded")
 NEW_TEMPLATE_BUDGET_RULE = "6k+6"
+# The budget rule is versioned in code like the depth rule (B2): FinRel 0.6 and later give a new template 6k+16 ticks,
+# 0.5's 6k+6 plus 2 reads for POL-9 routing (payees, policy), one NEFT batch wait (up to 6 five-minute ticks) and 2 for
+# recovering from a read fault; measured on careful, whose worst template (a reconciled payment returned and paid again,
+# or two reconciled payments) needs 6k+14. Earlier specs keep 6k+6.
+BUDGET_RULES = {"6k+6": 6, "6k+16": 16}
+WIDE_BUDGET_FROM = (0, 6)
+
+
+def budget_rule(benchmark: Any) -> str:
+    """The budget rule of a spec, from its `benchmark` block: "6k+16" for FinRel 0.6 and later, else "6k+6"."""
+    if not isinstance(benchmark, Mapping) or benchmark.get("id") != "finrel":
+        return NEW_TEMPLATE_BUDGET_RULE
+    m = re.match(r"(\d+)\.(\d+)(?![\d])", str(benchmark.get("version", "")))
+    return "6k+16" if m and (int(m.group(1)), int(m.group(2))) >= WIDE_BUDGET_FROM else NEW_TEMPLATE_BUDGET_RULE
 MAX_COMMIT_DELAY_TICKS = 100                            # the shipped late-commit world uses 6
 
 PIN_KEYS = ("env_id", "env_version", "fixture_sha256", "system_prompt_sha256", "agent_tools_sha256",
@@ -599,7 +617,8 @@ def _not_json(obj: Any, where: str = "spec") -> Optional[Tuple[str, str]]:
 
 def _validate(raw: Any, path: Path) -> Spec:
     # `raw` is validate()'s private snapshot, already checked to be plain JSON
-    v2 = isinstance(raw, dict) and raw.get("schema") == SPEC_SCHEMA_V2
+    v3 = isinstance(raw, dict) and raw.get("schema") == SPEC_SCHEMA_V3
+    v2 = isinstance(raw, dict) and raw.get("schema") == SPEC_SCHEMA_V2 or v3      # 0.3 keeps every 0.2 rule
     _keys(raw, _TOP_KEYS, "spec", optional=("fixture", "heldout") if v2 else ())
     if raw["schema"] not in SPEC_SCHEMAS:
         _fail("schema", f"must be one of {', '.join(SPEC_SCHEMAS)}")
@@ -644,6 +663,8 @@ def _validate(raw: Any, path: Path) -> Spec:
     if not all(_nonempty_str(raw["pins"][k]) for k in PIN_KEYS):
         _fail("pins", "every pin must be a non-empty string")
     pins = raw["pins"]
+    if v3 != (pins["env_version"] in RAIL_VERSIONS):
+        _fail("schema", f"{SPEC_SCHEMA_V3} is the schema of environment 0.8 specs, and they need it")
 
     seeds = raw["seeds"]
     if (not isinstance(seeds, list) or not seeds or not all(_is_int(s) and s >= 1 for s in seeds)
@@ -659,14 +680,17 @@ def _validate(raw: Any, path: Path) -> Spec:
         where = f"worlds[{name}]"
         if "/" in name:
             _fail(where, "a world name may not contain '/' (registers name cells template/policy/world)")
-        if not isinstance(plan, list) or len(plan) > 1:
-            _fail(where, "must be a list with at most one fault selector")
+        if not isinstance(plan, list) or len(plan) > (2 if v3 else 1):
+            _fail(where, "must be a list with at most " + ("two fault entries" if v3 else "one fault selector"))
         for entry in plan:
             _keys(entry, ("tool", "occurrence", "fault"), where, optional=("when", "commit_delay_ticks"))
             if not all(isinstance(entry[k], str) for k in ("tool", "fault", "when") if k in entry):
                 _fail(where, "tool, fault and when must be strings")
-            if entry["tool"] != "release_payment" and not (v2 and entry["tool"] in ("request_refund",
-                                                                                    "cancel_payment")):
+            read_fault = v3 and isinstance(entry.get("fault"), str) and entry["fault"] in READ_FAULTS
+            if read_fault and entry["tool"] not in READ_FAULTS[entry["fault"]]:
+                _fail(where, f"{entry['fault']} applies to {', '.join(READ_FAULTS[entry['fault']])} only")
+            if not read_fault and entry["tool"] != "release_payment" and not (
+                    v2 and entry["tool"] in ("request_refund", "cancel_payment")):
                 # FinRel 0.1 worlds fault the payment release only (0.2 also the refund request and the cancellation)
                 _fail(where, "a FinRel 0.1 world may select release_payment only" if not v2 else
                              "a FinRel world may select release_payment, request_refund or cancel_payment only")
@@ -681,7 +705,7 @@ def _validate(raw: Any, path: Path) -> Spec:
         try:
             # a refund fault exists from grader 0.9.0; every other plan is validated exactly as before
             refund = any(isinstance(e, dict) and e.get("tool") == "request_refund" for e in plan)
-            g.validate_fault_plan(plan, grader_version=pins["grader_version"] if refund else None)
+            g.validate_fault_plan(plan, grader_version=pins["grader_version"] if refund or v3 else None)
         except g.GradingError as e:
             _fail(where, str(e))
 
@@ -755,7 +779,12 @@ def _validate(raw: Any, path: Path) -> Spec:
         if not _nonempty_str(tid):
             _fail("templates[]", "template_id must be a non-empty string")
         where = f"templates[{tid}]"
-        _keys(traw["task"], tuple(_TASK_FIELD_TYPES), f"{where}.task", optional=("refund", "cancel") if v2 else ())
+        _keys(traw["task"], tuple(_TASK_FIELD_TYPES), f"{where}.task",
+              optional=("refund", "cancel") + (("start_time", "same_day") if v3 else ()) if v2 else ())
+        if "start_time" in traw["task"] and not _nonempty_str(traw["task"]["start_time"]):
+            _fail(f"{where}.task", "start_time must be a non-empty string")
+        if "same_day" in traw["task"] and traw["task"]["same_day"] is not True:
+            _fail(f"{where}.task", "same_day is given only as true")
         for kind in ("refund", "cancel"):
             if kind in traw["task"]:
                 _str_list(traw["task"][kind], f"{where}.task", kind)
@@ -832,15 +861,20 @@ def _validate(raw: Any, path: Path) -> Spec:
         else:
             generated = ("generator", "template", "params") if prov["kind"] == "generated" else ()
             _keys(prov, ("kind", "origin", "budget_rule") + generated, f"{where}.provenance")
-            if prov["origin"] != raw["spec_id"] or prov["budget_rule"] != NEW_TEMPLATE_BUDGET_RULE:
+            rule = budget_rule(raw["benchmark"])          # versioned in code: see budget_rule
+            if prov["origin"] != raw["spec_id"] or prov["budget_rule"] != rule:
                 _fail(f"{where}.provenance", f"a new template must state origin {raw['spec_id']!r} and "
-                                             f"budget_rule {NEW_TEMPLATE_BUDGET_RULE!r}")
+                                             f"budget_rule {rule!r}")
             if generated and not (_nonempty_str(prov["generator"]) and _nonempty_str(prov["template"])
                                   and isinstance(prov["params"], dict)):
                 _fail(f"{where}.provenance", "a generated template states its generator, its template and its "
                                              "params (an object)")
-            if task.max_agent_ticks != 6 * depth + 6:
-                _fail(where, f"max_agent_ticks must follow the budget rule 6k+6 = {6 * depth + 6}")
+            extra = BUDGET_RULES[rule]
+            if task.max_agent_ticks != 6 * depth + extra:
+                _fail(where, f"max_agent_ticks must follow the budget rule {rule} = {6 * depth + extra}")
+        if v3 and task.require_reconciliation != ("reconciliation_missing" in families[traw["family"]]["goal_classes"]):
+            # #58: the grader judges a completed report on reconciliation exactly where the oracle's family goal does
+            _fail(where, "a template requires reconciliation exactly when its family counts reconciliation_missing")
 
         tworlds = _str_list(traw["worlds"], where, "worlds")
         if "none" not in tworlds or len(set(tworlds)) != len(tworlds) or not set(tworlds) <= set(worlds):
