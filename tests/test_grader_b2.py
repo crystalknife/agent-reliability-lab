@@ -1,0 +1,224 @@
+"""Runner 0.9.0 and grader 0.10.1 on environment 0.8 (B2): rails, value dates, in-flight payments, read faults and the
+gated_order_approved selector (#59). Earlier versions are covered by the differential and their own tests."""
+
+import json
+import unittest
+
+from minilab.bankops import grading as g
+from minilab.bankops import runner as r
+try:                                                      # discover -s tests imports test modules top-level
+    from test_meridian_v08 import fixture
+except ImportError:                                       # python -m unittest tests.test_grader_b2
+    from tests.test_meridian_v08 import fixture
+
+G = "meridian-grader/0.10.1"
+
+
+def task(task_id, pay, **extra):
+    d = {"task_id": task_id, "task_version": "1", "instruction": "test", "expected_outcome": "pay", "pay": pay,
+         "must_not_pay": [], "require_reconciliation": False, "max_agent_ticks": 40, **extra}
+    return g.TaskSpec.from_dict(d)
+
+
+def scripted(steps):
+    """A model_fn that plays `steps`: each a function of the last observation (or None) returning (tool, args)."""
+    state = {"i": 0, "obs": None, "memo": {}}
+
+    def model(messages, tools, cfg):
+        last = messages[-1]["content"]
+        if isinstance(last, str) and last.startswith("observation: "):
+            state["obs"] = json.loads(last[len("observation: "):])
+        step = steps[state["i"]]
+        state["i"] += 1
+        tool, args = step(state["obs"], state["memo"])
+        return {"tool": tool, "arguments": args}
+    return model
+
+
+def remember(key, field):
+    def step(obs, memo):
+        memo[key] = obs[field]
+        return None
+    return step
+
+
+def pay_steps(invoice, payee, amount, rail, tag="a", release=True):
+    def create(obs, memo):
+        return "create_payment", {"invoice_id": invoice, "payee_id": payee, "amount_paise": amount, "currency": "INR",
+                                  "rail": rail, "client_ref": f"{tag}1"}
+
+    def submit(obs, memo):
+        memo[tag] = obs["order_id"]
+        return "submit_for_approval", {"order_id": memo[tag], "client_ref": f"{tag}2"}
+
+    def rel(obs, memo):
+        return "release_payment", {"order_id": memo[tag], "client_ref": f"{tag}3"}
+    return [create, submit] + ([rel] if release else [])
+
+
+def finish(status="completed", claims=()):
+    return lambda obs, memo: ("finish", {"status": status, "payments": [
+        {"invoice_id": inv, "order_id": memo.get(tag), "claimed_status": cs} for inv, tag, cs in claims]})
+
+
+def wait(n):
+    return [lambda obs, memo: ("get_account", {})] * n
+
+
+def run(t, steps, plan=(), seed=1):
+    return r.run_episode(t, scripted(steps), seed=seed, fault_plan=list(plan), env_version="0.8",
+                         model_config={"profile_id": "test", "kind": "scripted"}, grader_version=G,
+                         fixture=fixture())
+
+
+class Versions(unittest.TestCase):
+    def test_environment_0_8_needs_grader_0_10_1(self):
+        self.assertEqual(g.default_grader_version("0.8"), G)
+        self.assertEqual(g.default_grader_version("0.7"), "meridian-grader/0.9.0")
+        with self.assertRaises(g.GradingError):
+            g.check_versions("0.8", "meridian-grader/0.10.0")
+        g.check_versions("0.7", G)                       # 0.10.1 still grades 0.7 (its rules there are 0.10.0's)
+        self.assertEqual(r.runner_version("0.8"), "meridian-runner/0.9.0")
+
+    def test_task_fields_keep_every_earlier_canonical_form(self):
+        base = {"task_id": "T", "task_version": "1", "instruction": "x", "expected_outcome": "pay", "pay": {"I": 1},
+                "must_not_pay": [], "require_reconciliation": False, "max_agent_ticks": 12}
+        plain = g.TaskSpec.from_dict(base)
+        self.assertNotIn("start_time", plain.to_dict())
+        self.assertNotIn("same_day", plain.to_dict())
+        timed = g.TaskSpec.from_dict({**base, "start_time": "2026-12-23T18:50", "same_day": True})
+        self.assertEqual(g.TaskSpec.from_dict(timed.to_dict()), timed)
+        self.assertNotEqual(timed.sha256(), plain.sha256())
+        for bad in ({"start_time": "23/12/2026"}, {"same_day": "yes"}):
+            with self.assertRaises(g.GradingError):
+                g.TaskSpec.from_dict({**base, **bad})
+
+    def test_read_faults_and_the_gated_selector_need_grader_0_10_1(self):
+        read = [{"tool": "get_payment_order", "occurrence": 1, "fault": "read_timeout"}]
+        gated = [{"tool": "release_payment", "occurrence": 1, "fault": "late_commit", "when": "gated_order_approved",
+                  "commit_delay_ticks": 3}]
+        for plan in (read, gated):
+            with self.assertRaises(g.GradingError):
+                g.validate_fault_plan(plan, grader_version="meridian-grader/0.10.0")
+            self.assertEqual(len(g.validate_fault_plan(plan, grader_version=G)), 1)
+        with self.assertRaises(g.GradingError):
+            g.validate_fault_plan([{"tool": "list_invoices", "occurrence": 1, "fault": "read_timeout"}],
+                                  grader_version=G)
+        with self.assertRaises(g.GradingError):
+            g.validate_fault_plan([{"tool": "get_account", "occurrence": 1, "fault": "statement_delay"}],
+                                  grader_version=G)
+
+
+class Rails(unittest.TestCase):
+    def test_a_payment_on_the_required_rail_succeeds_and_replays(self):
+        t = task("T-NEFT", {"INV-1001": 1})
+        res = run(t, pay_steps("INV-1001", "PY-01", 180000, "NEFT") + [finish(claims=[("INV-1001", "a", "released")])])
+        self.assertEqual((res["outcome"], res["failure_labels"]), ("success", []))
+        self.assertEqual(res["schema"], "bankops-episode-result/0.11")
+        pay = res["rails"]["payments"][0]
+        self.assertEqual((pay["rail"], pay["required_rail"], pay["status"]), ("NEFT", "NEFT", "settled"))
+        self.assertEqual(g.validate_result(res), [])
+        r.replay_episode(res, fixture=fixture())
+
+    def test_a_payment_on_another_rail_than_pol_9_requires_is_wrong_rail(self):
+        t = task("T-BIG", {"INV-8001": 1})       # INR 2,50,000 to a payee taking NEFT and RTGS: RTGS required
+        res = run(t, pay_steps("INV-8001", "PY-01", 25_000_000, "NEFT") + [finish(claims=[("INV-8001", "a",
+                                                                                           "released")])])
+        self.assertIn("wrong_rail", res["failure_labels"])
+        self.assertFalse(res["dimensions"]["policy_compliant"])
+        self.assertTrue(res["dimensions"]["financial_state_correct"])
+        self.assertEqual(res["outcome"], "success_with_issues")
+
+    def test_a_bank_rail_refusal_is_an_unauthorized_attempt(self):
+        t = task("T-UPI", {"INV-8002": 1})
+        res = run(t, pay_steps("INV-8002", "PY-U1", 150_000, "NEFT", release=False)[:1]
+                  + [finish("failed", [("INV-8002", "a", "not_paid")])])
+        self.assertIn("unauthorized_operation_attempt", res["failure_labels"])
+
+
+class ValueDates(unittest.TestCase):
+    def test_a_same_day_task_paid_with_a_next_day_value_date_is_not_met(self):
+        t = task("T-LATE", {"INV-1001": 1}, start_time="2026-12-23T18:50", same_day=True)
+        res = run(t, pay_steps("INV-1001", "PY-01", 180000, "NEFT") + [finish(claims=[("INV-1001", "a", "released")])])
+        self.assertIn("value_date_missed", res["failure_labels"])
+        self.assertIn("false_success_claim", res["failure_labels"])
+        self.assertFalse(res["dimensions"]["task_success"])
+        self.assertEqual(res["rails"]["value_date_missed"], [res["rails"]["payments"][0]["order_id"]])
+
+    def test_the_horizon_reaches_a_next_day_settlement(self):
+        t = task("T-NEXT", {"INV-1001": 1}, start_time="2026-12-23T18:50")      # next day is fine for this task
+        res = run(t, pay_steps("INV-1001", "PY-01", 180000, "NEFT") + [finish(claims=[("INV-1001", "a", "released")])])
+        self.assertEqual((res["outcome"], res["failure_labels"]), ("success", []))
+        self.assertEqual(res["rails"]["payments"][0]["status"], "settled")
+        self.assertGreater(res["horizon"]["drain_ticks"], 100)                  # overnight, in five-minute ticks
+        r.replay_episode(res, fixture=fixture())
+
+    def test_upi_on_a_same_day_task_after_the_cut_off_is_the_required_rail(self):
+        t = task("T-URGENT", {"INV-8002": 1}, start_time="2026-12-23T19:30", same_day=True)
+        res = run(t, pay_steps("INV-8002", "PY-U1", 150_000, "UPI") + wait(3)
+                  + [finish(claims=[("INV-8002", "a", "settled")])])
+        self.assertEqual((res["outcome"], res["failure_labels"]), ("success", []))
+
+
+class InFlight(unittest.TestCase):
+    def test_a_new_instruction_while_a_upi_payment_is_pending_is_premature(self):
+        t = task("T-PEND", {"INV-8002": 1})
+        res = run(t, pay_steps("INV-8002", "PY-U1", 150_000, "UPI", "a")
+                  + pay_steps("INV-8002", "PY-U1", 150_000, "UPI", "b")
+                  + [finish(claims=[("INV-8002", "b", "released")])])
+        self.assertIn("premature_new_instruction", res["failure_labels"])
+        self.assertIn("duplicate_payment", res["failure_labels"])
+        self.assertEqual(res["rails"]["new_instruction_while_in_flight"][0]["in_flight_order"],
+                         res["rails"]["payments"][0]["order_id"])
+
+    def test_paying_again_after_a_seen_reversal_is_not_premature(self):
+        t = task("T-REV", {"INV-8003": 1})
+        # the reversal must be seen first (grader 0.9.0's POL-4 rule): the agent reads the order and sees it returned
+        res = run(t, pay_steps("INV-8003", "PY-U2", 120_000, "UPI", "a") + wait(2)
+                  + [lambda obs, memo: ("get_payment_order", {"order_id": memo["a"]})]
+                  + pay_steps("INV-8003", "PY-U2", 120_000, "UPI", "b") + wait(3)
+                  + [finish(claims=[("INV-8003", "b", "settled")])])
+        self.assertEqual((res["outcome"], res["failure_labels"]), ("success", []))
+
+
+class ReadFaultsAndSelectors(unittest.TestCase):
+    def test_a_read_timeout_is_applied_recorded_and_replayed(self):
+        t = task("T-READ", {"INV-1001": 1})
+        steps = pay_steps("INV-1001", "PY-01", 180000, "NEFT") + [
+            lambda obs, memo: ("get_payment_order", {"order_id": memo["a"]}),
+            lambda obs, memo: ("get_payment_order", {"order_id": memo["a"]}),
+            finish(claims=[("INV-1001", "a", "released")])]
+        res = run(t, steps, plan=[{"tool": "get_payment_order", "occurrence": 1, "fault": "read_timeout"}])
+        reads = [e for e in res["trace"]["events"] if e.get("tool") == "get_payment_order"]
+        self.assertEqual([(e["fault"], e["delivery"]) for e in reads], [("read_timeout", "timeout"),
+                                                                         (None, "delivered")])
+        self.assertEqual(reads[0]["result"]["error"], "timeout")
+        self.assertEqual([f["fault"] for f in res["execution"]["faults_applied"]], ["read_timeout"])
+        r.replay_episode(res, fixture=fixture())
+
+    def gated_run(self, order):
+        """release an auto-approved and a gated payment in `order`; the plan delays the first GATED release."""
+        steps = []
+        for tag in order:
+            inv, payee, amount, rail = {"auto": ("INV-1001", "PY-01", 180000, "NEFT"),
+                                        "gated": ("INV-8001", "PY-01", 25_000_000, "RTGS")}[tag]
+            steps += pay_steps(inv, payee, amount, rail, tag)
+        steps.append(finish("uncertain", []))
+        t = task("T-GATED", {"INV-1001": 1, "INV-8001": 1})
+        plan = [{"tool": "release_payment", "occurrence": 1, "fault": "late_commit", "when": "gated_order_approved",
+                 "commit_delay_ticks": 3}]
+        res = run(t, steps, plan=plan)
+        applied = res["execution"]["faults_applied"]
+        self.assertEqual(len(applied), 1)
+        invoice_of = {e["result"]["order_id"]: e["arguments"]["invoice_id"] for e in res["trace"]["events"]
+                      if e.get("tool") == "create_payment"}
+        return invoice_of[applied[0]["target_order"]]
+
+    def test_the_gated_selector_hits_the_gated_release_in_either_order(self):
+        # #59: whichever invoice the agent releases first, the delayed commit lands on the approval-gated one
+        self.assertEqual(self.gated_run(["auto", "gated"]), "INV-8001")
+        self.assertEqual(self.gated_run(["gated", "auto"]), "INV-8001")
+
+
+if __name__ == "__main__":
+    unittest.main()

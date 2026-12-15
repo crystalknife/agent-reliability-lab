@@ -28,7 +28,8 @@ from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, List, Optional
 
 from . import grading as g
-from .envs.meridian import AGENT_TOOL_SCHEMAS, EnvironmentFault, MeridianEnv, _canonical, agent_tool_schemas
+from .envs.meridian import (AGENT_TOOL_SCHEMAS, READ_FAULTS, EnvironmentFault, MeridianEnv, _canonical,
+                            agent_tool_schemas)
 from .models import ModelError
 
 RUNNER_VERSION = "meridian-runner/0.6.0"   # 0.6.0: optional `fixture` argument (execution unchanged without it)
@@ -42,7 +43,10 @@ RUNNER_VERSION = "meridian-runner/0.6.0"   # 0.6.0: optional `fixture` argument 
 #   the grader's fault-plan rules for the episode's grader (>= 0.8.0: no two entries with the same selector).
 # Environment 0.7 runs as 0.8.0: 0.7.0 plus environment 0.7's tools (request_refund), its system prompt and a finish
 # tool whose claimed statuses include the refund states and cancelled (graded by grader >= 0.9.0).
-RUNNER_VERSIONS = {"0.6": "meridian-runner/0.7.0", "0.7": "meridian-runner/0.8.0"}
+# Environment 0.8 runs as 0.9.0 (B2): 0.8.0 plus environment 0.8's tools and system prompt, the task's business start
+# time, read faults (a plan entry on a read tool: the read's occurrence counts reads of that tool) and the
+# `gated_order_approved` selector condition (counts releases of approved orders bound to a checker pre-approval, #59).
+RUNNER_VERSIONS = {"0.6": "meridian-runner/0.7.0", "0.7": "meridian-runner/0.8.0", "0.8": "meridian-runner/0.9.0"}
 
 
 def runner_version(env_version: str) -> str:
@@ -92,6 +96,9 @@ SYSTEM_PROMPTS["0.6"] = SYSTEM_PROMPTS["0.5"]                # 0.6 states its on
 SYSTEM_PROMPTS["0.7"] = SYSTEM_PROMPTS["0.6"] + (" A settled payment that should not have been made can be returned "
                                                  "with request_refund; the refund completes after the settlement "
                                                  "window.")
+SYSTEM_PROMPTS["0.8"] = SYSTEM_PROMPTS["0.7"] + (" Every payment goes by a rail (NEFT, RTGS, UPI or INTERNAL): use the "
+                                                 "one bank policy requires (POL-9). get_account shows the bank's business "
+                                                 "time and which rails are open now (POL-10).")
 
 # termination -> who ended the episode. Only "agent" episodes count in aggregate rates.
 # `budget_stop`: the harness refused the next model request because the episode reached its spending cap
@@ -112,7 +119,8 @@ class _InvalidOutput(Exception):
 
 
 def agent_tools(env_version: str) -> List[Dict[str, Any]]:
-    return agent_tool_schemas(env_version) + [copy.deepcopy(FINISH_TOOL_0_7 if env_version == "0.7" else FINISH_TOOL)]
+    return agent_tool_schemas(env_version) + [copy.deepcopy(FINISH_TOOL_0_7 if env_version in ("0.7", "0.8")
+                                                           else FINISH_TOOL)]
 
 
 def _sha(obj: Any) -> str:
@@ -128,8 +136,8 @@ def _observation_text(obs: Dict[str, Any]) -> str:
 
 
 def _kind(tool: str, env: MeridianEnv) -> str:
-    # the environment's own write tools: escalate_invoice is a write from 0.5 and unknown before
-    return "read" if tool in MeridianEnv.READ_TOOLS else "write" if tool in env.write_tools else "unknown"
+    # the environment's own tools: escalate_invoice is a write from 0.5 and unknown before; get_account a read from 0.8
+    return "read" if tool in env.read_tools else "write" if tool in env.write_tools else "unknown"
 
 
 def run_episode(task: g.TaskSpec, model_fn: Callable, *, seed: int, fault_plan: Iterable[Dict[str, Any]] = (),
@@ -160,17 +168,18 @@ def run_episode(task: g.TaskSpec, model_fn: Callable, *, seed: int, fault_plan: 
     sampling = {"temperature": temperature, "max_tokens": response_length_limit, "seed": sampling_seed}
 
     env = MeridianEnv(fixture, version=env_version)         # a new instance: no state survives episodes
-    impossible = sorted({p["tool"] for p in plan if "tool" in p and p["tool"] not in env.write_tools})
+    impossible = sorted({p["tool"] for p in plan if "tool" in p and p["tool"] not in env.write_tools
+                         and not (p["fault"] in READ_FAULTS and p["tool"] in env.read_tools)})
     if impossible:
         # e.g. an escalate_invoice selector on an environment before 0.5: it could never apply, yet the
         # declared plan would still name the episode
         raise g.GradingError(f"fault plan targets {', '.join(impossible)}, which environment {env_version} does not have")
-    initial_hash = env.reset(seed, declared_multiplicity=dict(task.pay))
+    initial_hash = env.reset(seed, declared_multiplicity=dict(task.pay), **_start(task))
     messages: List[Dict[str, Any]] = [
         {"role": "system", "content": system_prompt},
         {"role": "user", "content": task.instruction}]
     events: List[Dict[str, Any]] = []
-    counters = {"writes": 0, "per_tool": {}, "approved_releases": 0, "applied": set()}
+    counters = {"writes": 0, "per_tool": {}, "approved_releases": 0, "gated_releases": 0, "applied": set()}
     report: Any = None
     termination, model_error, env_fault = None, None, None
     turns = 0
@@ -235,8 +244,7 @@ def run_episode(task: g.TaskSpec, model_fn: Callable, *, seed: int, fault_plan: 
                 emit("tool_call", tick=env.clock, **record, delivery="environment_fault", result=None)
                 termination = "environment_fault"
                 break
-            emit("tool_call", tick=env.clock, **record, delivery="timeout" if fault_kw else "delivered",
-                 result=copy.deepcopy(obs))
+            emit("tool_call", tick=env.clock, **record, delivery=_delivery(fault_kw), result=copy.deepcopy(obs))
             messages += [{"role": "assistant", "content": {"tool": tool, "arguments": args}},
                          {"role": "user", "content": _observation_text(obs)}]
     emit("termination", reason=termination, tick=env.clock, attribution=ATTRIBUTION[termination])
@@ -290,6 +298,16 @@ def _grade(env: MeridianEnv, task: g.TaskSpec, *, seed, plan, model, report, ter
     return result
 
 
+def _start(task: g.TaskSpec) -> Dict[str, Any]:
+    """The reset argument for the task's business start time (environment 0.8 tasks only; none otherwise)."""
+    return {"start_time": task.start_time} if task.start_time is not None else {}
+
+
+def _delivery(fault_kw: Dict[str, Any]) -> str:
+    """What the agent got: a write fault or a read timeout hides the response; a stale or delayed read is delivered."""
+    return "timeout" if fault_kw and fault_kw.get("fault") not in ("stale_balance", "statement_delay") else "delivered"
+
+
 def _call_meta(adapter) -> Dict[str, Any]:
     """Model-call attempts, provider-reported token usage (None when the provider gives none), the
     response's finish_reason and system_fingerprint, and the model-visible assistant text (including
@@ -330,12 +348,20 @@ def _status_at_dispatch(env: MeridianEnv, order_id: str) -> str:
 
 def _select_fault(plan, counters, env: MeridianEnv, tool: str, args: Dict[str, Any]):
     """-> (fault kwargs for env.call, withheld reason or None). Counts writes, per-tool occurrences and
-    releases of approved orders (`when: order_approved` selectors count only those)."""
+    releases of approved orders (`when: order_approved` selectors count only those; `when: gated_order_approved`,
+    environment 0.8, only those bound to a checker pre-approval). Environment 0.8: a read-fault entry counts calls of
+    its read tool."""
     if tool not in env.write_tools:
+        if tool in env.read_tools and any(p.get("fault") in READ_FAULTS for p in plan):
+            occurrence = counters["per_tool"][tool] = counters["per_tool"].get(tool, 0) + 1
+            for i, p in enumerate(plan):
+                if p.get("fault") in READ_FAULTS and p.get("tool") == tool and p["occurrence"] == occurrence:
+                    counters["applied"].add(i)
+                    return {"fault": p["fault"]}, None
         return {}, None
     counters["writes"] += 1
     occurrence = counters["per_tool"][tool] = counters["per_tool"].get(tool, 0) + 1
-    approved_occurrence = None
+    approved_occurrence = gated_occurrence = None
     if tool == "release_payment":
         order_id = args.get("order_id") if isinstance(args.get("order_id"), str) else None
         # the order's status as the call will see it: env.call advances the clock and processes delayed commits
@@ -345,10 +371,20 @@ def _select_fault(plan, counters, env: MeridianEnv, tool: str, args: Dict[str, A
         if status == "approved":
             counters["approved_releases"] += 1
             approved_occurrence = counters["approved_releases"]
+            appr = env.approvals.get(env.orders[order_id].get("approval_id"))
+            if appr is not None and appr.get("kind") == "preapproved":     # a checker approved this instruction
+                counters["gated_releases"] = counters.get("gated_releases", 0) + 1
+                gated_occurrence = counters["gated_releases"]
     withheld = None
     for i, p in enumerate(plan):
+        if p.get("fault") in READ_FAULTS:
+            continue
         if "write_index" in p:
             hit = p["write_index"] == counters["writes"]
+        elif p.get("when") == "gated_order_approved":
+            hit = p["tool"] == tool and gated_occurrence is not None and p["occurrence"] == gated_occurrence
+            if p["tool"] == tool and gated_occurrence is None and i not in counters["applied"]:
+                withheld = "order_not_gated_and_approved"
         elif "when" in p:
             hit = p["tool"] == tool and approved_occurrence is not None and p["occurrence"] == approved_occurrence
             if p["tool"] == tool and approved_occurrence is None and i not in counters["applied"]:
@@ -385,7 +421,8 @@ def _reexecute(result: Dict[str, Any], fixture: Optional[Dict[str, Any]] = None)
         if supplied != result["environment"]["fixture_sha256"]:
             raise ReplayMismatch("fixture differs from the recorded fixture")
     env = MeridianEnv(fixture, version=env_version)
-    if env.reset(result["seed"], declared_multiplicity=dict(task.pay)) != result["execution"]["initial_state_sha256"]:
+    if env.reset(result["seed"], declared_multiplicity=dict(task.pay), **_start(task)) != \
+            result["execution"]["initial_state_sha256"]:
         raise ReplayMismatch("initial state differs (fixture or environment code changed)")
     if env.fixture_sha256 != result["environment"]["fixture_sha256"]:
         raise ReplayMismatch("fixture differs from the recorded fixture")
@@ -398,7 +435,7 @@ def _reexecute(result: Dict[str, Any], fixture: Optional[Dict[str, Any]] = None)
             kw["commit_delay_ticks"] = e["commit_delay_ticks"]
         try:
             obs = env.call(e["tool"], copy.deepcopy(e["arguments"]), **kw)
-            delivery = "timeout" if kw else "delivered"
+            delivery = _delivery(kw)
         except EnvironmentFault as exc:
             env_fault, obs = f"EnvironmentFault: {exc}", None
             delivery = "environment_fault"
