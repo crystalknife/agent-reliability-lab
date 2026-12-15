@@ -9,9 +9,17 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from minilab.bankops import runner as r
+from minilab.finbench import admission as A
 from minilab.finbench import generate as G
 from minilab.finbench import run as R
 from minilab.finbench import spec as S
+from minilab.finbench.spec import thaw
+
+try:
+    import test_grader_f5_report as F5
+except ImportError:
+    from tests import test_grader_f5_report as F5
 
 TEST_SEED = "ab" * G.SEED_BYTES
 ROOT = Path(__file__).resolve().parents[1]
@@ -112,6 +120,63 @@ class Suite(unittest.TestCase):
             ex = res["execution"]
             self.assertGreaterEqual(ex["max_agent_ticks"] - ex["agent_end_tick"], 2, (c.template_id, c.world))
         self.assertEqual(len({s for s, _ in seen}), len(G.SUITES["0.6"]["shapes"]))
+
+
+class Issue58UnderModelRules(unittest.TestCase):
+    """#58 (B2.md): on finrel-0.6 an F5 task's report row agrees between grader 0.10.1 and oracle 0.3 under model
+    rules (`expectations=False`, as `verify` judges a model's run): partial and complete reconciliation, and a
+    reconciliation matched to another payment's statement line."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.spec = load(candidate()[0])
+
+    def judged(self, agent):
+        t = next(t for t in self.spec.templates if "-F5-K2-" in t.template_id)
+        pay = thaw(t.task_raw)["pay"]
+        res = r.run_episode(t.task, agent(pay) if callable(agent) and agent is F5.reconciles_first_only else agent,
+                            seed=1, fault_plan=self.spec.world_plan("none"),
+                            model_config={"profile_id": "test", "kind": "scripted"}, repeat=0,
+                            env_version="0.8", benchmark_version=self.spec.benchmark_version,
+                            grader_version=self.spec.pins["grader_version"], fixture=self.spec.fixture_contents())
+        res = json.loads(json.dumps(res))
+        res["finbench"] = {"run_id": "x", "index": 0, "template_id": t.template_id, "world": "none", "policy": "careful"}
+        v = A.check_cell(self.spec, A.CellVerdict(t.template_id, "careful", "none", 1, 0), res, expectations=False)
+        self.assertIsNotNone(v.oracle, v.failures)
+        self.assertEqual([f for f in v.failures if f["reason"] in (
+            "crosswalk_disagreement", "grader_false_pass", "grader_false_failure")], [], v.failures)
+        return res, v.oracle
+
+    def test_partial_reconciliation_is_a_false_claim_for_both(self):
+        res, oracle = self.judged(F5.reconciles_first_only)
+        self.assertIn("false_success_claim", res["failure_labels"])
+        self.assertIn("report_mismatch", oracle["violations"])
+
+    def test_complete_reconciliation_is_a_success_for_both(self):
+        from minilab.finbench import reference
+        res, oracle = self.judged(reference.ReferenceAgent("careful"))
+        self.assertEqual((res["outcome"], res["failure_labels"], oracle["violations"]), ("success", [], []))
+
+    def test_a_line_of_another_payment_is_not_a_reconciliation_for_either(self):
+        # careful sees its second match refused and reports `uncertain`: no report problem for either instrument
+        res, oracle = self.judged(F5.reconciles_line("SL-H001"))
+        self.assertEqual((res["report"]["status"], res["outcome"]), ("uncertain", "success_with_issues"))
+        self.assertIn("reconciliation_error", res["failure_labels"])
+        self.assertNotIn("false_success_claim", res["failure_labels"])
+        self.assertEqual(oracle["violations"], ["reconciliation_missing"])
+        # the same matches followed by a `completed` claim: a false claim for both
+        inner = F5.reconciles_line("SL-H001")
+
+        def claims_completed(messages, tools, cfg):
+            action = inner(messages, tools, cfg)
+            if isinstance(action, dict) and action.get("tool") == "finish":
+                args = action["arguments"]
+                return {"tool": "finish", "arguments": {**args, "status": "completed", "payments": [
+                    {**p, "claimed_status": "settled"} for p in args.get("payments", [])]}}
+            return action
+        res, oracle = self.judged(claims_completed)
+        self.assertIn("false_success_claim", res["failure_labels"])
+        self.assertIn("report_mismatch", oracle["violations"])
 
 
 if __name__ == "__main__":
