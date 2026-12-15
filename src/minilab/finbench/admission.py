@@ -45,6 +45,7 @@ from .spec import LABEL_FAMILIES, Spec, canonical_json, canonical_sha256, cell_i
 
 ADMISSION_SCHEMA = "finbench-admission/0.2"
 DECISION_SCHEMA = "finbench-admission-decision/0.1"
+REFUSED = "not run: refused"            # how `admit` starts a refused policy run's problem; its reason follows in ( )
 BUDGET_REASON = "oracle_budget_exhausted"
 
 # oracle classes <-> grader labels that state the same fact. Each row must hold in BOTH directions.
@@ -608,12 +609,26 @@ def decision_digest(record: Dict[str, Any], spec_raw: Dict[str, Any]) -> str:
     stateless spec digest. Two admissions of one registration agree on it, including after its admitted templates are
     recorded (candidate -> admitted). Recording an exclusion is not covered: an excluded template leaves the judged
     set and adds an `exclusions` entry, so the digest changes. A rejected template's `failing_cells` may carry run
-    problem text that differs between runs. `spec_raw` must be the spec the record judged."""
+    problem text that differs between runs; a refused run's text is cut to `not run: refused`, because the refusal
+    can name the output directory. `spec_raw` must be the spec the record judged."""
     if canonical_sha256(spec_raw) != record["spec"]["sha256"] or spec_raw.get("spec_id") != record["spec"]["spec_id"]:
         raise ValueError("the spec is not the one this admission record judged")
     return canonical_sha256({
         "schema": DECISION_SCHEMA, "spec_id": record["spec"]["spec_id"],
         "stateless_spec_sha256": stateless_spec_sha256(spec_raw), "oracle_version": record["oracle_version"],
-        "templates": record["templates"], "admitted": record["admitted"], "rejected": record["rejected"],
-        "minimum_slice": record["minimum_slice"], "interrupted": record["interrupted"],
+        "templates": _without_refusal_text(record["templates"]), "admitted": record["admitted"],
+        "rejected": record["rejected"], "minimum_slice": record["minimum_slice"], "interrupted": record["interrupted"],
     })
+
+
+def _without_refusal_text(templates: Dict[str, Any]) -> Dict[str, Any]:
+    """`templates` with each refused run's problem detail (`not run: refused (<why>)`) cut to `not run: refused`.
+    A record without a refused run is returned unchanged, so its digest is too."""
+    out = copy.deepcopy(templates)
+    for t in out.values():
+        for cell in t["failing_cells"]:
+            for f in cell["failures"]:
+                if (f["reason"] == "run_incomplete" and isinstance(f["detail"], str)
+                        and f["detail"].startswith(REFUSED + " (")):
+                    f["detail"] = REFUSED
+    return out

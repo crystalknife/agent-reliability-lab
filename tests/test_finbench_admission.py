@@ -680,7 +680,7 @@ class ReviewOf68df53b(EpisodeFixture):
         with mock.patch.object(R, "run", run):
             record = A.admit(self.spec, self.out)
         self.assertIn("bundle", record["runs"]["careful"])
-        self.assertIn("refused", record["runs"]["naive_retry"]["problem"])
+        self.assertTrue(record["runs"]["naive_retry"]["problem"].startswith(A.REFUSED + " ("))   # decision_digest cuts it
         self.assertEqual(record["rejected"], ["MER-PAY-001@4"])
 
         def first(spec, policy, out, **kw):

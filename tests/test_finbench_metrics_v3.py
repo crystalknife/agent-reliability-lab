@@ -235,6 +235,102 @@ class MetricsV3(unittest.TestCase):
                 P.run_spend(Path(d), hosted)
             self.assertEqual(len(calls), 1)                                            # one read, nothing else
 
+    def test_a_torn_fragment_the_runner_skipped_makes_the_cost_a_lower_bound(self):
+        # owner decision (round 3): the realistic shape after a crash and resume. A write torn before its newline,
+        # then the runner's next append (SpendLedger._append) terminates it and writes a well-formed entry after it
+        from minilab.finbench import hosted as H
+        hosted = {"kind": "model", "hosting": "api"}
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "spend.jsonl"
+            ledger = H.SpendLedger(path, 1e6, "run")
+            ledger.reserve(0.5, "a", {})
+            with open(path, "ab") as fh:
+                fh.write(b'{"id": "b", "op": "res')                                   # the crash
+            ledger.reserve(0.25, "c", {})                                            # the resume
+            ledger.settle("c", 0.125, {})
+            self.assertEqual(len(path.read_bytes().split(b"\n")), 5)                 # the fragment is a whole line
+            got = P.run_spend(Path(d), hosted)
+            self.assertAlmostEqual(got["usd"], 0.625, places=12)
+            self.assertAlmostEqual(got["usd"], ledger.committed_usd(), places=12)   # what the runner counted
+            self.assertIn("lower bound", got["lower_bound"])
+        cost = M.cost_block(5, got)
+        self.assertIs(cost["cost_lower_bound"], True)
+        self.assertAlmostEqual(cost["cost_per_successful_task_usd"], 0.125, places=6)
+        self.assertIn("lower bound", cost["reason"])
+        exact = M.cost_block(5, {"usd": 1.0, "ledger_sha256": "ab" * 32})
+        self.assertEqual((exact["cost_lower_bound"], exact["reason"]), (False, None))
+        self.assertIs(M.cost_block(5, {"unavailable": "why"})["cost_lower_bound"], False)
+
+    def test_only_a_skipped_torn_fragment_is_a_lower_bound(self):
+        # a torn fragment: a complete, non-empty line that starts with `{` and is not JSON (or not UTF-8), followed
+        # later by a well-formed entry. Anything else malformed still nulls the cost with a reason.
+        hosted = {"kind": "model", "hosting": "api"}
+        good = json.dumps({"id": "r1", "op": "reserve", "usd": 0.5}) + "\n"
+        after = json.dumps({"id": "r2", "op": "reserve", "usd": 0.25}) + "\n"
+        cases = (("torn, then an entry", good + '{"id": "x", "op": "res\n' + after, 0.75),
+                 ("torn inside a UTF-8 sequence", good.encode() + b'{"id": "\xc3\n' + after.encode(), 0.75),
+                 ("two torn fragments", good + '{"id": "x"\n' + '{"id\n' + after, 0.75),
+                 ("JSON of the wrong shape, then an entry", good + json.dumps({"id": "x", "op": []}) + "\n" + after,
+                  None),
+                 ("a JSON array, then an entry", good + "[1]\n" + after, None),
+                 ("not an object prefix, then an entry", good + "oops\n" + after, None),
+                 ("torn, with no entry after it", good + '{"id": "x", "op": "res\n', None),
+                 ("torn, then only another bad line", good + '{"id": "x\n' + json.dumps({"id": 1}) + "\n", None),
+                 ("a blank line, then an entry", good + "\n" + after, None),
+                 ("torn, then a repeated entry", good + '{"id": "x\n' + good, None))
+        for label, text, usd in cases:
+            with tempfile.TemporaryDirectory() as d:
+                (Path(d) / "spend.jsonl").write_bytes(text if isinstance(text, bytes) else text.encode())
+                got = P.run_spend(Path(d), hosted)
+            if usd is None:
+                self.assertEqual(set(got), {"unavailable"}, label)
+                self.assertIn("malformed", got["unavailable"], label)
+            else:
+                self.assertAlmostEqual(got["usd"], usd, places=12, msg=label)
+                self.assertIn("lower bound", got["lower_bound"], label)
+        with tempfile.TemporaryDirectory() as d:                                       # no fragment: exact
+            (Path(d) / "spend.jsonl").write_text(good + after, encoding="utf-8")
+            self.assertNotIn("lower_bound", P.run_spend(Path(d), hosted))
+
+    def test_a_malformed_request_id_is_escaped_and_the_record_still_written(self):
+        bundle = self.bundles["careful"]
+        bad = '{"id": "\\ud800x", "op": "reserve", "usd": 1}\n'                        # an unpaired surrogate
+        (bundle / "spend.jsonl").write_text(bad + bad, encoding="utf-8")
+        try:
+            real = P.run_spend
+            with mock.patch.object(P, "run_spend", lambda b, agent: real(b, {"hosting": "api"})):
+                rec, refused, _ = P.build_record(bundle, None, M.METRICS_V3)
+                self.assertEqual(refused, [])
+                self.assertIn("\\ud800x", rec["cost"]["reason"])
+                P.record_bytes(rec)                                                      # encodes as UTF-8
+                err = io.StringIO()
+                with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+                    self.assertEqual(cli.main(["report", str(bundle), "--metrics-version", "0.3"]), 0, err.getvalue())
+            written = json.loads((bundle / "record.json").read_text(encoding="utf-8"))
+            self.assertIn("\\ud800x", written["cost"]["reason"])
+        finally:
+            (bundle / "spend.jsonl").unlink()
+            (bundle / "record.json").unlink(missing_ok=True)
+
+    def test_weights_at_the_record_path_are_refused_before_writing(self):
+        bundle = self.bundles["careful"]
+        target = bundle / "record.json"
+        raw = copy.deepcopy(self.weights.raw)
+        raw.update(source="practitioners", provenance="test fixture, not real weights")
+        content = json.dumps(raw)
+        target.write_text(content, encoding="utf-8")
+        try:
+            for spelled in (target, bundle / "." / "record.json"):
+                err = io.StringIO()
+                with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+                    self.assertEqual(cli.main(["report", str(bundle), "--metrics-version", "0.3",
+                                               "--weights", str(spelled)]), 2)
+                self.assertIn("refused:", err.getvalue())
+                self.assertIn("record.json", err.getvalue())
+                self.assertEqual(target.read_text(encoding="utf-8"), content)          # the weights are untouched
+        finally:
+            target.unlink()
+
     def test_a_ledger_total_that_overflows_nulls_the_cost(self):
         hosted = {"kind": "model", "hosting": "api"}
         ledger = "".join(json.dumps({"id": i, "op": "reserve", "usd": 1.5e308}) + "\n" for i in ("a", "b"))

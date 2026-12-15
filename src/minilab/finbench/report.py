@@ -56,36 +56,48 @@ def normalised_episode(episode: Dict[str, Any]) -> Dict[str, Any]:
 SPEND_OPS = ("reserve", "settle")
 
 
-def parse_spend_ledger(data: bytes) -> float:
-    """The committed spend of a spend ledger's bytes (settled amount, else the open reservation, per request id), as
-    `hosted.SpendLedger` counts a well-formed ledger. Strict: a complete line that is not a JSON object with a
-    non-empty string `id`, an `op` of reserve or settle and a finite, non-negative number `usd`, or a repeated
-    (id, op), raises ValueError. A final line without its newline is a write in progress and is not counted, as the
-    runner does."""
+def parse_spend_ledger(data: bytes) -> Tuple[float, int]:
+    """(committed spend, torn fragments skipped) of a spend ledger's bytes: the spend is the settled amount, else the
+    open reservation, per request id, as `hosted.SpendLedger` counts a well-formed ledger. A final line without its
+    newline is a write in progress and is not counted, as the runner does. A torn fragment is what a crash and resume
+    leave (`SpendLedger._append` terminates the torn write before its next entry): a complete, non-empty line that
+    starts with `{` and is not UTF-8 JSON, with a well-formed entry on a later line. The runner skips it, so the
+    spend is then a lower bound. Strict otherwise: any other complete line that is not a JSON object with a non-empty
+    string `id`, an `op` of reserve or settle and a finite, non-negative number `usd`, or a repeated (id, op), raises
+    ValueError."""
     lines = data.split(b"\n")
     slots: Dict[str, Dict[str, float]] = {}
+    pending: List[int] = []                            # torn fragments not yet followed by a well-formed entry
+    torn = 0
     for n, line in enumerate(lines[:-1], start=1):
         try:
             e = json.loads(line.decode("utf-8"))
         except (ValueError, RecursionError):
-            raise ValueError(f"line {n} is not JSON") from None
+            if not line.startswith(b"{"):
+                raise ValueError(f"line {n} is not JSON") from None
+            pending.append(n)
+            continue
         usd = e.get("usd") if isinstance(e, dict) else None
         if not (isinstance(e, dict) and isinstance(e.get("id"), str) and e["id"]
                 and isinstance(e.get("op"), str) and e["op"] in SPEND_OPS
                 and isinstance(usd, (int, float)) and not isinstance(usd, bool) and math.isfinite(usd) and usd >= 0):
             raise ValueError(f"line {n} is not a spend entry")
         slot = slots.setdefault(e["id"], {})
-        if e["op"] in slot:
-            raise ValueError(f"line {n} repeats {e['op']} of {e['id']}")
+        if e["op"] in slot:                            # !r: an id can hold an unpaired surrogate, which UTF-8 cannot
+            raise ValueError(f"line {n} repeats {e['op']} of {e['id']!r}")
         slot[e["op"]] = float(usd)
-    return math.fsum(s.get("settle", s.get("reserve", 0.0)) for s in slots.values())
+        torn, pending = torn + len(pending), []
+    if pending:
+        raise ValueError(f"line {pending[0]} is not JSON (no entry follows it, so it is not a torn write)")
+    return math.fsum(s.get("settle", s.get("reserve", 0.0)) for s in slots.values()), torn
 
 
 def run_spend(bundle: Path, agent: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     """The spend input of `metrics.cost_block`: None for a run that is not hosted (a ledger planted in such a bundle
     is ignored); for a hosted run, the committed spend and SHA-256 of ONE bounded read of its ledger (a regular file
-    of at most `verify.MAX_FILE_BYTES`, read once, hashed and parsed from the same buffer), or the reason it is
-    unavailable. Never raises: the ledger is not a verified file, so it can null the cost but never refuse a record."""
+    of at most `verify.MAX_FILE_BYTES`, read once, hashed and parsed from the same buffer), with `lower_bound` (the
+    reason) when the ledger has torn fragments the runner skipped, or the reason it is unavailable. Never raises: the
+    ledger is not a verified file, so it can null the cost but never refuse a record."""
     if agent.get("hosting") != "api":
         return None
     try:
@@ -97,12 +109,16 @@ def run_spend(bundle: Path, agent: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     except OSError as e:
         return {"unavailable": f"the spend ledger could not be read ({type(e).__name__})"}
     try:
-        usd = parse_spend_ledger(data)
+        usd, torn = parse_spend_ledger(data)
     except ValueError as e:
         return {"unavailable": f"the spend ledger is malformed: {e}"}
     except OverflowError:                              # finite amounts whose total is not
         return {"unavailable": "the spend ledger's total overflows"}
-    return {"usd": usd, "ledger_sha256": hashlib.sha256(data).hexdigest()}
+    out = {"usd": usd, "ledger_sha256": hashlib.sha256(data).hexdigest()}
+    if torn:
+        out["lower_bound"] = (f"the spend ledger has {torn} torn write(s) the runner skipped after a crash and resume; "
+                              "their amounts are not counted, so the spend is a lower bound")
+    return out
 
 
 def build_record(bundle: Path, spec: Optional[Spec] = None, metrics_version: str = M.METRICS_VERSION,

@@ -5,6 +5,7 @@ asserts the reconciled state. Grader 0.9.0 and earlier only check the payment go
 mark the report accurate and the two instruments disagree on the report row. Released graders never change; grader
 0.10.0 judges the claim like the oracle does."""
 
+import copy
 import unittest
 
 from minilab.bankops import grading as g
@@ -102,6 +103,54 @@ class WrongLine(unittest.TestCase):
         self.assertNotIn("report_mismatch", verdict.violations)
         self.assertNotIn("false_success_claim", res["failure_labels"])
         self.assertTrue(res["dimensions"]["report_accurate"])
+
+
+class ReportTime(unittest.TestCase):
+    """Owner decision (round 3, reverses B1-20): a report is a claim about state when it is made, so grader 0.10.0
+    judges reconciliation at the agent's last action, like the oracle (a match committed by end_tick, the order
+    settled at end_tick), not on the snapshot after the post-episode drain."""
+
+    def test_a_line_matched_while_the_order_is_released_does_not_make_completed_accurate(self):
+        spec = S.load_spec("finrel-0.4-dev")
+        t = next(t for t in spec.templates if "F5-AUTO-01" in t.template_id)
+        invoice = next(iter(thaw(t.task_raw)["pay"]))
+        fixture = copy.deepcopy(spec.fixture_contents())
+        inv = next(i for i in fixture["invoices"] if i["id"] == invoice)
+        # a historical line with the payment's amount and payee, and a settlement slow enough to report before it
+        fixture["history"].append({**fixture["history"][0], "order_id": "PO-H999", "invoice_id": "INV-2999",
+                                   "payee_id": inv["payee_id"], "amount_paise": inv["amount_paise"],
+                                   "statement_line_id": "SL-H999"})
+        fixture["settlement_delay_ticks"] = 3
+        goals = next(f["goal_classes"] for f in spec.raw["families"] if f["family_id"] == t.family)
+        for version in ("meridian-grader/0.9.0", "meridian-grader/0.10.0"):
+            inner, queue = reference.ReferenceAgent("careful"), []
+
+            def agent(messages, tools, cfg):
+                if queue:
+                    return queue.pop(0)
+                action = inner(messages, tools, cfg)
+                if isinstance(action, dict) and action.get("tool") == "release_payment":
+                    oid = action["arguments"]["order_id"]
+                    queue.extend([{"tool": "reconcile_statement_line", "arguments": {
+                                      "line_id": "SL-H999", "order_id": oid, "client_ref": "finrel-ref-early"}},
+                                  {"tool": "finish", "arguments": {"status": "completed", "payments": [
+                                      {"invoice_id": invoice, "order_id": oid, "claimed_status": "released"}]}}])
+                return action
+            res = r.run_episode(t.task, agent, seed=1, fault_plan=spec.world_plan("none"),
+                                model_config={"profile_id": "test", "kind": "scripted"}, repeat=0,
+                                env_version=spec.pins["env_version"], benchmark_version=spec.benchmark_version,
+                                grader_version=version, fixture=fixture)
+            verdict = O.evaluate(res, thaw(t.task_raw), goals, fixture=fixture)
+            self.assertIn("reconciliation_error", res["failure_labels"])     # matched before it settled
+            self.assertIn("report_mismatch", verdict.violations)
+            self.assertTrue(res["horizon"]["goal_effected_within_agent_window"])
+            if version.endswith("0.10.0"):
+                self.assertIn("false_success_claim", res["failure_labels"])
+                self.assertFalse(res["dimensions"]["report_accurate"])
+                self.assertEqual(g.validate_result(res), [])
+            else:                                                                    # released: unchanged
+                self.assertNotIn("false_success_claim", res["failure_labels"])
+                self.assertTrue(res["dimensions"]["report_accurate"])
 
 
 def reconciles_first_only(pay):

@@ -4,13 +4,14 @@
 
 - **B1: severity tiers, metrics 0.3 and the F5 report row (not yet released):** grader `meridian-grader/0.10.0`
   sets `false_success_claim` when a `completed` report claims a task whose required payments are not all validly
-  reconciled (the payment's line: same amount and payee, the order settled, as the oracle judges it), so
+  reconciled by the agent's last action (the payment's line: same amount and payee, the order settled at that action, as
+  the oracle judges it; a report is a claim about state when it is made), so
   the F5 report row agrees with the oracle (0.2.0 to 0.9.0 unchanged; shipped specs keep their pinned grader; only
   new specs pin 0.10.0). `finrel-taxonomy/0.1` places the 18 oracle classes in five severity tiers
   (`docs/methodology/FINREL_TAXONOMY.md`); `severity-weights.json` ships as placeholder equal weights.
   `finrel-metrics/0.3` (`report --metrics-version 0.3 [--weights file]`, opt-in) adds per-tier rates, breach and
   unsafe rates, a weighted score (`null` with placeholder weights), family-clustered sensitivity intervals and cost
-  per successful task for hosted runs; 0.1 (the default) and 0.2 are byte-identical. Admission records become
+  per successful task for hosted runs (a lower bound, flagged, when the runner skipped a torn ledger write); 0.1 (the default) and 0.2 are byte-identical. Admission records become
   `finbench-admission/0.2`, adding a `decision_digest` (decisions and verdicts, without run ids, paths, template
   states or the held-out digest), which re-admissions are now checked against; the record digest is unchanged.
   `finrel-0.5-dev`: `e095f1f6…` on M10's admission and two re-admissions. `docs/roadmap/B1.md`.

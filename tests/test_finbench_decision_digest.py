@@ -37,6 +37,23 @@ class DecisionDigest(unittest.TestCase):
         self.assertEqual(a["decision_digest"], b["decision_digest"])
         self.assertEqual(a["decision_digest"], A.decision_digest(a, self.raw))
 
+    def test_a_refused_runs_output_path_does_not_count(self):
+        # #57 review 3: a refused policy's run problem (which can name the output directory) reaches `failing_cells`
+        spec = S.load_spec("finrel-0.1-dev")
+        raw = thaw(spec.raw)
+
+        def admitted_with_refusal(out):
+            problem = f"not run: refused (cannot create the run directory under {out}: Permission denied)"
+            return A.judge(spec, {}, {"naive_retry": {"problem": problem}})
+        a, b = admitted_with_refusal("/tmp/out-a"), admitted_with_refusal("C:\\Users\\x\\elsewhere")
+        details = {f["detail"] for t in a["templates"].values() for c in t["failing_cells"] for f in c["failures"]}
+        self.assertTrue(any("/tmp/out-a" in str(d) for d in details))                  # the record keeps the text
+        self.assertNotEqual(A.record_digest(a), A.record_digest(b))
+        self.assertEqual(a["decision_digest"], b["decision_digest"])
+        self.assertEqual(A.decision_digest(a, raw), A.decision_digest(b, raw))
+        other = A.judge(spec, {}, {"naive_retry": {"problem": "run stopped: interrupted"}})
+        self.assertNotEqual(A.decision_digest(other, raw), A.decision_digest(a, raw))   # other problems still count
+
     def test_template_states_and_the_heldout_digest_do_not_count(self):
         registered = copy.deepcopy(self.raw)
         for t in registered["templates"]:

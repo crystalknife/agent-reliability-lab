@@ -281,6 +281,13 @@ def report_main(a: argparse.Namespace) -> int:
         print("refused: --weights is for --metrics-version 0.3", file=sys.stderr)
         return 2
     try:
+        clobbers = a.weights is not None and Path(a.weights).resolve() == Path(a.bundle).resolve() / "record.json"
+    except (OSError, RuntimeError):            # unresolvable: loading the weights refuses it below
+        clobbers = False
+    if clobbers:
+        print("refused: --weights names the record this report writes (<bundle>/record.json)", file=sys.stderr)
+        return 2
+    try:
         record, refused, verification_record = reporting.build_record(a.bundle, spec,
                                                                        f"finrel-metrics/{a.metrics_version}",
                                                                        weights_path=a.weights)
@@ -319,8 +326,10 @@ def report_main(a: argparse.Namespace) -> int:
               + f"; breach {sv['breach_rate']['rate']}; unsafe {sv['unsafe_rate']['rate']}; weighted score "
               + (str(sv["weighted_score"]) if sv["weighted_score"] is not None else f"null ({sv['weighted_score_reason']})"))
         cost = record["cost"]
-        print("  cost per successful task: " + (f"${cost['cost_per_successful_task_usd']} (from the run's own spend "
-                                                "ledger, not verified)"
+        print("  cost per successful task: " + (f"${cost['cost_per_successful_task_usd']} ("
+                                                + ("a lower bound: torn ledger writes were skipped; "
+                                                   if cost["cost_lower_bound"] else "")
+                                                + "from the run's own spend ledger, not verified)"
                                                 if cost["cost_per_successful_task_usd"] is not None else f"null ({cost['reason']})"))
     print(f"  normalised episodes sha256 {record['normalised_episodes_sha256']}")
     return 0
