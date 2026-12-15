@@ -451,13 +451,13 @@ def severity_block(facts: List[Dict[str, Any]], taxonomy: Any, weights: Any, key
 
 def cost_block(successes: int, spend: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     """finrel-metrics/0.3 cost. `spend`: None (no spend recorded: a reference or local run), {"usd", "ledger_sha256"}
-    (a hosted run's ledger, with "lower_bound": reason when the runner skipped torn writes) or {"unavailable": reason}.
+    (a hosted run's ledger, with "incomplete": reason when the runner skipped torn writes) or {"unavailable": reason}.
     The ledger (`spend.jsonl`) is the runner's own accounting and is not covered by bundle verification; the record
     names its digest and says so."""
     out: Dict[str, Any] = {"cost_per_successful_task_usd": None, "spend_usd": None, "spend_source": None,
                            "spend_ledger_sha256": None, "unit": "per valid episode the oracle judges a success "
                                                                 "(repeats count separately)", "reason": None,
-                           "cost_lower_bound": False}
+                           "cost_incomplete": False}
     if spend is None:
         out["reason"] = "no spend recorded: a reference or local run"
         return out
@@ -467,8 +467,8 @@ def cost_block(successes: int, spend: Optional[Dict[str, Any]]) -> Dict[str, Any
     out.update(spend_usd=_round(spend["usd"]), spend_ledger_sha256=spend["ledger_sha256"],
                spend_source="spend.jsonl: the runner's committed spend (settlements plus open reservations); "
                             "not covered by bundle verification")
-    reasons = [spend["lower_bound"]] if "lower_bound" in spend else []
-    out["cost_lower_bound"] = bool(reasons)
+    reasons = [spend["incomplete"]] if "incomplete" in spend else []
+    out["cost_incomplete"] = bool(reasons)
     if successes:
         out["cost_per_successful_task_usd"] = _round(spend["usd"] / successes)
     else:

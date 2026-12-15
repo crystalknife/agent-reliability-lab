@@ -178,8 +178,10 @@ unchanged) is 0.2 plus:
   not a verified number; the record names the ledger's SHA-256 (`spend_ledger_sha256`). The ledger is read once (a
   regular file within the bundle size cap), hashed and parsed from the same bytes; a malformed entry nulls the cost
   with a reason and the rest of the record is still written. The exception is a torn write the runner skipped after
-  a crash and resume (a complete line that starts with `{` and is not JSON, with a well-formed entry after it): its
-  amount is not counted, so the cost is reported as a lower bound (`cost_lower_bound: true`, with the reason).
+  a crash and resume (a complete line that starts with `{` and is not JSON, with a well-formed entry after it): the
+  cost is kept and marked incomplete (`cost_incomplete: true`, with the reason). Where the fragment names its
+  operation, the reason says which write was torn: a reservation (the process died before sending, so no spend is
+  missing) or a settlement (the worst-case reservation is still counted, usually an over-statement).
 
 With deterministic reference policies the intervals are pipeline checks, not statistical claims.
 

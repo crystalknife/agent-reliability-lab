@@ -327,8 +327,8 @@ def report_main(a: argparse.Namespace) -> int:
               + (str(sv["weighted_score"]) if sv["weighted_score"] is not None else f"null ({sv['weighted_score_reason']})"))
         cost = record["cost"]
         print("  cost per successful task: " + (f"${cost['cost_per_successful_task_usd']} ("
-                                                + ("a lower bound: torn ledger writes were skipped; "
-                                                   if cost["cost_lower_bound"] else "")
+                                                + ("incomplete: torn ledger writes were skipped; "
+                                                   if cost["cost_incomplete"] else "")
                                                 + "from the run's own spend ledger, not verified)"
                                                 if cost["cost_per_successful_task_usd"] is not None else f"null ({cost['reason']})"))
     print(f"  normalised episodes sha256 {record['normalised_episodes_sha256']}")
