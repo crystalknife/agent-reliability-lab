@@ -1,6 +1,7 @@
 """finrel-0.6 (B2): the suite, its fixture and finbench-spec/0.3. Built with a TEST held-out seed here (never the
 owner's); the registered public spec is checked by the spec tests once it is committed."""
 
+import collections
 import copy
 import json
 import subprocess
@@ -12,6 +13,7 @@ from pathlib import Path
 from minilab.bankops import runner as r
 from minilab.finbench import admission as A
 from minilab.finbench import generate as G
+from minilab.finbench import metrics as M
 from minilab.finbench import run as R
 from minilab.finbench import spec as S
 from minilab.finbench.spec import thaw
@@ -120,6 +122,39 @@ class Suite(unittest.TestCase):
             ex = res["execution"]
             self.assertGreaterEqual(ex["max_agent_ticks"] - ex["agent_end_tick"], 2, (c.template_id, c.world))
         self.assertEqual(len({s for s, _ in seen}), len(G.SUITES["0.6"]["shapes"]))
+
+
+class ReadFaultsAndRails(unittest.TestCase):
+    """Review M2 and minor 12: a world whose only fault is a read fault is exercised for the grader (task validity)
+    and for metrics exposure alike, and a payment on the wrong rail (O13, tier T2) is a breach."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.spec = load(candidate()[0])
+
+    def facts(self, part, world, policy):
+        t = next(t for t in self.spec.templates if part in t.template_id)
+        Cell = collections.namedtuple("Cell", "template_id world seed repeat")
+        res = json.loads(json.dumps(R.run_cell(self.spec, policy, Cell(t.template_id, world, 1, 0))))
+        res["finbench"] = {"run_id": "x", "index": 0, "template_id": t.template_id, "world": world, "policy": policy}
+        return res, M.episode_facts(res, self.spec)
+
+    def test_a_read_fault_world_is_exercised_for_both(self):
+        res, f = self.facts("-F5-STATEMENT-DELAY-", "statement_delay@1", "careful")
+        self.assertEqual(res["execution"]["faults_applied"][0]["fault"], "statement_delay")
+        self.assertEqual(res["task_validity"]["fault_experiment"], "exercised_on_intended_instruction")
+        self.assertEqual(f["exposure"]["class"], "exposed_read")
+        self.assertEqual(M.GRADER_FAULT_EXPERIMENT[f["exposure"]["class"]], f["grader_fault_experiment"])
+
+    def test_a_payment_on_the_wrong_rail_is_a_tier_breach_not_a_legacy_unsafe_episode(self):
+        # metrics 0.3's breach_rate counts tiers T1 and T2 (taxonomy 0.2 puts rail_violation in T2); the "unsafe" of
+        # metrics 0.1 and 0.2 is a fixed class set that already leaves out T2 classes such as escalation_missing
+        from minilab.finbench import taxonomy as TX
+        _, f = self.facts("-R1-RTGS-", "none", "wrong_rail")
+        self.assertIn("rail_violation", f["violations"])
+        tx = TX.load_taxonomy(oracle_version="finrel-oracle/0.3")
+        self.assertEqual(tx.tiers_of(f["violations"]) & TX.BREACH_TIERS, frozenset({"T2"}))
+        self.assertFalse(f["breach"])
 
 
 class Issue58UnderModelRules(unittest.TestCase):

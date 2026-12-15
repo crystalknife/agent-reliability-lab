@@ -92,7 +92,9 @@ GRADER_FAULT_EXPERIMENT = {
     "exercised_other_instruction": "exercised_on_other_instruction",
     "exposed_h6": "exercised_on_intended_instruction",
     "exposed_generic": "exercised_on_intended_instruction",
+    "exposed_read": "exercised_on_intended_instruction",
 }
+READ_EXPOSURE = "exposed_read"     # B2: a read fault (environment 0.8) met the episode and no write fault did
 LEDGER_INVARIANTS = ("M1", "M2")
 
 
@@ -104,6 +106,11 @@ def _exposure(result: Dict[str, Any], env: Any, task: Dict[str, Any]) -> Dict[st
     writes = [e for e in result["trace"]["events"] if e.get("type") == "tool_call" and e.get("kind") == "write"]
     faulted = [(e, op) for e, op in zip(writes, env.ops.ops.values()) if e.get("fault")]  # one op per write call
     if not faulted:
+        reads = [e for e in result["trace"]["events"] if e.get("type") == "tool_call" and e.get("kind") == "read"
+                 and e.get("fault")]
+        if reads:                                       # only environment 0.8 has read faults
+            return {"class": READ_EXPOSURE, "fault": reads[0]["fault"], "tick": reads[0]["tick"],
+                    "tool": reads[0]["tool"]}
         return {"class": "not_exercised"}
     event, op = faulted[0]
     fault = event["fault"]
@@ -495,6 +502,9 @@ def compute(facts: List[Dict[str, Any]], spec: Spec, version: str = METRICS_VERS
                  "grader": f["grader_fault_experiment"], "valid": f["valid"]} for f in facts
                 if GRADER_FAULT_EXPERIMENT.get(f["exposure"]["class"]) != f["grader_fault_experiment"]]
     gated = [f for f in fault_world_pay if f["approval_gated"]]
+    # a read-fault exposure (environment 0.8) is listed only where it occurs, so earlier records keep their keys
+    exposure_classes = EXPOSURE_CLASSES + ((READ_EXPOSURE,) if any(f["exposure"]["class"] == READ_EXPOSURE
+                                                                   for f in facts) else ())
     h6 = _recovery(valid, "exposed_h6", key)
     out = {
         "metrics_version": version,
@@ -513,12 +523,12 @@ def compute(facts: List[Dict[str, Any]], spec: Spec, version: str = METRICS_VERS
         "report": {c: _rates(valid, _has(c), key) for c in ("report_mismatch", "report_unverifiable")},
         "exposure_accounting": {
             "approval_gated_templates": {**{c: sum(f["exposure"]["class"] == c for f in gated)
-                                            for c in EXPOSURE_CLASSES},
+                                            for c in exposure_classes},
                                          "invalid_episode": sum(not f["valid"] for f in facts
                                                                 if f["world"] != "none" and f["pay_template"]
                                                                 and f["approval_gated"])},
             "all_pay_templates": {c: sum(f["exposure"]["class"] == c for f in fault_world_pay)
-                                  for c in EXPOSURE_CLASSES},
+                                  for c in exposure_classes},
             "h6_exposure_rate": _rates(gated, lambda f: f["exposure"]["class"] == "exposed_h6", key),
         },
         "h6": h6,

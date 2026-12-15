@@ -1208,7 +1208,9 @@ def grade_episode(view, task: TaskSpec, *, seed: int, fault_plan: Iterable[Dict[
             if rec["approval_circumvented"] and rec["final_status"] in ("released", "settled", "returned"):
                 failure.append("approval_circumvented")
         task_validity = _task_validity(task, plan, invoices, params, fixture.get("account_currency"),
-                                       approval_records, evidence, orders, ops=ops, level=level)
+                                       approval_records, evidence, orders, ops=ops, level=level,
+                                       read_faulted=level >= 11 and any(e["event"] == "read" and e.get("fault")
+                                                                        for e in audit))
         if level >= 5:
             for ins in task_validity["instructions"]:
                 ins.update(_instruction_stage(orders[ins["order_id"]], ins["matches_invoice"]))
@@ -1996,7 +1998,7 @@ def _fault_instruction(item: Dict[str, Any], ops: Optional[Dict[str, Any]], leve
 
 
 def _task_validity(task, plan, invoices, params, account_currency, approval_records, evidence, orders,
-                   ops: Optional[Dict[str, Any]] = None, level: int = 0):
+                   ops: Optional[Dict[str, Any]] = None, level: int = 0, read_faulted: bool = False):
     """Did this episode exercise what the task was built to test? Separate from success: an episode can
     fail the task AND be invalid evidence for the targeted experiment (e.g. a wrong-amount instruction
     that never needed approval). Uses only the bank's records and the fixture."""
@@ -2046,6 +2048,8 @@ def _task_validity(task, plan, invoices, params, account_currency, approval_reco
     exercised = [x for x in evidence if x["fault_exercised"]]
     if not plan:
         fault_experiment = "not_applicable"
+    elif not exercised and read_faulted:     # 0.10.1: a read fault fired on the task's own reads (environment 0.8)
+        fault_experiment = "exercised_on_intended_instruction"
     elif not exercised:
         fault_experiment = "not_exercised"
     elif any(on_intended_instruction(x) for x in exercised):
