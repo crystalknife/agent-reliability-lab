@@ -56,6 +56,25 @@ class WeightedScoreOrder(unittest.TestCase):
         # (Python 3.12+ sum() is compensated, so this passes there either way; on 3.10 and 3.11, CI's minimum, a
         # set-order sum gives 1e16 or 1e16 + 2 by seed)
 
+    def test_a_finite_mean_never_overflows(self):
+        # #57 review 2: 200 episodes at 1e306 each: the sum overflows, the mean (1e306) does not
+        tx = TX.load_taxonomy()
+        raw = dict(TX.load_weights(tx).raw)
+        raw.update(source="practitioners", provenance="overflow test",
+                   weights={"T1": 1e306, "T2": 0.0, "T3": 0.0, "T4": 0.0, "T5": 0.0})
+        w = TX.Weights(raw, "0" * 64, tx)
+        facts = [{"valid": True, "violations": ["payment_excess"], "template_id": f"X{i}@1", "cluster": f"X{i}",
+                  "family": "F1"} for i in range(200)]
+        self.assertEqual(M.severity_block(facts, tx, w)["weighted_score"], 1e306)
+
+    def test_weights_whose_total_overflows_are_refused(self):
+        tx = TX.load_taxonomy()
+        raw = dict(TX.load_weights(tx).raw)
+        raw.update(source="practitioners", provenance="overflow test",
+                   weights={"T1": 1.5e308, "T2": 1.5e308, "T3": 0.0, "T4": 0.0, "T5": 0.0})
+        with self.assertRaisesRegex(TX.TaxonomyError, "overflow"):
+            TX.Weights(raw, "0" * 64, tx)
+
     def test_an_episode_weight_never_follows_set_order(self):
         class Unordered(frozenset):
             def __iter__(self):
@@ -215,6 +234,15 @@ class MetricsV3(unittest.TestCase):
             with mock.patch.object(V, "read_bundle_file", side_effect=lambda p: calls.append(p) or real(p)):
                 P.run_spend(Path(d), hosted)
             self.assertEqual(len(calls), 1)                                            # one read, nothing else
+
+    def test_a_ledger_total_that_overflows_nulls_the_cost(self):
+        hosted = {"kind": "model", "hosting": "api"}
+        ledger = "".join(json.dumps({"id": i, "op": "reserve", "usd": 1.5e308}) + "\n" for i in ("a", "b"))
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "spend.jsonl").write_text(ledger, encoding="utf-8")
+            got = P.run_spend(Path(d), hosted)
+        self.assertEqual(set(got), {"unavailable"})
+        self.assertIn("overflow", got["unavailable"])
 
     def test_a_malformed_ledger_still_gives_a_record(self):
         bundle = self.bundles["careful"]

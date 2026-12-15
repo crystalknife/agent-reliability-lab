@@ -101,6 +101,12 @@ class Weights:
                 ok = False
             if not ok:
                 raise TaxonomyError(f"weight {k} must be a finite, non-negative number")
+        try:                                           # an episode can hit every tier: its weight must stay finite
+            total = math.fsum(float(v) for v in w.values())
+        except OverflowError:
+            total = math.inf
+        if not math.isfinite(total):
+            raise TaxonomyError("the weights' total must be finite (it would overflow an episode's weight)")
         if raw["source"] == "practitioners":
             prov = raw.get("provenance")
             if not isinstance(prov, str) or not prov.strip():

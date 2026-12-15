@@ -100,6 +100,8 @@ def run_spend(bundle: Path, agent: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         usd = parse_spend_ledger(data)
     except ValueError as e:
         return {"unavailable": f"the spend ledger is malformed: {e}"}
+    except OverflowError:                              # finite amounts whose total is not
+        return {"unavailable": "the spend ledger's total overflows"}
     return {"usd": usd, "ledger_sha256": hashlib.sha256(data).hexdigest()}
 
 
