@@ -7,6 +7,7 @@ import io
 import json
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 from minilab.finbench import __main__ as cli
@@ -25,6 +26,43 @@ GOLDEN = {
     ("naive_retry", M.METRICS_VERSION): "d0aa0b46b4befa07da2c9aad5ff3a58632ced64381e13b716d1e30fd515949cd",
     ("naive_retry", M.METRICS_V2): "27ac81c93e8331fa857c1b5f310e83644eb0493444381eb0f398191e5e1c3301",
 }
+
+
+SCORE_SCRIPT = """
+import json, math
+from minilab.finbench import metrics as M, taxonomy as TX
+tx = TX.load_taxonomy()
+raw = dict(tx_weights := TX.load_weights(tx).raw)
+raw.update(source="practitioners", provenance="hash-seed test", weights={"T1": 1e16, "T2": 1.0, "T3": 1.0, "T4": 0.0, "T5": 0.0})
+w = TX.Weights(raw, "0" * 64, tx)
+fact = {"valid": True, "violations": ["payment_excess", "authorization", "client_ref"], "template_id": "X@1",
+        "cluster": "X", "family": "F1"}
+print(json.dumps(M.severity_block([fact], tx, w)["weighted_score"]))
+"""
+
+
+class WeightedScoreOrder(unittest.TestCase):
+    def test_the_score_does_not_depend_on_the_hash_seed(self):
+        # a T1+T2+T3 episode with weights 1e16, 1, 1: summed in set order the result depends on the order
+        import os, subprocess, sys
+        src = str(Path(M.__file__).resolve().parents[2])
+        got = []
+        for seed in ("0", "1", "2", "3"):
+            env = {**os.environ, "PYTHONHASHSEED": seed, "PYTHONPATH": src}
+            out = subprocess.run([sys.executable, "-c", SCORE_SCRIPT], env=env, capture_output=True, text=True,
+                                 check=True).stdout
+            got.append(json.loads(out))
+        self.assertEqual(set(got), {1e16 + 2}, got)                    # fsum in tier order: exact, every seed
+        # (Python 3.12+ sum() is compensated, so this passes there either way; on 3.10 and 3.11, CI's minimum, a
+        # set-order sum gives 1e16 or 1e16 + 2 by seed)
+
+    def test_an_episode_weight_never_follows_set_order(self):
+        class Unordered(frozenset):
+            def __iter__(self):
+                raise AssertionError("summed in set order")
+        w = {"T1": 1e16, "T2": 1.0, "T3": 1.0, "T4": 0.0, "T5": 0.0}
+        self.assertEqual(M.episode_weight(Unordered({"T1", "T2", "T3"}), w), 1e16 + 2)
+        self.assertEqual(M.episode_weight(frozenset(), w), 0.0)
 
 
 class MetricsV3(unittest.TestCase):
@@ -132,7 +170,65 @@ class MetricsV3(unittest.TestCase):
             self.assertEqual(got["ledger_sha256"], hashlib.sha256(ledger).hexdigest())
         with tempfile.TemporaryDirectory() as d:
             (Path(d) / "spend.jsonl").mkdir()                                            # unreadable: null, no refusal
-            self.assertIn("could not be read", P.run_spend(Path(d), hosted)["unavailable"])
+            self.assertIn("not a regular file", P.run_spend(Path(d), hosted)["unavailable"])
+
+    def test_run_spend_refuses_any_malformed_entry_but_never_raises(self):
+        hosted = {"kind": "model", "hosting": "api"}
+        good = json.dumps({"id": "r1", "op": "reserve", "usd": 0.5}) + "\n"
+        for label, text in (("op is a list", good + json.dumps({"id": "r1", "op": [], "usd": 1}) + "\n"),
+                            ("usd is a string", json.dumps({"id": "r1", "op": "reserve", "usd": "1"}) + "\n"),
+                            ("usd is true", json.dumps({"id": "r1", "op": "reserve", "usd": True}) + "\n"),
+                            ("usd is negative", json.dumps({"id": "r1", "op": "settle", "usd": -1}) + "\n"),
+                            ("id is a number", json.dumps({"id": 1, "op": "reserve", "usd": 1}) + "\n"),
+                            ("unknown op", json.dumps({"id": "r1", "op": "refund", "usd": 1}) + "\n"),
+                            ("not an object", "[1, 2]\n"), ("not JSON", "{oops\n"), ("blank line", good + "\n"),
+                            ("repeated entry", good + good), ("not UTF-8", "\udcff")):
+            with tempfile.TemporaryDirectory() as d:
+                path = Path(d) / "spend.jsonl"
+                if label == "not UTF-8":
+                    path.write_bytes(b"\xff\xfe\n")
+                else:
+                    path.write_text(text, encoding="utf-8")
+                got = P.run_spend(Path(d), hosted)
+                self.assertEqual(set(got), {"unavailable"}, label)
+                self.assertIn("malformed", got["unavailable"], label)
+
+    def test_run_spend_hashes_and_parses_one_bounded_read(self):
+        from minilab.finbench import hosted as H
+        from minilab.finbench import verify as V
+        hosted = {"kind": "model", "hosting": "api"}
+        ledger = "".join(json.dumps(e) + "\n" for e in (
+            {"id": "a", "op": "reserve", "usd": 0.5}, {"id": "a", "op": "settle", "usd": 0.2},
+            {"id": "b", "op": "reserve", "usd": 0.125}, {"id": "c", "op": "reserve", "usd": 0.3},
+            {"id": "c", "op": "settle", "usd": 0})) + '{"id": "d", "op": "res'           # a torn final line
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "spend.jsonl"
+            path.write_bytes(ledger.encode())
+            got = P.run_spend(Path(d), hosted)
+            self.assertAlmostEqual(got["usd"], 0.325, places=12)
+            self.assertAlmostEqual(got["usd"], H.SpendLedger(path, 1e18, "run").committed_usd(), places=12)
+            self.assertEqual(got["ledger_sha256"], hashlib.sha256(ledger.encode()).hexdigest())
+            with mock.patch.object(V, "MAX_FILE_BYTES", 16):                       # over the size cap
+                self.assertIn("larger than", P.run_spend(Path(d), hosted)["unavailable"])
+            calls = []
+            real = V.read_bundle_file
+            with mock.patch.object(V, "read_bundle_file", side_effect=lambda p: calls.append(p) or real(p)):
+                P.run_spend(Path(d), hosted)
+            self.assertEqual(len(calls), 1)                                            # one read, nothing else
+
+    def test_a_malformed_ledger_still_gives_a_record(self):
+        bundle = self.bundles["careful"]
+        (bundle / "spend.jsonl").write_text(json.dumps({"id": "x", "op": [], "usd": 1}) + "\n", encoding="utf-8")
+        try:
+            real = P.run_spend
+            with mock.patch.object(P, "run_spend", lambda b, agent: real(b, {"hosting": "api"})):
+                rec, refused, _ = P.build_record(bundle, None, M.METRICS_V3)
+        finally:
+            (bundle / "spend.jsonl").unlink()
+        self.assertEqual(refused, [])
+        self.assertIsNone(rec["cost"]["cost_per_successful_task_usd"])
+        self.assertIn("malformed", rec["cost"]["reason"])
+        self.assertIsNotNone(rec["severity"])
 
     def test_the_severity_block_defines_its_rates(self):
         sv = self.v3("naive_retry")["severity"]

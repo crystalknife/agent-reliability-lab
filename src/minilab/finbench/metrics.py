@@ -72,7 +72,7 @@ from ..stats import SMALL_TASK_COUNT_WARNING_THRESHOLD, wilson_interval
 from . import oracle as O
 from .reference import invoices_in
 from .spec import Spec, cell_id, thaw
-from .taxonomy import BREACH_TIERS, UNSAFE_TIERS
+from .taxonomy import BREACH_TIERS, TIER_IDS, UNSAFE_TIERS
 
 METRICS_VERSION = "finrel-metrics/0.1"              # what `report` writes unless asked for another version
 METRICS_V2 = "finrel-metrics/0.2"
@@ -403,6 +403,12 @@ def _with_family_ci(block: Dict[str, Any], facts: List[Dict[str, Any]], fn) -> D
     return {**block, **_family_ci(facts, fn)}
 
 
+def episode_weight(tiers: Any, weights: Dict[str, float]) -> float:
+    """The summed weights of the tiers one episode hits, in tier order with `math.fsum`: never in set order, which
+    follows string hashing (PYTHONHASHSEED) and, with a plain float sum, could change the score between runs."""
+    return math.fsum(weights[t] for t in TIER_IDS if t in tiers)
+
+
 def severity_block(facts: List[Dict[str, Any]], taxonomy: Any, weights: Any, key=_by_generator) -> Dict[str, Any]:
     """finrel-metrics/0.3 severity block over valid episodes (pure)."""
     valid = [f for f in facts if f["valid"]]
@@ -434,7 +440,7 @@ def severity_block(facts: List[Dict[str, Any]], taxonomy: Any, weights: Any, key
         out["weighted_score"] = None
         out["weighted_score_reason"] = "no valid episode"
     else:
-        per = [sum(weights.weights[t] for t in tiers_of[id(f)]) for f in valid]
+        per = [episode_weight(tiers_of[id(f)], weights.weights) for f in valid]
         out["weighted_score"] = _round(math.fsum(per) / len(per))
         out["weighted_score_reason"] = None
     return out

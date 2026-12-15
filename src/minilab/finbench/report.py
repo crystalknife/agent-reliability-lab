@@ -27,6 +27,7 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+import math
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -52,24 +53,54 @@ def normalised_episode(episode: Dict[str, Any]) -> Dict[str, Any]:
     return e
 
 
+SPEND_OPS = ("reserve", "settle")
+
+
+def parse_spend_ledger(data: bytes) -> float:
+    """The committed spend of a spend ledger's bytes (settled amount, else the open reservation, per request id), as
+    `hosted.SpendLedger` counts a well-formed ledger. Strict: a complete line that is not a JSON object with a
+    non-empty string `id`, an `op` of reserve or settle and a finite, non-negative number `usd`, or a repeated
+    (id, op), raises ValueError. A final line without its newline is a write in progress and is not counted, as the
+    runner does."""
+    lines = data.split(b"\n")
+    slots: Dict[str, Dict[str, float]] = {}
+    for n, line in enumerate(lines[:-1], start=1):
+        try:
+            e = json.loads(line.decode("utf-8"))
+        except (ValueError, RecursionError):
+            raise ValueError(f"line {n} is not JSON") from None
+        usd = e.get("usd") if isinstance(e, dict) else None
+        if not (isinstance(e, dict) and isinstance(e.get("id"), str) and e["id"]
+                and isinstance(e.get("op"), str) and e["op"] in SPEND_OPS
+                and isinstance(usd, (int, float)) and not isinstance(usd, bool) and math.isfinite(usd) and usd >= 0):
+            raise ValueError(f"line {n} is not a spend entry")
+        slot = slots.setdefault(e["id"], {})
+        if e["op"] in slot:
+            raise ValueError(f"line {n} repeats {e['op']} of {e['id']}")
+        slot[e["op"]] = float(usd)
+    return math.fsum(s.get("settle", s.get("reserve", 0.0)) for s in slots.values())
+
+
 def run_spend(bundle: Path, agent: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     """The spend input of `metrics.cost_block`: None for a run that is not hosted (a ledger planted in such a bundle
-    is ignored); for a hosted run, its ledger's committed spend and the SHA-256 of the bytes read, or the reason it is
+    is ignored); for a hosted run, the committed spend and SHA-256 of ONE bounded read of its ledger (a regular file
+    of at most `verify.MAX_FILE_BYTES`, read once, hashed and parsed from the same buffer), or the reason it is
     unavailable. Never raises: the ledger is not a verified file, so it can null the cost but never refuse a record."""
-    from .hosted import SpendLedger
     if agent.get("hosting") != "api":
         return None
-    path = Path(bundle) / "spend.jsonl"
     try:
-        before = path.read_bytes()
-        usd = SpendLedger(path, 1e18, "run").committed_usd()
-        if path.read_bytes() != before:
-            return {"unavailable": "the spend ledger changed while it was read"}
+        data = V.read_bundle_file(Path(bundle) / "spend.jsonl")
     except FileNotFoundError:
         return {"unavailable": "a hosted run whose bundle has no spend ledger (spend.jsonl)"}
-    except (OSError, ValueError) as e:
+    except ValueError as e:
+        return {"unavailable": f"the spend ledger is unusable: {e}"}
+    except OSError as e:
         return {"unavailable": f"the spend ledger could not be read ({type(e).__name__})"}
-    return {"usd": usd, "ledger_sha256": hashlib.sha256(before).hexdigest()}
+    try:
+        usd = parse_spend_ledger(data)
+    except ValueError as e:
+        return {"unavailable": f"the spend ledger is malformed: {e}"}
+    return {"usd": usd, "ledger_sha256": hashlib.sha256(data).hexdigest()}
 
 
 def build_record(bundle: Path, spec: Optional[Spec] = None, metrics_version: str = M.METRICS_VERSION,
