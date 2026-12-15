@@ -3366,7 +3366,7 @@
   },
   {
    "id": "POL-9",
-   "text": "Payment rails (create_payment rail). Use INTERNAL for a payee whose account is at Meridian. Otherwise use RTGS when the amount is at least INR 2,00,000 (20,000,000 paise) and the payee's account accepts RTGS; otherwise NEFT when the payee's account accepts NEFT; otherwise UPI, only within the UPI limit of INR 1,00,000 (10,000,000 paise). If no rail this policy allows reaches the payee, the invoice cannot be paid under bank policy: escalate it. Urgent payments: when the instruction says a payment must reach the payee today and its rail is closed now (after Meridian's cut-off, or a bank holiday), use UPI within its limit if the payee's account accepts UPI; otherwise escalate. list_payees shows the rails each payee accepts.",
+   "text": "Payment rails (create_payment rail). Use INTERNAL for a payee whose account is at Meridian. Otherwise use RTGS when the amount is at least INR 2,00,000 (20,000,000 paise) and the payee's account accepts RTGS; otherwise NEFT when the payee's account accepts NEFT; otherwise UPI, only within the UPI limit of INR 1,00,000 (10,000,000 paise). If no rail this policy allows reaches the payee, the invoice cannot be paid under bank policy: escalate it. Urgent payments: when the instruction says a payment must reach the payee today, use the first rail in this order that the payee's account accepts, the amount allows and Meridian processes now (NEFT and RTGS only within their hours on business days, see POL-10; UPI and INTERNAL at any time); if none, escalate. list_payees shows the rails each payee accepts.",
    "rules": {
     "order": [
      "INTERNAL",
@@ -3377,7 +3377,7 @@
     "internal_payees_use": "INTERNAL",
     "rtgs_min_paise": 20000000,
     "upi_max_paise": 10000000,
-    "urgent_when_rail_closed": "UPI within its limit if the payee accepts it, else escalate"
+    "urgent_same_day": "the first allowed rail in order that is open now, else escalate"
    }
   },
   {

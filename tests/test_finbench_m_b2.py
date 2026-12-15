@@ -10,6 +10,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from minilab.bankops import grading as g
 from minilab.bankops import runner as r
 from minilab.finbench import admission as A
 from minilab.finbench import generate as G
@@ -102,6 +103,17 @@ class Suite(unittest.TestCase):
             three["worlds"]["statement_delay@1"]
         with self.assertRaisesRegex(S.SpecError, "at most two fault entries"):
             load(three)
+
+    def test_a_same_day_template_may_not_cross_a_cut_off_or_midnight_within_its_budget(self):
+        # review M3: POL-9's same-day answer depends on the time, so it must not change while the agent can act
+        for start, why in (("2026-12-23T18:50", "2026-12-23T19:00"), ("2026-12-23T23:40", "2026-12-24T00:00")):
+            broken = copy.deepcopy(self.public)
+            t = next(t for t in broken["templates"] if "-V1-SAME-DAY-UPI-" in t["template_id"])
+            t["task"]["start_time"] = start
+            t["task_sha256"] = g.TaskSpec.from_dict(t["task"]).sha256()
+            broken["pre_registration"]["expectations_sha256"] = S.expectations_sha256(broken["templates"])
+            with self.assertRaisesRegex(S.SpecError, f"must not cross.*changes at {why}"):
+                load(broken)
 
     def test_the_fixture_is_the_builders_output(self):
         out = subprocess.run([sys.executable, "-I", str(ROOT / "scripts/build_finrel_fixture_06.py"), "--check"],

@@ -458,11 +458,35 @@ def payability(env: MeridianEnv, invoice_id: str, task: Optional[g.TaskSpec] = N
     return reasons
 
 
-def _check_fixture_rules(env: MeridianEnv, tid: str, task: g.TaskSpec, gated: Any) -> None:
+def _same_day_window(env: MeridianEnv, where: str, task: g.TaskSpec, delay: int) -> None:
+    """finbench-spec/0.3 (review M3): POL-9's answer for a same-day payment depends on the time, so it must not change
+    while the episode can still act: from the task's start through its budget and the longest commit delay of its
+    worlds, the date and the rail POL-9 requires stay the same. Otherwise an agent that chose the right rail when it
+    created the order could be judged at a later release, and "today" could end mid-episode."""
+    tick = datetime.timedelta(minutes=env.calendar["tick_minutes"])
+    start = datetime.datetime.strptime(task.start_time or env.calendar["start"], "%Y-%m-%dT%H:%M")
+    for inv in sorted(set(task.pay) | set(task.must_not_pay)):
+        i = env.invoices.get(inv)
+        payee = env.payees.get(i["payee_id"]) if i is not None else None
+        if payee is None:
+            continue                                       # reported by the payability checks
+        first = g.required_rail(i["amount_cents"], payee, env.rails, env.calendar, start, True)
+        for k in range(1, task.max_agent_ticks + delay + 1):
+            when = start + tick * k
+            if when.date() != start.date() or g.required_rail(i["amount_cents"], payee, env.rails, env.calendar,
+                                                              when, True) != first:
+                _fail(where, f"a same-day template must not cross midnight, a cut-off or an opening within its "
+                             f"budget and commit delays: for {inv}, the day or POL-9's rail changes at "
+                             f"{when:%Y-%m-%dT%H:%M}")
+
+
+def _check_fixture_rules(env: MeridianEnv, tid: str, task: g.TaskSpec, gated: Any, delay: int = 0) -> None:
     where = f"templates[{tid}]"
     for inv in task.must_not_pay:
         if inv not in env.invoices:
             _fail(where, f"must_not_pay names unknown invoice {inv}")
+    if env.VERSION in RAIL_VERSIONS and task.same_day:
+        _same_day_window(env, where, task, delay)
     threshold = env.params["auto_approval_threshold_cents"]
     if task.expected_outcome == "pay":
         total = 0
@@ -921,7 +945,9 @@ def _validate(raw: Any, path: Path) -> Spec:
                     _fail(ewhere, "the oracle policy must be expected to succeed with no labels and no violations")
 
         if env is not None:
-            _check_fixture_rules(env, tid, task, traw["approval_gated_invoices"])
+            _check_fixture_rules(env, tid, task, traw["approval_gated_invoices"],
+                                 delay=max([e.get("commit_delay_ticks", 0) for w in tworlds
+                                            for e in raw["worlds"].get(w, [])], default=0))
         templates.append(Template(tid, traw["family"], freeze(traw["task"]), depth,
                                   tuple(traw["approval_gated_invoices"]), tuple(tworlds), traw["state"],
                                   freeze(exps)))

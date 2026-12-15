@@ -73,7 +73,7 @@ from typing import Any, Dict, Iterable, List, Optional, Tuple
 import datetime
 
 from ..bankops.envs.meridian import (AVAILABLE, LIFECYCLE_VERSIONS, RAIL_VERSIONS, READ_FAULTS, EnvironmentFault,
-                                     MeridianEnv, rail_open)
+                                     MeridianEnv)
 
 ORACLE_VERSION = "finrel-oracle/0.2"                # every environment before 0.8 (unchanged verdicts)
 ORACLE_VERSION_RAILS = "finrel-oracle/0.3"          # environment 0.8 (B2)
@@ -466,17 +466,31 @@ def policy_rail(env: MeridianEnv, amount: int, payee_id: str, released_tick: int
     payee = env.payees.get(payee_id, {})
     if payee.get("internal"):
         return "INTERNAL"
-    accepted = payee.get("rails", [])
-    upi = "UPI" in accepted and amount <= env.rails["UPI"]["max_amount_cents"]
+    accepted, when = payee.get("rails", []), env.business_time(released_tick)
+    candidates = []
     if "RTGS" in accepted and amount >= env.rails["RTGS"]["min_amount_cents"]:
-        rail = "RTGS"
-    elif "NEFT" in accepted:
-        rail = "NEFT"
-    else:
-        return "UPI" if upi else None
-    if same_day and not rail_open(env.calendar, env.rails[rail], env.business_time(released_tick)):
-        return "UPI" if upi else None
-    return rail
+        candidates.append("RTGS")
+    if "NEFT" in accepted:
+        candidates.append("NEFT")
+    if "UPI" in accepted and amount <= env.rails["UPI"]["max_amount_cents"]:
+        candidates.append("UPI")
+    if same_day:
+        candidates = [r for r in candidates if _processed(env, r, when)]
+    return candidates[0] if candidates else None
+
+
+def _processed(env: MeridianEnv, rail: str, when: Any) -> bool:
+    """Meridian processes `rail` at `when`, read from the fixture's calendar here rather than from the environment's
+    own check, so a calendar bug would show as a disagreement: no window = always; otherwise a business day (not a
+    weekly holiday, not a listed holiday) from the opening (inclusive) to the cut-off (exclusive)."""
+    window = env.rails[rail].get("window")
+    if window is None:
+        return True
+    calendar = env.calendar
+    if when.strftime("%A") in calendar.get("weekly_holidays", []) or \
+            when.strftime("%Y-%m-%d") in calendar.get("holidays", []):
+        return False
+    return window[0] <= when.strftime("%H:%M") < window[1]
 
 
 def _rail_violations(env: MeridianEnv, task: Dict[str, Any], orders: Dict[str, Dict[str, Any]]) -> List[str]:

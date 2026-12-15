@@ -131,6 +131,43 @@ class ReExecution(unittest.TestCase):
             judge(res)                                                    # re-executes: the selection agrees
 
 
+class Pol9ThreeWays(unittest.TestCase):
+    """Review minors 9 and 10: the grader's, the oracle's and the reference policies' POL-9 agree at every time of the
+    calendar, and a same-day payment takes the first allowed rail that is open now (RTGS-sized at 18:30: NEFT)."""
+
+    def test_three_implementations_agree_over_the_calendar(self):
+        import datetime
+        from minilab.bankops import grading as g
+        from minilab.bankops.envs.meridian import RAILS, rail_open
+        from minilab.finbench import reference as ref
+        try:
+            from test_meridian_v08 import env as make_env
+        except ImportError:
+            from tests.test_meridian_v08 import env as make_env
+        e = make_env()
+        pol9 = next(p for p in fixture()["policies"] if p["id"] == "POL-9")["rules"]
+        amounts = (100_000, 9_999_999, 10_000_000, 10_000_001, 19_999_999, 20_000_000, 25_000_000)
+        rails_sets = (["NEFT", "RTGS"], ["NEFT", "UPI"], ["UPI"], ["RTGS"], ["NEFT", "RTGS", "UPI"], ["RTGS", "UPI"])
+        e.payees["PY-T"] = {"id": "PY-T", "verified": True}
+        checked = 0
+        for tick in range(0, 700, 7):                      # 11:00 on 2026-12-23 to past the 2026-12-25 holiday
+            when = e.business_time(tick)
+            open_now = [r for r in RAILS if rail_open(e.calendar, e.rails[r], when)]
+            for rails in rails_sets:
+                e.payees["PY-T"]["rails"] = rails
+                for amount in amounts:
+                    for same_day in (False, True):
+                        want = g.required_rail(amount, e.payees["PY-T"], e.rails, e.calendar, when, same_day)
+                        self.assertEqual(O.policy_rail(e, amount, "PY-T", tick, same_day), want, (when, rails, amount))
+                        self.assertEqual(ref.policy_rail(amount, {"rails": rails}, pol9, same_day, open_now), want,
+                                         (when, rails, amount, same_day))
+                        checked += 1
+        self.assertGreater(checked, 8000)
+        at_1830 = datetime.datetime(2026, 12, 23, 18, 30)       # RTGS closed (18:00), NEFT open (until 19:00)
+        self.assertEqual(g.required_rail(25_000_000, {"rails": ["NEFT", "RTGS"]}, e.rails, e.calendar, at_1830, True),
+                         "NEFT")
+
+
 class TimedOutReads(unittest.TestCase):
     """Review M1: a read that timed out inspects nothing, for the grader (V2) and the oracle (O9) alike."""
 

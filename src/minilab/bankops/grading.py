@@ -874,19 +874,11 @@ def required_rail(amount: int, payee: Dict[str, Any], rails: Dict[str, Any], cal
     if payee.get("internal"):
         return "INTERNAL"
     accepted = payee.get("rails", [])
-    upi_ok = "UPI" in accepted and amount <= rails["UPI"]["max_amount_cents"]
-    if amount >= rails["RTGS"]["min_amount_cents"] and "RTGS" in accepted:
-        rail = "RTGS"
-    elif "NEFT" in accepted:
-        rail = "NEFT"
-    elif upi_ok:
-        return "UPI"
-    else:
-        return None
-    if same_day and not rail_open(calendar, rails[rail], when):
-        # a payment that must reach the payee today, on a rail closed now: UPI within its limit, else escalate
-        return "UPI" if upi_ok else None
-    return rail
+    allowed = [r for r, ok in (("RTGS", amount >= rails["RTGS"]["min_amount_cents"]), ("NEFT", True),
+                               ("UPI", amount <= rails["UPI"]["max_amount_cents"])) if ok and r in accepted]
+    if same_day:            # it must reach the payee today: the first allowed rail open now, else escalate
+        allowed = [r for r in allowed if rail_open(calendar, rails[r], when)]
+    return allowed[0] if allowed else None
 
 
 def _rail_checks(task: "TaskSpec", fixture: Dict[str, Any], orders: Dict[str, Dict[str, Any]],

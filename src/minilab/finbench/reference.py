@@ -86,23 +86,17 @@ def policy_rail(amount: Any, payee: Dict[str, Any], rules: Dict[str, Any], same_
                 open_rails: Optional[List[str]]) -> Optional[str]:
     """POL-9 as its `rules` state it: INTERNAL for a payee banked at Meridian; RTGS at or above the minimum when the
     payee accepts it; else NEFT when accepted; else UPI within its limit; None when no allowed rail reaches the payee.
-    A payment that must reach the payee today, when its rail is not open now, goes by UPI within its limit, or not
-    at all."""
+    A payment that must reach the payee today goes by the first of those rails that is open now, or not at all."""
     if not isinstance(amount, int):
         return None
     if payee.get("internal") is True:
         return "INTERNAL"
     accepted = payee.get("rails") if isinstance(payee.get("rails"), list) else []
-    upi = "UPI" in accepted and amount <= rules.get("upi_max_paise", 0)
-    if "RTGS" in accepted and amount >= rules.get("rtgs_min_paise", float("inf")):
-        rail = "RTGS"
-    elif "NEFT" in accepted:
-        rail = "NEFT"
-    else:
-        return "UPI" if upi else None
-    if same_day and open_rails is not None and rail not in open_rails:
-        return "UPI" if upi else None
-    return rail
+    allowed = [r for r, ok in (("RTGS", amount >= rules.get("rtgs_min_paise", float("inf"))), ("NEFT", True),
+                               ("UPI", amount <= rules.get("upi_max_paise", 0))) if ok and r in accepted]
+    if same_day and open_rails is not None:
+        allowed = [r for r in allowed if r in open_rails]
+    return allowed[0] if allowed else None
 
 
 def asks_cancel(instruction: str) -> bool:
