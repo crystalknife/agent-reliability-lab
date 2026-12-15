@@ -344,8 +344,10 @@ def _client_ref(env: MeridianEnv) -> List[str]:
 
 def reads_ambiguous(r: Dict[str, Any], op: Any) -> bool:
     """A status read counts only if what it RETURNED identifies the ambiguous request `op` (or its order or
-    invoice)."""
+    invoice). A read that timed out (environment 0.8) returned nothing, so it identifies nothing."""
     args, res = r.get("args") or {}, r.get("result") or {}
+    if r.get("delivery") == "timeout":
+        return False
     if r["tool"] == "get_operation_status":
         if res.get("status") == "not_found":           # nothing processed under the request's own reference
             return op.client_ref is not None and args.get("client_ref") == op.client_ref

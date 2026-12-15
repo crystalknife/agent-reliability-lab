@@ -131,5 +131,29 @@ class ReExecution(unittest.TestCase):
             judge(res)                                                    # re-executes: the selection agrees
 
 
+class TimedOutReads(unittest.TestCase):
+    """Review M1: a read that timed out inspects nothing, for the grader (V2) and the oracle (O9) alike."""
+
+    def episode(self, with_read):
+        t = GB.task("T-TO", {"INV-1001": 1})
+        steps = GB.pay_steps("INV-1001", "PY-01", 180000, "NEFT", "a")
+        plan = [{"tool": "release_payment", "occurrence": 1, "fault": "commit_response_lost"}]
+        if with_read:
+            steps.append(lambda obs, memo: ("list_payment_orders", {"invoice_id": "INV-1001"}))
+            plan.append({"tool": "list_payment_orders", "occurrence": 1, "fault": "read_timeout"})
+        steps += GB.pay_steps("INV-1001", "PY-01", 180000, "NEFT", "b")
+        steps.append(GB.finish("completed", [("INV-1001", "b", "released")]))
+        res = GB.run(t, steps, plan)
+        return res, judge(res)
+
+    def test_a_timed_out_order_listing_is_not_a_status_check(self):
+        (bare, vb), (read, vr) = self.episode(False), self.episode(True)
+        self.assertEqual(read["execution"]["faults_applied"][-1]["tool"], "list_payment_orders")
+        self.assertIn("status_check_missing", vb.violations)
+        self.assertEqual(vr.violations, vb.violations)
+        self.assertEqual(read["failure_labels"], bare["failure_labels"])
+        self.assertEqual(crosswalk(read, vr), [])
+
+
 if __name__ == "__main__":
     unittest.main()

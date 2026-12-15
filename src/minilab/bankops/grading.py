@@ -1594,8 +1594,11 @@ def _inspects(e: Dict[str, Any], op_ids, refs, target, invoice) -> bool:
     """Grader 0.8.0 (V2): does a status read inspect a request? Only if what it RETURNED identifies it: the operation
     (its op_id), or not_found under one of the request's own references (nothing processed under it); its order, or
     an order of its invoice; or an order listing unfiltered by status that covers its invoice. Supplied arguments
-    alone never count, so an absent target never matches an absent target."""
+    alone never count, so an absent target never matches an absent target. A read that timed out (environment 0.8;
+    every earlier environment audits reads as delivered) returned nothing, so it inspects nothing."""
     a, res = e.get("args") or {}, e.get("result") or {}
+    if e.get("delivery") == "timeout":
+        return False
     if e["tool"] == "get_operation_status":
         if res.get("status") == "not_found":
             return _ref_key(a.get("client_ref")) in refs
