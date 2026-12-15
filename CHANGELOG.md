@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- **B2: environment 0.8, Indian rails, read faults and suite finrel-0.6 (not yet released; the spec is registered
+  after the owner's held-out step):** Meridian environment 0.8 (rails NEFT, RTGS, UPI, INTERNAL with RBI and NPCI
+  rules, Meridian's processing calendar and value dates, UPI pending and reversal, a compliance hold, `get_account`,
+  read faults `read_timeout`, `stale_balance`, `statement_delay`); grader `meridian-grader/0.10.1` (`wrong_rail`,
+  `value_date_missed`, `new_instruction_while_in_flight`), runner 0.9.0 (read faults, the `gated_order_approved`
+  selector that fixes #59), `finrel-oracle/0.3` (O13 to O15) with crosswalk rows, `finrel-taxonomy/0.2`;
+  `finbench-spec/0.3` (two-fault worlds, start time and same-day tasks, #58's reconciliation rule); reference policies
+  route by POL-9 and recover from read faults, with new negatives `wrong_rail` and `trust_stale_read`; fixture
+  `finrel-fixture-0.6.json` and 12 new generator templates (50 in all, 214 public instances), budget 6k + 16.
+  Environments 0.1 to 0.7 and every earlier grader, oracle verdict and spec are unchanged; the differential now covers
+  every environment and grader (0.8 compared from the next change on). `docs/methodology/FINREL_RAILS.md`,
+  `docs/roadmap/B2.md`.
 - **B1: severity tiers, metrics 0.3 and the F5 report row (not yet released):** grader `meridian-grader/0.10.0`
   sets `false_success_claim` when a `completed` report claims a task whose required payments are not all validly
   reconciled by the agent's last action (the payment's line: same amount and payee, the order settled at that action, as

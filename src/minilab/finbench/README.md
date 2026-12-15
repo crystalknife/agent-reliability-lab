@@ -9,11 +9,11 @@ can change without the benchmark version changing.
 | Benchmark (public) | FinRel, id `finrel` |
 | Spec files | `specs/finrel-0.1-dev.json` (M1: environment 0.5, grader 0.7.0, runner 0.6.0), `specs/finrel-0.2-dev.json` (M2: environment 0.6, grader 0.8.0, runner 0.7.0) `specs/finrel-0.3-dev.json` (M4: the generated suite, same versions, FinRel fixture `fixtures/finrel-fixture-0.3.json`) `specs/finrel-0.4-dev.json` (M4-3: the payment lifecycle, environment 0.7, grader 0.9.0, runner 0.8.0, fixture `fixtures/finrel-fixture-0.4.json`) and `specs/finrel-0.5-dev.json` (M10: 38 generator templates, same versions, fixture `fixtures/finrel-fixture-0.5.json`) |
 | Instance generator | `finrel-generate/0.1` (`generate.py`) |
-| Spec format | `finbench-spec/0.1`; `finbench-spec/0.2` (M4) adds a FinRel-owned fixture, generated templates and the held-out split |
+| Spec format | `finbench-spec/0.1`; `finbench-spec/0.2` (M4) adds a FinRel-owned fixture, generated templates and the held-out split; `finbench-spec/0.3` (B2, environment 0.8 only) adds worlds of up to two fault entries with read faults, a task's start time and same-day requirement, and the rule that a template requires reconciliation exactly when its family counts `reconciliation_missing` |
 | Run manifest / summary format | `finbench-run/0.1`, `finbench-summary/0.1` |
 | Benchmark version recorded in every episode | the spec's: `finrel/0.1-dev` to `finrel/0.5-dev` |
 | Reference-policy interface | `finrel-reference/0.1` |
-| Independent oracle | `finrel-oracle/0.2` (`oracle.py`; 0.1 until M4-3, which added O11 and O12) |
+| Independent oracle | `finrel-oracle/0.2` (`oracle.py`; 0.1 until M4-3, which added O11 and O12); `finrel-oracle/0.3` for environment 0.8 episodes (B2: O13 `rail_violation`, O14 `value_date_missed`, O15 `pending_repaid`), chosen by `oracle_version(env)` |
 | Admission record format | `finbench-admission/0.2` (`admission.py`; 0.1 until B1, which added `decision_digest`) |
 | Verification record format | `finbench-verification/0.1` (`verify.py`) |
 | Metrics protocol | `finrel-metrics/0.1` (`metrics.py`; 0.2 and 0.3 opt-in) |
