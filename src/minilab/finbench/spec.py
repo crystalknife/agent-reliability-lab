@@ -906,7 +906,8 @@ def _check_heldout(raw: Dict[str, Any], digest: str, path: Path) -> None:
     if (public.raw["split"] != "public" or registered is None or registered["spec_id"] != raw["spec_id"]
             or registered["spec_sha256"] != digest or registered["templates"] != len(raw["templates"])):
         _fail("heldout", f"this held-out spec (sha256 {digest}) is not the one {public.spec_id} registers")
-    for key in ("pins", "canary", "worlds", "policies", "families", "seeds", "repeats", "fixture"):
+    # benchmark: its version selects the budget-depth rule (depth_rule), so a held-out split cannot choose its own
+    for key in ("benchmark", "pins", "canary", "worlds", "policies", "families", "seeds", "repeats", "fixture"):
         if canonical_json(raw.get(key)) != canonical_json(thaw(public.raw.get(key))):
             _fail(key, f"a held-out spec must have its public spec's {key}")
 
