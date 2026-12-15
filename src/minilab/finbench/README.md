@@ -636,7 +636,9 @@ id and the spec's digest without template states and without `heldout.spec_sha25
 the private held-out spec). Re-admitting a registration, before or after its admitted templates are recorded
 (candidate -> admitted), reproduces the decision digest; it is the acceptance check for a re-admission (B1). It is not
 stable across a recorded exclusion (the excluded template leaves the judged set and the spec gains an `exclusions`
-entry), and a rejected template's `failing_cells` can carry run problem text that differs between runs.
+entry), and a rejected template's `failing_cells` can carry run problem text that differs between runs. A refused
+run's text, which can name the output directory, is cut to `not run: refused` in the digest's input (the record
+keeps it), so the output directory never changes the decision digest.
 
 A cell passes when all of these hold; each failing check is recorded with a named reason:
 
