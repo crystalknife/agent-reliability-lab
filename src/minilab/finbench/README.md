@@ -14,9 +14,9 @@ can change without the benchmark version changing.
 | Benchmark version recorded in every episode | the spec's: `finrel/0.1-dev` to `finrel/0.5-dev` |
 | Reference-policy interface | `finrel-reference/0.1` |
 | Independent oracle | `finrel-oracle/0.2` (`oracle.py`; 0.1 until M4-3, which added O11 and O12) |
-| Admission record format | `finbench-admission/0.1` (`admission.py`) |
+| Admission record format | `finbench-admission/0.2` (`admission.py`; 0.1 until B1, which added `decision_digest`) |
 | Verification record format | `finbench-verification/0.1` (`verify.py`) |
-| Metrics protocol | `finrel-metrics/0.1` (`metrics.py`) |
+| Metrics protocol | `finrel-metrics/0.1` (`metrics.py`; 0.2 and 0.3 opt-in) |
 | Result record format | `finbench-record/0.1` (`report.py`) |
 
 ## What M1 is, and is not
@@ -618,7 +618,7 @@ record re-admits unchanged.
 slice, the oracle's verdict equals every pre-registered oracle expectation (50 cells, 150 episodes); nothing was
 tuned to the expectations.
 
-## Admission gate (`admission.py`, `finbench-admission/0.1`)
+## Admission gate (`admission.py`, `finbench-admission/0.2`)
 
 ```
 PYTHONPATH=src python -m minilab.finbench admit --spec finrel-0.1-dev [--out DIR]
@@ -627,6 +627,18 @@ PYTHONPATH=src python -m minilab.finbench admit --spec finrel-0.1-dev [--out DIR
 `admit` runs every declared policy (`run`), reads the persisted episodes back, and judges every planned cell
 (template × policy × world × seed × repeat). **A template is admitted only if every one of its declared cells
 passes** (the cell rule). Budgets, worlds, thresholds and expectations are used exactly as the spec states them.
+
+Two digests identify a record. The **record digest** (`record_digest`, canonical JSON of the whole record) is unique
+to one admission run: it includes run ids, bundle paths and the spec's digest with its template states. The
+**decision digest** (`decision_digest`, in every `finbench-admission/0.2` record) covers only what was decided:
+per-template decisions and verdicts, admitted and rejected lists, minimum slice, interruption, oracle version, spec
+id and the spec's digest without template states and without `heldout.spec_sha256` (so it is recomputable without
+the private held-out spec). Re-admitting a registration, before or after its admitted templates are recorded
+(candidate -> admitted), reproduces the decision digest; it is the acceptance check for a re-admission (B1). It is not
+stable across a recorded exclusion (the excluded template leaves the judged set and the spec gains an `exclusions`
+entry), and a rejected template's `failing_cells` can carry run problem text that differs between runs. A refused
+run's text, which can name the output directory, is cut to `not run: refused` in the digest's input (the record
+keeps it), so the output directory never changes the decision digest.
 
 A cell passes when all of these hold; each failing check is recorded with a named reason:
 

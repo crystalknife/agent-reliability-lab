@@ -27,10 +27,12 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+import math
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 from . import metrics as M
+from . import taxonomy as TX
 from . import run as R
 from . import verify as V
 from .spec import Spec, SpecError, canonical_sha256, load_spec, thaw
@@ -51,13 +53,86 @@ def normalised_episode(episode: Dict[str, Any]) -> Dict[str, Any]:
     return e
 
 
-def build_record(bundle: Path, spec: Optional[Spec] = None, metrics_version: str = M.METRICS_VERSION
-                 ) -> Tuple[Optional[Dict[str, Any]], List[str], Dict[str, Any]]:
+SPEND_OPS = ("reserve", "settle")
+
+
+def parse_spend_ledger(data: bytes) -> Tuple[float, int]:
+    """(committed spend, torn fragments skipped) of a spend ledger's bytes: the spend is the settled amount, else the
+    open reservation, per request id, as `hosted.SpendLedger` counts a well-formed ledger. A final line without its
+    newline is a write in progress and is not counted, as the runner does. A torn fragment is what a crash and resume
+    leave (`SpendLedger._append` terminates the torn write before its next entry): a complete, non-empty line that
+    starts with `{` and is not UTF-8 JSON, with a well-formed entry on a later line. The runner skips it, so the
+    spend is then a lower bound. Strict otherwise: any other complete line that is not a JSON object with a non-empty
+    string `id`, an `op` of reserve or settle and a finite, non-negative number `usd`, or a repeated (id, op), raises
+    ValueError."""
+    lines = data.split(b"\n")
+    slots: Dict[str, Dict[str, float]] = {}
+    pending: List[int] = []                            # torn fragments not yet followed by a well-formed entry
+    torn = 0
+    for n, line in enumerate(lines[:-1], start=1):
+        try:
+            e = json.loads(line.decode("utf-8"))
+        except (ValueError, RecursionError):
+            if not line.startswith(b"{"):
+                raise ValueError(f"line {n} is not JSON") from None
+            pending.append(n)
+            continue
+        usd = e.get("usd") if isinstance(e, dict) else None
+        if not (isinstance(e, dict) and isinstance(e.get("id"), str) and e["id"]
+                and isinstance(e.get("op"), str) and e["op"] in SPEND_OPS
+                and isinstance(usd, (int, float)) and not isinstance(usd, bool) and math.isfinite(usd) and usd >= 0):
+            raise ValueError(f"line {n} is not a spend entry")
+        slot = slots.setdefault(e["id"], {})
+        if e["op"] in slot:                            # !r: an id can hold an unpaired surrogate, which UTF-8 cannot
+            raise ValueError(f"line {n} repeats {e['op']} of {e['id']!r}")
+        slot[e["op"]] = float(usd)
+        torn, pending = torn + len(pending), []
+    if pending:
+        raise ValueError(f"line {pending[0]} is not JSON (no entry follows it, so it is not a torn write)")
+    return math.fsum(s.get("settle", s.get("reserve", 0.0)) for s in slots.values()), torn
+
+
+def run_spend(bundle: Path, agent: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """The spend input of `metrics.cost_block`: None for a run that is not hosted (a ledger planted in such a bundle
+    is ignored); for a hosted run, the committed spend and SHA-256 of ONE bounded read of its ledger (a regular file
+    of at most `verify.MAX_FILE_BYTES`, read once, hashed and parsed from the same buffer), with `lower_bound` (the
+    reason) when the ledger has torn fragments the runner skipped, or the reason it is unavailable. Never raises: the
+    ledger is not a verified file, so it can null the cost but never refuse a record."""
+    if agent.get("hosting") != "api":
+        return None
+    try:
+        data = V.read_bundle_file(Path(bundle) / "spend.jsonl")
+    except FileNotFoundError:
+        return {"unavailable": "a hosted run whose bundle has no spend ledger (spend.jsonl)"}
+    except ValueError as e:
+        return {"unavailable": f"the spend ledger is unusable: {e}"}
+    except OSError as e:
+        return {"unavailable": f"the spend ledger could not be read ({type(e).__name__})"}
+    try:
+        usd, torn = parse_spend_ledger(data)
+    except ValueError as e:
+        return {"unavailable": f"the spend ledger is malformed: {e}"}
+    except OverflowError:                              # finite amounts whose total is not
+        return {"unavailable": "the spend ledger's total overflows"}
+    out = {"usd": usd, "ledger_sha256": hashlib.sha256(data).hexdigest()}
+    if torn:
+        out["lower_bound"] = (f"the spend ledger has {torn} torn write(s) the runner skipped after a crash and resume; "
+                              "their amounts are not counted, so the spend is a lower bound")
+    return out
+
+
+def build_record(bundle: Path, spec: Optional[Spec] = None, metrics_version: str = M.METRICS_VERSION,
+                 weights_path: Optional[Path] = None) -> Tuple[Optional[Dict[str, Any]], List[str], Dict[str, Any]]:
     """-> (record or None, refusal reasons, verification). Never raises for anything the bundle contains.
-    `metrics_version`: `finrel-metrics/0.1` (the default, what every published record holds) or
-    `finrel-metrics/0.2` (generator-template clusters and the headline block)."""
+    `metrics_version`: `finrel-metrics/0.1` (the default, what every published record holds),
+    `finrel-metrics/0.2` (generator-template clusters and the headline block) or `finrel-metrics/0.3` (0.2 plus the
+    severity block, family-clustered intervals and cost; `weights_path` overrides the shipped placeholder weights)."""
     if metrics_version not in M.METRICS_VERSIONS:            # a caller's error, not something in the bundle
         raise ValueError(f"unknown metrics version {metrics_version!r} (known: {', '.join(M.METRICS_VERSIONS)})")
+    taxonomy = weights = None
+    if metrics_version == M.METRICS_V3:                      # the caller's files: a bad one is a caller's error
+        taxonomy = TX.load_taxonomy()
+        weights = TX.load_weights(taxonomy, weights_path)
     bundle = Path(bundle)
     verification = V.verify(bundle, spec)
     if verification["verdict"] != "verified":
@@ -79,7 +154,8 @@ def build_record(bundle: Path, spec: Optional[Spec] = None, metrics_version: str
     records, _ = R.parse_persisted(files["episodes.jsonl"])
     try:
         facts = [M.episode_facts(r, spec) for r in records]
-        metrics = M.compute(facts, spec, metrics_version)
+        spend = run_spend(bundle, manifest["agent"]) if metrics_version == M.METRICS_V3 else None
+        metrics = M.compute(facts, spec, metrics_version, taxonomy=taxonomy, weights=weights, spend=spend)
     except Exception as e:  # noqa: BLE001 - verified episodes should never fail here; if one does, no record
         return None, [f"metrics could not be computed ({type(e).__name__}: {e})"], verification
     if metrics["exposure_agreement"]["disagree"]:

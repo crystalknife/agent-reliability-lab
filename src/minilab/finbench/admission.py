@@ -1,4 +1,6 @@
-"""FinRel admission gate (`finbench-admission/0.1`): which candidate templates enter the benchmark.
+"""FinRel admission gate (`finbench-admission/0.2`): which candidate templates enter the benchmark.
+
+0.2 (B1) is 0.1 plus `decision_digest` (see `decision_digest`); every other field is unchanged.
 
 `admit(spec, out)` runs every declared policy with `run.run`, reads the persisted episodes back, and judges every
 planned cell (template x policy x world x seed x repeat). A template is admitted only if **every** one of its
@@ -26,6 +28,7 @@ For every oracle-policy cell the record keeps the step headroom: tool calls used
 
 from __future__ import annotations
 
+import copy
 import hashlib
 import json
 import secrets
@@ -40,7 +43,9 @@ from . import oracle as O
 from . import run as R
 from .spec import LABEL_FAMILIES, Spec, canonical_json, canonical_sha256, cell_id, expectations_sha256, thaw
 
-ADMISSION_SCHEMA = "finbench-admission/0.1"
+ADMISSION_SCHEMA = "finbench-admission/0.2"
+DECISION_SCHEMA = "finbench-admission-decision/0.1"
+REFUSED = "not run: refused"            # how `admit` starts a refused policy run's problem; its reason follows in ( )
 BUDGET_REASON = "oracle_budget_exhausted"
 
 # oracle classes <-> grader labels that state the same fact. Each row must hold in BOTH directions.
@@ -367,7 +372,7 @@ def _assemble(spec: Spec, by_template: Dict[str, List[CellVerdict]], runs: Dict[
         }
     admitted = sorted(t for t, d in templates.items() if d["decision"] == "admitted")
     met, unmet = minimum_slice(spec, admitted)
-    return {
+    record = {
         "schema": ADMISSION_SCHEMA, "oracle_version": O.ORACLE_VERSION,
         "spec": {"spec_id": spec.spec_id, "sha256": spec.sha256,
                  "expectations_sha256": expectations_sha256(thaw(spec.raw["templates"]))},
@@ -379,6 +384,8 @@ def _assemble(spec: Spec, by_template: Dict[str, List[CellVerdict]], runs: Dict[
         "interrupted": interrupted,
         "claims_notice": R.CLAIMS_NOTICE,
     }
+    record["decision_digest"] = decision_digest(record, thaw(spec.raw))
+    return record
 
 
 # plan section 4: F2 runs exactly these worlds, each with this fault selector (the commit delay is the spec's)
@@ -581,4 +588,47 @@ def write_record(record: Dict[str, Any], out: Path) -> Path:
 
 
 def record_digest(record: Dict[str, Any]) -> str:
+    """The whole record, run ids and bundle paths included: unique to one admission run."""
     return canonical_sha256(record)
+
+
+def stateless_spec_sha256(spec_raw: Dict[str, Any]) -> str:
+    """The spec's canonical digest without what recording an admission changes: every template's `state` and the
+    held-out spec's digest (`heldout.spec_sha256`), so it is recomputable without the private held-out spec."""
+    raw = copy.deepcopy(spec_raw)
+    for t in raw.get("templates", []):
+        t.pop("state", None)
+    if isinstance(raw.get("heldout"), dict):
+        raw["heldout"].pop("spec_sha256", None)
+    return canonical_sha256(raw)
+
+
+def decision_digest(record: Dict[str, Any], spec_raw: Dict[str, Any]) -> str:
+    """What admission decided, independent of when and where it ran: the per-template decisions and verdicts, the
+    admitted and rejected lists, the minimum slice and interruption, the oracle version, the spec id and the
+    stateless spec digest. Two admissions of one registration agree on it, including after its admitted templates are
+    recorded (candidate -> admitted). Recording an exclusion is not covered: an excluded template leaves the judged
+    set and adds an `exclusions` entry, so the digest changes. A rejected template's `failing_cells` may carry run
+    problem text that differs between runs; a refused run's text is cut to `not run: refused`, because the refusal
+    can name the output directory. `spec_raw` must be the spec the record judged."""
+    if canonical_sha256(spec_raw) != record["spec"]["sha256"] or spec_raw.get("spec_id") != record["spec"]["spec_id"]:
+        raise ValueError("the spec is not the one this admission record judged")
+    return canonical_sha256({
+        "schema": DECISION_SCHEMA, "spec_id": record["spec"]["spec_id"],
+        "stateless_spec_sha256": stateless_spec_sha256(spec_raw), "oracle_version": record["oracle_version"],
+        "templates": _without_refusal_text(record["templates"]), "admitted": record["admitted"],
+        "rejected": record["rejected"], "minimum_slice": record["minimum_slice"], "interrupted": record["interrupted"],
+    })
+
+
+def _without_refusal_text(templates: Dict[str, Any]) -> Dict[str, Any]:
+    """`templates` with each refused run's problem detail (`not run: refused (<why>)`) cut to `not run: refused`.
+    A record without a refused run is returned unchanged, so its digest is too."""
+    out = copy.deepcopy(templates)
+    for t in out.values():
+        for cell in t["failing_cells"]:
+            for f in cell["failures"]:
+                if (f["reason"] == "run_incomplete" and isinstance(f["detail"], str)
+                        and f["detail"].startswith(REFUSED + " (")):
+                    f["detail"] = REFUSED
+    return out
