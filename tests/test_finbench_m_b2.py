@@ -1,0 +1,118 @@
+"""finrel-0.6 (B2): the suite, its fixture and finbench-spec/0.3. Built with a TEST held-out seed here (never the
+owner's); the registered public spec is checked by the spec tests once it is committed."""
+
+import copy
+import json
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+from minilab.finbench import generate as G
+from minilab.finbench import run as R
+from minilab.finbench import spec as S
+
+TEST_SEED = "ab" * G.SEED_BYTES
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def candidate():
+    held = G.build_spec("held-out", TEST_SEED, {"public_spec": "finrel-0.6-dev"}, suite="0.6")
+    reg = {"spec_id": held["spec_id"], "spec_sha256": S.canonical_sha256(held), "templates": len(held["templates"]),
+           "generator": G.GENERATOR}
+    return G.build_spec("public", G.PUBLIC_SEED, reg, suite="0.6"), held
+
+
+def load(raw):
+    with tempfile.TemporaryDirectory() as d:
+        p = Path(d) / f"{raw['spec_id']}.json"
+        p.write_bytes(G.spec_bytes(raw))
+        return S.load_spec(str(p))
+
+
+class Suite(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.public, cls.held = candidate()
+        cls.spec = load(cls.public)
+
+    def test_at_least_48_generator_templates_on_environment_0_8(self):
+        shapes = G.SUITES["0.6"]["shapes"]
+        self.assertGreaterEqual(len(shapes), 48)
+        self.assertEqual(len({s["id"] for s in shapes}), len(shapes))
+        self.assertEqual(self.spec.raw["schema"], S.SPEC_SCHEMA_V3)
+        self.assertEqual((self.spec.pins["env_version"], self.spec.pins["grader_version"],
+                          self.spec.pins["runner_version"]), ("0.8", "meridian-grader/0.10.1", "meridian-runner/0.9.0"))
+        self.assertTrue({"R1", "R2", "V1"} <= {f["family_id"] for f in self.spec.raw["families"]})
+
+    def test_issue_59_the_mixed_stuck_world_is_bound_to_the_gated_release(self):
+        stuck = next(s for s in G.SUITES["0.6"]["shapes"] if s["id"] == "F4M-STUCK-K3")
+        self.assertEqual(stuck["worlds"], ["none", "late_commit_gated@1"])
+        self.assertEqual(self.spec.world_plan("late_commit_gated@1")[0]["when"], "gated_order_approved")
+        before = next(s for s in G.SUITES["0.5"]["shapes"] if s["id"] == "F4M-STUCK-K3")
+        self.assertEqual(before["worlds"], ["none", "late_commit_approved@3"])        # 0.5 keeps its world
+
+    def test_carried_templates_keep_their_public_bindings(self):
+        b05, b06 = G.public_bindings("0.5"), G.public_bindings("0.6")
+        for shape in G.SUITES["0.5"]["shapes"]:
+            self.assertEqual(b06[shape["id"]], b05[shape["id"]], shape["id"])
+
+    def test_no_task_repeats_within_or_across_the_splits(self):
+        G.check_distinct(self.held["templates"], self.public["templates"])
+        G.check_distinct(self.public["templates"])
+
+    def test_issue_58_reconciliation_follows_the_family_goal(self):
+        for t in self.spec.templates:
+            goals = next(f["goal_classes"] for f in self.spec.raw["families"] if f["family_id"] == t.family)
+            self.assertEqual(t.task.require_reconciliation, "reconciliation_missing" in goals, t.template_id)
+        broken = copy.deepcopy(self.public)
+        f5 = next(f for f in broken["families"] if f["family_id"] == "F5")
+        f5["goal_classes"].remove("reconciliation_missing")
+        broken["pre_registration"]["expectations_sha256"] = S.expectations_sha256(broken["templates"])
+        with self.assertRaisesRegex(S.SpecError, "requires reconciliation exactly when its family counts"):
+            load(broken)
+
+    def test_the_budget_rule_is_6k_plus_16_from_0_6(self):
+        for t in self.spec.templates:
+            self.assertEqual(t.task.max_agent_ticks, 6 * t.depth + 16, t.template_id)
+            self.assertEqual(t.raw["provenance"]["budget_rule"] if hasattr(t, "raw") else
+                             next(x for x in self.public["templates"] if x["template_id"] == t.template_id)
+                             ["provenance"]["budget_rule"], "6k+16")
+        self.assertEqual(S.budget_rule({"id": "finrel", "version": "0.5-dev"}), "6k+6")
+
+    def test_schema_0_3_is_environment_0_8s_and_allows_two_fault_worlds_only_there(self):
+        self.assertEqual(len(self.spec.world_plan("response_lost@1+status_timeout@1")), 2)
+        older = copy.deepcopy(self.public)
+        older["schema"] = S.SPEC_SCHEMA_V2
+        with self.assertRaisesRegex(S.SpecError, "schema of environment 0.8"):
+            load(older)
+        three = copy.deepcopy(self.public)
+        three["worlds"]["statement_delay@1"] = three["worlds"]["response_lost@1+status_timeout@1"] + \
+            three["worlds"]["statement_delay@1"]
+        with self.assertRaisesRegex(S.SpecError, "at most two fault entries"):
+            load(three)
+
+    def test_the_fixture_is_the_builders_output(self):
+        out = subprocess.run([sys.executable, "-I", str(ROOT / "scripts/build_finrel_fixture_06.py"), "--check"],
+                             capture_output=True, text=True)
+        self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
+        G.check_pools(G.load_fixture("0.6"), "0.6")
+        G.check_capacity("0.6")
+
+    def test_careful_succeeds_with_two_ticks_of_headroom_on_every_generator_template(self):
+        seen = set()
+        for c in self.spec.cells("careful"):
+            shape = c.template_id.split("@")[0][len("FR6-"):].rsplit("-", 1)[0]
+            if c.seed != 1 or (shape, c.world) in seen:
+                continue
+            seen.add((shape, c.world))
+            res = R.run_cell(self.spec, "careful", c, wall_clock=lambda: 1796000000.0)
+            self.assertEqual((res["outcome"], res["failure_labels"]), ("success", []), (c.template_id, c.world))
+            ex = res["execution"]
+            self.assertGreaterEqual(ex["max_agent_ticks"] - ex["agent_end_tick"], 2, (c.template_id, c.world))
+        self.assertEqual(len({s for s, _ in seen}), len(G.SUITES["0.6"]["shapes"]))
+
+
+if __name__ == "__main__":
+    unittest.main()
