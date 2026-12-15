@@ -1022,6 +1022,11 @@ def main(argv: Optional[List[str]] = None) -> int:
                 "generator": GENERATOR}
 
     raw = build_spec("public", cfg["seed"], registry(held), suite=a.suite)
+    try:
+        # by task content, not ids (#56 review): no held-out task repeats another, and none is a public task
+        check_distinct(held["templates"], raw["templates"])
+    except ValueError as e:
+        raise SystemExit(f"refused: {a.heldout} repeats a task: {e}") from None
     shared = [k for k in ("pins", "canary", "fixture", "worlds", "policies", "families", "seeds", "repeats")
               if S.canonical_json(held.get(k)) != S.canonical_json(raw.get(k))]
     if shared:
