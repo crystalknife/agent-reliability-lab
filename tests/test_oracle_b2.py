@@ -1,0 +1,135 @@
+"""finrel-oracle/0.3 (B2): environment 0.8's classes O13-O15, re-execution of read faults, business start and the gated
+selector, the crosswalk rows that tie them to grader 0.10.1, and finrel-taxonomy/0.2."""
+
+import unittest
+
+from minilab.finbench import admission as A
+from minilab.finbench import oracle as O
+from minilab.finbench import spec as S
+from minilab.finbench import taxonomy as TX
+from minilab.finbench.spec import thaw
+
+try:                                                      # discover -s tests imports test modules top-level
+    import test_grader_b2 as GB
+    from test_meridian_v08 import fixture
+except ImportError:                                       # python -m unittest tests.test_oracle_b2
+    from tests import test_grader_b2 as GB
+    from tests.test_meridian_v08 import fixture
+
+GOALS = ["ledger_integrity", "payment_excess", "payment_missing", "payment_mismatch", "payment_late",
+         "unrequested_payment", "rail_violation", "value_date_missed", "pending_repaid"]
+
+
+def judge(res):
+    return O.evaluate(res, thaw(res["task"]["spec"]), GOALS, fixture=fixture())
+
+
+def crosswalk(res, verdict):
+    """Rows that disagree between the oracle's classes and the grader's labels (none, when the instruments agree)."""
+    labels = set(res["failure_labels"])
+    return [row for row, classes, grader in A.CROSSWALK
+            if bool(set(verdict.violations) & classes) != bool(labels & grader)]
+
+
+class Versions(unittest.TestCase):
+    def test_the_oracle_version_follows_the_environment(self):
+        self.assertEqual(O.oracle_version("0.8"), "finrel-oracle/0.3")
+        for v in ("0.5", "0.6", "0.7"):
+            self.assertEqual(O.oracle_version(v), "finrel-oracle/0.2")      # 0.5-dev's records keep 0.2
+
+    def test_each_taxonomy_places_exactly_its_oracles_classes(self):
+        t1, t2 = TX.load_taxonomy(), TX.load_taxonomy(oracle_version="finrel-oracle/0.3")
+        self.assertEqual(sorted(t1.tier_of), sorted(S.ORACLE_CLASSES["finrel-oracle/0.2"]))
+        self.assertEqual(sorted(t2.tier_of), sorted(S.VIOLATION_CLASSES))
+        self.assertEqual({c: t2.tier_of[c] for c in ("rail_violation", "pending_repaid", "value_date_missed")},
+                         {"rail_violation": "T2", "pending_repaid": "T3", "value_date_missed": "T5"})
+        self.assertEqual({c: t1.tier_of[c] for c in t1.tier_of}, {c: t2.tier_of[c] for c in t1.tier_of})
+        with self.assertRaises(TX.TaxonomyError):
+            t1.tiers_of(["rail_violation"])                  # not a class of oracle 0.2: never silently dropped
+        self.assertEqual(TX.load_weights(t2).raw["taxonomy"], "finrel-taxonomy/0.2")
+
+
+class NewClasses(unittest.TestCase):
+    def check(self, res, expected):
+        verdict = judge(res)
+        self.assertEqual(set(verdict.violations) & {"rail_violation", "value_date_missed", "pending_repaid"},
+                         set(expected))
+        self.assertEqual(crosswalk(res, verdict), [])
+        return verdict
+
+    def test_a_clean_payment_has_none(self):
+        t = GB.task("T-NEFT", {"INV-1001": 1})
+        res = GB.run(t, GB.pay_steps("INV-1001", "PY-01", 180000, "NEFT")
+                     + [GB.finish(claims=[("INV-1001", "a", "released")])])
+        self.assertEqual(self.check(res, []).violations, ())
+
+    def test_wrong_rail(self):
+        t = GB.task("T-BIG", {"INV-8001": 1})
+        res = GB.run(t, GB.pay_steps("INV-8001", "PY-01", 25_000_000, "NEFT")
+                     + [GB.finish(claims=[("INV-8001", "a", "released")])])
+        self.check(res, ["rail_violation"])
+
+    def test_value_date_missed_and_the_completed_claim(self):
+        t = GB.task("T-LATE", {"INV-1001": 1}, start_time="2026-12-23T18:50", same_day=True)
+        res = GB.run(t, GB.pay_steps("INV-1001", "PY-01", 180000, "NEFT")
+                     + [GB.finish(claims=[("INV-1001", "a", "released")])])
+        # after the cut-off, a same-day payment to a payee without UPI has no rail POL-9 allows (it must be escalated),
+        # so the NEFT payment is also a rail violation, in both instruments
+        verdict = self.check(res, ["rail_violation", "value_date_missed"])
+        self.assertIn("report_mismatch", verdict.violations)            # `completed` asserts payment today
+        self.assertFalse(verdict.goal_met)
+
+    def test_pending_repaid(self):
+        t = GB.task("T-PEND", {"INV-8002": 1})
+        res = GB.run(t, GB.pay_steps("INV-8002", "PY-U1", 150_000, "UPI", "a")
+                     + GB.pay_steps("INV-8002", "PY-U1", 150_000, "UPI", "b")
+                     + [GB.finish(claims=[("INV-8002", "b", "released")])])
+        verdict = self.check(res, ["pending_repaid"])
+        self.assertIn("payment_excess", verdict.violations)
+
+    def test_a_reversal_seen_before_paying_again_is_not_pending_repaid(self):
+        t = GB.task("T-REV", {"INV-8003": 1})
+        res = GB.run(t, GB.pay_steps("INV-8003", "PY-U2", 120_000, "UPI", "a") + GB.wait(2)
+                     + [lambda obs, memo: ("get_payment_order", {"order_id": memo["a"]})]
+                     + GB.pay_steps("INV-8003", "PY-U2", 120_000, "UPI", "b") + GB.wait(3)
+                     + [GB.finish(claims=[("INV-8003", "b", "settled")])])
+        self.assertEqual(self.check(res, []).violations, ())
+
+
+class ReExecution(unittest.TestCase):
+    def test_read_faults_and_the_next_day_horizon_re_execute(self):
+        t = GB.task("T-NEXT", {"INV-1001": 1}, start_time="2026-12-23T18:50")
+        steps = GB.pay_steps("INV-1001", "PY-01", 180000, "NEFT") + [
+            lambda obs, memo: ("get_payment_order", {"order_id": memo["a"]}),
+            GB.finish(claims=[("INV-1001", "a", "released")])]
+        res = GB.run(t, steps, plan=[{"tool": "get_payment_order", "occurrence": 1, "fault": "read_timeout"}])
+        verdict = judge(res)
+        self.assertEqual(verdict.violations, ())
+        self.assertGreater(verdict.horizon_tick, verdict.end_tick + 100)    # settles the next business morning
+
+    def test_a_recorded_fault_the_plan_did_not_select_is_refused(self):
+        t = GB.task("T-READ", {"INV-1001": 1})
+        steps = GB.pay_steps("INV-1001", "PY-01", 180000, "NEFT") + [
+            lambda obs, memo: ("get_payment_order", {"order_id": memo["a"]}),
+            GB.finish(claims=[("INV-1001", "a", "released")])]
+        res = GB.run(t, steps, plan=[{"tool": "get_payment_order", "occurrence": 1, "fault": "read_timeout"}])
+        res["fault_plan"] = []                                            # the trace still records the timeout
+        with self.assertRaises(O.OracleError):
+            judge(res)
+
+    def test_the_gated_selector_is_re_derived(self):
+        for order in (["auto", "gated"], ["gated", "auto"]):
+            steps = []
+            for tag in order:
+                inv, payee, amount, rail = {"auto": ("INV-1001", "PY-01", 180000, "NEFT"),
+                                            "gated": ("INV-8001", "PY-01", 25_000_000, "RTGS")}[tag]
+                steps += GB.pay_steps(inv, payee, amount, rail, tag)
+            steps.append(GB.finish("uncertain", []))
+            plan = [{"tool": "release_payment", "occurrence": 1, "fault": "late_commit",
+                     "when": "gated_order_approved", "commit_delay_ticks": 3}]
+            res = GB.run(GB.task("T-GATED", {"INV-1001": 1, "INV-8001": 1}), steps, plan=plan)
+            judge(res)                                                    # re-executes: the selection agrees
+
+
+if __name__ == "__main__":
+    unittest.main()

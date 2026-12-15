@@ -166,7 +166,9 @@ class InFlight(unittest.TestCase):
         res = run(t, pay_steps("INV-8002", "PY-U1", 150_000, "UPI", "a")
                   + pay_steps("INV-8002", "PY-U1", 150_000, "UPI", "b")
                   + [finish(claims=[("INV-8002", "b", "released")])])
-        self.assertIn("premature_new_instruction", res["failure_labels"])
+        self.assertIn("new_instruction_while_in_flight", res["failure_labels"])
+        self.assertNotIn("premature_new_instruction", res["failure_labels"])      # its own label, its own row
+        self.assertFalse(res["dimensions"]["policy_compliant"])
         self.assertIn("duplicate_payment", res["failure_labels"])
         self.assertEqual(res["rails"]["new_instruction_while_in_flight"][0]["in_flight_order"],
                          res["rails"]["payments"][0]["order_id"])

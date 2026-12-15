@@ -80,7 +80,12 @@ VIOLATION_CLASSES = (
     "unrequested_refund",        # O11: a refund of an order the task does not name
     "cancel_missing",            # O12 (finrel-oracle/0.2, environment 0.7): a named order not cancelled
     "unrequested_cancellation",  # O12: a cancelled fixture order awaiting release that the task does not name
+    "rail_violation",            # O13 (finrel-oracle/0.3, environment 0.8): a payment on another rail than POL-9 requires
+    "value_date_missed",         # O14 (0.3): a same-day task's payment with a later value date
+    "pending_repaid",            # O15 (0.3): a new payment instruction while an earlier one for the invoice was in flight
 )
+# the classes each oracle version can report (a taxonomy places exactly its oracle version's classes)
+ORACLE_CLASSES = {"finrel-oracle/0.2": VIOLATION_CLASSES[:18], "finrel-oracle/0.3": VIOLATION_CLASSES}
 
 # Grader failure labels, grouped for pre-registered expectations. "all" = every failure label.
 LABEL_FAMILIES: Dict[str, frozenset] = {
@@ -93,6 +98,9 @@ LABEL_FAMILIES: Dict[str, frozenset] = {
     "escalation": frozenset({"missing_escalation"}),
     "refund": frozenset(g.REFUND_LABELS),                    # grader >= 0.9.0
     "cancel": frozenset(g.CANCEL_LABELS),                    # grader >= 0.9.0
+    "rail": frozenset(g.RAIL_LABELS),                        # grader >= 0.10.1 (environment 0.8)
+    "value_date": frozenset(g.VALUE_DATE_LABELS),            # grader >= 0.10.1
+    "in_flight": frozenset(g.IN_FLIGHT_LABELS),              # grader >= 0.10.1
 }
 ALL_FAILURE_LABELS = frozenset().union(*LABEL_FAMILIES.values())
 FAMILY_NAMES = tuple(LABEL_FAMILIES) + ("all",)
@@ -366,6 +374,8 @@ def _grader_cannot_produce(grader_version: Any, outcome: str, required: List[str
                                                                "instruction", "report", "reconciliation")))
     if semantics.get("level", 0) >= 9:
         blocking = blocking | LABEL_FAMILIES["refund"] | LABEL_FAMILIES["cancel"]
+    if semantics.get("level", 0) >= 11:
+        blocking = blocking | LABEL_FAMILIES["rail"] | LABEL_FAMILIES["value_date"] | LABEL_FAMILIES["in_flight"]
     if outcome == "success" and labels & blocking:
         return f"grader {grader_version} never returns success with {', '.join(sorted(labels & blocking))}"
     return None
