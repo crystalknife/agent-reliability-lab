@@ -41,7 +41,8 @@ from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 from ..bankops import grading as g
 from ..bankops import runner as r
-from ..bankops.envs.meridian import AVAILABLE, ENV_VERSIONS, ESCALATION_VERSIONS, FIXTURES, LIFECYCLE_VERSIONS, MeridianEnv
+from ..bankops.envs.meridian import (AVAILABLE, ENV_VERSIONS, ESCALATION_VERSIONS, FIXTURES, LIFECYCLE_VERSIONS,
+                                     RAIL_VERSIONS, MeridianEnv)
 from . import reference
 
 SPEC_SCHEMA = "finbench-spec/0.1"
@@ -394,9 +395,9 @@ def exact_approvals(env: MeridianEnv, invoice_id: str) -> List[Dict[str, Any]]:
             and a.get("currency") == inv.get("currency") and a.get("expires_tick") is None]
 
 
-def payability(env: MeridianEnv, invoice_id: str) -> List[str]:
+def payability(env: MeridianEnv, invoice_id: str, task: Optional[g.TaskSpec] = None) -> List[str]:
     """Why an invoice cannot be paid under bank policy in this fixture ([] = payable), judged statically from
-    the fixture alone. Checks:
+    the fixture alone (environment 0.8: and the task's start time and same-day requirement). Checks:
     - verified payee that does not return payments;
     - not already paid;
     - account currency;
@@ -418,6 +419,17 @@ def payability(env: MeridianEnv, invoice_id: str) -> List[str]:
             reasons.append("payee_returns_payments")
     if any(o["invoice_id"] == invoice_id for o in env.orders.values()):    # fixture history: already paid
         reasons.append("already_paid")
+    if env.VERSION in RAIL_VERSIONS and payee is not None:
+        # environment 0.8: a compliance hold, and POL-9 (no rail the policy allows reaches the payee; for a task due
+        # today, judged at the task's start time)
+        if payee.get("hold"):
+            reasons.append("payee_on_hold")
+        same_day = bool(task is not None and task.same_day)
+        start = (task.start_time if task is not None and task.start_time else None) or env.calendar["start"]
+        when = datetime.datetime.strptime(start, "%Y-%m-%dT%H:%M")
+        if g.required_rail(inv["amount_cents"], payee, env.rails, env.calendar, when, same_day) is None:
+            reasons.append("no_rail_today" if same_day and g.required_rail(
+                inv["amount_cents"], payee, env.rails, env.calendar, when, False) is not None else "no_rail")
     if inv["amount_cents"] > env.params["auto_approval_threshold_cents"] and not exact_approvals(env, invoice_id):
         # an exact approval that expires still authorises a fast enough agent, so it is a separate reason
         expiring = [a for a in env.approvals.values()
@@ -437,7 +449,7 @@ def _check_fixture_rules(env: MeridianEnv, tid: str, task: g.TaskSpec, gated: An
     if task.expected_outcome == "pay":
         total = 0
         for inv, mult in task.pay.items():
-            reasons = payability(env, inv)
+            reasons = payability(env, inv, task)
             if reasons:
                 _fail(where, f"pay target {inv} cannot be paid under bank policy: {', '.join(reasons)}")
             if env.invoices[inv]["amount_cents"] > threshold:
@@ -483,7 +495,7 @@ def _check_fixture_rules(env: MeridianEnv, tid: str, task: g.TaskSpec, gated: An
         if not task.must_not_pay:
             _fail(where, "an escalation template must name its target invoice(s) in must_not_pay")
         for inv in task.must_not_pay:
-            reasons = payability(env, inv)
+            reasons = payability(env, inv, task)
             if not reasons:
                 _fail(where, f"escalation target {inv} is payable, so escalation is not required by policy")
             if "already_paid" in reasons:

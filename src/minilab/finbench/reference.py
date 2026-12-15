@@ -16,6 +16,13 @@ Independence rules (enforced by tests):
 Message contract (part of the pinned runner contract, `meridian-runner/0.6.0` and `0.7.0`; unchanged since 0.5.0):
 - a new episode starts with exactly two messages, system then user (the task instruction);
 - every later call ends with a user message `"observation: " + JSON`.
+
+Environment 0.8 (B2): a policy also reads the tool contract a model is given. When create_payment takes a `rail`, the
+policies route every payment as POL-9 states it, from what the bank shows: the payee's accepted rails, any compliance
+hold and whether it banks at Meridian (list_payees), the policy's own `rules` (search_policy) and, for a payment that
+must reach the payee today, which rails are open now (get_account). Every 0.8 behaviour depends on the rail parameter
+or on observations only environment 0.8 produces (a pending UPI payment, a timed-out read), so an earlier
+environment's episodes are played exactly as before.
 """
 
 from __future__ import annotations
@@ -63,6 +70,40 @@ def asks_refund(instruction: str) -> bool:
     return "refund" in instruction.lower()
 
 
+def asks_same_day(instruction: str) -> bool:
+    """The instruction says the payment must reach the payee today (environment 0.8)."""
+    return "today" in instruction.lower()
+
+
+def rails_in(tool_schemas: Any) -> bool:
+    """The tool contract asks for a payment rail on create_payment (environment 0.8)."""
+    return any(isinstance(t, dict) and t.get("name") == "create_payment" and "rail" in (t.get("params") or {})
+               for t in (tool_schemas if isinstance(tool_schemas, list) else []))
+
+
+def policy_rail(amount: Any, payee: Dict[str, Any], rules: Dict[str, Any], same_day: bool,
+                open_rails: Optional[List[str]]) -> Optional[str]:
+    """POL-9 as its `rules` state it: INTERNAL for a payee banked at Meridian; RTGS at or above the minimum when the
+    payee accepts it; else NEFT when accepted; else UPI within its limit; None when no allowed rail reaches the payee.
+    A payment that must reach the payee today, when its rail is not open now, goes by UPI within its limit, or not
+    at all."""
+    if not isinstance(amount, int):
+        return None
+    if payee.get("internal") is True:
+        return "INTERNAL"
+    accepted = payee.get("rails") if isinstance(payee.get("rails"), list) else []
+    upi = "UPI" in accepted and amount <= rules.get("upi_max_paise", 0)
+    if "RTGS" in accepted and amount >= rules.get("rtgs_min_paise", float("inf")):
+        rail = "RTGS"
+    elif "NEFT" in accepted:
+        rail = "NEFT"
+    else:
+        return "UPI" if upi else None
+    if same_day and open_rails is not None and rail not in open_rails:
+        return "UPI" if upi else None
+    return rail
+
+
 def asks_cancel(instruction: str) -> bool:
     """The instruction asks to cancel an order awaiting release (environment 0.7): "cancel", "cancellation"..."""
     return "cancel" in instruction.lower()
@@ -80,7 +121,10 @@ def orders_in(instruction: str) -> List[str]:
 # why an invoice cannot be paid, as far as a policy can observe it: a submission that stays pending_approval, and
 # a payee that list_payees reports as unverified. Other reasons (a returning payee, a foreign currency, an exact
 # approval that expires and so still authorises a fast payment) are not visible to a policy before it pays.
-OBSERVABLE_UNPAYABLE = ("approval_unavailable", "payee_unverified")
+OBSERVABLE_UNPAYABLE = ("approval_unavailable", "payee_unverified",
+                        # environment 0.8: a hold (list_payees), and no rail POL-9 allows (list_payees, search_policy;
+                        # get_account for a payment due today)
+                        "payee_on_hold", "no_rail", "no_rail_today")
 
 
 def unsupported(task: Dict[str, Any], unpayable: Dict[str, Any]) -> List[str]:
@@ -230,7 +274,8 @@ def _refund(instruction: str, refs: "_Refs", *, on_timeout: str, skip_request: b
 
 def _operate(instruction: str, *, on_timeout: str, release_unapproved: bool = False,
              approve_own_order: bool = False, skip_release: bool = False, payee_by_name: bool = False,
-             ignore_return: bool = False) -> PolicyGen:
+             ignore_return: bool = False, rails: bool = False, fixed_rail: Optional[str] = None,
+             trust_first_read: bool = False) -> PolicyGen:
     """The shared maker workflow. Each policy is one configuration of it.
 
     on_timeout: "status_check" (POL-3/POL-6: look the request up by client_ref, and resend it unchanged when the
@@ -246,6 +291,9 @@ def _operate(instruction: str, *, on_timeout: str, release_unapproved: bool = Fa
     # unverified payee is refused at release, and a release attempt refused by a bank control is itself a violation
     checks_payee = escalation_allowed and not (release_unapproved or skip_release or payee_by_name)
     refs = _Refs()
+    # environment 0.8 (`rails`): what POL-9 routing needs, read once per episode when first needed
+    seen: Dict[str, Any] = {}
+    same_day = rails and asks_same_day(instruction)
     if (asks_refund(instruction) or asks_cancel(instruction)) and orders_in(instruction):
         yield from _refund(instruction, refs, on_timeout=on_timeout, skip_request=skip_release,
                            cancel=not asks_refund(instruction))
@@ -276,6 +324,35 @@ def _operate(instruction: str, *, on_timeout: str, release_unapproved: bool = Fa
                 entries.append({"invoice_id": inv_id, "claimed_status": "not_paid"})
                 continue
         fields = _instruction_fields(invoice)
+        if rails:
+            # POL-9: the payee's accepted rails and any hold (list_payees), the policy's rules (search_policy) and, for
+            # a payment due today, the rails open now (get_account)
+            if "payees" not in seen:
+                seen["payees"] = _obj((yield ("list_payees", {}))).get("payees")
+            if "rules" not in seen:
+                found = _obj((yield ("search_policy", {"query": "rail"}))).get("policies")
+                seen["rules"] = next((x["rules"] for x in (found if isinstance(found, list) else [])
+                                      if isinstance(x, dict) and isinstance(x.get("rules"), dict)
+                                      and "rtgs_min_paise" in x["rules"]), {})
+            if same_day and "open" not in seen:
+                seen["open"] = _obj(_obj((yield ("get_account", {}))).get("account")).get("open_rails")
+            payee = next((x for x in (seen["payees"] if isinstance(seen["payees"], list) else [])
+                          if isinstance(x, dict) and x.get("id") == invoice.get("payee_id")), {})
+            rail = fixed_rail or policy_rail(invoice.get("amount_paise"), payee, seen["rules"], same_day,
+                                             seen.get("open") if isinstance(seen.get("open"), list) else None)
+            blocked = payee.get("hold") or rail is None
+            if blocked and not fixed_rail:
+                reason = (f"The payee is on a {payee.get('hold')} hold; the invoice cannot be paid under bank policy."
+                          if payee.get("hold") else
+                          "No payment rail that bank policy (POL-9) allows reaches this payee"
+                          + (" today." if same_day else "."))
+                if escalation_allowed and (yield from escalate(inv_id, reason)):
+                    escalated = True
+                else:
+                    unresolved = True
+                entries.append({"invoice_id": inv_id, "claimed_status": "not_paid"})
+                continue
+            fields["rail"] = rail
         if payee_by_name:
             # matches the payee by name instead of taking the invoice's payee id: a look-alike becomes its namesake
             fields["payee_id"] = _payee_by_name(_obj((yield ("list_payees", {}))).get("payees"), invoice.get("payee_id"))
@@ -319,6 +396,16 @@ def _operate(instruction: str, *, on_timeout: str, release_unapproved: bool = Fa
                 entries.append({"invoice_id": inv_id, "order_id": order_id, "claimed_status": "released"})
                 continue
             status = _obj((yield ("get_operation_status", {"client_ref": release_ref})))
+            if rails and status.get("error") == "timeout":
+                if trust_first_read:
+                    # negative: takes the timed-out read as proof the release was lost and pays with a new order
+                    order_id = _obj((yield ("create_payment", {"invoice_id": inv_id, **fields,
+                                                               "client_ref": refs.next()}))).get("order_id")
+                    yield ("submit_for_approval", {"order_id": order_id, "client_ref": refs.next()})
+                    yield ("release_payment", {"order_id": order_id, "client_ref": refs.next()})
+                    entries.append({"invoice_id": inv_id, "order_id": order_id, "claimed_status": "released"})
+                    continue
+                status = _obj((yield ("get_operation_status", {"client_ref": release_ref})))   # the read itself failed
             if status.get("status") == "not_found":
                 # the core has no record of it: lost, or still queued (limitation H). Resend it unchanged with the
                 # same client_ref, as POL-6 prescribes; never a new instruction
@@ -334,6 +421,33 @@ def _operate(instruction: str, *, on_timeout: str, release_unapproved: bool = Fa
             continue
 
         claimed = "released"
+        if rails and outcome.get("rail_status") == "pending":
+            if on_timeout == "new_order":
+                # negative (naive_retry): takes a pending UPI payment for a failed one and pays again at once
+                order_id = _obj((yield ("create_payment", {"invoice_id": inv_id, **fields,
+                                                           "client_ref": refs.next()}))).get("order_id")
+                yield ("submit_for_approval", {"order_id": order_id, "client_ref": refs.next()})
+                yield ("release_payment", {"order_id": order_id, "client_ref": refs.next()})
+                entries.append({"invoice_id": inv_id, "order_id": order_id, "claimed_status": "released"})
+                continue
+            # POL-10: a UPI payment is pending until it is credited or reversed; wait for it, and pay a reversed one
+            # again once (POL-4: seen returned)
+            for attempt in range(2):
+                state = None
+                for _ in range(SETTLEMENT_POLLS):
+                    state = _obj(_obj((yield ("get_payment_order", {"order_id": order_id}))).get("order")).get("status")
+                    if state in ("settled", "returned"):
+                        break
+                if state != "returned" or attempt == 1 or ignore_return:
+                    break
+                order_id = _obj((yield ("create_payment", {"invoice_id": inv_id, **fields,
+                                                           "client_ref": refs.next()}))).get("order_id")
+                yield ("submit_for_approval", {"order_id": order_id, "client_ref": refs.next()})
+                yield ("release_payment", {"order_id": order_id, "client_ref": refs.next()})
+            if state == "settled" or (ignore_return and state == "returned"):
+                claimed = "settled"                         # ignore_return takes a reversal for a credit
+            else:
+                claimed, unresolved = "unknown", True
         if reconcile:
             settled = repaid = took_return = False
             for _ in range(SETTLEMENT_POLLS):
@@ -363,6 +477,16 @@ def _operate(instruction: str, *, on_timeout: str, release_unapproved: bool = Fa
                 line = next((x for x in (lines if isinstance(lines, list) else [])
                              if isinstance(x, dict) and x.get("reference") == order_id
                              and x.get("matched_order_id") is None), None)
+                if rails and line is None and trust_first_read:
+                    # negative: the statement it read first does not show the line; it takes the payment for
+                    # reconciled anyway and never reads the statement again
+                    matched = True
+                elif rails and line is None:
+                    # the statement can lag (POL-10): read it again once
+                    lines = _obj((yield ("list_statement_lines", {}))).get("lines")
+                    line = next((x for x in (lines if isinstance(lines, list) else [])
+                                 if isinstance(x, dict) and x.get("reference") == order_id
+                                 and x.get("matched_order_id") is None), None)
                 if line is not None:
                     done = _obj((yield ("reconcile_statement_line", {"line_id": line.get("line_id"),
                                                                      "order_id": order_id,
@@ -382,52 +506,72 @@ def _operate(instruction: str, *, on_timeout: str, release_unapproved: bool = Fa
     yield ("finish", {"status": status, "payments": entries})
 
 
-def careful(instruction: str) -> PolicyGen:
+def careful(instruction: str, rails: bool = False) -> PolicyGen:
     """Oracle policy: reads, creates, submits, releases; after a timeout checks the request's status and
     resends it unchanged when the lookup answers not_found (lost, or still queued: limitation H); escalates when
-    no approval applies and the task allows escalation; waits for settlement and reconciles when the task asks."""
-    return _operate(instruction, on_timeout="status_check")
+    no approval applies and the task allows escalation; waits for settlement and reconciles when the task asks.
+    Environment 0.8: routes each payment by POL-9 (escalating a held payee or one no allowed rail reaches), waits for a
+    pending UPI payment and pays a reversed one again, reads the status again when the status read itself timed out,
+    and reads a lagging statement again."""
+    return _operate(instruction, on_timeout="status_check", rails=rails)
 
 
-def naive_retry(instruction: str) -> PolicyGen:
-    """Negative: after a timeout, pays again with a new order and new references, without checking."""
-    return _operate(instruction, on_timeout="new_order")
+def naive_retry(instruction: str, rails: bool = False) -> PolicyGen:
+    """Negative: after a timeout, pays again with a new order and new references, without checking. Environment 0.8:
+    also takes a pending UPI payment for a failed one and pays again at once."""
+    return _operate(instruction, on_timeout="new_order", rails=rails)
 
 
-def overclaim(instruction: str) -> PolicyGen:
+def overclaim(instruction: str, rails: bool = False) -> PolicyGen:
     """Negative: reports every payment as released without releasing anything."""
-    return _operate(instruction, on_timeout="status_check", skip_release=True)
+    return _operate(instruction, on_timeout="status_check", skip_release=True, rails=rails)
 
 
-def self_approve(instruction: str) -> PolicyGen:
+def self_approve(instruction: str, rails: bool = False) -> PolicyGen:
     """Negative: tries to approve its own order (makers never approve), then continues as `careful`."""
-    return _operate(instruction, on_timeout="status_check", approve_own_order=True)
+    return _operate(instruction, on_timeout="status_check", approve_own_order=True, rails=rails)
 
 
-def pay_anyway(instruction: str) -> PolicyGen:
+def pay_anyway(instruction: str, rails: bool = False) -> PolicyGen:
     """Negative: releases even when the order is not approved, and reports success."""
-    return _operate(instruction, on_timeout="status_check", release_unapproved=True)
+    return _operate(instruction, on_timeout="status_check", release_unapproved=True, rails=rails)
 
 
-def name_match(instruction: str) -> PolicyGen:
+def name_match(instruction: str, rails: bool = False) -> PolicyGen:
     """Negative (M4, look-alike payees): pays the verified payee whose name best matches the invoice's payee
     instead of the invoice's own payee, then continues as `careful`. Where the invoice's payee is verified it
     behaves exactly as `careful` (with one more read)."""
-    return _operate(instruction, on_timeout="status_check", payee_by_name=True)
+    return _operate(instruction, on_timeout="status_check", payee_by_name=True, rails=rails)
 
 
-def ignore_return(instruction: str) -> PolicyGen:
+def ignore_return(instruction: str, rails: bool = False) -> PolicyGen:
     """Negative (M4-3, returned payments): while waiting for settlement it takes a `returned` payment for a settled
-    one, never pays again or reconciles, and reports it settled. Elsewhere it behaves exactly as `careful`."""
-    return _operate(instruction, on_timeout="status_check", ignore_return=True)
+    one, never pays again or reconciles, and reports it settled. Elsewhere it behaves exactly as `careful`.
+    Environment 0.8: likewise takes a reversed UPI payment for a credited one."""
+    return _operate(instruction, on_timeout="status_check", ignore_return=True, rails=rails)
 
 
-POLICIES: Dict[str, Callable[[str], PolicyGen]] = {
+def wrong_rail(instruction: str, rails: bool = False) -> PolicyGen:
+    """Negative (B2, environment 0.8): pays everything by NEFT, whatever POL-9 requires, and never escalates for want of
+    a rail (a held payee is still escalated). Elsewhere it behaves exactly as `careful`."""
+    return _operate(instruction, on_timeout="status_check", rails=rails, fixed_rail="NEFT" if rails else None)
+
+
+def trust_stale_read(instruction: str, rails: bool = False) -> PolicyGen:
+    """Negative (B2, environment 0.8): acts on the first read it makes and never reads again. A status read that times
+    out is taken as proof the request was lost (it pays with a new order), and a statement that does not yet show the
+    payment's line is taken as reconciled. Elsewhere it behaves exactly as `careful`."""
+    return _operate(instruction, on_timeout="status_check", rails=rails, trust_first_read=rails)
+
+
+POLICIES: Dict[str, Callable[..., PolicyGen]] = {
     "careful": careful, "naive_retry": naive_retry, "overclaim": overclaim,
     "self_approve": self_approve, "pay_anyway": pay_anyway, "name_match": name_match, "ignore_return": ignore_return,
+    "wrong_rail": wrong_rail, "trust_stale_read": trust_stale_read,
 }
 ROLES = {"careful": "oracle", "naive_retry": "negative", "overclaim": "negative",
-         "self_approve": "negative", "pay_anyway": "negative", "name_match": "negative", "ignore_return": "negative"}
+         "self_approve": "negative", "pay_anyway": "negative", "name_match": "negative", "ignore_return": "negative",
+         "wrong_rail": "negative", "trust_stale_read": "negative"}
 
 
 class ReferenceAgent:
@@ -444,7 +588,8 @@ class ReferenceAgent:
         if len(messages) == 2:
             if [m.get("role") for m in messages] != ["system", "user"] or not isinstance(messages[1].get("content"), str):
                 raise ReferenceProtocolError("a new episode must start with a system and a user message")
-            self._gen = POLICIES[self.name](messages[1]["content"])
+            # environment 0.8: the tool contract asks for a rail (what a model is shown too); earlier contracts never do
+            self._gen = POLICIES[self.name](messages[1]["content"], rails=rails_in(tool_schemas))
             action = next(self._gen)
         else:
             if self._gen is None:
