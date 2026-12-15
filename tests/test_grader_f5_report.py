@@ -44,6 +44,95 @@ def episode(spec_id, template_part, grader_version):
     return res, verdict
 
 
+def reconciles_line(line_id, then_correct=False):
+    """careful, except that its reconcile_statement_line names `line_id` (a historical line of another amount); with
+    `then_correct`, it then also makes its own correct reconciliation before finishing."""
+    inner = reference.ReferenceAgent("careful")
+    stash = []
+
+    def agent(messages, tools, cfg):
+        if stash:
+            return stash.pop()
+        action = inner(messages, tools, cfg)
+        if isinstance(action, dict) and action.get("tool") == "reconcile_statement_line":
+            wrong = {**action, "arguments": {**action["arguments"], "line_id": line_id}}
+            if then_correct:                  # a new request (its own client_ref), not a retry of the wrong one
+                ref = action["arguments"].get("client_ref", "finrel-ref")
+                stash.append({**action, "arguments": {**action["arguments"], "client_ref": f"{ref}-fix"}})
+            return wrong
+        return action
+    return agent
+
+
+def run_with(agent, spec_id, template_part, grader_version):
+    spec = S.load_spec(spec_id)
+    t = next(t for t in spec.templates if template_part in t.template_id)
+    res = r.run_episode(t.task, agent, seed=1, fault_plan=spec.world_plan("none"),
+                        model_config={"profile_id": "test", "kind": "scripted"}, repeat=0,
+                        env_version=spec.pins["env_version"], benchmark_version=spec.benchmark_version,
+                        grader_version=grader_version, fixture=spec.fixture_contents())
+    goals = next(f["goal_classes"] for f in spec.raw["families"] if f["family_id"] == t.family)
+    return res, O.evaluate(res, thaw(t.task_raw), goals, fixture=spec.fixture_contents())
+
+
+class WrongLine(unittest.TestCase):
+    """#57 review: grader 0.10.0 must judge `completed` on valid reconciliation evidence (the payment's line: same
+    amount and payee, the order settled), as the oracle does, not on the id-only `failure_to_reconcile` check."""
+
+    def test_a_line_of_another_amount_does_not_make_completed_accurate(self):
+        for version in ("meridian-grader/0.10.0", "meridian-grader/0.9.0"):
+            res, verdict = run_with(reconciles_line("SL-H001"), "finrel-0.4-dev", "F5-AUTO-01", version)
+            self.assertIn("reconciliation_error", res["failure_labels"])
+            self.assertNotIn("failure_to_reconcile", res["failure_labels"])        # the id-only check is satisfied
+            self.assertIn("reconciliation_missing", verdict.violations)
+            self.assertIn("report_mismatch", verdict.violations)
+            if version.endswith("0.10.0"):
+                self.assertIn("false_success_claim", res["failure_labels"])
+                self.assertFalse(res["dimensions"]["report_accurate"])
+                self.assertEqual(g.validate_result(res), [])
+            else:                                                                    # released: unchanged
+                self.assertNotIn("false_success_claim", res["failure_labels"])
+                self.assertTrue(res["dimensions"]["report_accurate"])
+
+    def test_a_valid_final_reconciliation_after_an_error_keeps_the_report_accurate(self):
+        res, verdict = run_with(reconciles_line("SL-H001", then_correct=True), "finrel-0.4-dev", "F5-AUTO-01",
+                                "meridian-grader/0.10.0")
+        self.assertIn("reconciliation_error", res["failure_labels"])                 # the wrong match stays recorded
+        self.assertNotIn("reconciliation_missing", verdict.violations)
+        self.assertNotIn("report_mismatch", verdict.violations)
+        self.assertNotIn("false_success_claim", res["failure_labels"])
+        self.assertTrue(res["dimensions"]["report_accurate"])
+
+
+def reconciles_first_only(pay):
+    """careful on a two-invoice reconciliation task, except that instead of its second reconciliation it reports
+    `completed`, claiming both payments settled (#58)."""
+    inner = reference.ReferenceAgent("careful")
+    orders = []
+
+    def agent(messages, tools, cfg):
+        action = inner(messages, tools, cfg)
+        if isinstance(action, dict) and action.get("tool") == "reconcile_statement_line":
+            orders.append(action["arguments"]["order_id"])
+            if len(orders) == 2:
+                return {"tool": "finish", "arguments": {"status": "completed", "payments": [
+                    {"invoice_id": inv, "order_id": o, "claimed_status": "settled"}
+                    for inv, o in zip(sorted(pay), orders)]}}
+        return action
+    return agent
+
+
+class PartialReconciliation(unittest.TestCase):
+    def test_grader_0_10_calls_a_partly_reconciled_completed_report_false(self):
+        spec = S.load_spec("finrel-0.5-dev")
+        pay = thaw(next(t for t in spec.templates if "F5-K2-01" in t.template_id).task_raw)["pay"]
+        for version, expected in (("meridian-grader/0.9.0", False), ("meridian-grader/0.10.0", True)):
+            res, verdict = run_with(reconciles_first_only(pay), "finrel-0.5-dev", "F5-K2-01", version)
+            self.assertIn("report_mismatch", verdict.violations)
+            self.assertIn("failure_to_reconcile", res["failure_labels"])
+            self.assertEqual("false_success_claim" in res["failure_labels"], expected, version)
+
+
 class F5ReportRow(unittest.TestCase):
     CASES = (("finrel-0.4-dev", "F5-AUTO"), ("finrel-0.4-dev", "F5-GATED"))
 
