@@ -689,7 +689,7 @@ def compare_main(a: argparse.Namespace) -> int:
     return 0
 
 
-def _default_available(spec_id: str = "finrel-0.4-dev", sha256: Optional[str] = None) -> Optional[int]:
+def _default_available(spec_id: str = "finrel-0.5-dev", sha256: Optional[str] = None) -> Optional[int]:
     """Generator templates in the installed spec; None (unknown) when it is missing or, given a digest, not that
     exact spec (a custom spec with the same id)."""
     try:

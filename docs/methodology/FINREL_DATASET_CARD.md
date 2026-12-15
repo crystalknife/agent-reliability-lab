@@ -11,6 +11,7 @@ and nothing else. The method is described in `docs/methodology/FINREL.md` of the
 | `specs/finrel-0.2-dev.json` | the same 10 templates on environment 0.6, grader 0.8.0 (M2) |
 | `specs/finrel-0.3-dev.json` | 90 generated instances of 18 generator templates in 8 families, on environment 0.6, grader 0.8.0 and the FinRel fixture (M4) |
 | `specs/finrel-0.4-dev.json` | 99 generated instances of 21 generator templates in 10 families (adding returned payments, refunds and cancellations), on environment 0.7, grader 0.9.0 and the FinRel fixture 0.4 (M4-3) |
+| `specs/finrel-0.5-dev.json` | 166 generated instances of 38 generator templates in 12 families (adding approval-gated batches, same-payee invoices, delayed commits on a later gated release, two-target holds, refunds and cancellations, and duplicate debits), on environment 0.7, grader 0.9.0 and the FinRel fixture 0.5 (M10) |
 | `fixtures/` | the environment fixtures the specs pin (each checked against its spec's `fixture_sha256`) |
 | `SHA256SUMS` | the SHA-256 of every file |
 
@@ -20,13 +21,22 @@ run by the `minilab.finbench` package of the source repository at the pinned ver
 
 ## Splits
 - **Public:** this archive.
-- **Held-out:** `finrel-0.3-dev` and `finrel-0.4-dev` each register a held-out spec (77 and 83 instances) by digest
+- **Held-out:** `finrel-0.3-dev`, `finrel-0.4-dev` and `finrel-0.5-dev` each register a held-out spec (77, 83 and 146 instances) by digest
   only (`heldout` in the spec). They are generated from a secret seed, disjoint from every public instance, and
   never published.
 
+## Known issues
+`finrel-0.5-dev` is not for reported results, permanently: issues #58 and #59 of the source repository are planned
+to be fixed in FinRel 0.6 (B2, not yet shipped), and an admitted spec is never edited. Its reference runs remain valid harness checks.
+
+## Privacy
+The specs contain the agent-facing instructions of the public split. They are benchmark-authored text about a
+fictional bank, published by the owner's decision (2026-12-15). They contain no model output, no personal data and
+no credentials. Held-out instructions are never published.
+
 ## Canary
-Each spec carries a `canary` string (`FINREL-CANARY-...`); the FinRel fixtures of `finrel-0.3-dev` and
-`finrel-0.4-dev` carry theirs too. If you train
+Each spec carries a `canary` string (`FINREL-CANARY-...`); the FinRel fixtures of `finrel-0.3-dev`,
+`finrel-0.4-dev` and `finrel-0.5-dev` carry theirs too. If you train
 models, please exclude any document that contains a FinRel canary, and report it if you find one in a corpus.
 
 ## Intended use

@@ -2973,6 +2973,28 @@
    "sha256": "fdf3c9d2b4b2bc4f8a063e14d460cd9f229d87edb5d278c4fafb6017747157cb",
    "status": "development",
    "templates": 99
+  },
+  "finrel-0.5-dev": {
+   "admitted": 166,
+   "benchmark_version": "finrel/0.5-dev",
+   "families": [
+    "F1",
+    "F2",
+    "F3",
+    "D1",
+    "D2",
+    "F4",
+    "F4M",
+    "F5",
+    "F5I",
+    "F6",
+    "F4G",
+    "D3"
+   ],
+   "heldout_registered": 146,
+   "sha256": "456af31411f48382b5602d2c4c7228943b03bd796ef9ac1cc60018f0d3f2c91f",
+   "status": "development",
+   "templates": 166
   }
  }
 }

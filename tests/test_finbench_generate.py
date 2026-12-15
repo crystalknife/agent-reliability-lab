@@ -132,6 +132,11 @@ class Seed(unittest.TestCase):
             out = Path(tmp) / "public.json"
             with self.assertRaisesRegex(SystemExit, "is not a finrel-0.3-heldout held-out spec"):
                 G.main(["public", "--heldout", str(S.SPEC_DIR / "finrel-0.2-dev.json"), "--out", str(out)])
+            other_version = heldout()                     # #56 review 2: the version selects the depth rule
+            other_version["benchmark"] = dict(other_version["benchmark"], version="0.2-dev")
+            (Path(tmp) / "other_version.json").write_text(json.dumps(other_version), encoding="utf-8")
+            with self.assertRaisesRegex(SystemExit, "differs from the public spec in benchmark"):
+                G.main(["public", "--heldout", str(Path(tmp) / "other_version.json"), "--out", str(out)])
             mismatched = heldout()
             mismatched["repeats"] = 2
             (Path(tmp) / "mismatched.json").write_text(json.dumps(mismatched), encoding="utf-8")
@@ -156,6 +161,33 @@ class Seed(unittest.TestCase):
             with self.assertRaisesRegex(SystemExit, "exists"):
                 G.main(["public", "--heldout", str(held), "--out", str(out)])
             G.main(["public", "--heldout", str(held), "--out", str(out), "--replace"])
+
+    def test_the_public_command_refuses_a_heldout_split_that_repeats_a_task(self):
+        # #56 review: registration checked ids and hashes, not task content; a supplied held-out spec could carry a
+        # public task (or one of its own tasks twice) under another id
+        from minilab.bankops import grading as g
+        public = G.build_spec("public", G.PUBLIC_SEED, COMMITTED["heldout"])
+
+        def same_task_as(held, idx, task):
+            t = held["templates"][idx]
+            t["task"] = dict(task, task_id=t["task"]["task_id"])            # same content, the held-out id
+            t["task_sha256"] = g.TaskSpec.from_dict(t["task"]).sha256()
+
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "public.json"
+            for label, edit in (
+                    ("a public task", lambda h: same_task_as(h, 0, public["templates"][0]["task"])),
+                    ("its own task twice", lambda h: same_task_as(h, 1, h["templates"][0]["task"]))):
+                held = heldout()
+                edit(held)
+                path = Path(tmp) / "held.json"
+                path.write_text(json.dumps(held), encoding="utf-8")
+                with self.assertRaisesRegex(SystemExit, "is the same task as", msg=label):
+                    G.main(["public", "--heldout", str(path), "--out", str(out)])
+                self.assertFalse(out.exists(), label)
+            path.write_text(json.dumps(heldout()), encoding="utf-8")          # a disjoint split still registers
+            G.main(["public", "--heldout", str(path), "--out", str(out)])
+            self.assertTrue(out.exists())
 
     def test_the_public_split_never_determines_the_heldout_one(self):
         G.check_capacity()

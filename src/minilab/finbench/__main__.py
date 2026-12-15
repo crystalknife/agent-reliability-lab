@@ -117,7 +117,7 @@ def build_parser() -> argparse.ArgumentParser:
                      help="comparisons in the plan's Holm family; each is sized at alpha / family size (default 1)")
     np_.add_argument("--power", type=float, default=0.8, help="power (default 0.8)")
     np_.add_argument("--available", type=int, default=None,
-                     help="generator templates the suite has (default: finrel-0.4-dev's)")
+                     help="generator templates the suite has (default: finrel-0.5-dev's)")
     up = sub.add_parser("resume", help="finish a run stopped before it was finalised: only its missing cells run")
     up.add_argument("bundle", type=Path, help="the stopped run's bundle directory (<out>/<run_id>)")
     up.add_argument("--base-url", default=None, help="a model run's local server: the one the run recorded")
