@@ -192,7 +192,8 @@ class Budget(unittest.TestCase):
             for t in S.load_spec(f"finrel-{v}-dev").templates:
                 task = g.TaskSpec.from_dict(S.thaw(t.task_raw))
                 old = sum(task.pay.values()) if task.expected_outcome == "pay" else 1
-                self.assertEqual(S.task_depth(task), old, t.template_id)
+                self.assertEqual(S.task_depth(task), old, t.template_id)              # both rules agree on them
+                self.assertEqual(S.task_depth(task, "legacy"), old, t.template_id)
 
     def test_careful_has_room_left_on_every_new_template(self):
         # the review found careful using its whole budget on two templates of registration 1
@@ -201,7 +202,10 @@ class Budget(unittest.TestCase):
             if shape[0] not in M10 or shape[1] != "01":
                 continue
             for c in (c for c in SPEC.cells("careful") if c.template_id == t.template_id and c.seed == 1):
-                ex = R.run_cell(SPEC, "careful", c)["execution"]
+                res = R.run_cell(SPEC, "careful", c)
+                # an early stop must not count as headroom: careful has to have finished the task cleanly first
+                self.assertEqual((res["outcome"], res["failure_labels"]), ("success", []), (t.template_id, c.world))
+                ex = res["execution"]
                 self.assertGreaterEqual(ex["max_agent_ticks"] - ex["agent_end_tick"], 2, (t.template_id, c.world))
 
 
