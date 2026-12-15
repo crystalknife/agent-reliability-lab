@@ -67,18 +67,32 @@ class Compare(unittest.TestCase):
 
 
 class Corpus(unittest.TestCase):
-    def test_the_corpus_covers_every_historical_version(self):
-        # every version but the newest (environment 0.7, grader 0.9.0: new semantics with their own tests)
-        self.assertEqual(set(D.HISTORICAL_SUITES), {v for v in ENV_VERSIONS if v <= "0.6"})
-        self.assertEqual(set(D.HISTORICAL_GRADERS),
-                         {v for v in g.GRADER_SEMANTICS if g.GRADER_SEMANTICS[v]["level"] <= 8})
+    def test_the_corpus_covers_every_version(self):
+        # B2: every environment and grader version; environments 0.7 and 0.8 run the 0.6 pilot's tasks, and the
+        # versions B2 introduces (environment 0.8, grader 0.10.1) are compared from the next change on
+        self.assertEqual(set(D.HISTORICAL_SUITES), set(ENV_VERSIONS))
+        self.assertEqual(set(D.HISTORICAL_GRADERS), set(g.GRADER_SEMANTICS))
         for env, suite in D.HISTORICAL_SUITES.items():
-            self.assertEqual(g.load_suite(suite)["env_version"], env)
+            self.assertEqual(g.load_suite(suite)["env_version"], env if env <= "0.6" else "0.6")
+        self.assertEqual((D.INTRODUCED_ENVS, D.INTRODUCED_GRADERS), (("0.8",), ("meridian-grader/0.10.1",)))
+
+    def test_a_row_the_base_cannot_produce_is_new_only_for_an_introduced_version(self):
+        def line(key, result):
+            return json.dumps({"key": key, "result": result}, sort_keys=True)
+        new_key = {"env": "0.8", "task": "T", "policy": "p", "world": "none", "grader": "meridian-grader/0.10.1"}
+        old_key = dict(new_key, env="0.7", grader="meridian-grader/0.9.0")
+        raised, ran = {"exception": "ValueError", "message": "unknown version"}, {"outcome": "success"}
+        new = []
+        self.assertEqual(D.compare([line(new_key, raised)], [line(new_key, ran)], introduced=new), (0, []))
+        self.assertEqual(len(new), 1)
+        same, problems = D.compare([line(old_key, raised)], [line(old_key, ran)])
+        self.assertEqual(len(problems), 1)                              # an existing version: a real difference
 
     def test_payment_arguments_use_each_versions_own_fields(self):
         self.assertEqual(sorted(D.payment_args("0.1", "INV-1001")), ["amount_cents", "invoice_id", "payee_id"])
         self.assertEqual(sorted(D.payment_args("0.5", "INV-1001")),
                          ["amount_paise", "currency", "invoice_id", "payee_id"])
+        self.assertEqual(D.payment_args("0.8", "INV-1001")["rail"], "NEFT")
 
     def test_one_episode_is_deterministic(self):
         from minilab.bankops import runner as r
