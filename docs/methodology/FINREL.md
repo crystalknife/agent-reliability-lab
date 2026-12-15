@@ -98,8 +98,8 @@ is a finding to resolve, never a number to publish.
 
 **F5 report row (B1).** Up to grader 0.9.0, a `completed` claim on a task that requires reconciliation, when the
 agent paid but did not reconcile, gets `failure_to_reconcile` but no report label, while the oracle (which counts
-reconciliation in the family goal) finds `report_mismatch`. Grader **0.10.0** adds `false_success_claim` in that case,
-so the report row agrees. Earlier graders are unchanged and every shipped spec keeps its pinned grader; only new
+reconciliation in the family goal) finds `report_mismatch`. Grader **0.10.0** sets `false_success_claim` on a
+`completed` report on such a task unless every correctly settled payment is validly reconciled: a line matched to it with the same amount and payee, the order settled, as the oracle's O6 judges it (a line of another payment does not count; an earlier wrong match does not undo a valid later one), so the report row agrees. Earlier graders are unchanged and every shipped spec keeps its pinned grader; only new
 specs (from finrel-0.6) pin 0.10.0. The F5 templates were admitted on the other rows and the admission expectations
 record the pinned grader's verdict. Agreement holds where the grader's trigger (the task requires reconciliation)
 matches the oracle's (reconciliation is in the family's goal classes), which is true of every shipped template but
@@ -174,7 +174,9 @@ unchanged) is 0.2 plus:
 - `cost.cost_per_successful_task_usd` for hosted runs (committed spend over valid episodes the oracle judges a
   success, repeats counted separately); `null` with a reason for reference and local runs. The spend comes from the
   bundle's spend ledger (`spend.jsonl`), which `verify` does not cover, so the figure is the runner's own accounting,
-  not a verified number; the record names the ledger's SHA-256 (`spend_ledger_sha256`).
+  not a verified number; the record names the ledger's SHA-256 (`spend_ledger_sha256`). The ledger is read once (a
+  regular file within the bundle size cap), hashed and parsed from the same bytes; a malformed entry nulls the cost
+  with a reason and the rest of the record is still written.
 
 With deterministic reference policies the intervals are pipeline checks, not statistical claims.
 

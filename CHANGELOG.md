@@ -3,7 +3,8 @@
 ## Unreleased
 
 - **B1: severity tiers, metrics 0.3 and the F5 report row (not yet released):** grader `meridian-grader/0.10.0`
-  sets `false_success_claim` when a `completed` report claims a task whose required reconciliation is missing, so
+  sets `false_success_claim` when a `completed` report claims a task whose required payments are not all validly
+  reconciled (the payment's line: same amount and payee, the order settled, as the oracle judges it), so
   the F5 report row agrees with the oracle (0.2.0 to 0.9.0 unchanged; shipped specs keep their pinned grader; only
   new specs pin 0.10.0). `finrel-taxonomy/0.1` places the 18 oracle classes in five severity tiers
   (`docs/methodology/FINREL_TAXONOMY.md`); `severity-weights.json` ships as placeholder equal weights.
