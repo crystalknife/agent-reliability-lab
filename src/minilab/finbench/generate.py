@@ -1027,7 +1027,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         check_distinct(held["templates"], raw["templates"])
     except ValueError as e:
         raise SystemExit(f"refused: {a.heldout} repeats a task: {e}") from None
-    shared = [k for k in ("pins", "canary", "fixture", "worlds", "policies", "families", "seeds", "repeats")
+    # benchmark too: its version selects the budget-depth rule (spec.depth_rule), so both splits must share it
+    shared = [k for k in ("benchmark", "pins", "canary", "fixture", "worlds", "policies", "families", "seeds", "repeats")
               if S.canonical_json(held.get(k)) != S.canonical_json(raw.get(k))]
     if shared:
         # the loader accepts a held-out spec only with its public spec's shared fields (spec._check_heldout)

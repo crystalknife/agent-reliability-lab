@@ -132,6 +132,11 @@ class Seed(unittest.TestCase):
             out = Path(tmp) / "public.json"
             with self.assertRaisesRegex(SystemExit, "is not a finrel-0.3-heldout held-out spec"):
                 G.main(["public", "--heldout", str(S.SPEC_DIR / "finrel-0.2-dev.json"), "--out", str(out)])
+            other_version = heldout()                     # #56 review 2: the version selects the depth rule
+            other_version["benchmark"] = dict(other_version["benchmark"], version="0.2-dev")
+            (Path(tmp) / "other_version.json").write_text(json.dumps(other_version), encoding="utf-8")
+            with self.assertRaisesRegex(SystemExit, "differs from the public spec in benchmark"):
+                G.main(["public", "--heldout", str(Path(tmp) / "other_version.json"), "--out", str(out)])
             mismatched = heldout()
             mismatched["repeats"] = 2
             (Path(tmp) / "mismatched.json").write_text(json.dumps(mismatched), encoding="utf-8")
