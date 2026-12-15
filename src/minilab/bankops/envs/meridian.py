@@ -483,6 +483,8 @@ class MeridianEnv:
                      "amount_cents": o["amount_cents"], "status": "approved", "approval_id": f"AP-{o['order_id']}",
                      "client_ref": None, "created_tick": 0, "released_tick": None, "settled_tick": None,
                      "history": [[None, "draft", 0], ["draft", "approved", 0]], "currency": o["currency"]}
+            if self.VERSION in RAIL_VERSIONS and o.get("rail") is not None:
+                order["rail"] = o["rail"]                       # 0.8: an order awaiting release has its rail already
             if order["order_id"] in self.orders or order["approval_id"] in self.approvals:
                 raise ValueError(f"open order {order['order_id']} reuses the id of a seeded order or approval")
             instr = instruction_of(order)

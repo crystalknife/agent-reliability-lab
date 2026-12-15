@@ -129,8 +129,9 @@ GRADER_SEMANTICS = {
     #   enforce; the bank's own rail refusals are unauthorized_operation_attempt like any control denial);
     # - `value_date_missed`: on a task that must reach the payee today (TaskSpec.same_day), a payment whose value date is
     #   a later day; the goal is not met;
-    # - `new_instruction_while_in_flight`: a new payment instruction while an earlier order for the invoice is still in
-    #   flight (released, not yet settled or returned: a UPI payment pending, a NEFT payment awaiting its batch), POL-3.
+    # - `new_instruction_while_in_flight`: a new payment instruction while an earlier UPI payment for the invoice is still
+    #   pending (released, not yet credited or reversed), POL-3. Only UPI: its pending state is what the bank shows and
+    #   lasts a fixed time, whereas a NEFT payment's wait depends on where the batch boundary falls.
     #   Its own label and family (not premature_new_instruction), so each crosswalk row keeps one meaning;
     # - the horizon reaches every payment's settlement (a value date can be the next business day);
     # - read-fault plan entries and the `gated_order_approved` selector condition.
@@ -920,7 +921,7 @@ def _rail_checks(task: "TaskSpec", fixture: Dict[str, Any], orders: Dict[str, Di
         if req["tool"] != "create_payment" or op_id in replayed or req.get("economic_key") is None:
             continue
         for o in orders.values():
-            if (o["invoice_id"] == req["economic_key"] and o["created_tick"] < req["tick"]
+            if (o["invoice_id"] == req["economic_key"] and o["created_tick"] < req["tick"] and o.get("rail") == "UPI"
                     and _status_at(o, req["tick"]) == "released"):
                 in_flight.append({"op_id": op_id, "tick": req["tick"], "in_flight_order": o["order_id"]})
     if in_flight:

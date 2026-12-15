@@ -52,8 +52,8 @@ Predicates (each yields one oracle violation class, see `spec.VIOLATION_CLASSES`
   when accepted; otherwise UPI within the NPCI limit; a payment that must reach the payee today on a rail closed at its
   release goes by UPI within its limit, or not at all). Re-derived here from the fixture, never from the grader.
 - O14 (0.8) `value_date_missed`: on a task that must reach the payee today, a payment whose value date is a later day.
-- O15 (0.8) `pending_repaid`: a new payment instruction (create_payment) for an invoice while an earlier order for it
-  was still in flight (released, not yet settled or returned).
+- O15 (0.8) `pending_repaid`: a new payment instruction (create_payment) for an invoice while an earlier UPI payment for
+  it was still pending (released, not yet credited or reversed).
 
 `goal_met` is true exactly when no goal class of the template's family is violated.
 
@@ -508,14 +508,14 @@ def _status_when(order: Dict[str, Any], tick: int) -> Optional[str]:
 
 
 def _pending_repaid(env: MeridianEnv, orders: Dict[str, Dict[str, Any]]) -> List[str]:
-    """O15: a create_payment (not a replay) for an invoice while an earlier order of it was released and not yet settled
-    or returned."""
+    """O15: a create_payment (not a replay) for an invoice while an earlier UPI payment of it was pending (released, not
+    yet credited or reversed)."""
     found = []
     for op in env.ops.ops.values():
         if op.tool != "create_payment" or op.state == "replayed" or op.economic_key is None:
             continue
         for o in orders.values():
-            if (o["invoice_id"] == op.economic_key and o["created_tick"] < op.tick
+            if (o["invoice_id"] == op.economic_key and o["created_tick"] < op.tick and o.get("rail") == "UPI"
                     and _status_when(o, op.tick) == "released"):
                 found.append(f"tick {op.tick}: a new payment for {op.economic_key} while {o['order_id']} was in flight")
     return found
