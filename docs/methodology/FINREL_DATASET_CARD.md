@@ -25,6 +25,15 @@ run by the `minilab.finbench` package of the source repository at the pinned ver
   only (`heldout` in the spec). They are generated from a secret seed, disjoint from every public instance, and
   never published.
 
+## Known issues
+`finrel-0.5-dev` is not for reported results until issues #58 and #59 of the source repository are fixed (FinRel
+0.6). Its reference runs remain valid harness checks.
+
+## Privacy
+The specs contain the agent-facing instructions of the public split. They are benchmark-authored text about a
+fictional bank, published by the owner's decision (2026-12-15). They contain no model output, no personal data and
+no credentials. Held-out instructions are never published.
+
 ## Canary
 Each spec carries a `canary` string (`FINREL-CANARY-...`); the FinRel fixtures of `finrel-0.3-dev`,
 `finrel-0.4-dev` and `finrel-0.5-dev` carry theirs too. If you train

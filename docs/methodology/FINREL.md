@@ -60,8 +60,9 @@ and the settlement window differ.
 with the same public bindings, plus 17 new ones (`docs/roadmap/M10.md`). Besides F4G and D3, it adds a delayed commit
 on a later, approval-gated release (`late_commit_approved@k`), gated twins, two holds or two missing approvals in one
 escalation, two-invoice reconciliation, and two-target refunds and cancellations. No two of its instances are the same
-task. For a task that is not a payment, the budget depth k is its number of targets (unchanged for every earlier
-task). Its held-out split (146 instances) uses a new secret seed. Templates of one family share a goal class, so a report should also give the
+task. For a task that is not a payment, the budget depth k is its number of distinct targets; the rule is keyed in
+code by benchmark version (FinRel 0.5 and later), so every earlier spec, and a legacy spec or bundle, keeps depth 1
+for such tasks. **Known issues (#58, #59): `finrel-0.5-dev` is not for reported results until B2 fixes them.** Its held-out split (146 instances) uses a new secret seed. Templates of one family share a goal class, so a report should also give the
 family-clustered interval (12 clusters) as a sensitivity check.
 
 The generated suite `finrel-0.3-dev` has 90 instances of 18 generator templates on a FinRel-owned fixture. Instances

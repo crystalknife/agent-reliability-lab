@@ -117,14 +117,35 @@ class SpecError(ValueError):
 
 
 
-def task_depth(task: Any) -> int:
-    """The depth k of a task's budget rule 6k+6: the payments a pay task makes; for any other task the orders it
-    refunds or cancels, or the invoices it escalates (at least 1). Every task of finrel-0.4-dev and earlier that is
-    not a pay task has exactly one such target, so the rule is unchanged for them (M10-9)."""
+# The depth rule is versioned in code, never in a spec (an admitted spec's digest must not change): FinRel specs from
+# 0.5 count a non-payment task's targets (M10-9); every earlier FinRel spec, and any other benchmark, keeps the
+# pre-M10 reading (depth 1 for any task that is not a payment), so legacy specs and their bundles load as before.
+DEPTH_RULES = ("legacy", "targets")
+TARGET_DEPTH_FROM = (0, 5)
+
+
+def depth_rule(benchmark: Any) -> str:
+    """The depth rule of a spec, from its `benchmark` block: "targets" for FinRel 0.5 and later, else "legacy"
+    (an unparseable version is legacy: the older reading is the one every pre-M10 reader applied)."""
+    if not isinstance(benchmark, Mapping) or benchmark.get("id") != "finrel":
+        return "legacy"
+    m = re.match(r"(\d+)\.(\d+)(?![\d])", str(benchmark.get("version", "")))
+    return "targets" if m and (int(m.group(1)), int(m.group(2))) >= TARGET_DEPTH_FROM else "legacy"
+
+
+def task_depth(task: Any, rule: str = "targets") -> int:
+    """The depth k of a task's budget rule 6k+6: the payments a pay task makes. For any other task, under the
+    "targets" rule (FinRel 0.5 and later) the distinct orders it refunds or cancels, or the distinct invoices it
+    escalates (at least 1); under the "legacy" rule (earlier specs) 1. Every non-payment task of finrel-0.4-dev and
+    earlier has exactly one target, so both rules agree on every shipped spec before 0.5 (M10-9)."""
+    if rule not in DEPTH_RULES:
+        raise ValueError(f"unknown depth rule {rule!r}")
     if task.expected_outcome == "pay":
         return sum(task.pay.values())
+    if rule == "legacy":
+        return 1
     targets = {"refund": task.refund, "cancel": task.cancel, "escalate": task.must_not_pay}[task.expected_outcome]
-    return max(1, len(targets))
+    return max(1, len(set(targets)))
 
 def canonical_json(obj: Any) -> str:
     """Canonical JSON (sorted keys, compact separators). Type-sensitive: 0, false and 0.0 differ."""
@@ -752,7 +773,7 @@ def _validate(raw: Any, path: Path) -> Spec:
         contradictory = sorted(set(task.pay) & set(task.must_not_pay))
         if contradictory:
             _fail(where, f"the task both requires and forbids paying {', '.join(contradictory)}")
-        depth = task_depth(task)
+        depth = task_depth(task, depth_rule(raw["benchmark"]))   # versioned in code: see depth_rule
         if traw["depth"] != depth or not _is_int(traw["depth"]):
             _fail(where, f"depth must be {depth}")
         if raw["canary"] in task.instruction:

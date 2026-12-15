@@ -696,7 +696,7 @@ def _templates(spec_id: str, prefix: str, bindings: Dict[str, List[Tuple[str, ..
             out.append({
                 "template_id": f"{task['task_id']}@{task['task_version']}", "family": shape["family"], "task": task,
                 "task_sha256": spec_task.sha256(),
-                "depth": S.task_depth(spec_task),
+                "depth": S.task_depth(spec_task, S.depth_rule({"id": "finrel", "version": SUITES[suite]["version"]})),
                 "approval_gated_invoices": [inv for inv in task["pay"] if env.invoices[inv]["amount_cents"] > threshold],
                 "provenance": {"kind": "generated", "origin": spec_id, "budget_rule": S.NEW_TEMPLATE_BUDGET_RULE,
                                "generator": GENERATOR, "template": shape["id"],
@@ -1022,6 +1022,11 @@ def main(argv: Optional[List[str]] = None) -> int:
                 "generator": GENERATOR}
 
     raw = build_spec("public", cfg["seed"], registry(held), suite=a.suite)
+    try:
+        # by task content, not ids (#56 review): no held-out task repeats another, and none is a public task
+        check_distinct(held["templates"], raw["templates"])
+    except ValueError as e:
+        raise SystemExit(f"refused: {a.heldout} repeats a task: {e}") from None
     shared = [k for k in ("pins", "canary", "fixture", "worlds", "policies", "families", "seeds", "repeats")
               if S.canonical_json(held.get(k)) != S.canonical_json(raw.get(k))]
     if shared:
