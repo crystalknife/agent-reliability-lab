@@ -67,6 +67,22 @@ class WeightedScoreOrder(unittest.TestCase):
                   "family": "F1"} for i in range(200)]
         self.assertEqual(M.severity_block(facts, tx, w)["weighted_score"], 1e306)
 
+    def test_the_mean_at_the_largest_finite_weight_never_overflows(self):
+        # #57 review 5: three rounded p / 3 at the largest float sum past it (fsum raised OverflowError)
+        tx = TX.load_taxonomy()
+        raw = dict(TX.load_weights(tx).raw)
+        top = 1.7976931348623157e308
+        raw.update(source="practitioners", provenance="overflow test",
+                   weights={"T1": top, "T2": 0.0, "T3": 0.0, "T4": 0.0, "T5": 0.0})
+        w = TX.Weights(raw, "0" * 64, tx)
+        for n in (1, 3, 6, 7):
+            facts = [{"valid": True, "violations": ["payment_excess"], "template_id": f"X{i}@1",
+                      "cluster": f"X{i}", "family": "F1"} for i in range(n)]
+            self.assertEqual(M.severity_block(facts, tx, w)["weighted_score"], top, n)
+        mixed = [{"valid": True, "violations": v, "template_id": f"X{i}@1", "cluster": f"X{i}", "family": "F1"}
+                 for i, v in enumerate((["payment_excess"], [], ["payment_excess"]))]
+        self.assertAlmostEqual(M.severity_block(mixed, tx, w)["weighted_score"] / top, 2 / 3, places=12)
+
     def test_weights_whose_total_overflows_are_refused(self):
         tx = TX.load_taxonomy()
         raw = dict(TX.load_weights(tx).raw)

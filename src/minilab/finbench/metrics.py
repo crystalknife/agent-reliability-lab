@@ -441,8 +441,10 @@ def severity_block(facts: List[Dict[str, Any]], taxonomy: Any, weights: Any, key
         out["weighted_score_reason"] = "no valid episode"
     else:
         per = [episode_weight(tiers_of[id(f)], weights.weights) for f in valid]
-        # the mean as a sum of p / n: it never exceeds the largest episode weight, so a finite mean never overflows
-        out["weighted_score"] = _round(math.fsum(p / len(per) for p in per))
+        # the mean scaled by the largest episode weight m: fsum(p / m) <= n, so (that / n) <= 1 and m * it <= m (a sum
+        # of rounded p / n can pass the largest float, #57 review 5)
+        top = max(per)
+        out["weighted_score"] = _round(top * (math.fsum(p / top for p in per) / len(per)) if top else 0.0)
         out["weighted_score_reason"] = None
     return out
 
