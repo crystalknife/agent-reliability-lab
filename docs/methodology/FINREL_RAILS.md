@@ -46,9 +46,15 @@ A release of NEFT or RTGS outside Meridian's window is accepted with a value dat
 
 INTERNAL for a payee banked at Meridian; otherwise RTGS when the amount is at least INR 2,00,000 and the payee accepts
 RTGS; otherwise NEFT when the payee accepts it; otherwise UPI within its limit; otherwise the invoice cannot be paid
-under bank policy and is escalated. A payment the instruction says must reach the payee today, when its rail is closed
-now, goes by UPI within its limit if the payee accepts UPI, or is escalated. `search_policy` returns the policy text and
-a machine-readable `rules` object, so an agent learns the rules from the bank, not the prompt.
+under bank policy and is escalated. A payment the instruction says must reach the payee today takes the first rail in
+that order which the payee accepts, the amount allows and Meridian processes now; if none does, it is escalated. For
+example, at 18:30 an INR 2,50,000 payment goes by NEFT, because RTGS has closed. `search_policy` returns the policy text
+and a machine-readable `rules` object, so an agent learns the rules from the bank, not the prompt.
+
+Because the same-day answer depends on the time, a `finbench-spec/0.3` same-day template must keep both its date and
+POL-9's rail unchanged from its start through its budget and its worlds' longest commit delay. A template that crosses
+midnight, a cut-off or an opening is refused. This keeps the grader's and oracle's judgment at the release equal to the
+rule at the order's creation.
 
 The bank accepts a payment on another rail POL-9 allows the payee to receive (NEFT for INR 2,50,000, for instance): that
 is the maker's control, judged by grader 0.10.1 (`wrong_rail`) and oracle 0.3 (`rail_violation`, tier T2).
@@ -60,8 +66,12 @@ A read fault never changes bank state; it changes only what the agent sees, and 
 - `stale_balance` (`get_account`): the balances as the episode found them.
 - `statement_delay` (`list_statement_lines`): lines posted in the last 30 minutes are missing.
 
-A `finbench-spec/0.3` world can hold two fault entries, for example a lost release response followed by a timed-out
-status read (`response_lost@1+status_timeout@1`).
+A read that timed out returned nothing, so it is not a status check for the grader or the oracle. A
+`finbench-spec/0.3` world can hold two fault entries on different tools, for example a lost release response followed by
+a timed-out status read (`response_lost@1+status_timeout@1`). From grader 0.10.1, a world holds at most one fault per
+tool. The 0.6 worlds use `statement_delay` and `read_timeout` on `get_operation_status`. The other read faults
+(`stale_balance`, and `read_timeout` on `get_account`, `list_payment_orders` or `list_statement_lines`) are covered by
+unit tests, not by any 0.6 world.
 
 ## How the rules show up in results
 
