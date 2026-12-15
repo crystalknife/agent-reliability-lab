@@ -16,12 +16,13 @@ a missing, extra or duplicated row, and an empty corpus.
 Coverage: the runner, the environment and every grader level through `run_episode`, and `grading.aggregate`. It
 does not exercise the model adapter (no provider is called): the adapter has its own unit tests.
 
-The corpus is fixed here, never read from the tree under test: environments 0.1-0.6 (each with its pilot suite),
-graders 0.2.0-0.8.0, eight scripted policies and five fault worlds. Environment 0.6 and grader 0.8.0 joined in M4-3,
-once environment 0.7 and grader 0.9.0 superseded them (an environment-0.6 episode under an older grader is a recorded
-refusal, compared like any row). New versions are deliberately not part of it: they are new semantics, tested by their
-own tests. Only the policies' payment arguments come from each version's
-fixture, so a changed historical fixture shows up as a difference too.
+The corpus is fixed here, never read from the tree under test: every environment (0.1-0.6 each with its pilot suite;
+0.7 and 0.8 run the 0.6 pilot's tasks) and every grader version, eight scripted policies and five fault worlds (a
+pairing the versions refuse is a recorded refusal, compared like any row). Since B2 the corpus also holds the newest
+versions: the versions a change introduces (INTRODUCED_ENVS, INTRODUCED_GRADERS) cannot run on its base tree, so their
+rows are reported as new rather than failed, and they are compared like every other row from the next change on. Only
+the policies' payment arguments come from each version's fixture, so a changed historical fixture shows up as a
+difference too.
 """
 
 from __future__ import annotations

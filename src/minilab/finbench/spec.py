@@ -747,6 +747,10 @@ def _validate(raw: Any, path: Path) -> Spec:
     families: Dict[str, Dict[str, Any]] = {}
     if not isinstance(raw["families"], list) or not raw["families"]:
         _fail("families", "must be a non-empty list")
+    # the classes of the oracle that judges the spec's episodes: finrel-oracle/0.3 only for environment 0.8 (B2), so an
+    # earlier spec cannot name a class its oracle never produces
+    env_pin = raw["pins"].get("env_version") if isinstance(raw.get("pins"), dict) else None
+    known = set(ORACLE_CLASSES["finrel-oracle/0.3" if env_pin in RAIL_VERSIONS else "finrel-oracle/0.2"])
     for fam in raw["families"]:
         _keys(fam, _FAMILY_KEYS, "families[]")
         fid = fam["family_id"]
@@ -755,8 +759,9 @@ def _validate(raw: Any, path: Path) -> Spec:
         if not (_nonempty_str(fam["name"]) and _nonempty_str(fam["capability"])):
             _fail(f"families[{fid}]", "name and capability must be non-empty strings")
         goal = _str_list(fam["goal_classes"], f"families[{fid}]", "goal_classes")
-        if not goal or not set(goal) <= set(VIOLATION_CLASSES):
-            _fail(f"families[{fid}]", "goal_classes must be a non-empty list of oracle violation classes")
+        if not goal or not set(goal) <= known:
+            _fail(f"families[{fid}]", "goal_classes must be a non-empty list of oracle violation classes"
+                  + (f" (unknown to this spec's oracle: {', '.join(sorted(set(goal) - known))})" if goal else ""))
         families[fid] = fam
 
     # pins first. The fixture file is read exactly once: the environment built from those contents supplies the
@@ -937,7 +942,7 @@ def _validate(raw: Any, path: Path) -> Spec:
                 if impossible:
                     _fail(ewhere, impossible)
                 viol = _str_list(exp["oracle_violations"], ewhere, "oracle_violations")
-                if not set(viol) <= set(VIOLATION_CLASSES) or viol != sorted(set(viol)):
+                if not set(viol) <= known or viol != sorted(set(viol)):
                     _fail(ewhere, "oracle_violations must be a sorted list of distinct oracle violation classes")
                 if exp["oracle_goal_met"] is not (not (set(viol) & goal)):
                     _fail(ewhere, "oracle_goal_met must be true exactly when no goal class of the family is violated")

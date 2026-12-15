@@ -1178,8 +1178,8 @@ def _build_rails(cfg: Dict[str, Any], split: str, spec_id: str, templates: List[
         "calendar, get_account and read faults), grader 0.10.1, runner 0.9.0 and finrel-oracle/0.3. Results are not "
         "pooled with earlier suites: timings, budgets and the rules differ.",
         "F4M-STUCK-K3's delayed commit is bound to the approval-gated release (selector gated_order_approved, #59), "
-        "whatever order the agent releases in. #58 is fixed by grader 0.10.1 (a completed report asserts the valid "
-        "reconciliation) and the finbench-spec/0.3 rule that a template requires reconciliation exactly when its "
+        "whatever order the agent releases in. #58 is fixed by grader 0.10.0's report rule, which 0.10.1 keeps (a "
+        "completed report asserts the valid reconciliation, judged at the agent's last action), and the finbench-spec/0.3 rule that a template requires reconciliation exactly when its "
         "family counts reconciliation_missing.",
         "A payment's value date depends on its rail and on Meridian's calendar; the evaluation horizon reaches every "
         "settlement, which can be the next business morning (many ticks after the agent's last action).",

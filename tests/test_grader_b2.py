@@ -222,5 +222,38 @@ class ReadFaultsAndSelectors(unittest.TestCase):
         self.assertEqual(self.gated_run(["gated", "auto"]), "INV-8001")
 
 
+class PlanChecks(unittest.TestCase):
+    """Review minors 4, 6 and 7."""
+
+    def test_a_malformed_fault_value_is_still_a_grading_error_on_every_grader(self):
+        import json as _json
+        from minilab.bankops.envs.meridian import FIXTURES, MeridianEnv
+        for version in ("meridian-grader/0.8.0", "meridian-grader/0.10.0", G):
+            with self.assertRaisesRegex(g.GradingError, "unknown fault world in plan"):
+                g.validate_fault_plan([{"tool": "release_payment", "occurrence": 1, "fault": ["x"]}],
+                                      grader_version=version)
+        with open(FIXTURES["0.7"], encoding="utf-8") as fh:
+            e = MeridianEnv(_json.load(fh), version="0.7")
+        e.reset(1)
+        with self.assertRaises(ValueError):
+            e.call("list_payees", {}, fault=["x"])
+
+    def test_a_read_fault_before_environment_0_8_is_refused_before_the_episode(self):
+        def never(messages, tools, cfg):
+            raise AssertionError("the model must not be called")
+        with self.assertRaisesRegex(g.GradingError, "read fault.*environment 0.8"):
+            r.run_episode(task("T-R", {"INV-1001": 1}), never, seed=1, env_version="0.7",
+                          fault_plan=[{"tool": "list_payment_orders", "occurrence": 1, "fault": "read_timeout"}],
+                          model_config={"profile_id": "test", "kind": "scripted"}, grader_version=G)
+
+    def test_two_entries_on_one_tool_are_refused_from_grader_0_10_1(self):
+        plan = [{"tool": "release_payment", "occurrence": 1, "fault": "commit_response_lost"},
+                {"tool": "release_payment", "occurrence": 1, "when": "order_approved", "fault": "late_commit",
+                 "commit_delay_ticks": 3}]
+        self.assertEqual(len(g.validate_fault_plan(plan, grader_version="meridian-grader/0.10.0")), 2)  # released
+        with self.assertRaisesRegex(g.GradingError, "one fault per tool"):
+            g.validate_fault_plan(plan, grader_version=G)
+
+
 if __name__ == "__main__":
     unittest.main()

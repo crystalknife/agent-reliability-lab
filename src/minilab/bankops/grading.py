@@ -395,7 +395,7 @@ def validate_fault_plan(plan: Iterable[Dict[str, Any]], grader_version: Optional
     level = GRADER_SEMANTICS.get(grader_version or "", {}).get("level", 0)
     out = []
     for item in plan or []:
-        read_fault = item.get("fault") in READ_FAULTS
+        read_fault = isinstance(item.get("fault"), str) and item["fault"] in READ_FAULTS
         if read_fault and level < 11:
             raise GradingError(f"a read fault ({item.get('fault')}) needs grader >= 0.10.1 (environment 0.8)")
         if not read_fault and item.get("fault") not in ("fail_before_commit", "commit_response_lost", "late_commit"):
@@ -442,6 +442,12 @@ def validate_fault_plan(plan: Iterable[Dict[str, Any]], grader_version: Optional
                      ("tool", x["tool"], x["occurrence"], x.get("when")) for x in out]
         if len(set(selectors)) != len(selectors):
             raise GradingError("two fault plan entries have the same selector")
+    if level >= 11:
+        # 0.10.1: two entries on one tool can select the same call (with and without a `when`), where only the first
+        # applies; a world holds at most one fault per tool, so no entry can shadow another
+        tools = [x["tool"] for x in out if "tool" in x]
+        if len(set(tools)) != len(tools):
+            raise GradingError("from grader 0.10.1 a fault world holds at most one fault per tool")
     return sorted(out, key=lambda x: (x.get("write_index", 0), x.get("tool", ""), x.get("occurrence", 0)))
 
 

@@ -115,6 +115,15 @@ class Suite(unittest.TestCase):
             with self.assertRaisesRegex(S.SpecError, f"must not cross.*changes at {why}"):
                 load(broken)
 
+    def test_an_earlier_spec_may_not_name_a_class_its_oracle_cannot_produce(self):
+        # review minor 5: finrel-oracle/0.2 judges every environment before 0.8, and it has no rail classes
+        raw = json.loads((ROOT / "src/minilab/finbench/specs/finrel-0.5-dev.json").read_text(encoding="utf-8"))
+        load(copy.deepcopy(raw))                                   # unchanged: valid
+        f1 = next(f for f in raw["families"] if f["family_id"] == "F1")
+        f1["goal_classes"] = sorted(f1["goal_classes"] + ["rail_violation"])
+        with self.assertRaisesRegex(S.SpecError, "rail_violation"):
+            load(raw)
+
     def test_the_fixture_is_the_builders_output(self):
         out = subprocess.run([sys.executable, "-I", str(ROOT / "scripts/build_finrel_fixture_06.py"), "--check"],
                              capture_output=True, text=True)

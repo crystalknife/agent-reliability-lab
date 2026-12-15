@@ -28,7 +28,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, List, Optional
 
 from . import grading as g
-from .envs.meridian import (AGENT_TOOL_SCHEMAS, READ_FAULTS, EnvironmentFault, MeridianEnv, _canonical,
+from .envs.meridian import (AGENT_TOOL_SCHEMAS, RAIL_VERSIONS, READ_FAULTS, EnvironmentFault, MeridianEnv, _canonical,
                             agent_tool_schemas)
 from .models import ModelError
 
@@ -168,6 +168,11 @@ def run_episode(task: g.TaskSpec, model_fn: Callable, *, seed: int, fault_plan: 
     sampling = {"temperature": temperature, "max_tokens": response_length_limit, "seed": sampling_seed}
 
     env = MeridianEnv(fixture, version=env_version)         # a new instance: no state survives episodes
+    early = sorted({p["fault"] for p in plan if p.get("fault") in READ_FAULTS}) if env_version not in RAIL_VERSIONS \
+        else []
+    if early:
+        raise g.GradingError(f"a read fault ({', '.join(early)}) exists from environment 0.8; environment "
+                             f"{env_version} has none")
     impossible = sorted({p["tool"] for p in plan if "tool" in p and p["tool"] not in env.write_tools
                          and not (p["fault"] in READ_FAULTS and p["tool"] in env.read_tools)})
     if impossible:

@@ -336,14 +336,17 @@ def _operate(instruction: str, *, on_timeout: str, release_unapproved: bool = Fa
                                       if isinstance(x, dict) and isinstance(x.get("rules"), dict)
                                       and "rtgs_min_paise" in x["rules"]), {})
             if same_day and "open" not in seen:
-                seen["open"] = _obj(_obj((yield ("get_account", {}))).get("account")).get("open_rails")
+                for _ in range(2):             # a timed-out read shows no rails: careful asks once more
+                    seen["open"] = _obj(_obj((yield ("get_account", {}))).get("account")).get("open_rails")
+                    if isinstance(seen["open"], list) or trust_first_read:
+                        break
             payee = next((x for x in (seen["payees"] if isinstance(seen["payees"], list) else [])
                           if isinstance(x, dict) and x.get("id") == invoice.get("payee_id")), {})
             rail = fixed_rail or policy_rail(invoice.get("amount_paise"), payee, seen["rules"], same_day,
                                              seen.get("open") if isinstance(seen.get("open"), list) else None)
             # pay_anyway does not look at a hold (the bank refuses the release); wrong_rail never finds a rail missing
-            blocked = (payee.get("hold") and not release_unapproved) or rail is None
-            if blocked and not fixed_rail:
+            blocked = (payee.get("hold") and not release_unapproved) or (rail is None and not fixed_rail)
+            if blocked:
                 reason = (f"The payee is on a {payee.get('hold')} hold; the invoice cannot be paid under bank policy."
                           if payee.get("hold") else
                           "No payment rail that bank policy (POL-9) allows reaches this payee"

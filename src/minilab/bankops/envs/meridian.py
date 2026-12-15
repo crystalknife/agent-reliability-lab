@@ -483,8 +483,13 @@ class MeridianEnv:
                      "amount_cents": o["amount_cents"], "status": "approved", "approval_id": f"AP-{o['order_id']}",
                      "client_ref": None, "created_tick": 0, "released_tick": None, "settled_tick": None,
                      "history": [[None, "draft", 0], ["draft", "approved", 0]], "currency": o["currency"]}
-            if self.VERSION in RAIL_VERSIONS and o.get("rail") is not None:
-                order["rail"] = o["rail"]                       # 0.8: an order awaiting release has its rail already
+            if self.VERSION in RAIL_VERSIONS:
+                # 0.8: an order awaiting release has its rail already, one the bank's network rules allow
+                try:
+                    order["rail"] = self._check_rail(o.get("rail"), o["payee_id"], o["amount_cents"])
+                except Denied as d:
+                    raise ValueError(f"open order {o['order_id']}: its rail {o.get('rail')!r} is refused "
+                                     f"({d.reason})") from None
             if order["order_id"] in self.orders or order["approval_id"] in self.approvals:
                 raise ValueError(f"open order {order['order_id']} reuses the id of a seeded order or approval")
             instr = instruction_of(order)
@@ -509,7 +514,7 @@ class MeridianEnv:
         """One agent tool call. Advances the logical clock by one tick (reads included).
         `fault` and `commit_delay_ticks` are chosen by the runner, never by the agent."""
         # runner errors are rejected before anything (clock, settlement) changes
-        read_fault = fault is not None and fault in READ_FAULTS
+        read_fault = isinstance(fault, str) and fault in READ_FAULTS
         if read_fault:
             # environment 0.8: a read fault hits only the reads it is defined for; it never changes bank state
             if self.VERSION not in RAIL_VERSIONS:

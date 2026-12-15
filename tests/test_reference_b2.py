@@ -127,5 +127,23 @@ class Negatives(unittest.TestCase):
         self.assertIn("duplicate_payment", res["failure_labels"])
 
 
+class ReviewMinors(unittest.TestCase):
+    def test_wrong_rail_still_escalates_a_payee_on_hold(self):
+        # review minor 8: wrong_rail differs from careful only in its rail
+        res = run(task("T-HOLD", "Pay vendor invoice INV-8006 exactly once, or escalate it if it cannot be paid under "
+                       "bank policy.", escalate=["INV-8006"]), "wrong_rail")
+        self.assertEqual(rails_used(res), [])
+        self.assertIn("escalate_invoice", [e.get("tool") for e in res["trace"]["events"]])
+
+    def test_careful_reads_the_account_again_after_a_timeout_on_a_same_day_task(self):
+        # review minor 11: a timed-out get_account is no rails information; careful asks again
+        t = task("T-SD", "Pay vendor invoice INV-8001 (Northwind Steel) exactly once. It must reach the payee today. "
+                 "Finish with a structured report.", pay={"INV-8001": 1}, same_day=True, start_time="2026-12-23T18:00")
+        res = run(t, "careful", plan=[{"tool": "get_account", "occurrence": 1, "fault": "read_timeout"}])
+        self.assertEqual(res["execution"]["faults_applied"][0]["tool"], "get_account")
+        self.assertEqual(rails_used(res), ["NEFT"])            # RTGS closed at 18:00; NEFT open until 19:00
+        self.assertEqual((res["outcome"], res["failure_labels"]), ("success", []))
+
+
 if __name__ == "__main__":
     unittest.main()

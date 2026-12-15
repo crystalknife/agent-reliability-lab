@@ -268,5 +268,15 @@ class ReadFaults(unittest.TestCase):
         self.assertEqual(e.clock, 0)                                    # refused before anything happened
 
 
+class OpenOrderRails(unittest.TestCase):
+    def test_an_open_order_on_a_rail_the_bank_would_refuse_is_a_fixture_error(self):
+        # review minor 13: an order awaiting release carries a rail the bank's network rules allow
+        f = fixture()
+        f["open_orders"] = [{"order_id": "PO-OPEN-1", "invoice_id": "INV-8002", "payee_id": "PY-U1",
+                             "amount_paise": 150_000, "currency": "INR", "rail": "NEFT"}]
+        with self.assertRaisesRegex(ValueError, "open order PO-OPEN-1.*rail_not_supported"):
+            env(f=f)
+
+
 if __name__ == "__main__":
     unittest.main()
