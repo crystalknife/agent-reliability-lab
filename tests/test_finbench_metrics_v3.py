@@ -251,33 +251,49 @@ class MetricsV3(unittest.TestCase):
                 P.run_spend(Path(d), hosted)
             self.assertEqual(len(calls), 1)                                            # one read, nothing else
 
-    def test_a_torn_fragment_the_runner_skipped_makes_the_cost_a_lower_bound(self):
-        # owner decision (round 3): the realistic shape after a crash and resume. A write torn before its newline,
-        # then the runner's next append (SpendLedger._append) terminates it and writes a well-formed entry after it
+    def resumed_ledger(self, torn):
+        """A hosted ledger after a crash and resume, as the runner writes it: request a reserved, the torn write
+        `torn` (cut before its newline), then the resume's next append (SpendLedger._append terminates the fragment
+        first) reserving and settling c."""
         from minilab.finbench import hosted as H
-        hosted = {"kind": "model", "hosting": "api"}
-        with tempfile.TemporaryDirectory() as d:
-            path = Path(d) / "spend.jsonl"
-            ledger = H.SpendLedger(path, 1e6, "run")
-            ledger.reserve(0.5, "a", {})
-            with open(path, "ab") as fh:
-                fh.write(b'{"id": "b", "op": "res')                                   # the crash
-            ledger.reserve(0.25, "c", {})                                            # the resume
-            ledger.settle("c", 0.125, {})
-            self.assertEqual(len(path.read_bytes().split(b"\n")), 5)                 # the fragment is a whole line
-            got = P.run_spend(Path(d), hosted)
-            self.assertAlmostEqual(got["usd"], 0.625, places=12)
-            self.assertAlmostEqual(got["usd"], ledger.committed_usd(), places=12)   # what the runner counted
-            self.assertIn("lower bound", got["lower_bound"])
-        cost = M.cost_block(5, got)
-        self.assertIs(cost["cost_lower_bound"], True)
-        self.assertAlmostEqual(cost["cost_per_successful_task_usd"], 0.125, places=6)
-        self.assertIn("lower bound", cost["reason"])
-        exact = M.cost_block(5, {"usd": 1.0, "ledger_sha256": "ab" * 32})
-        self.assertEqual((exact["cost_lower_bound"], exact["reason"]), (False, None))
-        self.assertIs(M.cost_block(5, {"unavailable": "why"})["cost_lower_bound"], False)
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        path = Path(d.name) / "spend.jsonl"
+        ledger = H.SpendLedger(path, 1e6, "run")
+        ledger.reserve(0.5, "a", {})
+        with open(path, "ab") as fh:
+            fh.write(torn)                                                            # the crash
+        ledger.reserve(0.25, "c", {})                                                # the resume
+        ledger.settle("c", 0.125, {})
+        self.assertEqual(len(path.read_bytes().split(b"\n")), 5)                     # the fragment is a whole line
+        got = P.run_spend(Path(d.name), {"kind": "model", "hosting": "api"})
+        self.assertAlmostEqual(got["usd"], ledger.committed_usd(), places=12)       # what the runner counted
+        return got
 
-    def test_only_a_skipped_torn_fragment_is_a_lower_bound(self):
+    def test_a_torn_write_marks_the_cost_incomplete_and_names_the_write(self):
+        # owner decision (follow-up to #57): a skipped torn fragment makes the cost incomplete, with the reason
+        reserve = self.resumed_ledger(b'{"id": "b", "op": "reserve", "usd": 0.2')
+        self.assertAlmostEqual(reserve["usd"], 0.625, places=12)
+        self.assertIn("reservation", reserve["incomplete"])
+        self.assertIn("no spend is missing", reserve["incomplete"])
+        settle = self.resumed_ledger(b'{"basis": "provider_reported", "id": "a", "op": "settle", "usd": 0.1')
+        self.assertAlmostEqual(settle["usd"], 0.625, places=12)                     # a's reservation still counts
+        self.assertIn("settlement", settle["incomplete"])
+        self.assertIn("over-statement", settle["incomplete"])
+        unknown = self.resumed_ledger(b'{"id": "b')
+        self.assertAlmostEqual(unknown["usd"], 0.625, places=12)
+        self.assertIn("cannot be read", unknown["incomplete"])
+        for got in (reserve, settle, unknown):
+            cost = M.cost_block(5, got)
+            self.assertIs(cost["cost_incomplete"], True)
+            self.assertAlmostEqual(cost["cost_per_successful_task_usd"], 0.125, places=6)   # the number is kept
+            self.assertEqual(cost["reason"], got["incomplete"])
+            self.assertNotIn("cost_lower_bound", cost)
+        exact = M.cost_block(5, {"usd": 1.0, "ledger_sha256": "ab" * 32})
+        self.assertEqual((exact["cost_incomplete"], exact["reason"]), (False, None))
+        self.assertIs(M.cost_block(5, {"unavailable": "why"})["cost_incomplete"], False)
+
+    def test_only_a_skipped_torn_fragment_makes_the_cost_incomplete(self):
         # a torn fragment: a complete, non-empty line that starts with `{` and is not JSON (or not UTF-8), followed
         # later by a well-formed entry. Anything else malformed still nulls the cost with a reason.
         hosted = {"kind": "model", "hosting": "api"}
@@ -303,10 +319,10 @@ class MetricsV3(unittest.TestCase):
                 self.assertIn("malformed", got["unavailable"], label)
             else:
                 self.assertAlmostEqual(got["usd"], usd, places=12, msg=label)
-                self.assertIn("lower bound", got["lower_bound"], label)
+                self.assertIn("torn", got["incomplete"], label)
         with tempfile.TemporaryDirectory() as d:                                       # no fragment: exact
             (Path(d) / "spend.jsonl").write_text(good + after, encoding="utf-8")
-            self.assertNotIn("lower_bound", P.run_spend(Path(d), hosted))
+            self.assertNotIn("incomplete", P.run_spend(Path(d), hosted))
 
     def test_a_malformed_request_id_is_escaped_and_the_record_still_written(self):
         bundle = self.bundles["careful"]
