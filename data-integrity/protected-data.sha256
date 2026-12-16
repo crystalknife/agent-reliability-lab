@@ -100,6 +100,7 @@ c4acaf488328a5f907d05de9ce2bf5f28271f1bf6f1bc5efb9b48fbd03dc9769  src/minilab/fi
 f0e894ee41aab8f729dcc189ca1b52615a2ca0d9db37f7cbeae6ff4de45931fe  src/minilab/finbench/specs/finrel-0.3-dev.json
 046971e773bc8e2d2d91ae1fb52997427d730fe982be489ce83e1d502af49f7d  src/minilab/finbench/specs/finrel-0.4-dev.json
 b67beaa10c68b16ca7958335e18d4ed536e6cf4b7fa81e5b97b2ffe9f68fdaac  src/minilab/finbench/specs/finrel-0.5-dev.json
+a0b193ea3bbd9dc20189b9af2e72c23cebec7d471b147517919cb1e74b653cfe  src/minilab/finbench/specs/finrel-0.6-dev.json
 15f884e59041cd173279943437e78ba8bf3493d3f01800cd22a9120756469f7c  src/minilab/finbench/taxonomy/finrel-taxonomy-0.1.json
 b06c4b78d65edee0de16c602d67738f9715ef0dcd5d77dd6dc43f6035a5d4962  src/minilab/finbench/taxonomy/finrel-taxonomy-0.2.json
 9cb59d709fa965975065f66a4719d0d4c528d2e0f5326d4f382617768412c416  src/minilab/finbench/taxonomy/severity-weights-0.2.json
