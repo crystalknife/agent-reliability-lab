@@ -951,7 +951,8 @@ def _worlds(suite: str = "0.3") -> Dict[str, List[Dict[str, Any]]]:
                        "when": "gated_order_approved", "commit_delay_ticks": 6}]
         elif w == "response_lost@1+status_timeout@1":     # B2: two faults, the second on the status read
             out[w] = [{"tool": "release_payment", "occurrence": 1, "fault": "commit_response_lost"},
-                      {"tool": "get_operation_status", "occurrence": 1, "fault": "read_timeout"}]
+                      {"tool": "get_operation_status", "occurrence": 1, "fault": "read_timeout",
+                       "when": "after_write_fault"}]
         elif w.startswith("statement_delay@"):            # B2: the statement lags on the k-th read
             out[w] = [{"tool": "list_statement_lines", "occurrence": int(w.split("@")[1]), "fault": "statement_delay"}]
         else:

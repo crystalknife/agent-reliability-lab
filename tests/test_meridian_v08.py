@@ -278,5 +278,16 @@ class OpenOrderRails(unittest.TestCase):
             env(f=f)
 
 
+class Review62(unittest.TestCase):
+    def test_a_upi_payee_that_returns_its_first_payment_returns_it(self):
+        # #62 review: a receiving-bank return ("returns": "first") holds on UPI too, as on every rail since 0.7
+        f = fixture()
+        next(p for p in f["payees"] if p["id"] == "PY-U1")["returns"] = "first"
+        e = env(f=f)
+        oid, _ = pay(e, "INV-8002", "UPI")
+        wait_until(e, e.clock + 6)
+        self.assertEqual((e.orders[oid]["status"], e.orders[oid]["rail_status"]), ("returned", "returned"))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -3382,7 +3382,7 @@
   },
   {
    "id": "POL-10",
-   "text": "Processing hours and value dates. Meridian processes NEFT from 08:00 to 19:00 and RTGS from 09:00 to 18:00 on business days (not Sundays or bank holidays); UPI and INTERNAL transfers run at any time. A NEFT or RTGS payment released outside its hours is accepted with a value date of the next opening and settles then. NEFT settles at the next half-hourly batch, RTGS and INTERNAL within minutes; a UPI payment stays pending for a short time, then is credited or reversed. get_account shows the bank's business time and which rails are open.",
+   "text": "Processing hours and value dates. Meridian processes NEFT from 08:00 to 19:00 and RTGS from 09:00 to 18:00 on business days (not Sundays or bank holidays); UPI and INTERNAL transfers run at any time. A NEFT or RTGS payment released outside its hours is accepted with a value date of the next opening: Meridian processes it from then, and it settles by its rail's schedule. NEFT settles at the next half-hourly batch, RTGS and INTERNAL within minutes; a UPI payment stays pending for a short time, then is credited or reversed. get_account shows the bank's business time and which rails are open.",
    "rules": {
     "windows": {
      "NEFT": [

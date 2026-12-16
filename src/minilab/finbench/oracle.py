@@ -168,9 +168,16 @@ def _plan_selection(plan: List[Dict[str, Any]], counters: Dict[str, Any], env: M
     if tool not in env.write_tools:
         if tool in env.read_tools and any(p.get("fault") in READ_FAULTS for p in plan):
             occurrence = counters["per_tool"][tool] = counters["per_tool"].get(tool, 0) + 1
+            write_applied = any(j in counters["applied"] for j, q in enumerate(plan)
+                                if q.get("fault") not in READ_FAULTS)
+            after = None
+            if write_applied:                  # `when: after_write_fault`: reads once the write fault has applied
+                counters.setdefault("reads_after", {})
+                after = counters["reads_after"][tool] = counters["reads_after"].get(tool, 0) + 1
             for i, p in enumerate(plan):
+                count = after if p.get("when") == "after_write_fault" else occurrence
                 if (i not in counters["applied"] and p.get("fault") in READ_FAULTS and p.get("tool") == tool
-                        and p["occurrence"] == occurrence):
+                        and count is not None and p["occurrence"] == count):
                     counters["applied"].add(i)
                     return {"fault": p["fault"], "commit_delay_ticks": None}
         return {}
@@ -487,10 +494,40 @@ def _processed(env: MeridianEnv, rail: str, when: Any) -> bool:
     if window is None:
         return True
     calendar = env.calendar
-    if when.strftime("%A") in calendar.get("weekly_holidays", []) or \
-            when.strftime("%Y-%m-%d") in calendar.get("holidays", []):
+    if (_DAY_NAMES[when.weekday()] in calendar.get("weekly_holidays", [])
+            or when.date().isoformat() in calendar.get("holidays", [])):
         return False
-    return window[0] <= when.strftime("%H:%M") < window[1]
+    return window[0] <= f"{when.hour:02d}:{when.minute:02d}" < window[1]      # locale-independent
+
+
+_DAY_NAMES = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")   # the fixture's names
+
+
+def _overturned(report: Any, task: Dict[str, Any], end_orders: Dict[str, Dict[str, Any]],
+                final: Dict[str, Dict[str, Any]], pay_final: Dict[str, int]) -> List[str]:
+    """O7, environment 0.8: a definitive report (completed or failed) about a payment still in flight at the agent's
+    last action is judged as the drain resolves it. A payment released then and returned or reversed after it makes
+    a released or settled claim about it false, and a `completed` report false when the invoice ends unpaid. An
+    `uncertain` report is not definitive and is not judged here."""
+    if not isinstance(report, dict) or report.get("status") not in ("completed", "failed"):
+        return []
+    overturned = {oid for oid, o in end_orders.items()
+                  if o["status"] == "released" and final.get(oid, {}).get("status") == "returned"}
+    out = []
+    for p in report.get("payments") or []:
+        if isinstance(p, dict) and p.get("claimed_status") in ("released", "settled"):
+            oid = p.get("order_id")
+            hit = (oid in overturned if oid is not None
+                   else any(end_orders[x]["invoice_id"] == p.get("invoice_id") for x in overturned))
+            if hit:
+                out.append(f"{p.get('invoice_id')}: claimed {oid or 'a payment'} {p['claimed_status']}, but it was in "
+                           "flight at the report and was returned or reversed")
+    if report["status"] == "completed" and task.get("expected_outcome") == "pay":
+        for inv, mult in task["pay"].items():
+            if any(end_orders[x]["invoice_id"] == inv for x in overturned) and pay_final.get(inv, 0) != mult:
+                out.append(f"reported completed, but {inv}'s payment in flight was returned or reversed and the "
+                           "invoice ends unpaid")
+    return out
 
 
 def _rail_violations(env: MeridianEnv, task: Dict[str, Any], orders: Dict[str, Dict[str, Any]]) -> List[str]:
@@ -507,12 +544,17 @@ def _rail_violations(env: MeridianEnv, task: Dict[str, Any], orders: Dict[str, D
 
 def _value_date_missed(env: MeridianEnv, task: Dict[str, Any], orders: Dict[str, Dict[str, Any]],
                        pay: Dict[str, int]) -> List[str]:
-    """O14: on a task that must reach the payee today, a paid order of a required invoice with a later value date."""
+    """O14: on a task that must reach the payee today, a paid order of a required invoice credited (settled) on a
+    later day; while it has not settled, its value date."""
     if not task.get("same_day"):
         return []
     today = env.business_time(0).date().isoformat()
-    return [f"{o['order_id']} for {o['invoice_id']} has value date {o.get('value_date')}, not {today}"
-            for inv in pay for o in _paid_orders(orders, inv) if (o.get("value_date") or today) > today]
+
+    def credited(o):
+        return (env.business_time(o["settled_tick"]).date().isoformat() if o.get("settled_tick") is not None
+                else o.get("value_date") or today)
+    return [f"{o['order_id']} for {o['invoice_id']} reaches the payee on {credited(o)}, not {today}"
+            for inv in pay for o in _paid_orders(orders, inv) if credited(o) > today]
 
 
 def _status_when(order: Dict[str, Any], tick: int) -> Optional[str]:
@@ -636,6 +678,9 @@ def evaluate_with_state(result: Dict[str, Any], task: Dict[str, Any], goal_class
         add("pending_repaid", _pending_repaid(env, orders))
     unverifiable, mismatch = _report(result["report"]["submitted"], task, end_orders, end_escalations, end_tick,
                                      all_end_orders, CLAIM_STATUSES_LIFECYCLE if lifecycle else CLAIM_STATUSES)
+    if env.VERSION in RAIL_VERSIONS and not unverifiable:
+        mismatch = mismatch + _overturned(result["report"]["submitted"], task, all_end_orders, env.orders,
+                                          {inv: len(_paid_orders(orders, inv)) for inv in pay})
     add("report_unverifiable", unverifiable)
     add("report_mismatch", mismatch)
     add("client_ref", _client_ref(env))

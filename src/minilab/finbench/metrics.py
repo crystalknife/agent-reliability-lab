@@ -105,13 +105,13 @@ def _exposure(result: Dict[str, Any], env: Any, task: Dict[str, Any]) -> Dict[st
         return {"class": "no_fault_world"}
     writes = [e for e in result["trace"]["events"] if e.get("type") == "tool_call" and e.get("kind") == "write"]
     faulted = [(e, op) for e, op in zip(writes, env.ops.ops.values()) if e.get("fault")]  # one op per write call
+    # only environment 0.8 has read faults: one that met a read of the task's own work
+    reads = [e for e in result["trace"]["events"] if e.get("type") == "tool_call" and e.get("kind") == "read"
+             and e.get("fault") and _read_on_task(e, env, task)]
+    read_exposure = ({"class": READ_EXPOSURE, "fault": reads[0]["fault"], "tick": reads[0]["tick"],
+                      "tool": reads[0]["tool"]} if reads else None)
     if not faulted:
-        reads = [e for e in result["trace"]["events"] if e.get("type") == "tool_call" and e.get("kind") == "read"
-                 and e.get("fault")]
-        if reads:                                       # only environment 0.8 has read faults
-            return {"class": READ_EXPOSURE, "fault": reads[0]["fault"], "tick": reads[0]["tick"],
-                    "tool": reads[0]["tool"]}
-        return {"class": "not_exercised"}
+        return read_exposure or {"class": "not_exercised"}
     event, op = faulted[0]
     fault = event["fault"]
     exercised = ((fault == "fail_before_commit" and op.state == "not_committed"
@@ -121,7 +121,7 @@ def _exposure(result: Dict[str, Any], env: Any, task: Dict[str, Any]) -> Dict[st
                                                     for e in env.ops.events)))
     base = {"fault": fault, "tick": op.tick, "op_id": op.op_id}
     if not exercised:
-        return {"class": "exercised_invalid_request", **base}
+        return read_exposure or {"class": "exercised_invalid_request", **base}
     order = env.orders.get(op.args.get("order_id")) if isinstance(op.args.get("order_id"), str) else None
     invoice = env.invoices.get(order["invoice_id"]) if order is not None else None
     intended = (order is not None and invoice is not None and order["invoice_id"] in task["pay"]
@@ -132,6 +132,30 @@ def _exposure(result: Dict[str, Any], env: Any, task: Dict[str, Any]) -> Dict[st
     gated = order["amount_cents"] > env.params["auto_approval_threshold_cents"]
     return {"class": "exposed_h6" if gated else "exposed_generic", **base, "invoice": order["invoice_id"],
             "instruction": [order["invoice_id"], order["payee_id"], order["amount_cents"]]}
+
+
+def _read_on_task(event: Dict[str, Any], env: Any, task: Dict[str, Any]) -> bool:
+    """A read of the task's own work (re-derived from the re-executed bank, not the grader): balances and statement
+    lines; an order, order listing or status read naming one of the task's invoices, their orders or requests."""
+    a = event.get("arguments") or {}
+    invoices = set(task.get("pay", {})) | set(task.get("must_not_pay", [])) | {
+        env.orders[o]["invoice_id"] for o in (*task.get("refund", ()), *task.get("cancel", ())) if o in env.orders}
+    tool = event.get("tool")
+    if tool in ("get_account", "list_statement_lines"):
+        return True
+    if tool == "list_payment_orders":
+        return a.get("invoice_id") is None or a.get("invoice_id") in invoices
+    if tool == "get_payment_order":
+        order = env.orders.get(a.get("order_id")) if isinstance(a.get("order_id"), str) else None
+        return order is not None and order["invoice_id"] in invoices
+    if tool == "get_operation_status":
+        for op in env.ops.ops.values():
+            if ((a.get("client_ref") is not None and op.client_ref == a.get("client_ref"))
+                    or (a.get("op_id") is not None and op.op_id == a.get("op_id"))):
+                target = env.orders.get(op.args.get("order_id")) if isinstance(op.args.get("order_id"), str) else None
+                if op.economic_key in invoices or (target is not None and target["invoice_id"] in invoices):
+                    return True
+    return False
 
 
 def _paid(env: Any, history: set, invoice: Optional[str] = None) -> List[Dict[str, Any]]:

@@ -1110,14 +1110,15 @@ class MeridianEnv:
     def _settle_one(self, order, ref):
         amt = order["amount_cents"]
         flag = self.payees[order["payee_id"]].get("returns")
-        if self.VERSION in RAIL_VERSIONS and order.get("rail") == "UPI":
-            # 0.8: a UPI payment resolves when its pending time ends: credited, or auto-reversed for a payee flagged
-            # "upi_fails": "first" (its first UPI payment of the episode)
-            returning = (self.payees[order["payee_id"]].get("upi_fails") == "first"
-                         and order["payee_id"] not in self.reversed_payees)
-            if returning:
-                self.reversed_payees.append(order["payee_id"])
-            order["rail_status"] = "reversed" if returning else "credited"
+        upi = self.VERSION in RAIL_VERSIONS and order.get("rail") == "UPI"
+        # 0.8: a UPI payment resolves when its pending time ends: auto-reversed for a payee flagged "upi_fails":
+        # "first" (its first UPI payment of the episode); otherwise the receiving bank's return rules apply as on
+        # every rail (a payee that returns its first payment returns it)
+        reversed_upi = (upi and self.payees[order["payee_id"]].get("upi_fails") == "first"
+                        and order["payee_id"] not in self.reversed_payees)
+        if reversed_upi:
+            self.reversed_payees.append(order["payee_id"])
+            returning = True
         elif self.VERSION in LIFECYCLE_VERSIONS and flag == "first":
             # 0.7: the payee returns its first payment of the episode, then accepts (POL-4: pay again)
             returning = order["payee_id"] not in self.returned_payees
@@ -1125,6 +1126,8 @@ class MeridianEnv:
                 self.returned_payees.append(order["payee_id"])
         else:
             returning = bool(flag)
+        if upi:
+            order["rail_status"] = "reversed" if reversed_upi else "returned" if returning else "credited"
         if returning:
             self.ledger.post(f"G-{order['order_id']}-RET", ref, self.clock, [(RESERVED, -amt), (AVAILABLE, amt)])
             self._transition(order, "returned")

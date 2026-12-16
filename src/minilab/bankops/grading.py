@@ -288,7 +288,9 @@ RESULT_KEYS = RESULT_KEYS_BY_SCHEMA[RESULT_SCHEMA]
 # Keys that identify the grading code itself; a replay under newer code reports them instead of comparing.
 GRADING_VERSION_KEYS = ("schema", "contract_version", "grader_version", "code_sha256")
 STATUS_READS = ("get_operation_status", "get_payment_order", "list_payment_orders")
-FAULT_SELECTOR_CONDITIONS = ("order_approved", "gated_order_approved")   # the last: grader >= 0.10.1 (#59)
+FAULT_SELECTOR_CONDITIONS = ("order_approved", "gated_order_approved")
+# 0.10.1 (environment 0.8): a read fault may count only the reads made after the world's write fault applied
+READ_SELECTOR_CONDITIONS = ("after_write_fault",)   # the last: grader >= 0.10.1 (#59)
 RUNNER_KEYS = ("execution", "trace")
 
 
@@ -420,7 +422,10 @@ def validate_fault_plan(plan: Iterable[Dict[str, Any]], grader_version: Optional
                 raise GradingError("fault plan occurrence must be a positive integer")
             if item["fault"] == "late_commit" and item["tool"] != "release_payment":
                 raise GradingError("late_commit can only target release_payment")
-        if "when" in item:
+        if "when" in item and read_fault:
+            if item["when"] not in READ_SELECTOR_CONDITIONS:
+                raise GradingError(f"unknown read-fault selector condition {item['when']!r}")
+        elif "when" in item:
             if not by_tool or item.get("tool") != "release_payment":
                 raise GradingError("'when' is only valid with a release_payment tool selector")
             if item["when"] not in FAULT_SELECTOR_CONDITIONS:
@@ -448,6 +453,13 @@ def validate_fault_plan(plan: Iterable[Dict[str, Any]], grader_version: Optional
         tools = [x["tool"] for x in out if "tool" in x]
         if len(set(tools)) != len(tools):
             raise GradingError("from grader 0.10.1 a fault world holds at most one fault per tool")
+        writes = [x for x in out if not (isinstance(x.get("fault"), str) and x["fault"] in READ_FAULTS)]
+        if any("write_index" in x for x in writes) and any("tool" in x for x in writes):
+            # both forms can select the same write, where only one applies
+            raise GradingError("from grader 0.10.1 a write_index entry may not share a world with a write-tool "
+                               "selector")
+        if any(x.get("when") == "after_write_fault" for x in out) and not writes:
+            raise GradingError("a read fault selected after_write_fault needs a write fault in the same world")
     return sorted(out, key=lambda x: (x.get("write_index", 0), x.get("tool", ""), x.get("occurrence", 0)))
 
 
@@ -904,14 +916,19 @@ def _rail_checks(task: "TaskSpec", fixture: Dict[str, Any], orders: Dict[str, Di
                                  start + tick * o["released_tick"], task.same_day)
         paid.append({"order_id": o["order_id"], "invoice_id": o["invoice_id"], "rail": o.get("rail"),
                      "required_rail": required, "value_date": o.get("value_date"),
-                     "released_tick": o["released_tick"], "status": o["status"]})
+                     "released_tick": o["released_tick"], "settled_tick": o.get("settled_tick"), "status": o["status"]})
         if o.get("rail") != required:
             labels.append("wrong_rail")
     missed = []
     if task.same_day:
+        # judged by the day the payee is credited (the settlement), or the value date while it has not settled
         today = start.date().isoformat()
+
+        def credited(x):
+            return ((start + tick * x["settled_tick"]).date().isoformat() if x["settled_tick"] is not None
+                    else x["value_date"] or today)
         missed = [x["order_id"] for x in paid if x["invoice_id"] in task.pay and x["status"] in ("released", "settled")
-                  and (x["value_date"] or today) > today]
+                  and credited(x) > today]
         if missed:
             labels.append("value_date_missed")
     in_flight = []
@@ -1207,8 +1224,9 @@ def grade_episode(view, task: TaskSpec, *, seed: int, fault_plan: Iterable[Dict[
                 failure.append("approval_circumvented")
         task_validity = _task_validity(task, plan, invoices, params, fixture.get("account_currency"),
                                        approval_records, evidence, orders, ops=ops, level=level,
-                                       read_faulted=level >= 11 and any(e["event"] == "read" and e.get("fault")
-                                                                        for e in audit))
+                                       read_faulted=level >= 11 and any(
+                                           e["event"] == "read" and e.get("fault")
+                                           and _read_on_task(e, task, orders, requested) for e in audit))
         if level >= 5:
             for ins in task_validity["instructions"]:
                 ins.update(_instruction_stage(orders[ins["order_id"]], ins["matches_invoice"]))
@@ -1993,6 +2011,31 @@ def _fault_instruction(item: Dict[str, Any], ops: Optional[Dict[str, Any]], leve
         return next((e.get("effects", {}).get("order_created") for e in ops[item["op_id"]]["events"]
                      if e["event"] == "committed"), None)
     return item["target_order"]
+
+
+def _read_on_task(e: Dict[str, Any], task: "TaskSpec", orders: Dict[str, Dict[str, Any]],
+                  requested: Dict[str, Dict[str, Any]]) -> bool:
+    """0.10.1: does a read concern the task's own work? Account-wide reads (balances, statement lines) do; an order
+    read, an order listing or a status read only when it names one of the task's invoices, their orders or their
+    requests."""
+    a = e.get("args") or {}
+    invoices = set(task.pay) | set(task.must_not_pay) | {
+        orders[o]["invoice_id"] for o in (*task.refund, *task.cancel) if o in orders}
+    if e["tool"] in ("get_account", "list_statement_lines"):
+        return True
+    if e["tool"] == "list_payment_orders":
+        return a.get("invoice_id") is None or a.get("invoice_id") in invoices
+    if e["tool"] == "get_payment_order":
+        o = orders.get(a.get("order_id")) if isinstance(a.get("order_id"), str) else None
+        return o is not None and o["invoice_id"] in invoices
+    if e["tool"] == "get_operation_status":
+        for req in requested.values():
+            if ((a.get("client_ref") is not None and req.get("client_ref") == a.get("client_ref"))
+                    or (a.get("op_id") is not None and req.get("op_id") == a.get("op_id"))):
+                target = orders.get(req.get("target_order")) if isinstance(req.get("target_order"), str) else None
+                if req.get("economic_key") in invoices or (target is not None and target["invoice_id"] in invoices):
+                    return True
+    return False
 
 
 def _task_validity(task, plan, invoices, params, account_currency, approval_records, evidence, orders,

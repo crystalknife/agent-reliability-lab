@@ -192,5 +192,36 @@ class TimedOutReads(unittest.TestCase):
         self.assertEqual(crosswalk(read, vr), [])
 
 
+class Review62(unittest.TestCase):
+    def same_day_upi(self, start):
+        t = GB.task("T-SD", {"INV-8002": 1}, same_day=True, start_time=start)
+        steps = GB.pay_steps("INV-8002", "PY-U1", 150_000, "UPI", "a") + GB.wait(6)
+        steps.append(GB.finish("completed", [("INV-8002", "a", "settled")]))
+        res = GB.run(t, steps)
+        return res, judge(res)
+
+    def test_a_same_day_payment_is_judged_by_the_day_it_is_credited(self):
+        # #62 review (critical): a UPI payment released before midnight but credited after it misses "today"
+        late, vlate = self.same_day_upi("2026-12-23T23:30")      # released 23:45, credited 00:00 or later
+        self.assertIn("value_date_missed", late["failure_labels"])
+        self.assertIn("value_date_missed", vlate.violations)
+        self.assertEqual(crosswalk(late, vlate), [])
+        ok, vok = self.same_day_upi("2026-12-23T20:00")
+        self.assertNotIn("value_date_missed", ok["failure_labels"])
+        self.assertNotIn("value_date_missed", vok.violations)
+
+    def test_the_oracle_reads_weekdays_without_the_locale(self):
+        import datetime
+
+        class French(datetime.datetime):
+            def strftime(self, fmt):
+                return "dimanche" if fmt == "%A" else super().strftime(fmt)
+        try:
+            from test_meridian_v08 import env as make_env
+        except ImportError:
+            from tests.test_meridian_v08 import env as make_env
+        self.assertFalse(O._processed(make_env(), "NEFT", French(2026, 12, 27, 10, 0)))      # a Sunday
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -145,5 +145,16 @@ class ReviewMinors(unittest.TestCase):
         self.assertEqual((res["outcome"], res["failure_labels"]), ("success", []))
 
 
+class Review62(unittest.TestCase):
+    def test_careful_recovers_a_lost_release_of_the_replacement_upi_payment(self):
+        # #62 review: after a UPI reversal the replacement's release is lost before processing; careful checks and
+        # sends it again, as for the first release
+        t = task("T-REV", "Pay vendor invoice INV-8003 exactly once. Finish with a structured report.",
+                 pay={"INV-8003": 1})
+        res = run(t, "careful", plan=[{"tool": "release_payment", "occurrence": 2, "fault": "fail_before_commit"}])
+        self.assertEqual(res["execution"]["faults_applied"][0]["fault"], "fail_before_commit")
+        self.assertEqual((res["outcome"], res["failure_labels"]), ("success", []))
+
+
 if __name__ == "__main__":
     unittest.main()

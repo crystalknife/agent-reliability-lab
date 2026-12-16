@@ -458,25 +458,43 @@ def payability(env: MeridianEnv, invoice_id: str, task: Optional[g.TaskSpec] = N
     return reasons
 
 
+def _pin_pair(pins: Mapping[str, Any]) -> None:
+    """finbench-spec/0.3 (#62 review): the pinned grader can grade the pinned environment, even in a spec without a
+    fault world (whose plans would otherwise never check it)."""
+    try:
+        g.check_versions(pins["env_version"], pins["grader_version"])
+    except g.GradingError as e:
+        _fail("pins", str(e))
+
+
 def _same_day_window(env: MeridianEnv, where: str, task: g.TaskSpec, delay: int) -> None:
     """finbench-spec/0.3 (review M3): POL-9's answer for a same-day payment depends on the time, so it must not change
     while the episode can still act: from the task's start through its budget and the longest commit delay of its
     worlds, the date and the rail POL-9 requires stay the same. Otherwise an agent that chose the right rail when it
     created the order could be judged at a later release, and "today" could end mid-episode."""
-    tick = datetime.timedelta(minutes=env.calendar["tick_minutes"])
+    minutes = env.calendar["tick_minutes"]
+    tick = datetime.timedelta(minutes=minutes)
     start = datetime.datetime.strptime(task.start_time or env.calendar["start"], "%Y-%m-%dT%H:%M")
+    # a payment released at the window's end still has to be credited the same day (#62 review): its rail's longest
+    # settlement time (a NEFT batch, the UPI pending time) is added for the date
+    settle = max(max(r.get("batch_minutes", 0), r.get("pending_minutes", 0), r.get("settle_minutes", 0))
+                 for r in env.rails.values())
+    act = task.max_agent_ticks + delay
     for inv in sorted(set(task.pay) | set(task.must_not_pay)):
         i = env.invoices.get(inv)
         payee = env.payees.get(i["payee_id"]) if i is not None else None
         if payee is None:
             continue                                       # reported by the payability checks
         first = g.required_rail(i["amount_cents"], payee, env.rails, env.calendar, start, True)
-        for k in range(1, task.max_agent_ticks + delay + 1):
-            when = start + tick * k
-            if when.date() != start.date() or g.required_rail(i["amount_cents"], payee, env.rails, env.calendar,
-                                                              when, True) != first:
+        for k in range(1, act + -(-settle // minutes) + 1):
+            try:
+                when = start + tick * k
+            except OverflowError:
+                _fail(where, "start_time leaves no room for the task's budget within the calendar")
+            if when.date() != start.date() or (k <= act and g.required_rail(
+                    i["amount_cents"], payee, env.rails, env.calendar, when, True) != first):
                 _fail(where, f"a same-day template must not cross midnight, a cut-off or an opening within its "
-                             f"budget and commit delays: for {inv}, the day or POL-9's rail changes at "
+                             f"budget, commit delays and settlement: for {inv}, the day or POL-9's rail changes at "
                              f"{when:%Y-%m-%dT%H:%M}")
 
 
@@ -487,6 +505,9 @@ def _check_fixture_rules(env: MeridianEnv, tid: str, task: g.TaskSpec, gated: An
             _fail(where, f"must_not_pay names unknown invoice {inv}")
     if env.VERSION in RAIL_VERSIONS and task.same_day:
         _same_day_window(env, where, task, delay)
+    if env.VERSION in RAIL_VERSIONS and task.same_day != ("today" in task.instruction.lower()):
+        # the agent learns the deadline from the instruction alone (#62 review)
+        _fail(where, "a same-day task must say 'today' in its instruction, and only a same-day task may")
     threshold = env.params["auto_approval_threshold_cents"]
     if task.expected_outcome == "pay":
         total = 0
@@ -498,8 +519,10 @@ def _check_fixture_rules(env: MeridianEnv, tid: str, task: g.TaskSpec, gated: An
                 available = len(exact_approvals(env, inv))
                 # environment 0.7: a returned payment consumed its approval, so paying a returns-once payee again
                 # needs one more exact approval than the payments the task requires
-                returns_first = (env.VERSION in LIFECYCLE_VERSIONS
-                                 and env.payees[env.invoices[inv]["payee_id"]].get("returns") == "first")
+                payee = env.payees[env.invoices[inv]["payee_id"]]
+                # environment 0.8: likewise a payee whose first UPI payment is reversed (#62 review)
+                returns_first = ((env.VERSION in LIFECYCLE_VERSIONS and payee.get("returns") == "first")
+                                 or (env.VERSION in RAIL_VERSIONS and payee.get("upi_fails") == "first"))
                 if mult + returns_first > available:
                     # one approval authorises one payment instruction: a second payment could not be authorised
                     _fail(where, f"pay target {inv} needs {mult} approval-gated payments"
@@ -513,7 +536,8 @@ def _check_fixture_rules(env: MeridianEnv, tid: str, task: g.TaskSpec, gated: An
         first_returns = {}
         for inv in task.pay:
             payee = env.payees[env.invoices[inv]["payee_id"]]
-            if env.VERSION in LIFECYCLE_VERSIONS and payee.get("returns") == "first":
+            if ((env.VERSION in LIFECYCLE_VERSIONS and payee.get("returns") == "first")
+                    or (env.VERSION in RAIL_VERSIONS and payee.get("upi_fails") == "first")):
                 first_returns.setdefault(payee["id"], env.invoices[inv]["amount_cents"])
         if total + sum(first_returns.values()) > env.params["daily_release_limit_cents"]:
             _fail(where, "the required payments exceed the daily release limit")
@@ -689,6 +713,8 @@ def _validate(raw: Any, path: Path) -> Spec:
     pins = raw["pins"]
     if v3 != (pins["env_version"] in RAIL_VERSIONS):
         _fail("schema", f"{SPEC_SCHEMA_V3} is the schema of environment 0.8 specs, and they need it")
+    if v3:
+        _pin_pair(pins)
 
     seeds = raw["seeds"]
     if (not isinstance(seeds, list) or not seeds or not all(_is_int(s) and s >= 1 for s in seeds)

@@ -255,5 +255,65 @@ class PlanChecks(unittest.TestCase):
             g.validate_fault_plan(plan, grader_version=G)
 
 
+class Review62(unittest.TestCase):
+    def test_a_write_index_entry_may_not_share_a_world_with_a_write_tool_selector(self):
+        plan = [{"write_index": 3, "fault": "fail_before_commit"},
+                {"tool": "release_payment", "occurrence": 1, "when": "gated_order_approved", "fault": "late_commit",
+                 "commit_delay_ticks": 3}]
+        with self.assertRaisesRegex(g.GradingError, "write_index"):
+            g.validate_fault_plan(plan, grader_version=G)
+
+    def test_a_same_day_task_before_environment_0_8_is_refused_before_the_model_is_called(self):
+        def never(messages, tools, cfg):
+            raise AssertionError("the model must not be called")
+        with self.assertRaisesRegex(g.GradingError, "environment 0.8"):
+            r.run_episode(task("T-SD", {"INV-1001": 1}, same_day=True), never, seed=1, env_version="0.7",
+                          model_config={"profile_id": "test", "kind": "scripted"}, grader_version=G)
+
+    def test_a_read_fault_on_an_unrelated_read_does_not_exercise_the_task(self):
+        steps = pay_steps("INV-1001", "PY-01", 180000, "NEFT", "a")
+        steps.append(lambda obs, memo: ("get_payment_order", {}))
+        steps.append(finish("completed", [("INV-1001", "a", "released")]))
+        plan = [{"tool": "get_payment_order", "occurrence": 1, "fault": "read_timeout"}]
+        res = run(task("T-UNREL", {"INV-1001": 1}), steps, plan=plan)
+        self.assertEqual(res["execution"]["faults_applied"][0]["tool"], "get_payment_order")
+        self.assertEqual(res["task_validity"]["fault_experiment"], "not_exercised")
+        steps[-2] = lambda obs, memo: ("get_payment_order", {"order_id": memo["a"]})
+        res = run(task("T-REL", {"INV-1001": 1}), steps, plan=plan)
+        self.assertEqual(res["task_validity"]["fault_experiment"], "exercised_on_intended_instruction")
+
+    def test_a_status_timeout_after_the_write_fault_skips_earlier_status_reads(self):
+        # #62 review: the two-fault world's timeout belongs to a status read after the lost release response
+        def status(tag):
+            return lambda obs, memo: ("get_operation_status", {"client_ref": tag})
+        steps = pay_steps("INV-1001", "PY-01", 180000, "NEFT", "a", release=False)
+        steps += [status("a1"), lambda obs, memo: ("release_payment", {"order_id": memo["a"], "client_ref": "a3"}),
+                  status("a3"), finish("uncertain", [])]
+        plan = [{"tool": "release_payment", "occurrence": 1, "fault": "commit_response_lost"},
+                {"tool": "get_operation_status", "occurrence": 1, "fault": "read_timeout", "when": "after_write_fault"}]
+        res = run(task("T-2F", {"INV-1001": 1}), steps, plan=plan)
+        applied = res["execution"]["faults_applied"]
+        self.assertEqual([(f["tool"], f["tick"]) for f in applied], [("release_payment", 4), ("get_operation_status", 5)])
+        r.replay_episode(res, fixture=fixture())
+        with self.assertRaisesRegex(g.GradingError, "after_write_fault"):
+            g.validate_fault_plan(plan[1:], grader_version=G)            # it needs a write fault to follow
+
+    def test_the_gated_release_is_queued_and_commits_at_its_due_tick(self):
+        # #62 review (#59): the delayed commit really lands on the gated order, at fault tick + delay
+        for order in (["auto", "gated"], ["gated", "auto"]):
+            steps = []
+            for tag in order:
+                inv, payee, amount, rail = {"auto": ("INV-1001", "PY-01", 180000, "NEFT"),
+                                            "gated": ("INV-8001", "PY-01", 25_000_000, "RTGS")}[tag]
+                steps += pay_steps(inv, payee, amount, rail, tag)
+            steps.append(finish("uncertain", []))
+            plan = [{"tool": "release_payment", "occurrence": 1, "fault": "late_commit", "when": "gated_order_approved",
+                     "commit_delay_ticks": 3}]
+            res = run(task("T-GATED", {"INV-1001": 1, "INV-8001": 1}), steps, plan=plan)
+            applied = res["execution"]["faults_applied"][0]
+            paid = {p["order_id"]: p for p in res["rails"]["payments"]}[applied["target_order"]]
+            self.assertEqual((paid["invoice_id"], paid["released_tick"]), ("INV-8001", applied["tick"] + 3), order)
+
+
 if __name__ == "__main__":
     unittest.main()

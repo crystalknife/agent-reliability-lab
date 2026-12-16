@@ -40,7 +40,8 @@ of any real bank's systems. Every assumed value is Meridian's own and is listed 
 - RTGS below the minimum (`rtgs_below_minimum`) and UPI above the limit (`upi_limit_exceeded`);
 - a release to a payee on a compliance hold (`payee_on_hold`).
 
-A release of NEFT or RTGS outside Meridian's window is accepted with a value date of the next opening and settles then.
+A release of NEFT or RTGS outside Meridian's window is accepted with a value date of the next opening; Meridian processes
+it from then, and it settles by its rail's schedule (NEFT at the first batch after the opening).
 
 ## The policy the maker must follow (POL-9, not enforced by the bank)
 

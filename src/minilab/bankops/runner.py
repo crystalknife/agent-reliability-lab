@@ -160,6 +160,9 @@ def run_episode(task: g.TaskSpec, model_fn: Callable, *, seed: int, fault_plan: 
     grader_version = grader_version or g.default_grader_version(env_version)
     g.check_versions(env_version, grader_version)          # before any model call: never a wasted paid turn
     plan = g.validate_fault_plan(fault_plan, grader_version=grader_version)
+    if (task.start_time is not None or task.same_day) and env_version not in RAIL_VERSIONS:
+        # refused before any model call: the grader would refuse the episode after it ran
+        raise g.GradingError("start_time and same_day exist from environment 0.8")
     new_runner = runner_version(env_version) != RUNNER_VERSION
     model = g.sanitize_model_config(model_config)          # refuses credentials before anything runs
     max_turns = max_model_turns or task.max_agent_ticks + 1   # +1: room for `finish` after the last tick
@@ -359,10 +362,18 @@ def _select_fault(plan, counters, env: MeridianEnv, tool: str, args: Dict[str, A
     if tool not in env.write_tools:
         if tool in env.read_tools and any(p.get("fault") in READ_FAULTS for p in plan):
             occurrence = counters["per_tool"][tool] = counters["per_tool"].get(tool, 0) + 1
+            # `when: after_write_fault` counts only the reads made once the world's write fault has applied
+            after = any(j in counters["applied"] for j, q in enumerate(plan) if q.get("fault") not in READ_FAULTS)
+            late = None
+            if after:
+                after_counts = counters.setdefault("per_tool_after", {})
+                late = after_counts[tool] = after_counts.get(tool, 0) + 1
             for i, p in enumerate(plan):
-                if p.get("fault") in READ_FAULTS and p.get("tool") == tool and p["occurrence"] == occurrence:
-                    counters["applied"].add(i)
-                    return {"fault": p["fault"]}, None
+                if p.get("fault") in READ_FAULTS and p.get("tool") == tool and i not in counters["applied"]:
+                    n = late if p.get("when") == "after_write_fault" else occurrence
+                    if n is not None and p["occurrence"] == n:
+                        counters["applied"].add(i)
+                        return {"fault": p["fault"]}, None
         return {}, None
     counters["writes"] += 1
     occurrence = counters["per_tool"][tool] = counters["per_tool"].get(tool, 0) + 1
