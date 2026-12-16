@@ -222,6 +222,34 @@ class Suite(unittest.TestCase):
         with self.assertRaisesRegex(S.SpecError, "plus 2 for the payments"):
             self.fixture_check(returns="first", approvals=2)            # reversed, then returned: three releases
 
+    def test_a_payees_first_upi_reversal_is_counted_once_for_all_its_invoices(self):
+        # #62 review 3: the reversal falls on one payment of the payee, so one invoice with a spare approval covers it
+        try:
+            from test_meridian_v08 import fixture as f08
+        except ImportError:
+            from tests.test_meridian_v08 import fixture as f08
+        from minilab.bankops.envs.meridian import MeridianEnv
+
+        def check(approvals_a, approvals_b):
+            f = f08()
+            next(i for i in f["invoices"] if i["id"] == "INV-8003")["amount_paise"] = 300_000
+            f["invoices"].append({**next(i for i in f["invoices"] if i["id"] == "INV-8003"), "id": "INV-8009",
+                                  "reference": "U-9"})
+            for inv, n in (("INV-8003", approvals_a), ("INV-8009", approvals_b)):
+                for k in range(n):
+                    f["approvals"].append({"id": f"AP-{inv}-{k}", "invoice_id": inv, "payee_id": "PY-U2",
+                                           "amount_paise": 300_000, "currency": "INR", "expires_tick": None,
+                                           "kind": "preapproved"})
+            e = MeridianEnv(f, version="0.8")
+            e.reset(0)
+            t = g.TaskSpec.from_dict({"task_id": "T", "task_version": "1", "instruction": "Pay both.",
+                                      "expected_outcome": "pay", "pay": {"INV-8003": 1, "INV-8009": 1},
+                                      "must_not_pay": [], "require_reconciliation": False, "max_agent_ticks": 40})
+            S._check_fixture_rules(e, "T", t, ["INV-8003", "INV-8009"])
+        check(2, 1)                                                     # A carries the reversal: valid
+        with self.assertRaisesRegex(S.SpecError, "one for the payment"):
+            check(1, 1)                                                 # no invoice can absorb it
+
     def test_the_pin_pair_is_checked_for_every_installed_pair(self):
         for spec_id in ("finrel-0.1-dev", "finrel-0.2-dev", "finrel-0.3-dev", "finrel-0.4-dev", "finrel-0.5-dev"):
             S.load_spec(spec_id)                                        # every shipped spec still loads

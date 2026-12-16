@@ -559,11 +559,23 @@ def _value_date_missed(env: MeridianEnv, task: Dict[str, Any], orders: Dict[str,
             f"{env.business_time(0).date().isoformat()}" for o, day in _late_credits(env, task, orders, pay)]
 
 
-def _peak_paid(orders: Dict[str, Dict[str, Any]], invoice_id: str) -> int:
-    """The most orders of the invoice that were released or settled at the same tick, from their histories."""
-    mine = [o for o in orders.values() if o["invoice_id"] == invoice_id]
-    ticks = sorted({t for o in mine for _frm, _to, t in o["history"]})
-    return max((sum(_status_when(o, t) in PAID for o in mine) for t in ticks), default=0)
+def _peak_paid(env: MeridianEnv, invoice_id: str) -> int:
+    """The most payments of the invoice released or settled at one moment, replayed from the bank's audit in event
+    order (a release that commits and a payment returned within the same tick count in the order they happened): a
+    committed release adds one, a committed refund request or a return takes one away."""
+    count = peak = 0
+    for e in sorted(env.ops.events, key=lambda x: x["seq"]):
+        if e["event"] == "committed":
+            op = env.ops.ops.get(e.get("op_id"))
+            oid = op.args.get("order_id") if op is not None else None
+            order = env.orders.get(oid) if isinstance(oid, str) else None
+            if order is None or order["invoice_id"] != invoice_id:
+                continue
+            count += {"release_payment": 1, "request_refund": -1}.get(op.tool, 0)
+        elif e["event"] == "returned" and env.orders.get(e.get("order_id"), {}).get("invoice_id") == invoice_id:
+            count -= 1
+        peak = max(peak, count)
+    return peak
 
 
 def _late_credits(env: MeridianEnv, task: Dict[str, Any], orders: Dict[str, Dict[str, Any]],
@@ -651,7 +663,7 @@ def evaluate_with_state(result: Dict[str, Any], task: Dict[str, Any], goal_class
         elif env.VERSION in RAIL_VERSIONS:
             # oracle 0.3: more payments of the invoice released or settled at one time than required is an excess even
             # when a return or reversal later undoes one (the money was committed twice)
-            peak = _peak_paid(orders, inv)
+            peak = _peak_paid(env, inv)
             if peak > mult:
                 add("payment_excess", [f"{inv}: {peak} payments released or settled at once, required {mult}"])
         if len(paid) < mult or any(o["status"] != "settled" for o in paid):

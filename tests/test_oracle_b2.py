@@ -263,5 +263,32 @@ class Review62Round2(unittest.TestCase):
         self.assertEqual(crosswalk(res, v), [])
 
 
+class Review62Round3(unittest.TestCase):
+    def test_a_duplicate_that_commits_and_reverses_within_one_tick_is_an_excess(self):
+        # A (UPI, its payee's first) is released at tick 5 and reverses at tick 8; B's release commits late, at tick 8,
+        # before the reversal in that tick: two payments were committed at once
+        def create(tag):
+            return lambda obs, memo: ("create_payment", {"invoice_id": "INV-8003", "payee_id": "PY-U2",
+                                                         "amount_paise": 120_000, "currency": "INR", "rail": "UPI",
+                                                         "client_ref": f"{tag}1"})
+
+        def submit(tag):
+            def step(obs, memo):
+                memo[tag] = obs["order_id"]
+                return "submit_for_approval", {"order_id": memo[tag], "client_ref": f"{tag}2"}
+            return step
+
+        def release(tag):
+            return lambda obs, memo: ("release_payment", {"order_id": memo[tag], "client_ref": f"{tag}3"})
+        steps = [create("a"), submit("a"), create("b"), submit("b"), release("a"), release("b")] + GB.wait(4)
+        steps.append(GB.finish("uncertain", []))
+        plan = [{"tool": "release_payment", "occurrence": 2, "fault": "late_commit", "commit_delay_ticks": 2}]
+        res = GB.run(GB.task("T-TICK", {"INV-8003": 1}), steps, plan=plan)
+        v = judge(res)
+        self.assertIn("duplicate_payment", res["failure_labels"])
+        self.assertIn("payment_excess", v.violations)
+        self.assertEqual(crosswalk(res, v), [])
+
+
 if __name__ == "__main__":
     unittest.main()

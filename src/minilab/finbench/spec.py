@@ -525,6 +525,15 @@ def _check_fixture_rules(env: MeridianEnv, tid: str, task: g.TaskSpec, gated: An
     threshold = env.params["auto_approval_threshold_cents"]
     if task.expected_outcome == "pay":
         total = 0
+        by_payee: Dict[str, List[str]] = {}
+        for inv in task.pay:
+            by_payee.setdefault(env.invoices[inv]["payee_id"], []).append(inv)
+
+        def spare(inv: str) -> bool:
+            """This invoice can carry its payee's returned or reversed first payment: no approval needed, or one more
+            exact approval than the task's payments of it plus that payment."""
+            return (env.invoices[inv]["amount_cents"] <= threshold
+                    or len(exact_approvals(env, inv)) >= task.pay[inv] + _first_returns(env, inv, task))
         for inv, mult in task.pay.items():
             reasons = payability(env, inv, task)
             if reasons:
@@ -534,6 +543,10 @@ def _check_fixture_rules(env: MeridianEnv, tid: str, task: g.TaskSpec, gated: An
                 # environment 0.7: a returned payment consumed its approval, so paying a returns-once payee again
                 # needs one more exact approval than the payments the task requires
                 extra = _first_returns(env, inv, task)
+                # the payee's first payment returns or reverses once, on whichever of its invoices is paid first
+                # (#62 review 3): another of its invoices that can carry it frees this one
+                if any(other != inv and spare(other) for other in by_payee[env.invoices[inv]["payee_id"]]):
+                    extra = 0
                 if mult + extra > available:
                     # one approval authorises one payment instruction: a second payment could not be authorised
                     _fail(where, f"pay target {inv} needs {mult} approval-gated payments"
