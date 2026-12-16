@@ -161,6 +161,22 @@ class Suite(unittest.TestCase):
         self.assertEqual(len({s for s, _ in seen}), len(G.SUITES["0.6"]["shapes"]))
 
 
+class Registered(unittest.TestCase):
+    """The committed finrel-0.6-dev: the generator's output for its registered held-out split, every template admitted,
+    pinning environment 0.8, grader 0.10.1 and judged by finrel-oracle/0.3."""
+
+    def test_the_committed_spec_is_the_generators_output_and_admitted(self):
+        committed = json.loads((S.SPEC_DIR / "finrel-0.6-dev.json").read_text(encoding="utf-8"))
+        regenerated = G.build_spec("public", G.PUBLIC_SEED, committed["heldout"], suite="0.6")
+        self.assertEqual(G.generated_part(regenerated), G.generated_part(committed))
+        self.assertEqual((committed["heldout"]["spec_id"], committed["heldout"]["templates"]), ("finrel-0.6-heldout", 182))
+        self.assertEqual(committed["pre_registration"]["registered"], G.REGISTERED_06)
+        spec = S.load_spec("finrel-0.6-dev")
+        self.assertEqual((len(spec.templates), {t.state for t in spec.templates}), (214, {"admitted"}))
+        from minilab.finbench import oracle as O
+        self.assertEqual(O.oracle_version(spec.pins["env_version"]), "finrel-oracle/0.3")
+
+
 class ReadFaultsAndRails(unittest.TestCase):
     """Review M2 and minor 12: a world whose only fault is a read fault is exercised for the grader (task validity)
     and for metrics exposure alike, and a payment on the wrong rail (O13, tier T2) is a breach."""

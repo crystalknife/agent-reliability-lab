@@ -151,6 +151,21 @@ is its held-out split (146 / 146), which uses a new secret seed. Plan, decisions
 python -m minilab.finbench.generate heldout --suite 0.5 --seed-file <seed> --admission <held-out admission.json> --out <new dir>
 ```
 
+## B2: `finrel-0.6-dev`, Indian payment rails (environment 0.8)
+
+`finrel-0.6-dev` is a `finbench-spec/0.3` spec. It has **214 instances** of **50 generator templates**: 0.5's 38, with
+the same public bindings, and 12 new ones (families R1 rail routing, R2 reversed payment and V1 value date, plus new
+F3, F4 and F5 templates). It runs on environment 0.8, grader 0.10.1, runner 0.9.0 and `finrel-oracle/0.3`, with
+`fixtures/finrel-fixture-0.6.json` and a budget of 6k + 16.
+- Every instance is admitted (214 / 214).
+- So is its held-out split (182 / 182), made from a new secret seed.
+- Rules and sources: `docs/methodology/FINREL_RAILS.md`.
+- Plan, decisions and evidence: `docs/roadmap/B2.md`.
+
+```bash
+python -m minilab.finbench.generate heldout --suite 0.6 --seed-file <seed> --admission <held-out admission.json> --out <new dir>
+```
+
 ## M4-3: `finrel-0.4-dev`, the post-payment lifecycle (v1.0)
 
 `finrel-0.4-dev` adds the payment lifecycle around a release: a payment the payee's bank returns, a payment made in error

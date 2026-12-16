@@ -82,7 +82,7 @@ can be too narrow; `minilab.finbench.analysis` also reports the intraclass corre
 Clustering the record's metrics by generator template is the new metrics version `finrel-metrics/0.2` (M9,
 section 7); 0.1 records are unchanged.
 
-**`finrel-0.6-dev` (B2, candidate; registered once the owner has made its held-out split)** runs on environment 0.8
+**`finrel-0.6-dev` (B2; registered, 214 of 214 admitted, held-out split 182 of 182)** runs on environment 0.8
 with grader 0.10.1, runner 0.9.0 and `finrel-oracle/0.3`, under `finbench-spec/0.3`: a world may hold two fault
 entries (for example a lost release response followed by a timed-out status read) and select a read fault, and a task
 may start at a given business time and require same-day value. It keeps 0.5's 38 generator templates with their public

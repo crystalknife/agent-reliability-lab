@@ -2,8 +2,8 @@
 
 ## Unreleased
 
-- **B2: environment 0.8, Indian rails, read faults and suite finrel-0.6 (not yet released; the spec is registered
-  after the owner's held-out step):** Meridian environment 0.8 (rails NEFT, RTGS, UPI, INTERNAL with RBI and NPCI
+- **B2: environment 0.8, Indian rails, read faults and suite finrel-0.6 (registered: 214 of 214 public and 182 of
+  182 held-out instances admitted):** Meridian environment 0.8 (rails NEFT, RTGS, UPI, INTERNAL with RBI and NPCI
   rules, Meridian's processing calendar and value dates, UPI pending and reversal, a compliance hold, `get_account`,
   read faults `read_timeout`, `stale_balance`, `statement_delay`); grader `meridian-grader/0.10.1` (`wrong_rail`,
   `value_date_missed`, `new_instruction_while_in_flight`), runner 0.9.0 (read faults, the `gated_order_approved`
