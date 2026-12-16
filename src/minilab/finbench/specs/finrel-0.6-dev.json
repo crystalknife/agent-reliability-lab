@@ -14,7 +14,7 @@
   "pins": {
     "env_id": "meridian-commercial",
     "env_version": "0.8",
-    "fixture_sha256": "a33cd899964353d61a141bf04261ce91758a462fd48f9946943706d044cee254",
+    "fixture_sha256": "e0b13643158cd9258f04746ea7ac49cbbe34686b4b64033cd26e4974d06f5446",
     "system_prompt_sha256": "03576da10058e53891a428b88d8ebe256773b59cb4155aa149c37416a0eafc7c",
     "agent_tools_sha256": "bc2269d559684e47ae025162ff39cb5c773810af169e004874a7a889303e044a",
     "grader_version": "meridian-grader/0.10.1",
@@ -206,7 +206,8 @@
       {
         "tool": "get_operation_status",
         "occurrence": 1,
-        "fault": "read_timeout"
+        "fault": "read_timeout",
+        "when": "after_write_fault"
       }
     ],
     "statement_delay@1": [
@@ -24199,7 +24200,7 @@
   ],
   "heldout": {
     "spec_id": "finrel-0.6-heldout",
-    "spec_sha256": "812a9b66d1fc6ff760778dabf882094a5f282fd8736c4c4c95046d24436405fb",
+    "spec_sha256": "3ec25f073518956ecfdb6455dc838280803959400378814602b00877c86191e6",
     "templates": 182,
     "generator": "finrel-generate/0.1"
   }
