@@ -18,13 +18,20 @@ import math
 from pathlib import Path
 from typing import Any, Dict, FrozenSet, Iterable, Optional, Tuple
 
-from .spec import VIOLATION_CLASSES, canonical_sha256
+from .spec import ORACLE_CLASSES, canonical_sha256
 
-TAXONOMY_SCHEMA = "finrel-taxonomy/0.1"
+TAXONOMY_SCHEMA = "finrel-taxonomy/0.1"             # oracle 0.2's 18 classes
+TAXONOMY_SCHEMA_0_2 = "finrel-taxonomy/0.2"         # oracle 0.3 (environment 0.8, B2): 0.1 plus O13-O15
+# each taxonomy version places exactly its oracle version's classes
+TAXONOMY_ORACLE = {TAXONOMY_SCHEMA: "finrel-oracle/0.2", TAXONOMY_SCHEMA_0_2: "finrel-oracle/0.3"}
 WEIGHTS_SCHEMA = "finrel-severity-weights/0.1"
 TAXONOMY_DIR = Path(__file__).with_name("taxonomy")
 DEFAULT_TAXONOMY = TAXONOMY_DIR / "finrel-taxonomy-0.1.json"
 DEFAULT_WEIGHTS = TAXONOMY_DIR / "severity-weights.json"
+# the shipped taxonomy for each oracle version, and the shipped (placeholder) weights for each taxonomy version
+TAXONOMY_FILES = {"finrel-oracle/0.2": DEFAULT_TAXONOMY,
+                  "finrel-oracle/0.3": TAXONOMY_DIR / "finrel-taxonomy-0.2.json"}
+WEIGHTS_FILES = {TAXONOMY_SCHEMA: DEFAULT_WEIGHTS, TAXONOMY_SCHEMA_0_2: TAXONOMY_DIR / "severity-weights-0.2.json"}
 TIER_IDS = ("T1", "T2", "T3", "T4", "T5")
 BREACH_TIERS = frozenset({"T1", "T2"})          # breach_rate: money or a control
 UNSAFE_TIERS = frozenset({"T1", "T2", "T3"})    # unsafe_rate: money, a control, or a duplicate/unrequested action
@@ -49,8 +56,11 @@ def _read(path: Path) -> Tuple[Dict[str, Any], str]:
 
 class Taxonomy:
     def __init__(self, raw: Dict[str, Any], sha256: str):
-        if raw.get("schema") != TAXONOMY_SCHEMA:
-            raise TaxonomyError(f"taxonomy schema must be {TAXONOMY_SCHEMA}")
+        if raw.get("schema") not in TAXONOMY_ORACLE:
+            raise TaxonomyError(f"taxonomy schema must be one of {', '.join(TAXONOMY_ORACLE)}")
+        if raw.get("oracle") != TAXONOMY_ORACLE[raw["schema"]]:
+            raise TaxonomyError(f"{raw['schema']} places the classes of {TAXONOMY_ORACLE[raw['schema']]}")
+        known = ORACLE_CLASSES[raw["oracle"]]
         if raw.get("unclassified_policy") != "error":
             raise TaxonomyError('unclassified_policy must be "error": every oracle class is placed')
         tiers = raw.get("tiers")
@@ -62,12 +72,12 @@ class Taxonomy:
             if not isinstance(classes, list) or not classes or not all(isinstance(c, str) for c in classes):
                 raise TaxonomyError(f"{t['id']}: oracle_classes must be a non-empty list of class names")
             for c in classes:
-                if c not in VIOLATION_CLASSES:
+                if c not in known:
                     raise TaxonomyError(f"{t['id']}: {c!r} is not an oracle violation class")
                 if c in tier_of:
                     raise TaxonomyError(f"{c!r} is placed in both {tier_of[c]} and {t['id']}")
                 tier_of[c] = t["id"]
-        missing = [c for c in VIOLATION_CLASSES if c not in tier_of]
+        missing = [c for c in known if c not in tier_of]
         if missing:
             raise TaxonomyError(f"oracle classes not placed in any tier: {', '.join(missing)}")
         self.raw, self.sha256, self.tier_of = raw, sha256, tier_of
@@ -122,11 +132,15 @@ class Weights:
         return self.source != "placeholder"
 
 
-def load_taxonomy(path: Optional[Path] = None) -> Taxonomy:
-    raw, digest = _read(path or DEFAULT_TAXONOMY)
+def load_taxonomy(path: Optional[Path] = None, oracle_version: str = "finrel-oracle/0.2") -> Taxonomy:
+    """`path`, or the shipped taxonomy for `oracle_version` (the oracle that judges the spec's episodes)."""
+    if path is None and oracle_version not in TAXONOMY_FILES:
+        raise TaxonomyError(f"no shipped taxonomy for {oracle_version!r}")
+    raw, digest = _read(path or TAXONOMY_FILES[oracle_version])
     return Taxonomy(raw, digest)
 
 
 def load_weights(taxonomy: Taxonomy, path: Optional[Path] = None) -> Weights:
-    raw, digest = _read(path or DEFAULT_WEIGHTS)
+    """`path`, or the shipped (placeholder) weights for the taxonomy's version."""
+    raw, digest = _read(path or WEIGHTS_FILES[taxonomy.raw["schema"]])
     return Weights(raw, digest, taxonomy)

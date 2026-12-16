@@ -23,7 +23,7 @@ class Taxonomy(unittest.TestCase):
 
     def test_every_oracle_class_is_in_exactly_one_tier(self):
         placed = [c for t in self.tx.raw["tiers"] for c in t["oracle_classes"]]
-        self.assertEqual(sorted(placed), sorted(S.VIOLATION_CLASSES))
+        self.assertEqual(sorted(placed), sorted(S.ORACLE_CLASSES["finrel-oracle/0.2"]))     # 0.1: oracle 0.2's 18
         self.assertEqual(len(placed), len(set(placed)))
 
     def test_the_placements_the_method_documents(self):

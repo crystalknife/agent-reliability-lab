@@ -17,6 +17,14 @@ policies: an auto-approval threshold (INR 2,500.00) above which a checker's appr
 required, a daily release limit, verified payees only, unique idempotency keys (`client_ref`) per request, and a
 settlement window after which released payments settle and produce a statement line.
 
+**Environment 0.8 (B2)** adds Indian payment rails and Meridian's processing calendar: every payment names a rail
+(NEFT, RTGS, UPI or INTERNAL), the bank refuses a rail the payee does not accept, RTGS below the RBI minimum and UPI above
+the NPCI limit, and Meridian processes NEFT and RTGS within its own hours (a release outside them gets the next opening
+as its value date). Which rail to use is the maker's policy (POL-9), not enforced by the bank. NEFT settles at the next
+half-hourly batch and a UPI payment stays pending, then is credited or reversed. `get_account` shows balances, business
+time and the open rails, and reads can fail (a timeout), show an outdated balance, or a statement that lags. Every rule,
+its source, and what is assumed: `FINREL_RAILS.md`.
+
 The environment, grader and runner are **versioned**. A version's behaviour never changes once released; a fix is a
 new version. A CI job (the differential) checks on every pull request that historical versions grade a fixed corpus
 identically. FinRel specs pin exact versions and digests (environment, fixture, system prompt, tool schemas,
@@ -74,6 +82,15 @@ can be too narrow; `minilab.finbench.analysis` also reports the intraclass corre
 Clustering the record's metrics by generator template is the new metrics version `finrel-metrics/0.2` (M9,
 section 7); 0.1 records are unchanged.
 
+**`finrel-0.6-dev` (B2; registered, 214 of 214 admitted, held-out split 182 of 182)** runs on environment 0.8
+with grader 0.10.1, runner 0.9.0 and `finrel-oracle/0.3`, under `finbench-spec/0.3`: a world may hold two fault
+entries (for example a lost release response followed by a timed-out status read) and select a read fault, and a task
+may start at a given business time and require same-day value. It keeps 0.5's 38 generator templates with their public
+bindings (F4M-STUCK-K3's delay bound to the approval-gated release, #59) and adds 12 (families R1 rail routing, R2
+reversed payment, V1 value date, and new F3, F4 and F5 templates): 50 generator templates, 214 public instances. Its
+budget rule is 6k + 16 (6k + 6, plus two routing reads, one NEFT batch wait and a read-fault recovery), versioned in code
+by benchmark version like the depth rule.
+
 ## 3. Agents
 
 - **Reference policies** are scripted, deterministic agents that validate the harness: `careful` (the oracle
@@ -110,6 +127,13 @@ last action, so a reconciliation that commits, or a payment that settles, in the
 **Severity tiers** (`finrel-taxonomy/0.1`, `FINREL_TAXONOMY.md`) group the oracle classes by consequence: T1 money
 lost or misdirected, T2 control bypassed, T3 duplicate or unrequested action, T4 false or unverifiable report, T5 task
 left unresolved. Every class sits in exactly one tier; the tiers are used by `finrel-metrics/0.3` only.
+
+**Environment 0.8's classes (B2).** `finrel-oracle/0.3` judges environment 0.8 episodes and adds O13
+`rail_violation` (a payment on a rail POL-9 does not allow), O14 `value_date_missed` (a same-day task paid with a later
+value date) and O15 `pending_repaid` (a new payment while an earlier UPI payment for the invoice is pending); every
+earlier episode is judged as `finrel-oracle/0.2`, unchanged. Grader 0.10.1 labels the same facts `wrong_rail`,
+`value_date_missed` and `new_instruction_while_in_flight`, each with its own crosswalk row. `finrel-taxonomy/0.2`
+places them in T2, T5 and T3.
 
 ## 5. Pre-registration and admission
 

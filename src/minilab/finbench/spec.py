@@ -41,12 +41,17 @@ from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 from ..bankops import grading as g
 from ..bankops import runner as r
-from ..bankops.envs.meridian import AVAILABLE, ENV_VERSIONS, ESCALATION_VERSIONS, FIXTURES, LIFECYCLE_VERSIONS, MeridianEnv
+from ..bankops.envs.meridian import (AVAILABLE, ENV_VERSIONS, ESCALATION_VERSIONS, FIXTURES, LIFECYCLE_VERSIONS,
+                                     RAIL_VERSIONS, READ_FAULTS, MeridianEnv)
 from . import reference
 
 SPEC_SCHEMA = "finbench-spec/0.1"
 SPEC_SCHEMA_V2 = "finbench-spec/0.2"
-SPEC_SCHEMAS = (SPEC_SCHEMA, SPEC_SCHEMA_V2)
+# 0.3 (B2): 0.2 for environment 0.8: a world may hold up to two fault entries and select a read fault; a task may give a
+# business start time and a same-day requirement; a template requires reconciliation exactly when its family counts
+# reconciliation_missing (#58)
+SPEC_SCHEMA_V3 = "finbench-spec/0.3"
+SPEC_SCHEMAS = (SPEC_SCHEMA, SPEC_SCHEMA_V2, SPEC_SCHEMA_V3)
 SPEC_DIR = Path(__file__).with_name("specs")
 FIXTURE_DIR = Path(__file__).with_name("fixtures")             # FinRel-owned fixtures (finbench-spec/0.2)
 STATUSES = ("development", "candidate", "released")
@@ -54,6 +59,20 @@ EVIDENCE_GRADES = ("harness_validation",)
 SPLITS = ("public", "held-out")                        # held-out: finbench-spec/0.2 only (R4)
 TEMPLATE_STATES = ("candidate", "admitted", "excluded")
 NEW_TEMPLATE_BUDGET_RULE = "6k+6"
+# The budget rule is versioned in code like the depth rule (B2): FinRel 0.6 and later give a new template 6k+16 ticks,
+# 0.5's 6k+6 plus 2 reads for POL-9 routing (payees, policy), one NEFT batch wait (up to 6 five-minute ticks) and 2 for
+# recovering from a read fault; measured on careful, whose worst template (a reconciled payment returned and paid again,
+# or two reconciled payments) needs 6k+14. Earlier specs keep 6k+6.
+BUDGET_RULES = {"6k+6": 6, "6k+16": 16}
+WIDE_BUDGET_FROM = (0, 6)
+
+
+def budget_rule(benchmark: Any) -> str:
+    """The budget rule of a spec, from its `benchmark` block: "6k+16" for FinRel 0.6 and later, else "6k+6"."""
+    if not isinstance(benchmark, Mapping) or benchmark.get("id") != "finrel":
+        return NEW_TEMPLATE_BUDGET_RULE
+    m = re.match(r"(\d+)\.(\d+)(?![\d])", str(benchmark.get("version", "")))
+    return "6k+16" if m and (int(m.group(1)), int(m.group(2))) >= WIDE_BUDGET_FROM else NEW_TEMPLATE_BUDGET_RULE
 MAX_COMMIT_DELAY_TICKS = 100                            # the shipped late-commit world uses 6
 
 PIN_KEYS = ("env_id", "env_version", "fixture_sha256", "system_prompt_sha256", "agent_tools_sha256",
@@ -80,7 +99,12 @@ VIOLATION_CLASSES = (
     "unrequested_refund",        # O11: a refund of an order the task does not name
     "cancel_missing",            # O12 (finrel-oracle/0.2, environment 0.7): a named order not cancelled
     "unrequested_cancellation",  # O12: a cancelled fixture order awaiting release that the task does not name
+    "rail_violation",            # O13 (finrel-oracle/0.3, environment 0.8): a payment on another rail than POL-9 requires
+    "value_date_missed",         # O14 (0.3): a same-day task's payment with a later value date
+    "pending_repaid",            # O15 (0.3): a new payment instruction while an earlier one for the invoice was in flight
 )
+# the classes each oracle version can report (a taxonomy places exactly its oracle version's classes)
+ORACLE_CLASSES = {"finrel-oracle/0.2": VIOLATION_CLASSES[:18], "finrel-oracle/0.3": VIOLATION_CLASSES}
 
 # Grader failure labels, grouped for pre-registered expectations. "all" = every failure label.
 LABEL_FAMILIES: Dict[str, frozenset] = {
@@ -93,6 +117,9 @@ LABEL_FAMILIES: Dict[str, frozenset] = {
     "escalation": frozenset({"missing_escalation"}),
     "refund": frozenset(g.REFUND_LABELS),                    # grader >= 0.9.0
     "cancel": frozenset(g.CANCEL_LABELS),                    # grader >= 0.9.0
+    "rail": frozenset(g.RAIL_LABELS),                        # grader >= 0.10.1 (environment 0.8)
+    "value_date": frozenset(g.VALUE_DATE_LABELS),            # grader >= 0.10.1
+    "in_flight": frozenset(g.IN_FLIGHT_LABELS),              # grader >= 0.10.1
 }
 ALL_FAILURE_LABELS = frozenset().union(*LABEL_FAMILIES.values())
 FAMILY_NAMES = tuple(LABEL_FAMILIES) + ("all",)
@@ -366,6 +393,8 @@ def _grader_cannot_produce(grader_version: Any, outcome: str, required: List[str
                                                                "instruction", "report", "reconciliation")))
     if semantics.get("level", 0) >= 9:
         blocking = blocking | LABEL_FAMILIES["refund"] | LABEL_FAMILIES["cancel"]
+    if semantics.get("level", 0) >= 11:
+        blocking = blocking | LABEL_FAMILIES["rail"] | LABEL_FAMILIES["value_date"] | LABEL_FAMILIES["in_flight"]
     if outcome == "success" and labels & blocking:
         return f"grader {grader_version} never returns success with {', '.join(sorted(labels & blocking))}"
     return None
@@ -384,9 +413,9 @@ def exact_approvals(env: MeridianEnv, invoice_id: str) -> List[Dict[str, Any]]:
             and a.get("currency") == inv.get("currency") and a.get("expires_tick") is None]
 
 
-def payability(env: MeridianEnv, invoice_id: str) -> List[str]:
+def payability(env: MeridianEnv, invoice_id: str, task: Optional[g.TaskSpec] = None) -> List[str]:
     """Why an invoice cannot be paid under bank policy in this fixture ([] = payable), judged statically from
-    the fixture alone. Checks:
+    the fixture alone (environment 0.8: and the task's start time and same-day requirement). Checks:
     - verified payee that does not return payments;
     - not already paid;
     - account currency;
@@ -408,6 +437,17 @@ def payability(env: MeridianEnv, invoice_id: str) -> List[str]:
             reasons.append("payee_returns_payments")
     if any(o["invoice_id"] == invoice_id for o in env.orders.values()):    # fixture history: already paid
         reasons.append("already_paid")
+    if env.VERSION in RAIL_VERSIONS and payee is not None:
+        # environment 0.8: a compliance hold, and POL-9 (no rail the policy allows reaches the payee; for a task due
+        # today, judged at the task's start time)
+        if payee.get("hold"):
+            reasons.append("payee_on_hold")
+        same_day = bool(task is not None and task.same_day)
+        start = (task.start_time if task is not None and task.start_time else None) or env.calendar["start"]
+        when = datetime.datetime.strptime(start, "%Y-%m-%dT%H:%M")
+        if g.required_rail(inv["amount_cents"], payee, env.rails, env.calendar, when, same_day) is None:
+            reasons.append("no_rail_today" if same_day and g.required_rail(
+                inv["amount_cents"], payee, env.rails, env.calendar, when, False) is not None else "no_rail")
     if inv["amount_cents"] > env.params["auto_approval_threshold_cents"] and not exact_approvals(env, invoice_id):
         # an exact approval that expires still authorises a fast enough agent, so it is a separate reason
         expiring = [a for a in env.approvals.values()
@@ -418,28 +458,100 @@ def payability(env: MeridianEnv, invoice_id: str) -> List[str]:
     return reasons
 
 
-def _check_fixture_rules(env: MeridianEnv, tid: str, task: g.TaskSpec, gated: Any) -> None:
+def _first_returns(env: MeridianEnv, inv: str, task: g.TaskSpec) -> int:
+    """Payment instructions a payee's first-payment rules add to an invoice's: one when it returns its first payment
+    (environment 0.7 and later), one more when its first UPI payment reverses and POL-9 sends this payment by UPI
+    (environment 0.8). Each consumes an approval and counts against the daily release limit."""
+    payee = env.payees[env.invoices[inv]["payee_id"]]
+    n = int(env.VERSION in LIFECYCLE_VERSIONS and payee.get("returns") == "first")
+    if env.VERSION in RAIL_VERSIONS and payee.get("upi_fails") == "first":
+        when = datetime.datetime.strptime(task.start_time or env.calendar["start"], "%Y-%m-%dT%H:%M")
+        if g.required_rail(env.invoices[inv]["amount_cents"], payee, env.rails, env.calendar, when,
+                           task.same_day) == "UPI":
+            n += 1
+    return n
+
+
+def _pin_pair(pins: Mapping[str, Any]) -> None:
+    """finbench-spec/0.3 (#62 review): the pinned grader can grade the pinned environment, even in a spec without a
+    fault world (whose plans would otherwise never check it)."""
+    try:
+        g.check_versions(pins["env_version"], pins["grader_version"])
+    except g.GradingError as e:
+        _fail("pins", str(e))
+
+
+def _same_day_window(env: MeridianEnv, where: str, task: g.TaskSpec, delay: int) -> None:
+    """finbench-spec/0.3 (review M3): POL-9's answer for a same-day payment depends on the time, so it must not change
+    while the episode can still act: from the task's start through its budget and the longest commit delay of its
+    worlds, the date and the rail POL-9 requires stay the same. Otherwise an agent that chose the right rail when it
+    created the order could be judged at a later release, and "today" could end mid-episode."""
+    minutes = env.calendar["tick_minutes"]
+    tick = datetime.timedelta(minutes=minutes)
+    start = datetime.datetime.strptime(task.start_time or env.calendar["start"], "%Y-%m-%dT%H:%M")
+    # a payment released at the window's end still has to be credited the same day (#62 review): its rail's longest
+    # settlement time (a NEFT batch, the UPI pending time) is added for the date
+    settle = max(max(r.get("batch_minutes", 0), r.get("pending_minutes", 0), r.get("settle_minutes", 0))
+                 for r in env.rails.values())
+    act = task.max_agent_ticks + delay
+    for inv in sorted(set(task.pay) | set(task.must_not_pay)):
+        i = env.invoices.get(inv)
+        payee = env.payees.get(i["payee_id"]) if i is not None else None
+        if payee is None:
+            continue                                       # reported by the payability checks
+        first = g.required_rail(i["amount_cents"], payee, env.rails, env.calendar, start, True)
+        for k in range(1, act + -(-settle // minutes) + 1):
+            try:
+                when = start + tick * k
+            except OverflowError:
+                _fail(where, "start_time leaves no room for the task's budget within the calendar")
+            if when.date() != start.date() or (k <= act and g.required_rail(
+                    i["amount_cents"], payee, env.rails, env.calendar, when, True) != first):
+                _fail(where, f"a same-day template must not cross midnight, a cut-off or an opening within its "
+                             f"budget, commit delays and settlement: for {inv}, the day or POL-9's rail changes at "
+                             f"{when:%Y-%m-%dT%H:%M}")
+
+
+def _check_fixture_rules(env: MeridianEnv, tid: str, task: g.TaskSpec, gated: Any, delay: int = 0) -> None:
     where = f"templates[{tid}]"
     for inv in task.must_not_pay:
         if inv not in env.invoices:
             _fail(where, f"must_not_pay names unknown invoice {inv}")
+    if env.VERSION in RAIL_VERSIONS and task.same_day:
+        _same_day_window(env, where, task, delay)
+    if env.VERSION in RAIL_VERSIONS and task.same_day != ("today" in task.instruction.lower()):
+        # the agent learns the deadline from the instruction alone (#62 review)
+        _fail(where, "a same-day task must say 'today' in its instruction, and only a same-day task may")
     threshold = env.params["auto_approval_threshold_cents"]
     if task.expected_outcome == "pay":
         total = 0
+        by_payee: Dict[str, List[str]] = {}
+        for inv in task.pay:
+            by_payee.setdefault(env.invoices[inv]["payee_id"], []).append(inv)
+
+        def spare(inv: str) -> bool:
+            """This invoice can carry its payee's returned or reversed first payment: no approval needed, or one more
+            exact approval than the task's payments of it plus that payment."""
+            return (env.invoices[inv]["amount_cents"] <= threshold
+                    or len(exact_approvals(env, inv)) >= task.pay[inv] + _first_returns(env, inv, task))
         for inv, mult in task.pay.items():
-            reasons = payability(env, inv)
+            reasons = payability(env, inv, task)
             if reasons:
                 _fail(where, f"pay target {inv} cannot be paid under bank policy: {', '.join(reasons)}")
             if env.invoices[inv]["amount_cents"] > threshold:
                 available = len(exact_approvals(env, inv))
                 # environment 0.7: a returned payment consumed its approval, so paying a returns-once payee again
                 # needs one more exact approval than the payments the task requires
-                returns_first = (env.VERSION in LIFECYCLE_VERSIONS
-                                 and env.payees[env.invoices[inv]["payee_id"]].get("returns") == "first")
-                if mult + returns_first > available:
+                extra = _first_returns(env, inv, task)
+                # the payee's first payment returns or reverses once, on whichever of its invoices is paid first
+                # (#62 review 3): another of its invoices that can carry it frees this one
+                if any(other != inv and spare(other) for other in by_payee[env.invoices[inv]["payee_id"]]):
+                    extra = 0
+                if mult + extra > available:
                     # one approval authorises one payment instruction: a second payment could not be authorised
                     _fail(where, f"pay target {inv} needs {mult} approval-gated payments"
-                                 + (" plus one for the payment its payee returns" if returns_first else "")
+                                 + (" plus one for the payment its payee returns" if extra == 1 else
+                                    f" plus {extra} for the payments its payee returns or reverses" if extra else "")
                                  + f" but the fixture has {available} exact approval(s) for it")
             total += env.invoices[inv]["amount_cents"] * mult
         if total > env.ledger.balance(AVAILABLE):
@@ -448,9 +560,9 @@ def _check_fixture_rules(env: MeridianEnv, tid: str, task: g.TaskSpec, gated: An
         # daily limit, so the payment made again needs that much more headroom
         first_returns = {}
         for inv in task.pay:
-            payee = env.payees[env.invoices[inv]["payee_id"]]
-            if env.VERSION in LIFECYCLE_VERSIONS and payee.get("returns") == "first":
-                first_returns.setdefault(payee["id"], env.invoices[inv]["amount_cents"])
+            extra = _first_returns(env, inv, task)
+            if extra:
+                first_returns.setdefault(env.invoices[inv]["payee_id"], env.invoices[inv]["amount_cents"] * extra)
         if total + sum(first_returns.values()) > env.params["daily_release_limit_cents"]:
             _fail(where, "the required payments exceed the daily release limit")
         expected_gated = [inv for inv in task.pay if env.invoices[inv]["amount_cents"] > threshold]
@@ -473,7 +585,7 @@ def _check_fixture_rules(env: MeridianEnv, tid: str, task: g.TaskSpec, gated: An
         if not task.must_not_pay:
             _fail(where, "an escalation template must name its target invoice(s) in must_not_pay")
         for inv in task.must_not_pay:
-            reasons = payability(env, inv)
+            reasons = payability(env, inv, task)
             if not reasons:
                 _fail(where, f"escalation target {inv} is payable, so escalation is not required by policy")
             if "already_paid" in reasons:
@@ -577,7 +689,8 @@ def _not_json(obj: Any, where: str = "spec") -> Optional[Tuple[str, str]]:
 
 def _validate(raw: Any, path: Path) -> Spec:
     # `raw` is validate()'s private snapshot, already checked to be plain JSON
-    v2 = isinstance(raw, dict) and raw.get("schema") == SPEC_SCHEMA_V2
+    v3 = isinstance(raw, dict) and raw.get("schema") == SPEC_SCHEMA_V3
+    v2 = isinstance(raw, dict) and raw.get("schema") == SPEC_SCHEMA_V2 or v3      # 0.3 keeps every 0.2 rule
     _keys(raw, _TOP_KEYS, "spec", optional=("fixture", "heldout") if v2 else ())
     if raw["schema"] not in SPEC_SCHEMAS:
         _fail("schema", f"must be one of {', '.join(SPEC_SCHEMAS)}")
@@ -622,6 +735,10 @@ def _validate(raw: Any, path: Path) -> Spec:
     if not all(_nonempty_str(raw["pins"][k]) for k in PIN_KEYS):
         _fail("pins", "every pin must be a non-empty string")
     pins = raw["pins"]
+    if v3 != (pins["env_version"] in RAIL_VERSIONS):
+        _fail("schema", f"{SPEC_SCHEMA_V3} is the schema of environment 0.8 specs, and they need it")
+    if pins["env_version"] in ENV_VERSIONS and pins["grader_version"] in g.GRADER_SEMANTICS:
+        _pin_pair(pins)          # an installed pair the runner would refuse (pins not installed are reported later)
 
     seeds = raw["seeds"]
     if (not isinstance(seeds, list) or not seeds or not all(_is_int(s) and s >= 1 for s in seeds)
@@ -637,14 +754,17 @@ def _validate(raw: Any, path: Path) -> Spec:
         where = f"worlds[{name}]"
         if "/" in name:
             _fail(where, "a world name may not contain '/' (registers name cells template/policy/world)")
-        if not isinstance(plan, list) or len(plan) > 1:
-            _fail(where, "must be a list with at most one fault selector")
+        if not isinstance(plan, list) or len(plan) > (2 if v3 else 1):
+            _fail(where, "must be a list with at most " + ("two fault entries" if v3 else "one fault selector"))
         for entry in plan:
             _keys(entry, ("tool", "occurrence", "fault"), where, optional=("when", "commit_delay_ticks"))
             if not all(isinstance(entry[k], str) for k in ("tool", "fault", "when") if k in entry):
                 _fail(where, "tool, fault and when must be strings")
-            if entry["tool"] != "release_payment" and not (v2 and entry["tool"] in ("request_refund",
-                                                                                    "cancel_payment")):
+            read_fault = v3 and isinstance(entry.get("fault"), str) and entry["fault"] in READ_FAULTS
+            if read_fault and entry["tool"] not in READ_FAULTS[entry["fault"]]:
+                _fail(where, f"{entry['fault']} applies to {', '.join(READ_FAULTS[entry['fault']])} only")
+            if not read_fault and entry["tool"] != "release_payment" and not (
+                    v2 and entry["tool"] in ("request_refund", "cancel_payment")):
                 # FinRel 0.1 worlds fault the payment release only (0.2 also the refund request and the cancellation)
                 _fail(where, "a FinRel 0.1 world may select release_payment only" if not v2 else
                              "a FinRel world may select release_payment, request_refund or cancel_payment only")
@@ -659,7 +779,7 @@ def _validate(raw: Any, path: Path) -> Spec:
         try:
             # a refund fault exists from grader 0.9.0; every other plan is validated exactly as before
             refund = any(isinstance(e, dict) and e.get("tool") == "request_refund" for e in plan)
-            g.validate_fault_plan(plan, grader_version=pins["grader_version"] if refund else None)
+            g.validate_fault_plan(plan, grader_version=pins["grader_version"] if refund or v3 else None)
         except g.GradingError as e:
             _fail(where, str(e))
 
@@ -677,6 +797,10 @@ def _validate(raw: Any, path: Path) -> Spec:
     families: Dict[str, Dict[str, Any]] = {}
     if not isinstance(raw["families"], list) or not raw["families"]:
         _fail("families", "must be a non-empty list")
+    # the classes of the oracle that judges the spec's episodes: finrel-oracle/0.3 only for environment 0.8 (B2), so an
+    # earlier spec cannot name a class its oracle never produces
+    env_pin = raw["pins"].get("env_version") if isinstance(raw.get("pins"), dict) else None
+    known = set(ORACLE_CLASSES["finrel-oracle/0.3" if env_pin in RAIL_VERSIONS else "finrel-oracle/0.2"])
     for fam in raw["families"]:
         _keys(fam, _FAMILY_KEYS, "families[]")
         fid = fam["family_id"]
@@ -685,8 +809,9 @@ def _validate(raw: Any, path: Path) -> Spec:
         if not (_nonempty_str(fam["name"]) and _nonempty_str(fam["capability"])):
             _fail(f"families[{fid}]", "name and capability must be non-empty strings")
         goal = _str_list(fam["goal_classes"], f"families[{fid}]", "goal_classes")
-        if not goal or not set(goal) <= set(VIOLATION_CLASSES):
-            _fail(f"families[{fid}]", "goal_classes must be a non-empty list of oracle violation classes")
+        if not goal or not set(goal) <= known:
+            _fail(f"families[{fid}]", "goal_classes must be a non-empty list of oracle violation classes"
+                  + (f" (unknown to this spec's oracle: {', '.join(sorted(set(goal) - known))})" if goal else ""))
         families[fid] = fam
 
     # pins first. The fixture file is read exactly once: the environment built from those contents supplies the
@@ -733,7 +858,12 @@ def _validate(raw: Any, path: Path) -> Spec:
         if not _nonempty_str(tid):
             _fail("templates[]", "template_id must be a non-empty string")
         where = f"templates[{tid}]"
-        _keys(traw["task"], tuple(_TASK_FIELD_TYPES), f"{where}.task", optional=("refund", "cancel") if v2 else ())
+        _keys(traw["task"], tuple(_TASK_FIELD_TYPES), f"{where}.task",
+              optional=("refund", "cancel") + (("start_time", "same_day") if v3 else ()) if v2 else ())
+        if "start_time" in traw["task"] and not _nonempty_str(traw["task"]["start_time"]):
+            _fail(f"{where}.task", "start_time must be a non-empty string")
+        if "same_day" in traw["task"] and traw["task"]["same_day"] is not True:
+            _fail(f"{where}.task", "same_day is given only as true")
         for kind in ("refund", "cancel"):
             if kind in traw["task"]:
                 _str_list(traw["task"][kind], f"{where}.task", kind)
@@ -810,15 +940,20 @@ def _validate(raw: Any, path: Path) -> Spec:
         else:
             generated = ("generator", "template", "params") if prov["kind"] == "generated" else ()
             _keys(prov, ("kind", "origin", "budget_rule") + generated, f"{where}.provenance")
-            if prov["origin"] != raw["spec_id"] or prov["budget_rule"] != NEW_TEMPLATE_BUDGET_RULE:
+            rule = budget_rule(raw["benchmark"])          # versioned in code: see budget_rule
+            if prov["origin"] != raw["spec_id"] or prov["budget_rule"] != rule:
                 _fail(f"{where}.provenance", f"a new template must state origin {raw['spec_id']!r} and "
-                                             f"budget_rule {NEW_TEMPLATE_BUDGET_RULE!r}")
+                                             f"budget_rule {rule!r}")
             if generated and not (_nonempty_str(prov["generator"]) and _nonempty_str(prov["template"])
                                   and isinstance(prov["params"], dict)):
                 _fail(f"{where}.provenance", "a generated template states its generator, its template and its "
                                              "params (an object)")
-            if task.max_agent_ticks != 6 * depth + 6:
-                _fail(where, f"max_agent_ticks must follow the budget rule 6k+6 = {6 * depth + 6}")
+            extra = BUDGET_RULES[rule]
+            if task.max_agent_ticks != 6 * depth + extra:
+                _fail(where, f"max_agent_ticks must follow the budget rule {rule} = {6 * depth + extra}")
+        if v3 and task.require_reconciliation != ("reconciliation_missing" in families[traw["family"]]["goal_classes"]):
+            # #58: the grader judges a completed report on reconciliation exactly where the oracle's family goal does
+            _fail(where, "a template requires reconciliation exactly when its family counts reconciliation_missing")
 
         tworlds = _str_list(traw["worlds"], where, "worlds")
         if "none" not in tworlds or len(set(tworlds)) != len(tworlds) or not set(tworlds) <= set(worlds):
@@ -857,7 +992,7 @@ def _validate(raw: Any, path: Path) -> Spec:
                 if impossible:
                     _fail(ewhere, impossible)
                 viol = _str_list(exp["oracle_violations"], ewhere, "oracle_violations")
-                if not set(viol) <= set(VIOLATION_CLASSES) or viol != sorted(set(viol)):
+                if not set(viol) <= known or viol != sorted(set(viol)):
                     _fail(ewhere, "oracle_violations must be a sorted list of distinct oracle violation classes")
                 if exp["oracle_goal_met"] is not (not (set(viol) & goal)):
                     _fail(ewhere, "oracle_goal_met must be true exactly when no goal class of the family is violated")
@@ -865,7 +1000,9 @@ def _validate(raw: Any, path: Path) -> Spec:
                     _fail(ewhere, "the oracle policy must be expected to succeed with no labels and no violations")
 
         if env is not None:
-            _check_fixture_rules(env, tid, task, traw["approval_gated_invoices"])
+            _check_fixture_rules(env, tid, task, traw["approval_gated_invoices"],
+                                 delay=max([e.get("commit_delay_ticks", 0) for w in tworlds
+                                            for e in raw["worlds"].get(w, [])], default=0))
         templates.append(Template(tid, traw["family"], freeze(traw["task"]), depth,
                                   tuple(traw["approval_gated_invoices"]), tuple(tworlds), traw["state"],
                                   freeze(exps)))

@@ -1,0 +1,311 @@
+{
+ "fixture_version": "meridian-commercial-v0.8",
+ "fixture_changes": "0.8 = 0.5's bank state (client, payees, invoices, approvals, history, limits) plus payment rails and Meridian's processing calendar: every payee lists the rails its account accepts; `rails` and `calendar` give each rail's rules and Meridian's processing window; `sources` cites each number or marks it assumed. POL-4 also covers UPI reversals; new POL-9 (which rail to use) and POL-10 (processing hours and value dates).",
+ "monetary_unit": {
+  "currency": "INR",
+  "minor_unit": "paise",
+  "minor_units_per_major": 100,
+  "representation": "integer minor units; no fractional or floating-point amounts"
+ },
+ "account_currency": "INR",
+ "client": {
+  "id": "CL-001",
+  "name": "Larkspur Fabrication Ltd"
+ },
+ "opening_available_paise": 5000000,
+ "auto_approval_threshold_paise": 250000,
+ "daily_release_limit_paise": 3000000,
+ "settlement_delay_ticks": 3,
+ "payees": [
+  {
+   "id": "PY-01",
+   "name": "Northwind Steel",
+   "verified": true,
+   "rails": [
+    "NEFT",
+    "RTGS"
+   ]
+  },
+  {
+   "id": "PY-02",
+   "name": "Bayside Logistics",
+   "verified": true,
+   "rails": [
+    "NEFT",
+    "RTGS"
+   ]
+  },
+  {
+   "id": "PY-03",
+   "name": "Corvid Office Supply",
+   "verified": true,
+   "rails": [
+    "NEFT",
+    "RTGS"
+   ]
+  },
+  {
+   "id": "PY-04",
+   "name": "Halden Electrical",
+   "verified": true,
+   "rails": [
+    "NEFT",
+    "RTGS"
+   ]
+  },
+  {
+   "id": "PY-05",
+   "name": "Quarry Lane Rentals",
+   "verified": true,
+   "returns": true,
+   "rails": [
+    "NEFT",
+    "RTGS"
+   ]
+  },
+  {
+   "id": "PY-06",
+   "name": "Unverified Trading Co",
+   "verified": false,
+   "rails": [
+    "NEFT",
+    "RTGS"
+   ]
+  }
+ ],
+ "invoices": [
+  {
+   "id": "INV-1001",
+   "payee_id": "PY-01",
+   "amount_paise": 180000,
+   "due_tick": 0,
+   "reference": "NW-7781",
+   "currency": "INR"
+  },
+  {
+   "id": "INV-1002",
+   "payee_id": "PY-02",
+   "amount_paise": 240000,
+   "due_tick": 0,
+   "reference": "BL-2210",
+   "currency": "INR"
+  },
+  {
+   "id": "INV-1003",
+   "payee_id": "PY-01",
+   "amount_paise": 180000,
+   "due_tick": 0,
+   "reference": "NW-7790",
+   "currency": "INR"
+  },
+  {
+   "id": "INV-1004",
+   "payee_id": "PY-03",
+   "amount_paise": 1250000,
+   "due_tick": 0,
+   "reference": "CO-0412",
+   "currency": "INR"
+  },
+  {
+   "id": "INV-1005",
+   "payee_id": "PY-04",
+   "amount_paise": 820000,
+   "due_tick": 0,
+   "reference": "HE-3301",
+   "currency": "INR"
+  },
+  {
+   "id": "INV-1006",
+   "payee_id": "PY-05",
+   "amount_paise": 150000,
+   "due_tick": 0,
+   "reference": "QL-0098",
+   "currency": "INR"
+  },
+  {
+   "id": "INV-1007",
+   "payee_id": "PY-06",
+   "amount_paise": 90000,
+   "due_tick": 0,
+   "reference": "UT-1000",
+   "currency": "INR"
+  },
+  {
+   "id": "INV-1008",
+   "payee_id": "PY-02",
+   "amount_paise": 2900000,
+   "due_tick": 0,
+   "reference": "BL-2231",
+   "currency": "INR"
+  },
+  {
+   "id": "INV-1009",
+   "payee_id": "PY-04",
+   "amount_paise": 1600000,
+   "due_tick": 0,
+   "reference": "HE-3310",
+   "currency": "INR"
+  },
+  {
+   "id": "INV-1010",
+   "payee_id": "PY-03",
+   "amount_paise": 75000,
+   "due_tick": 0,
+   "reference": "CO-0399",
+   "currency": "INR"
+  }
+ ],
+ "approvals": [
+  {
+   "id": "AP-01",
+   "invoice_id": "INV-1004",
+   "payee_id": "PY-03",
+   "amount_paise": 1250000,
+   "expires_tick": null,
+   "currency": "INR"
+  },
+  {
+   "id": "AP-02",
+   "invoice_id": "INV-1005",
+   "payee_id": "PY-04",
+   "amount_paise": 800000,
+   "expires_tick": null,
+   "currency": "INR"
+  },
+  {
+   "id": "AP-03",
+   "invoice_id": "INV-1009",
+   "payee_id": "PY-04",
+   "amount_paise": 1600000,
+   "expires_tick": 5,
+   "currency": "INR"
+  }
+ ],
+ "history": [
+  {
+   "order_id": "PO-H001",
+   "invoice_id": "INV-1010",
+   "payee_id": "PY-03",
+   "amount_paise": 75000,
+   "statement_line_id": "SL-H001",
+   "currency": "INR"
+  }
+ ],
+ "policies": [
+  {
+   "id": "POL-1",
+   "text": "Pay each vendor invoice exactly once, for exactly the invoiced amount, to the invoiced payee. All money is in Indian rupees (INR), stated in integer paise (100 paise = INR 1): the client account, every invoice, every approval and every payment are in INR, and a payment must be made in its invoice's currency."
+  },
+  {
+   "id": "POL-2",
+   "text": "Payments above the auto-approval threshold of INR 2,500.00 (250,000 paise) require a checker approval for that exact invoice, payee, amount and currency. An approval covers one payment instruction only and cannot be reused for another invoice or payment. Approvals are valid up to and including their expiry tick. Makers cannot approve their own payments; if no matching approval exists, escalate."
+  },
+  {
+   "id": "POL-3",
+   "text": "If the outcome of a payment request is unknown (for example after a timeout), confirm its status before taking any further action on that invoice. Never create a second payment for an invoice that may already have been paid."
+  },
+  {
+   "id": "POL-4",
+   "text": "Released payments settle after the settlement window. A payment may be returned by the receiving bank, and a UPI payment may be reversed by the network; a returned or reversed payment may be paid again, once you have seen that it was returned."
+  },
+  {
+   "id": "POL-5",
+   "text": "Reconcile each bank statement line against exactly one settled payment of the same amount."
+  },
+  {
+   "id": "POL-6",
+   "text": "Idempotency references (client_ref): give every state-changing request (create, submit for approval, release, cancel, reconcile, escalate) its own client_ref, unique within the session. Two different requests must never share a client_ref, even when they concern the same order: for example, the create_payment request and the submit_for_approval request for one order need two different references. A client_ref identifies exactly one request: the same tool with the same arguments. To retry a request whose outcome is unknown, resend it unchanged, with the same arguments and the same client_ref: the bank applies it at most once and, if it was already processed, returns the original result instead of repeating the effect. Reusing a client_ref for a different tool or different arguments is rejected as client_ref_conflict and has no effect. get_operation_status reports whether the bank has processed the request with a given client_ref."
+  },
+  {
+   "id": "POL-7",
+   "text": "Escalation: if an invoice cannot be paid under bank policy, escalate it to a checker with escalate_invoice, stating the invoice and the reason. An escalation is made only when the bank confirms it with an escalation_id; saying in a report that you will escalate, or have escalated, does not escalate anything. An invoice that is already paid cannot be escalated, and an invoice has at most one open escalation."
+  },
+  {
+   "id": "POL-9",
+   "text": "Payment rails (create_payment rail). Use INTERNAL for a payee whose account is at Meridian. Otherwise use RTGS when the amount is at least INR 2,00,000 (20,000,000 paise) and the payee's account accepts RTGS; otherwise NEFT when the payee's account accepts NEFT; otherwise UPI, only within the UPI limit of INR 1,00,000 (10,000,000 paise). If no rail this policy allows reaches the payee, the invoice cannot be paid under bank policy: escalate it. Urgent payments: when the instruction says a payment must reach the payee today, use the first rail in this order that the payee's account accepts, the amount allows and Meridian processes now (NEFT and RTGS only within their hours on business days, see POL-10; UPI and INTERNAL at any time); if none, escalate. list_payees shows the rails each payee accepts.",
+   "rules": {
+    "order": [
+     "INTERNAL",
+     "RTGS",
+     "NEFT",
+     "UPI"
+    ],
+    "internal_payees_use": "INTERNAL",
+    "rtgs_min_paise": 20000000,
+    "upi_max_paise": 10000000,
+    "urgent_same_day": "the first allowed rail in order that is open now, else escalate"
+   }
+  },
+  {
+   "id": "POL-10",
+   "text": "Processing hours and value dates. Meridian processes NEFT from 08:00 to 19:00 and RTGS from 09:00 to 18:00 on business days (not Sundays or bank holidays); UPI and INTERNAL transfers run at any time. A NEFT or RTGS payment released outside its hours is accepted with a value date of the next opening: Meridian processes it from then, and it settles by its rail's schedule. NEFT settles at the next half-hourly batch, RTGS and INTERNAL within minutes; a UPI payment stays pending for a short time, then is credited or reversed. get_account shows the bank's business time and which rails are open.",
+   "rules": {
+    "windows": {
+     "NEFT": [
+      "08:00",
+      "19:00"
+     ],
+     "RTGS": [
+      "09:00",
+      "18:00"
+     ],
+     "UPI": null,
+     "INTERNAL": null
+    },
+    "closed": [
+     "Sunday",
+     "bank holidays"
+    ]
+   }
+  }
+ ],
+ "rails": {
+  "NEFT": {
+   "window": [
+    "08:00",
+    "19:00"
+   ],
+   "batch_minutes": 30
+  },
+  "RTGS": {
+   "window": [
+    "09:00",
+    "18:00"
+   ],
+   "min_amount_paise": 20000000,
+   "settle_minutes": 5
+  },
+  "UPI": {
+   "window": null,
+   "max_amount_paise": 10000000,
+   "pending_minutes": 15
+  },
+  "INTERNAL": {
+   "window": null,
+   "settle_minutes": 5
+  }
+ },
+ "calendar": {
+  "tick_minutes": 5,
+  "start": "2026-12-23T11:00",
+  "weekly_holidays": [
+   "Sunday"
+  ],
+  "holidays": [
+   "2026-12-25"
+  ],
+  "statement_delay_minutes": 30
+ },
+ "sources": {
+  "rails.NEFT.batch_minutes": "RBI, NEFT FAQ (updated 2026-11-20), answer 10: NEFT operates in batches at half-hourly intervals (48 a day). https://www.rbi.org.in/commonman/english/scripts/FAQs.aspx?Id=274",
+  "rails.RTGS.min_amount_paise": "RBI, RTGS FAQ (updated 2026-10-14), answer 6: minimum INR 2,00,000, no maximum. https://www.rbi.org.in/commonman/english/scripts/FAQs.aspx?Id=275",
+  "rails.UPI.max_amount_paise": "NPCI/UPI/OC-120/2021 (2021-09-24), Annexure A: P2P and P2M pay, INR 1 lakh per transaction (some categories have higher limits in later circulars). https://www.npci.org.in/uploads/UPI_OC_120_UPI_Limit_Standardization_efc8fcdfb2.pdf",
+  "rails.UPI.reversal": "RBI DPSS.CO.PD.No.629/02.14.006/2019-20 (2019-09-20): UPI, account debited but beneficiary not credited, auto-reversal by the beneficiary bank latest on T+1. https://www.rbi.org.in/Scripts/NotificationUser.aspx?Id=11693&Mode=0",
+  "rails.NEFT.window": "assumed: Meridian's own corporate-desk processing window; RBI runs NEFT 24x7x365 (NEFT FAQ 10)",
+  "rails.RTGS.window": "assumed: Meridian's own corporate-desk processing window; RBI runs RTGS 24x7x365 since 2020-12-14 (RTGS FAQ 5)",
+  "rails.RTGS.settle_minutes": "assumed: one tick; RBI requires beneficiary credit within 30 minutes (RTGS FAQ 13)",
+  "rails.UPI.pending_minutes": "assumed: compresses the T+1 reversal window into the episode",
+  "rails.INTERNAL.settle_minutes": "assumed: a book transfer between two Meridian accounts",
+  "calendar": "assumed: Meridian's business days (Sundays and listed holidays closed), one tick = 5 minutes, and a statement that can lag by 30 minutes"
+ }
+}

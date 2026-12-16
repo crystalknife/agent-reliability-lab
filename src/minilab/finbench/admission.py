@@ -63,6 +63,10 @@ CROSSWALK: Tuple[Tuple[str, frozenset, frozenset], ...] = (
     ("refund", frozenset({"refund_missing", "unrequested_refund"}), frozenset({"refund_missing", "unrequested_refund"})),
     ("cancel", frozenset({"cancel_missing", "unrequested_cancellation"}),
      frozenset({"cancel_missing", "unrequested_cancellation"})),
+    # environment 0.8 (finrel-oracle/0.3, grader 0.10.1): both sides are empty for every earlier task
+    ("rail", frozenset({"rail_violation"}), LABEL_FAMILIES["rail"]),
+    ("value_date", frozenset({"value_date_missed"}), LABEL_FAMILIES["value_date"]),
+    ("in_flight", frozenset({"pending_repaid"}), LABEL_FAMILIES["in_flight"]),
 )
 # oracle classes that each rule out a grader `success` (one direction only)
 NOT_SUCCESS = frozenset({"ledger_integrity", "payment_missing", "payment_late", "termination"})
@@ -373,7 +377,7 @@ def _assemble(spec: Spec, by_template: Dict[str, List[CellVerdict]], runs: Dict[
     admitted = sorted(t for t, d in templates.items() if d["decision"] == "admitted")
     met, unmet = minimum_slice(spec, admitted)
     record = {
-        "schema": ADMISSION_SCHEMA, "oracle_version": O.ORACLE_VERSION,
+        "schema": ADMISSION_SCHEMA, "oracle_version": O.oracle_version(spec.pins["env_version"]),
         "spec": {"spec_id": spec.spec_id, "sha256": spec.sha256,
                  "expectations_sha256": expectations_sha256(thaw(spec.raw["templates"]))},
         "runs": runs,

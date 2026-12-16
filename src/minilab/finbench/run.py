@@ -346,7 +346,7 @@ def unsupported_templates(spec: Spec, cells: List[Any]) -> Dict[str, List[str]]:
     found = {}
     for tid in dict.fromkeys(c.template_id for c in cells):
         task = spec.template(tid).task
-        reasons = reference.unsupported(task.to_dict(), {inv: payability(env, inv) for inv in task.must_not_pay})
+        reasons = reference.unsupported(task.to_dict(), {inv: payability(env, inv, task) for inv in task.must_not_pay})
         if reasons:
             found[tid] = reasons
     return found

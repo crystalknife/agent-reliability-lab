@@ -33,6 +33,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 from . import metrics as M
+from . import oracle as O
 from . import taxonomy as TX
 from . import run as R
 from . import verify as V
@@ -143,9 +144,8 @@ def build_record(bundle: Path, spec: Optional[Spec] = None, metrics_version: str
     if metrics_version not in M.METRICS_VERSIONS:            # a caller's error, not something in the bundle
         raise ValueError(f"unknown metrics version {metrics_version!r} (known: {', '.join(M.METRICS_VERSIONS)})")
     taxonomy = weights = None
-    if metrics_version == M.METRICS_V3:                      # the caller's files: a bad one is a caller's error
-        taxonomy = TX.load_taxonomy()
-        weights = TX.load_weights(taxonomy, weights_path)
+    if metrics_version == M.METRICS_V3 and weights_path is not None and not Path(weights_path).is_file():
+        raise ValueError(f"cannot read the weights file {weights_path}")       # a caller's error, before anything runs
     bundle = Path(bundle)
     verification = V.verify(bundle, spec)
     if verification["verdict"] != "verified":
@@ -164,6 +164,11 @@ def build_record(bundle: Path, spec: Optional[Spec] = None, metrics_version: str
             return None, [f"the spec is no longer available ({e})"], verification
     if spec.sha256 != verification["spec"]["sha256"]:        # the spec file changed since verification read it
         return None, ["the spec changed between verification and reporting"], verification
+    if metrics_version == M.METRICS_V3:
+        # the taxonomy of the oracle that judges this spec's episodes (finrel-taxonomy/0.2 for environment 0.8), and
+        # the caller's weights, which must be for that taxonomy: a bad file is the caller's error (ValueError)
+        taxonomy = TX.load_taxonomy(oracle_version=O.oracle_version(spec.pins["env_version"]))
+        weights = TX.load_weights(taxonomy, weights_path)
     records, _ = R.parse_persisted(files["episodes.jsonl"])
     try:
         facts = [M.episode_facts(r, spec) for r in records]

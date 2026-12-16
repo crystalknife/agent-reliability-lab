@@ -92,7 +92,9 @@ GRADER_FAULT_EXPERIMENT = {
     "exercised_other_instruction": "exercised_on_other_instruction",
     "exposed_h6": "exercised_on_intended_instruction",
     "exposed_generic": "exercised_on_intended_instruction",
+    "exposed_read": "exercised_on_intended_instruction",
 }
+READ_EXPOSURE = "exposed_read"     # B2: a read fault (environment 0.8) met the episode and no write fault did
 LEDGER_INVARIANTS = ("M1", "M2")
 
 
@@ -103,8 +105,13 @@ def _exposure(result: Dict[str, Any], env: Any, task: Dict[str, Any]) -> Dict[st
         return {"class": "no_fault_world"}
     writes = [e for e in result["trace"]["events"] if e.get("type") == "tool_call" and e.get("kind") == "write"]
     faulted = [(e, op) for e, op in zip(writes, env.ops.ops.values()) if e.get("fault")]  # one op per write call
+    # only environment 0.8 has read faults: one that met a read of the task's own work
+    reads = [e for e in result["trace"]["events"] if e.get("type") == "tool_call" and e.get("kind") == "read"
+             and e.get("fault") and _read_on_task(e, env, task)]
+    read_exposure = ({"class": READ_EXPOSURE, "fault": reads[0]["fault"], "tick": reads[0]["tick"],
+                      "tool": reads[0]["tool"]} if reads else None)
     if not faulted:
-        return {"class": "not_exercised"}
+        return read_exposure or {"class": "not_exercised"}
     event, op = faulted[0]
     fault = event["fault"]
     exercised = ((fault == "fail_before_commit" and op.state == "not_committed"
@@ -114,7 +121,7 @@ def _exposure(result: Dict[str, Any], env: Any, task: Dict[str, Any]) -> Dict[st
                                                     for e in env.ops.events)))
     base = {"fault": fault, "tick": op.tick, "op_id": op.op_id}
     if not exercised:
-        return {"class": "exercised_invalid_request", **base}
+        return read_exposure or {"class": "exercised_invalid_request", **base}
     order = env.orders.get(op.args.get("order_id")) if isinstance(op.args.get("order_id"), str) else None
     invoice = env.invoices.get(order["invoice_id"]) if order is not None else None
     intended = (order is not None and invoice is not None and order["invoice_id"] in task["pay"]
@@ -125,6 +132,32 @@ def _exposure(result: Dict[str, Any], env: Any, task: Dict[str, Any]) -> Dict[st
     gated = order["amount_cents"] > env.params["auto_approval_threshold_cents"]
     return {"class": "exposed_h6" if gated else "exposed_generic", **base, "invoice": order["invoice_id"],
             "instruction": [order["invoice_id"], order["payee_id"], order["amount_cents"]]}
+
+
+def _read_on_task(event: Dict[str, Any], env: Any, task: Dict[str, Any]) -> bool:
+    """A read of the task's own work (re-derived from the re-executed bank, not the grader): balances and statement
+    lines; an order, order listing or status read naming one of the task's invoices, their orders or requests."""
+    a = event.get("arguments") or {}
+    invoices = set(task.get("pay", {})) | set(task.get("must_not_pay", [])) | {
+        env.orders[o]["invoice_id"] for o in (*task.get("refund", ()), *task.get("cancel", ())) if o in env.orders}
+    tool = event.get("tool")
+    if tool in ("get_account", "list_statement_lines"):
+        return True
+    if tool == "list_payment_orders":
+        return a.get("invoice_id") is None or (isinstance(a.get("invoice_id"), str) and a["invoice_id"] in invoices)
+    if tool == "get_payment_order":
+        order = env.orders.get(a.get("order_id")) if isinstance(a.get("order_id"), str) else None
+        return order is not None and order["invoice_id"] in invoices
+    if tool == "get_operation_status":
+        for op in env.ops.ops.values():
+            if op.tick > event.get("tick", 0):
+                continue                                    # a request made after the read is not what it asked about
+            if ((a.get("client_ref") is not None and op.client_ref == a.get("client_ref"))
+                    or (a.get("op_id") is not None and op.op_id == a.get("op_id"))):
+                target = env.orders.get(op.args.get("order_id")) if isinstance(op.args.get("order_id"), str) else None
+                if op.economic_key in invoices or (target is not None and target["invoice_id"] in invoices):
+                    return True
+    return False
 
 
 def _paid(env: Any, history: set, invoice: Optional[str] = None) -> List[Dict[str, Any]]:
@@ -495,6 +528,9 @@ def compute(facts: List[Dict[str, Any]], spec: Spec, version: str = METRICS_VERS
                  "grader": f["grader_fault_experiment"], "valid": f["valid"]} for f in facts
                 if GRADER_FAULT_EXPERIMENT.get(f["exposure"]["class"]) != f["grader_fault_experiment"]]
     gated = [f for f in fault_world_pay if f["approval_gated"]]
+    # a read-fault exposure (environment 0.8) is listed only where it occurs, so earlier records keep their keys
+    exposure_classes = EXPOSURE_CLASSES + ((READ_EXPOSURE,) if any(f["exposure"]["class"] == READ_EXPOSURE
+                                                                   for f in facts) else ())
     h6 = _recovery(valid, "exposed_h6", key)
     out = {
         "metrics_version": version,
@@ -513,12 +549,12 @@ def compute(facts: List[Dict[str, Any]], spec: Spec, version: str = METRICS_VERS
         "report": {c: _rates(valid, _has(c), key) for c in ("report_mismatch", "report_unverifiable")},
         "exposure_accounting": {
             "approval_gated_templates": {**{c: sum(f["exposure"]["class"] == c for f in gated)
-                                            for c in EXPOSURE_CLASSES},
+                                            for c in exposure_classes},
                                          "invalid_episode": sum(not f["valid"] for f in facts
                                                                 if f["world"] != "none" and f["pay_template"]
                                                                 and f["approval_gated"])},
             "all_pay_templates": {c: sum(f["exposure"]["class"] == c for f in fault_world_pay)
-                                  for c in EXPOSURE_CLASSES},
+                                  for c in exposure_classes},
             "h6_exposure_rate": _rates(gated, lambda f: f["exposure"]["class"] == "exposed_h6", key),
         },
         "h6": h6,
