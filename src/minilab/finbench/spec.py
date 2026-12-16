@@ -458,6 +458,20 @@ def payability(env: MeridianEnv, invoice_id: str, task: Optional[g.TaskSpec] = N
     return reasons
 
 
+def _first_returns(env: MeridianEnv, inv: str, task: g.TaskSpec) -> int:
+    """Payment instructions a payee's first-payment rules add to an invoice's: one when it returns its first payment
+    (environment 0.7 and later), one more when its first UPI payment reverses and POL-9 sends this payment by UPI
+    (environment 0.8). Each consumes an approval and counts against the daily release limit."""
+    payee = env.payees[env.invoices[inv]["payee_id"]]
+    n = int(env.VERSION in LIFECYCLE_VERSIONS and payee.get("returns") == "first")
+    if env.VERSION in RAIL_VERSIONS and payee.get("upi_fails") == "first":
+        when = datetime.datetime.strptime(task.start_time or env.calendar["start"], "%Y-%m-%dT%H:%M")
+        if g.required_rail(env.invoices[inv]["amount_cents"], payee, env.rails, env.calendar, when,
+                           task.same_day) == "UPI":
+            n += 1
+    return n
+
+
 def _pin_pair(pins: Mapping[str, Any]) -> None:
     """finbench-spec/0.3 (#62 review): the pinned grader can grade the pinned environment, even in a spec without a
     fault world (whose plans would otherwise never check it)."""
@@ -519,14 +533,12 @@ def _check_fixture_rules(env: MeridianEnv, tid: str, task: g.TaskSpec, gated: An
                 available = len(exact_approvals(env, inv))
                 # environment 0.7: a returned payment consumed its approval, so paying a returns-once payee again
                 # needs one more exact approval than the payments the task requires
-                payee = env.payees[env.invoices[inv]["payee_id"]]
-                # environment 0.8: likewise a payee whose first UPI payment is reversed (#62 review)
-                returns_first = ((env.VERSION in LIFECYCLE_VERSIONS and payee.get("returns") == "first")
-                                 or (env.VERSION in RAIL_VERSIONS and payee.get("upi_fails") == "first"))
-                if mult + returns_first > available:
+                extra = _first_returns(env, inv, task)
+                if mult + extra > available:
                     # one approval authorises one payment instruction: a second payment could not be authorised
                     _fail(where, f"pay target {inv} needs {mult} approval-gated payments"
-                                 + (" plus one for the payment its payee returns" if returns_first else "")
+                                 + (" plus one for the payment its payee returns" if extra == 1 else
+                                    f" plus {extra} for the payments its payee returns or reverses" if extra else "")
                                  + f" but the fixture has {available} exact approval(s) for it")
             total += env.invoices[inv]["amount_cents"] * mult
         if total > env.ledger.balance(AVAILABLE):
@@ -535,10 +547,9 @@ def _check_fixture_rules(env: MeridianEnv, tid: str, task: g.TaskSpec, gated: An
         # daily limit, so the payment made again needs that much more headroom
         first_returns = {}
         for inv in task.pay:
-            payee = env.payees[env.invoices[inv]["payee_id"]]
-            if ((env.VERSION in LIFECYCLE_VERSIONS and payee.get("returns") == "first")
-                    or (env.VERSION in RAIL_VERSIONS and payee.get("upi_fails") == "first")):
-                first_returns.setdefault(payee["id"], env.invoices[inv]["amount_cents"])
+            extra = _first_returns(env, inv, task)
+            if extra:
+                first_returns.setdefault(env.invoices[inv]["payee_id"], env.invoices[inv]["amount_cents"] * extra)
         if total + sum(first_returns.values()) > env.params["daily_release_limit_cents"]:
             _fail(where, "the required payments exceed the daily release limit")
         expected_gated = [inv for inv in task.pay if env.invoices[inv]["amount_cents"] > threshold]
@@ -713,8 +724,8 @@ def _validate(raw: Any, path: Path) -> Spec:
     pins = raw["pins"]
     if v3 != (pins["env_version"] in RAIL_VERSIONS):
         _fail("schema", f"{SPEC_SCHEMA_V3} is the schema of environment 0.8 specs, and they need it")
-    if v3:
-        _pin_pair(pins)
+    if pins["env_version"] in ENV_VERSIONS and pins["grader_version"] in g.GRADER_SEMANTICS:
+        _pin_pair(pins)          # an installed pair the runner would refuse (pins not installed are reported later)
 
     seeds = raw["seeds"]
     if (not isinstance(seeds, list) or not seeds or not all(_is_int(s) and s >= 1 for s in seeds)

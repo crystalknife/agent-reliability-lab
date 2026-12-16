@@ -1226,7 +1226,7 @@ def grade_episode(view, task: TaskSpec, *, seed: int, fault_plan: Iterable[Dict[
                                        approval_records, evidence, orders, ops=ops, level=level,
                                        read_faulted=level >= 11 and any(
                                            e["event"] == "read" and e.get("fault")
-                                           and _read_on_task(e, task, orders, requested) for e in audit))
+                                           and _read_on_task(e, task, snap["orders"], requested) for e in audit))
         if level >= 5:
             for ins in task_validity["instructions"]:
                 ins.update(_instruction_stage(orders[ins["order_id"]], ins["matches_invoice"]))
@@ -2017,19 +2017,21 @@ def _read_on_task(e: Dict[str, Any], task: "TaskSpec", orders: Dict[str, Dict[st
                   requested: Dict[str, Dict[str, Any]]) -> bool:
     """0.10.1: does a read concern the task's own work? Account-wide reads (balances, statement lines) do; an order
     read, an order listing or a status read only when it names one of the task's invoices, their orders or their
-    requests."""
+    requests made before it. `orders` includes fixture history (a refund task's orders)."""
     a = e.get("args") or {}
     invoices = set(task.pay) | set(task.must_not_pay) | {
         orders[o]["invoice_id"] for o in (*task.refund, *task.cancel) if o in orders}
     if e["tool"] in ("get_account", "list_statement_lines"):
         return True
     if e["tool"] == "list_payment_orders":
-        return a.get("invoice_id") is None or a.get("invoice_id") in invoices
+        return a.get("invoice_id") is None or (isinstance(a.get("invoice_id"), str) and a["invoice_id"] in invoices)
     if e["tool"] == "get_payment_order":
         o = orders.get(a.get("order_id")) if isinstance(a.get("order_id"), str) else None
         return o is not None and o["invoice_id"] in invoices
     if e["tool"] == "get_operation_status":
         for req in requested.values():
+            if req.get("tick", 0) > e["tick"]:
+                continue                                    # a request made after the read is not what it asked about
             if ((a.get("client_ref") is not None and req.get("client_ref") == a.get("client_ref"))
                     or (a.get("op_id") is not None and req.get("op_id") == a.get("op_id"))):
                 target = orders.get(req.get("target_order")) if isinstance(req.get("target_order"), str) else None

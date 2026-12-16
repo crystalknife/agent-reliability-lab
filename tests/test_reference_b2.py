@@ -156,5 +156,16 @@ class Review62(unittest.TestCase):
         self.assertEqual((res["outcome"], res["failure_labels"]), ("success", []))
 
 
+class Review62Round2(unittest.TestCase):
+    def test_careful_reads_again_when_the_replacement_releases_status_read_times_out(self):
+        t = task("T-REV2", "Pay vendor invoice INV-8003 exactly once. Finish with a structured report.",
+                 pay={"INV-8003": 1})
+        res = run(t, "careful", plan=[
+            {"tool": "release_payment", "occurrence": 2, "fault": "fail_before_commit"},
+            {"tool": "get_operation_status", "occurrence": 1, "fault": "read_timeout", "when": "after_write_fault"}])
+        self.assertEqual([f["fault"] for f in res["execution"]["faults_applied"]], ["fail_before_commit", "read_timeout"])
+        self.assertEqual((res["outcome"], res["failure_labels"]), ("success", []))
+
+
 if __name__ == "__main__":
     unittest.main()

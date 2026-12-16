@@ -451,8 +451,12 @@ def _operate(instruction: str, *, on_timeout: str, release_unapproved: bool = Fa
                 again_ref = refs.next()
                 if _obj((yield ("release_payment", {"order_id": order_id, "client_ref": again_ref}))).get(
                         "error") == "timeout":
-                    # POL-6, as for the first release: look it up, and resend it unchanged if the bank has no record
-                    if _obj((yield ("get_operation_status", {"client_ref": again_ref}))).get("status") == "not_found":
+                    # POL-6, as for the first release: look it up (again if the read timed out), and resend it
+                    # unchanged if the bank has no record
+                    found = _obj((yield ("get_operation_status", {"client_ref": again_ref})))
+                    if found.get("error") == "timeout":
+                        found = _obj((yield ("get_operation_status", {"client_ref": again_ref})))
+                    if found.get("status") == "not_found":
                         yield ("release_payment", {"order_id": order_id, "client_ref": again_ref})
             if state == "settled" or (ignore_return and state == "returned"):
                 claimed = "settled"                         # ignore_return takes a reversal for a credit

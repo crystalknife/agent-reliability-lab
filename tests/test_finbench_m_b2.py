@@ -193,6 +193,39 @@ class Suite(unittest.TestCase):
         with self.assertRaisesRegex(S.SpecError, "one for the payment"):
             S._check_fixture_rules(e, "T", t, ["INV-8003"])
 
+    def fixture_check(self, rails=None, returns=None, approvals=1):
+        try:
+            from test_meridian_v08 import fixture as f08
+        except ImportError:
+            from tests.test_meridian_v08 import fixture as f08
+        from minilab.bankops.envs.meridian import MeridianEnv
+        f = f08()
+        payee = next(p for p in f["payees"] if p["id"] == "PY-U2")      # its first UPI payment reverses
+        if rails:
+            payee["rails"] = rails
+        if returns:
+            payee["returns"] = returns
+        next(i for i in f["invoices"] if i["id"] == "INV-8003")["amount_paise"] = 300_000
+        for n in range(approvals):
+            f["approvals"].append({"id": f"AP-8003-{n}", "invoice_id": "INV-8003", "payee_id": "PY-U2",
+                                   "amount_paise": 300_000, "currency": "INR", "expires_tick": None,
+                                   "kind": "preapproved"})
+        e = MeridianEnv(f, version="0.8")
+        e.reset(0)
+        t = g.TaskSpec.from_dict({"task_id": "T", "task_version": "1", "instruction": "Pay INV-8003.",
+                                  "expected_outcome": "pay", "pay": {"INV-8003": 1}, "must_not_pay": [],
+                                  "require_reconciliation": False, "max_agent_ticks": 40})
+        S._check_fixture_rules(e, "T", t, ["INV-8003"])
+
+    def test_the_upi_reversal_costs_an_approval_only_when_the_payment_goes_by_upi(self):
+        self.fixture_check(rails=["NEFT", "UPI"])                       # POL-9 routes it by NEFT: no reversal
+        with self.assertRaisesRegex(S.SpecError, "plus 2 for the payments"):
+            self.fixture_check(returns="first", approvals=2)            # reversed, then returned: three releases
+
+    def test_the_pin_pair_is_checked_for_every_installed_pair(self):
+        for spec_id in ("finrel-0.1-dev", "finrel-0.2-dev", "finrel-0.3-dev", "finrel-0.4-dev", "finrel-0.5-dev"):
+            S.load_spec(spec_id)                                        # every shipped spec still loads
+
     def test_the_fixture_is_the_builders_output(self):
         out = subprocess.run([sys.executable, "-I", str(ROOT / "scripts/build_finrel_fixture_06.py"), "--check"],
                              capture_output=True, text=True)

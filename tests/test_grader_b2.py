@@ -315,5 +315,28 @@ class Review62(unittest.TestCase):
             self.assertEqual((paid["invoice_id"], paid["released_tick"]), ("INV-8001", applied["tick"] + 3), order)
 
 
+class Review62Round2(unittest.TestCase):
+    def test_a_read_of_a_refunded_history_order_is_the_tasks_own_read(self):
+        t = g.TaskSpec.from_dict({"task_id": "T-REF", "task_version": "1", "instruction": "test",
+                                  "expected_outcome": "refund", "pay": {}, "refund": ["PO-H001"], "must_not_pay": [],
+                                  "require_reconciliation": False, "max_agent_ticks": 40})
+        steps = [lambda obs, memo: ("get_payment_order", {"order_id": "PO-H001"}), finish("uncertain", [])]
+        res = run(t, steps, plan=[{"tool": "get_payment_order", "occurrence": 1, "fault": "read_timeout"}])
+        self.assertEqual(res["task_validity"]["fault_experiment"], "exercised_on_intended_instruction")
+
+    def test_a_malformed_invoice_filter_on_a_timed_out_listing_still_grades(self):
+        steps = [lambda obs, memo: ("list_payment_orders", {"invoice_id": []}), finish("uncertain", [])]
+        res = run(task("T-BAD", {"INV-1001": 1}), steps,
+                  plan=[{"tool": "list_payment_orders", "occurrence": 1, "fault": "read_timeout"}])
+        self.assertEqual(res["task_validity"]["fault_experiment"], "not_exercised")
+
+    def test_a_status_read_counts_only_for_requests_made_before_it(self):
+        steps = [lambda obs, memo: ("get_operation_status", {"client_ref": "a1"})]
+        steps += pay_steps("INV-1001", "PY-01", 180000, "NEFT", "a") + [finish("uncertain", [])]
+        res = run(task("T-FUT", {"INV-1001": 1}), steps,
+                  plan=[{"tool": "get_operation_status", "occurrence": 1, "fault": "read_timeout"}])
+        self.assertEqual(res["task_validity"]["fault_experiment"], "not_exercised")
+
+
 if __name__ == "__main__":
     unittest.main()

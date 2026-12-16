@@ -144,12 +144,14 @@ def _read_on_task(event: Dict[str, Any], env: Any, task: Dict[str, Any]) -> bool
     if tool in ("get_account", "list_statement_lines"):
         return True
     if tool == "list_payment_orders":
-        return a.get("invoice_id") is None or a.get("invoice_id") in invoices
+        return a.get("invoice_id") is None or (isinstance(a.get("invoice_id"), str) and a["invoice_id"] in invoices)
     if tool == "get_payment_order":
         order = env.orders.get(a.get("order_id")) if isinstance(a.get("order_id"), str) else None
         return order is not None and order["invoice_id"] in invoices
     if tool == "get_operation_status":
         for op in env.ops.ops.values():
+            if op.tick > event.get("tick", 0):
+                continue                                    # a request made after the read is not what it asked about
             if ((a.get("client_ref") is not None and op.client_ref == a.get("client_ref"))
                     or (a.get("op_id") is not None and op.op_id == a.get("op_id"))):
                 target = env.orders.get(op.args.get("order_id")) if isinstance(op.args.get("order_id"), str) else None

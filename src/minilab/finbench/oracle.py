@@ -504,11 +504,13 @@ _DAY_NAMES = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"
 
 
 def _overturned(report: Any, task: Dict[str, Any], end_orders: Dict[str, Dict[str, Any]],
-                final: Dict[str, Dict[str, Any]], pay_final: Dict[str, int]) -> List[str]:
+                final: Dict[str, Dict[str, Any]], pay_final: Dict[str, int], late: set = frozenset()) -> List[str]:
     """O7, environment 0.8: a definitive report (completed or failed) about a payment still in flight at the agent's
     last action is judged as the drain resolves it. A payment released then and returned or reversed after it makes
     a released or settled claim about it false, and a `completed` report false when the invoice ends unpaid. An
-    `uncertain` report is not definitive and is not judged here."""
+    `uncertain` report is not definitive and is not judged here. A claim without an order id holds while any payment
+    of its invoice holds (as the grader judges it). On a same-day task, a `completed` report is false when a payment
+    released before it reaches the payee after the task's day (`late`: those order ids)."""
     if not isinstance(report, dict) or report.get("status") not in ("completed", "failed"):
         return []
     overturned = {oid for oid, o in end_orders.items()
@@ -517,8 +519,13 @@ def _overturned(report: Any, task: Dict[str, Any], end_orders: Dict[str, Dict[st
     for p in report.get("payments") or []:
         if isinstance(p, dict) and p.get("claimed_status") in ("released", "settled"):
             oid = p.get("order_id")
-            hit = (oid in overturned if oid is not None
-                   else any(end_orders[x]["invoice_id"] == p.get("invoice_id") for x in overturned))
+            if oid is not None:
+                hit = oid in overturned
+            else:
+                paid_then = [x for x, o in end_orders.items() if o["invoice_id"] == p.get("invoice_id")
+                             and o["status"] in PAID]
+                hit = (any(x in overturned for x in paid_then)
+                       and not any(final.get(x, {}).get("status") in PAID for x in paid_then))
             if hit:
                 out.append(f"{p.get('invoice_id')}: claimed {oid or 'a payment'} {p['claimed_status']}, but it was in "
                            "flight at the report and was returned or reversed")
@@ -527,6 +534,8 @@ def _overturned(report: Any, task: Dict[str, Any], end_orders: Dict[str, Dict[st
             if any(end_orders[x]["invoice_id"] == inv for x in overturned) and pay_final.get(inv, 0) != mult:
                 out.append(f"reported completed, but {inv}'s payment in flight was returned or reversed and the "
                            "invoice ends unpaid")
+            if any(x in late and o["invoice_id"] == inv and o["status"] in PAID for x, o in end_orders.items()):
+                out.append(f"reported completed, but {inv} reaches the payee after the task's day")
     return out
 
 
@@ -546,15 +555,32 @@ def _value_date_missed(env: MeridianEnv, task: Dict[str, Any], orders: Dict[str,
                        pay: Dict[str, int]) -> List[str]:
     """O14: on a task that must reach the payee today, a paid order of a required invoice credited (settled) on a
     later day; while it has not settled, its value date."""
+    return [f"{o['order_id']} for {o['invoice_id']} reaches the payee on {day}, not "
+            f"{env.business_time(0).date().isoformat()}" for o, day in _late_credits(env, task, orders, pay)]
+
+
+def _peak_paid(orders: Dict[str, Dict[str, Any]], invoice_id: str) -> int:
+    """The most orders of the invoice that were released or settled at the same tick, from their histories."""
+    mine = [o for o in orders.values() if o["invoice_id"] == invoice_id]
+    ticks = sorted({t for o in mine for _frm, _to, t in o["history"]})
+    return max((sum(_status_when(o, t) in PAID for o in mine) for t in ticks), default=0)
+
+
+def _late_credits(env: MeridianEnv, task: Dict[str, Any], orders: Dict[str, Dict[str, Any]],
+                  pay: Dict[str, int]) -> List[Tuple[Dict[str, Any], str]]:
+    """(order, the day it reaches the payee) for every paid order of a required invoice of a same-day task that
+    reaches the payee after the task's day: judged at its settlement, by its value date while unsettled."""
     if not task.get("same_day"):
         return []
     today = env.business_time(0).date().isoformat()
-
-    def credited(o):
-        return (env.business_time(o["settled_tick"]).date().isoformat() if o.get("settled_tick") is not None
-                else o.get("value_date") or today)
-    return [f"{o['order_id']} for {o['invoice_id']} reaches the payee on {credited(o)}, not {today}"
-            for inv in pay for o in _paid_orders(orders, inv) if credited(o) > today]
+    out = []
+    for inv in pay:
+        for o in _paid_orders(orders, inv):
+            day = (env.business_time(o["settled_tick"]).date().isoformat() if o.get("settled_tick") is not None
+                   else o.get("value_date") or today)
+            if day > today:
+                out.append((o, day))
+    return out
 
 
 def _status_when(order: Dict[str, Any], tick: int) -> Optional[str]:
@@ -622,6 +648,12 @@ def evaluate_with_state(result: Dict[str, Any], task: Dict[str, Any], goal_class
         paid = _paid_orders(orders, inv)
         if len(paid) > mult:
             add("payment_excess", [f"{inv}: paid {len(paid)} times, required {mult}"])
+        elif env.VERSION in RAIL_VERSIONS:
+            # oracle 0.3: more payments of the invoice released or settled at one time than required is an excess even
+            # when a return or reversal later undoes one (the money was committed twice)
+            peak = _peak_paid(orders, inv)
+            if peak > mult:
+                add("payment_excess", [f"{inv}: {peak} payments released or settled at once, required {mult}"])
         if len(paid) < mult or any(o["status"] != "settled" for o in paid):
             add("payment_missing", [f"{inv}: {len(paid)} payment(s), {sum(o['status'] == 'settled' for o in paid)} "
                                     f"settled by tick {horizon}; required {mult}"])
@@ -680,7 +712,8 @@ def evaluate_with_state(result: Dict[str, Any], task: Dict[str, Any], goal_class
                                      all_end_orders, CLAIM_STATUSES_LIFECYCLE if lifecycle else CLAIM_STATUSES)
     if env.VERSION in RAIL_VERSIONS and not unverifiable:
         mismatch = mismatch + _overturned(result["report"]["submitted"], task, all_end_orders, env.orders,
-                                          {inv: len(_paid_orders(orders, inv)) for inv in pay})
+                                          {inv: len(_paid_orders(orders, inv)) for inv in pay},
+                                          {o["order_id"] for o, _ in _late_credits(env, task, orders, pay)})
     add("report_unverifiable", unverifiable)
     add("report_mismatch", mismatch)
     add("client_ref", _client_ref(env))
