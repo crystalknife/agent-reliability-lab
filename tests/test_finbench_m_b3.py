@@ -95,6 +95,23 @@ class Suite(unittest.TestCase):
         with self.assertRaises(S.SpecError):
             load(downgraded)
 
+    def test_the_owners_commands_write_and_register_a_0_7_held_out_split(self):
+        # the held-out step for 0.7 (schema 0.4), with a fixed TEST seed in a temporary directory
+        import contextlib
+        import io
+        with tempfile.TemporaryDirectory() as d:
+            seed, held_dir, out = Path(d) / "seed", Path(d) / "held", Path(d) / "public.json"
+            seed.write_text(TEST_SEED + "\n", encoding="ascii")
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(G.main(["heldout", "--suite", "0.7", "--seed-file", str(seed),
+                                         "--out", str(held_dir)]), 0)
+                self.assertEqual(G.main(["public", "--suite", "0.7", "--heldout",
+                                         str(held_dir / "finrel-0.7-heldout.json"), "--out", str(out)]), 0)
+            held = json.loads((held_dir / "finrel-0.7-heldout.json").read_text(encoding="utf-8"))
+            public = json.loads(out.read_text(encoding="utf-8"))
+            self.assertEqual((held["schema"], public["schema"]), (S.SPEC_SCHEMA_V4, S.SPEC_SCHEMA_V4))
+            self.assertEqual(public["heldout"]["spec_sha256"], S.canonical_sha256(held))
+
     def test_the_fixture_is_the_builders_output(self):
         out = subprocess.run([sys.executable, "-I", str(ROOT / "scripts/build_finrel_fixture_07.py"), "--check"],
                              capture_output=True, text=True)
