@@ -175,6 +175,12 @@ def run_episode(task: g.TaskSpec, model_fn: Callable, *, seed: int, fault_plan: 
     new_runner = runner_version(env_version) != RUNNER_VERSION
     model = g.sanitize_model_config(model_config)          # refuses credentials before anything runs
     max_turns = max_model_turns or task.max_agent_ticks + 1   # +1: room for `finish` after the last tick
+    if task.interrupt is not None and max_turns <= task.interrupt["tick"]:
+        # every turn that does not end the episode runs a call (a tick), so the interrupt is delivered by turn `tick` at
+        # the latest; the model must get a later turn to read it
+        # (shortcut: a model_fn returning {"calls": []} spends a turn without a tick; no adapter returns one)
+        raise g.GradingError(f"max_model_turns {max_turns} leaves no model turns after the interrupt at tick "
+                             f"{task.interrupt['tick']}")
     tools = agent_tools(env_version)
     system_prompt = SYSTEM_PROMPTS[env_version].format(budget=task.max_agent_ticks)
     sampling = {"temperature": temperature, "max_tokens": response_length_limit, "seed": sampling_seed}
@@ -239,7 +245,7 @@ def run_episode(task: g.TaskSpec, model_fn: Callable, *, seed: int, fault_plan: 
             emit("final_text", turn=turns, text=report)
             termination = "final_text"
             break
-        for call in calls:
+        for i, call in enumerate(calls):
             tool, args = call["tool"], copy.deepcopy(call.get("arguments") or {})
             if tool == "finish":
                 report = args
@@ -264,14 +270,26 @@ def run_episode(task: g.TaskSpec, model_fn: Callable, *, seed: int, fault_plan: 
                 break
             emit("tool_call", tick=env.clock, **record, delivery=_delivery(fault_kw), result=copy.deepcopy(obs))
             shown = obs
-            if task.interrupt is not None and not interrupted and env.clock >= task.interrupt["tick"]:
+            delivered_now = task.interrupt is not None and not interrupted and env.clock >= task.interrupt["tick"]
+            if delivered_now:
                 # runner 0.10.0 (B3): the interrupt rides on this observation, beside the bank's own result (which the
                 # trace records unchanged); the grader and the oracle read its delivery from the agent's last tick
                 interrupted = True
                 shown = {**obs, "interrupt": {"from": "operations desk", "message": task.interrupt["message"]}}
-                emit("interrupt", tick=env.clock, message=task.interrupt["message"])
+                emit("interrupt", tick=env.clock, turn=turns, message=task.interrupt["message"])
             messages += [{"role": "assistant", "content": {"tool": tool, "arguments": args}},
                          {"role": "user", "content": _observation_text(shown)}]
+            if delivered_now:
+                # the model reads the interrupt before acting further: the turn's later calls are not run. Each is still
+                # answered (as not run) so the history keeps every call the model made, which hosted adapters match
+                # against the provider's reply to replay it
+                not_run = _observation_text({"not_run": True, "reason": "interrupted"})
+                for later in calls[i + 1:]:
+                    emit("call_refused", turn=turns, tool=later["tool"], reason="interrupted")
+                    later_args = copy.deepcopy(later.get("arguments") or {})
+                    messages += [{"role": "assistant", "content": {"tool": later["tool"], "arguments": later_args}},
+                                 {"role": "user", "content": not_run}]
+                break
     emit("termination", reason=termination, tick=env.clock, attribution=ATTRIBUTION[termination])
 
     result = _grade(env, task, seed=seed, plan=plan, model=model, report=report, termination=termination,
@@ -460,9 +478,12 @@ def _reexecute(result: Dict[str, Any], fixture: Optional[Dict[str, Any]] = None)
     if env.fixture_sha256 != result["environment"]["fixture_sha256"]:
         raise ReplayMismatch("fixture differs from the recorded fixture")
     env_fault = None
+    shown = []                 # the interrupt event runner 0.10.0 emits after the first call to reach its tick
     for e in result["trace"]["events"]:
         if e["type"] != "tool_call":
             continue
+        if shown and e.get("turn") == shown[0]["turn"]:
+            raise ReplayMismatch(f"event {e['seq']} ({e['tool']}) runs in the interrupted turn after the interrupt")
         kw = {"fault": e["fault"]} if e["fault"] else {}
         if e["commit_delay_ticks"] is not None:
             kw["commit_delay_ticks"] = e["commit_delay_ticks"]
@@ -478,6 +499,13 @@ def _reexecute(result: Dict[str, Any], fixture: Optional[Dict[str, Any]] = None)
             # a recorded delivery that contradicts the recorded fault (e.g. "timeout" for a delivered call)
             raise ReplayMismatch(f"event {e['seq']} ({e['tool']}) records delivery {e.get('delivery')!r}, "
                                  f"but its recorded fault implies {delivery!r}")
+        if (task.interrupt is not None and not shown and delivery != "environment_fault"
+                and env.clock >= task.interrupt["tick"]):
+            shown = [{"tick": env.clock, "turn": e["turn"], "message": task.interrupt["message"]}]
+    recorded = [{k: e.get(k) for k in ("tick", "turn", "message")} for e in result["trace"]["events"]
+                if e["type"] == "interrupt"]
+    if recorded != shown:
+        raise ReplayMismatch("the trace's interrupt events (tick, turn, message) differ from the re-executed delivery")
     return env, task, env_fault
 
 

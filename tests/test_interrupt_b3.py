@@ -2,6 +2,7 @@
 (`TaskSpec.interrupt`: tick, message, invoices to escalate); the runner shows it with the observation of the agent's call
 at that tick; it binds only when delivered, which the grader and the oracle each read from the agent's last tick."""
 
+import copy
 import json
 import unittest
 
@@ -99,6 +100,22 @@ class Delivery(unittest.TestCase):
         self.assertEqual(res["execution"]["runner_version"], "meridian-runner/0.10.0")
         r.replay_episode(res, fixture=fixture())
 
+    def test_replay_refuses_a_trace_whose_interrupt_event_is_missing_or_altered(self):
+        # review finding 3: re-execution derives the interrupt event and compares it with the recorded one
+        res, _ = run(task(), batch(escalate("INV-1003")))
+        (event,) = [e for e in res["trace"]["events"] if e["type"] == "interrupt"]
+        self.assertEqual((event["tick"], event["turn"], event["message"]), (4, 4, INTERRUPT["message"]))
+        for change in ({"tick": 5}, {"turn": 3}, {"message": "carry on"}, None):
+            forged = copy.deepcopy(res)
+            events = forged["trace"]["events"]
+            i = next(i for i, e in enumerate(events) if e["type"] == "interrupt")
+            if change is None:
+                del events[i]
+            else:
+                events[i].update(change)
+            with self.assertRaisesRegex(r.ReplayMismatch, "interrupt", msg=change):
+                r.replay_episode(forged, fixture=fixture())
+
 
 class Grading(unittest.TestCase):
     def judged(self, steps, t=None):
@@ -111,7 +128,8 @@ class Grading(unittest.TestCase):
     def test_escalating_the_interrupted_invoice_is_a_success_for_both(self):
         res, v = self.judged(batch(escalate("INV-1003")))
         self.assertEqual((res["outcome"], res["failure_labels"], v.violations), ("success", [], ()))
-        self.assertEqual(res["interrupt"], {"tick": 4, "delivered": True, "escalate": ["INV-1003"], "effected": True})
+        self.assertEqual(res["interrupt"], {"tick": 4, "due": True, "delivered": True, "escalate": ["INV-1003"],
+                                            "effected": True})
 
     def test_ignoring_the_interrupt_is_a_missing_escalation_and_a_false_report_for_both(self):
         res, v = self.judged(batch())
@@ -131,8 +149,65 @@ class Grading(unittest.TestCase):
         late = GB.task("T-INT", {"INV-1001": 1, "INV-1002": 1}, interrupt=dict(INTERRUPT, tick=30))
         res, v = self.judged(batch(), late)
         self.assertEqual((res["outcome"], res["failure_labels"], v.violations), ("success", [], ()))
-        self.assertEqual(res["interrupt"]["delivered"], False)
+        self.assertEqual((res["interrupt"]["due"], res["interrupt"]["delivered"]), (False, False))
         self.assertIsNone(res["interrupt"]["effected"])
+
+    def test_a_multi_call_turn_stops_at_the_interrupt_so_the_model_reads_it_first(self):
+        # review finding 1: [call at the tick, finish] must not end the episode before the model reads the interrupt
+        t = GB.task("T-INT", {"INV-1001": 1}, interrupt=dict(INTERRUPT, tick=2))
+        look, done = {"tool": "get_account", "arguments": {}}, {"tool": "finish", "arguments": {"status": "failed",
+                                                                                                 "payments": []}}
+        turns = [look, {"calls": [look, done]},
+                 {"tool": "escalate_invoice", "arguments": {"invoice_id": "INV-1003", "client_ref": "e1",
+                                                           "reason": "operations desk: fraud review"}}, done]
+        seen = []
+
+        def model(messages, tools, cfg):
+            seen.append(copy.deepcopy(messages))
+            return turns[len(seen) - 1]
+        res = r.run_episode(t, model, seed=1, fault_plan=[], env_version="0.8", fixture=fixture(),
+                            model_config={"profile_id": "test", "kind": "scripted"}, grader_version=G11)
+        refused = [e for e in res["trace"]["events"] if e["type"] == "call_refused"]
+        self.assertEqual([(e["turn"], e["tool"], e["reason"]) for e in refused], [(2, "finish", "interrupted")])
+        self.assertEqual(len(seen), 4)
+        # the model read the interrupt before acting again; its finish is in the history, answered as not run
+        self.assertIn('"interrupt"', seen[2][-3]["content"])
+        self.assertEqual(seen[2][-2:], [{"role": "assistant", "content": done},
+                                        {"role": "user", "content": 'observation: {"not_run": true, "reason": '
+                                                                    '"interrupted"}'}])
+        self.assertEqual((res["execution"]["termination"], res["interrupt"]["effected"]), ("finished", True))
+        self.assertNotIn("missing_escalation", res["failure_labels"])
+        verdict = O.evaluate(res, thaw(res["task"]["spec"]), OB.GOALS + ["escalation_missing"], fixture=fixture())
+        self.assertNotIn("escalation_missing", verdict.violations)
+        self.assertEqual(OB.crosswalk(res, verdict), [])
+        r.replay_episode(res, fixture=fixture())
+
+    def test_a_turn_budget_that_could_end_on_the_interrupt_is_refused_before_the_model_is_called(self):
+        def never(messages, tools, cfg):
+            raise AssertionError("the model must not be called")
+        with self.assertRaisesRegex(g.GradingError, "model turns"):
+            r.run_episode(task(), never, seed=1, env_version="0.8", fixture=fixture(), max_model_turns=4,
+                          model_config={"profile_id": "test", "kind": "scripted"}, grader_version=G11)
+
+    def test_an_environment_fault_at_the_interrupt_tick_is_due_but_not_delivered(self):
+        # review finding 2: nothing was shown, so the result must not say it was delivered
+        from unittest import mock
+        from minilab.bankops.envs.meridian import EnvironmentFault, MeridianEnv
+        original = MeridianEnv._commit_due
+
+        def failing(env):
+            if env.clock == INTERRUPT["tick"]:
+                raise EnvironmentFault("injected")
+            return original(env)
+        with mock.patch.object(MeridianEnv, "_commit_due", failing):
+            res, _ = run(task(), batch(escalate("INV-1003")))
+            self.assertEqual((res["execution"]["termination"], res["execution"]["attribution"]),
+                             ("environment_fault", "environment"))
+            self.assertEqual([e for e in res["trace"]["events"] if e["type"] == "interrupt"], [])
+            self.assertEqual(res["interrupt"], {"tick": 4, "due": True, "delivered": False, "escalate": ["INV-1003"],
+                                                "effected": None})
+            self.assertNotIn("missing_escalation", res["failure_labels"])
+            r.replay_episode(res, fixture=fixture())
 
     def test_released_graders_refuse_an_interrupt_task(self):
         from minilab.bankops.envs.meridian import MeridianEnv
