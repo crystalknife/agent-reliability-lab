@@ -131,6 +131,27 @@ class TestRunOutputs(CliCase):
         self.assertEqual([q["submitted"] for q in queue], ["All done!"])
         self.assertIsNone(queue[0]["human_label"])
 
+    def test_the_manifest_and_scaffold_name_the_runner_the_episodes_run_under(self):
+        # B3 review: on environment 0.8 with grader 0.11.0 episodes run as runner 0.10.0; the manifest and the model
+        # scaffold named the environment's runner (0.9.0). An in-process 0.8 suite (no shipped CLI suite is 0.8 yet)
+        from unittest import mock
+        from minilab.bankops import grading as gr
+        real = gr.load_suite
+
+        def on_0_8(name):
+            suite = dict(real(name))
+            suite["env_version"] = "0.8"
+            return suite
+        with mock.patch.object(gr, "load_suite", on_0_8):
+            code, _, _ = self.cli("--seeds", "1", "--faults", "none", "--suite", "meridian_v0_6_pilot",
+                                  "--grader-version", "meridian-grader/0.11.0",
+                                  steps=[("json", _final_reply("INV-1001 was not paid."))])
+        self.assertEqual(code, 0)
+        manifest, episodes, _, _ = self.load(self.run_dirs()[0])
+        self.assertEqual(manifest["runner_version"], "meridian-runner/0.10.0")
+        self.assertIn("meridian-runner/0.10.0", manifest["model"]["scaffold"])
+        self.assertEqual(episodes[0]["execution"]["runner_version"], "meridian-runner/0.10.0")
+
     def test_the_selected_grader_scores_and_is_recorded(self):
         # CodeRabbit (PR #15 full review, cli.py): the pilot protocol names grader 0.5.0; the CLI scored every
         # run with the current grader and recorded that one. The selection is explicit and recorded everywhere.

@@ -772,15 +772,15 @@ class NoModelPath(unittest.TestCase):
         self.assertEqual(model_references(ast.parse("from ..bankops import runner")), [])
 
     def test_only_the_runner_and_the_cli_reach_the_model_adapter(self):
-        allowed = {"run.py", "hosted.py", "__main__.py"}
+        allowed = {"run.py", "hosted.py", "__main__.py"}     # top-level files only (B3 review: by path, not name)
         local_server = PACKAGE / "baseline" / "server.py"     # B3-5: the console's loopback-only HTTP server
         self.assertTrue(local_server.is_file())               # the exemption names a file that exists
         for path in PACKAGE.rglob("*.py"):
             tree = ast.parse(path.read_text(encoding="utf-8"))
             expected = ["http.server", "socket"] if path == local_server else []
             self.assertEqual(sorted(network_imports(tree)), expected, path.name)
-            if path.name not in allowed:
-                self.assertEqual(model_references(tree), [], path.name)
+            if path.relative_to(PACKAGE).as_posix() not in allowed:
+                self.assertEqual(model_references(tree), [], path.relative_to(PACKAGE).as_posix())
         self.assertTrue(model_references(ast.parse((PACKAGE / "run.py").read_text(encoding="utf-8"))))
 
 
