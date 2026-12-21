@@ -59,13 +59,14 @@ reviews:
     - "!**/*.png"
     - "!**/*.woff"
     - "!**/*.woff2"
-    # Generated artifacts whose source is reviewed and whose bytes CI verifies. Review the generator, not 2 MB
-    # of its output: the FinRel specs are rebuilt by tests from src/minilab/finbench/generate.py, the FinRel
-    # fixtures by scripts/build_finrel_fixture_*.py --check (from the environment fixtures, which stay
-    # reviewed), the results catalog by `python -m minilab.finbench.results --check`, and every protected file
-    # by the "Protected data integrity" job.
-    - "!src/minilab/finbench/specs/*.json"
-    - "!src/minilab/finbench/fixtures/*.json"
+    # Generated artifacts that CI rebuilds byte for byte from reviewed sources, so the source is what needs review.
+    # Only fully regenerated files qualify. The specs stay reviewed: 0.1 and 0.2 have no generator, and the
+    # regeneration test does not cover admission states or exclusion records. Earlier FinRel fixtures stay
+    # reviewed too: 0.5 is an input to the 0.6 builder. finrel-fixture-0.6.json is rebuilt by
+    # scripts/build_finrel_fixture_06.py --check from finrel-fixture-0.5.json and meridian_v0_8.json; the
+    # results catalog by `python -m minilab.finbench.results --check`. The "Protected data integrity" job still
+    # checks every protected file's bytes.
+    - "!src/minilab/finbench/fixtures/finrel-fixture-0.6.json"
     - "!frontend/public/data/finrel-results.json"
     - "!frontend/package-lock.json"
 
