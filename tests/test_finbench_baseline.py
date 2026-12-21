@@ -134,6 +134,28 @@ class Store(unittest.TestCase):
                 store.save(rec, log, self.dir)
         self.assertFalse(self.dir.exists())
 
+    def test_a_save_that_failed_after_its_log_can_be_retried_but_never_replaces_another_file(self):
+        from unittest import mock
+        real = store._write_private
+
+        def record_write_fails(path, data):
+            if not path.name.endswith(".actions.json"):
+                raise OSError("disk full")
+            real(path, data)
+
+        with mock.patch.object(store, "_write_private", side_effect=record_write_fails), self.assertRaises(OSError):
+            store.save(self.rec, self.actions, self.dir)
+        path = store.save(self.rec, self.actions, self.dir)                # the retry completes the attempt
+        self.assertEqual(store.load(self.dir), [self.rec])
+        other = self.tmp / "other"
+        other.mkdir()
+        stray = other / (path.stem + ".actions.json")                    # a different file where the log goes
+        stray.write_bytes(b"{}\n")
+        with self.assertRaises(FileExistsError):
+            store.save(self.rec, self.actions, other)
+        self.assertEqual(sorted(p.name for p in other.iterdir()), [stray.name])
+        self.assertEqual(stray.read_bytes(), b"{}\n")
+
     def test_load_refuses_a_record_without_its_action_log(self):
         self.dir.mkdir()
         hand = record(baseliner="B-1", minutes=1.0, actions_sha256="0" * 64)          # written by hand, no log
@@ -251,9 +273,9 @@ class Session(unittest.TestCase):
         s = S(spec(), TEMPLATE, world=world, baseliner="B-007", role="payments operations, 3 years",
               on_finish=lambda rec, log: saved.append((rec, log)), clock=clock, timer=clock, **kw)
         s.start(consent=True)
-        for tool, args in actions:
+        for turn, (tool, args) in enumerate(actions):
             clock.now += step_s
-            view = s.act(tool, copy.deepcopy(args))
+            view = s.act(tool, copy.deepcopy(args), turn=turn)
         self.assertEqual(view["state"], "finished")
         return s, saved, clock
 
@@ -297,15 +319,15 @@ class Session(unittest.TestCase):
         saved = []
         s = S(spec(), TEMPLATE, practice=True, on_finish=lambda *a: saved.append(a))
         s.start()                                               # no consent asked: nothing is recorded
-        for tool, args in actions:
-            s.act(tool, args)
+        for turn, (tool, args) in enumerate(actions):
+            s.act(tool, args, turn=turn)
         self.assertEqual((s.state, s.record, saved), ("finished", None, []))
 
     def test_requests_the_console_refuses_never_reach_the_environment(self):
         from minilab.finbench.baseline.session import ActionRefused, Session as S
         s = S(spec(), TEMPLATE, baseliner="B-007", role="payments operations, 3 years")
         with self.assertRaises(ActionRefused):
-            s.act("list_invoices", {})                          # not started
+            s.act("list_invoices", {}, turn=0)                  # not started
         with self.assertRaises(ActionRefused):
             s.start(consent=False)                              # a recorded attempt needs consent
         s.start(consent=True)
@@ -313,7 +335,7 @@ class Session(unittest.TestCase):
                            ("get_invoice", {"invoice_id": "INV-2009", "extra": "x"}), ("get_invoice", ["INV-2009"]),
                            ("create_payment", {"amount_paise": True}), (None, {})):
             with self.subTest(tool=tool, args=args), self.assertRaises(ActionRefused):
-                s.act(tool, args)
+                s.act(tool, args, turn=0)
         self.assertEqual((s.history, s.actions), ([], []))
         with self.assertRaises(ActionRefused):
             s.start(consent=True)                               # one attempt per session
@@ -324,14 +346,29 @@ class Session(unittest.TestCase):
         _, actions = reference_run("careful", "none")
         s = session_module.Session(spec(), TEMPLATE, practice=True)
         s.start()
-        for tool, args in actions[:-1]:
-            s.act(tool, args)
+        for turn, (tool, args) in enumerate(actions[:-1]):
+            s.act(tool, args, turn=turn)
         with mock.patch.object(session_module.O, "evaluate", side_effect=RuntimeError("engine fault")), \
                 self.assertRaises(RuntimeError):
-            s.act(*actions[-1])
+            s.act(*actions[-1], turn=len(actions) - 1)
         self.assertEqual(s.state, "failed")
         with self.assertRaises(session_module.ActionRefused):
-            s.act("list_invoices", {})
+            s.act("list_invoices", {}, turn=len(actions))
+
+    def test_an_action_is_bound_to_its_turn_so_a_stale_or_duplicate_submission_is_refused(self):
+        from minilab.finbench.baseline.session import Session as S, StaleTurn
+        s = S(spec(), TEMPLATE, practice=True)
+        self.assertEqual(s.start()["turn"], 0)
+        self.assertEqual(s.act("list_invoices", {}, turn=0)["turn"], 1)
+        for turn in (0, 2, None, "1", True, 1.0):      # a resubmission, a future turn, none, not an integer
+            with self.subTest(turn=turn), self.assertRaises(StaleTurn):
+                s.act("list_invoices", {}, turn=turn)
+        self.assertEqual((len(s.actions), len(s.history)), (1, 1))     # applied once
+
+    def test_once_the_attempt_is_over_its_data_is_no_longer_served(self):
+        _, actions = reference_run("careful", "none")
+        s, _, _ = self.play(actions)
+        self.assertEqual(s.view(), {"state": "finished", "practice": False, "ended": "finished"})
 
     def test_a_session_refuses_an_unknown_instance_world_seed_or_identity(self):
         from minilab.finbench.baseline.session import Session as S
@@ -343,7 +380,7 @@ class Session(unittest.TestCase):
                 S(spec(), *args, **{**ok, **kw})
 
 
-SERVED_KEYS = {"state", "practice", "system_prompt", "instruction", "tools", "history", "ended"}
+SERVED_KEYS = {"state", "practice", "system_prompt", "instruction", "tools", "history", "turn", "ended"}
 
 
 class Server(unittest.TestCase):
@@ -362,12 +399,13 @@ class Server(unittest.TestCase):
 
     def request(self, method, path, body=None, headers=None):
         conn = http.client.HTTPConnection("127.0.0.1", self.server.server_address[1], timeout=30)
-        h = {"X-ARL-Local": "1"}
+        h = {"X-ARL-Local": "1", "X-ARL-Token": self.server.token}
         data = None
         if body is not None:
             data = body if isinstance(body, bytes) else json.dumps(body).encode()
             h["Content-Type"] = "application/json"
         h.update(headers or {})
+        h = {k: v for k, v in h.items() if v is not None}              # None: leave the header out
         try:
             conn.request(method, path, body=data, headers=h)
             resp = conn.getresponse()
@@ -419,9 +457,9 @@ class Server(unittest.TestCase):
     def test_grading_is_never_served_before_or_after_the_finish(self):
         _, actions = reference_run("careful", "none")
         served = [self.request("GET", "/api/state"), self.request("POST", "/api/start", {"consent": True})]
-        for tool, args in actions:
+        for turn, (tool, args) in enumerate(actions):
             self.clock.now += 20.0
-            served.append(self.request("POST", "/api/act", {"tool": tool, "arguments": args}))
+            served.append(self.request("POST", "/api/act", {"tool": tool, "arguments": args, "turn": turn}))
             served.append(self.request("GET", "/api/state"))
         self.assertEqual([s for s, _, _ in served], [200] * len(served))
         self.assertEqual(json.loads(served[-1][2])["state"], "finished")
@@ -433,6 +471,34 @@ class Server(unittest.TestCase):
             self.assertLessEqual(set(body), SERVED_KEYS)
             for secret in secrets:
                 self.assertNotIn(secret.lower(), raw.decode("utf-8").lower())
+
+    def test_the_attempt_is_served_only_to_a_client_holding_the_session_token(self):
+        from minilab.finbench.baseline.server import ConsoleServer
+        token = self.server.token
+        self.assertGreaterEqual(len(token), 32)
+        other = ConsoleServer(("127.0.0.1", 0), self.session)
+        other.server_close()
+        self.assertNotEqual(other.token, token)                          # random per console
+        act = {"tool": "list_invoices", "arguments": {}, "turn": 0}
+        for wrong in (None, "", "x" * len(token), token + "x", token[:-1]):
+            for method, path, body in (("GET", "/api/state", None), ("POST", "/api/start", {"consent": True}),
+                                       ("POST", "/api/act", act), ("GET", "/api/other", None)):
+                with self.subTest(token=wrong, path=path):
+                    self.assertEqual(self.request(method, path, body, {"X-ARL-Token": wrong})[0], 403)
+        self.assertEqual(self.session.state, "ready")
+        status, _, page = self.request("GET", "/", headers={"X-ARL-Token": None})   # the landing page needs none
+        self.assertEqual(status, 200)
+        self.assertNotIn(token.encode(), page)
+        self.assertNotIn(b"Kestrel", page)                               # and holds no attempt data
+
+    def test_a_resubmitted_action_is_refused_not_applied_twice(self):
+        self.assertEqual(self.request("POST", "/api/start", {"consent": True})[0], 200)
+        body = {"tool": "list_invoices", "arguments": {}, "turn": 0}
+        self.assertEqual(self.request("POST", "/api/act", body)[0], 200)
+        status, _, raw = self.request("POST", "/api/act", body)            # a second view, or a retry
+        self.assertEqual(status, 409)
+        self.assertEqual(len(self.session.actions), 1)
+        self.assertNotIn("observation", json.loads(raw))
 
     def test_bad_requests_are_refused_and_change_nothing(self):
         self.assertEqual(self.request("POST", "/api/act", {"tool": "list_invoices", "arguments": {}})[0], 400)
@@ -462,15 +528,41 @@ class Cli(unittest.TestCase):
         self.assertIn("permissions", profile_warning(Path("/data/baselines"), home, windows=True))
         self.assertIsNone(profile_warning(Path("/data/baselines"), home, windows=False))
 
-    def test_a_record_the_store_refuses_is_shown_to_the_owner_not_lost(self):
-        from minilab.finbench.baseline.__main__ import save_or_show
+    def tmp(self):
         tmp = Path(tempfile.mkdtemp())
         self.addCleanup(lambda: __import__("shutil").rmtree(tmp, ignore_errors=True))
+        return tmp
+
+    def test_a_record_the_store_refuses_is_kept_owner_only_under_the_participants_prefix(self):
+        from minilab.finbench.baseline.__main__ import save_or_show
+        tmp = self.tmp()
+        rec, log = attempt(minutes=2000)                     # longer than one sitting: the store refuses it
         err = io.StringIO()
         with contextlib.redirect_stderr(err):
-            save_or_show(record(minutes=2000), {"actions": []}, tmp)
+            save_or_show(rec, log, tmp)
+        (kept,) = tmp.iterdir()
+        self.assertTrue(kept.name.startswith("B-007_") and kept.name.endswith(".unsaved"), kept.name)  # withdrawable
+        doc = json.loads(kept.read_text(encoding="utf-8"))
+        self.assertEqual((doc["record"], doc["actions"]), (rec, log))
         self.assertIn("NOT saved", err.getvalue())
-        self.assertEqual(json.loads(err.getvalue().split("\n", 1)[1])["record"], record(minutes=2000))
+        self.assertIn(kept.name, err.getvalue())
+        self.assertNotIn("list_invoices", err.getvalue())    # the action log never goes to the terminal
+        self.assertEqual(store.load(tmp), [])                # not a record: no analysis reads it
+        if os.name != "nt":
+            self.assertEqual(kept.stat().st_mode & 0o777, 0o600)
+
+    def test_if_the_fallback_fails_too_only_the_record_is_shown_and_the_log_is_declared_lost(self):
+        from unittest import mock
+        from minilab.finbench.baseline import __main__ as cli
+        tmp = self.tmp()
+        rec, log = attempt(minutes=2000)
+        err = io.StringIO()
+        with mock.patch.object(cli.store, "_write_private", side_effect=OSError("disk full")), \
+                contextlib.redirect_stderr(err):
+            cli.save_or_show(rec, log, tmp)
+        self.assertIn("lost", err.getvalue())
+        self.assertIn(json.dumps(rec, indent=1, sort_keys=True), err.getvalue())
+        self.assertNotIn("list_invoices", err.getvalue())
         self.assertEqual(list(tmp.iterdir()), [])
 
 

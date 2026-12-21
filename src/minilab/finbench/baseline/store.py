@@ -191,9 +191,24 @@ def save(rec: Dict[str, Any], actions: Dict[str, Any], directory: Path = DEFAULT
         raise RecordError("; ".join(problems))
     where = check_directory(directory)
     stem = f"{rec['baseliner']}_{rec['actions_sha256'][:16]}"
-    _write_private(where / f"{stem}.actions.json", _bytes(actions))
-    _write_private(where / f"{stem}.json", _bytes(rec))          # last: a record on disk has its log beside it
-    return where / f"{stem}.json"
+    log_path, rec_path, data = where / f"{stem}.actions.json", where / f"{stem}.json", _bytes(actions)
+    # a retry after the record's write failed finds this attempt's own log, byte for byte, and no record: it continues.
+    # Any other existing file is never replaced (_write_private refuses it)
+    if not (log_path.is_file() and not rec_path.exists() and log_path.read_bytes() == data):
+        _write_private(log_path, data)
+    _write_private(rec_path, _bytes(rec))                         # last: a record on disk has its log beside it
+    return rec_path
+
+
+def keep_unsaved(rec: Dict[str, Any], actions: Any, directory: Path, reason: str) -> Path:
+    """An attempt the store refused, kept for the owner to decide on: one owner-only file in the records directory,
+    named `<baseliner>_<16 hex>.unsaved` so a withdrawal (`<baseliner>_*`) removes it and `load` never reads it."""
+    baseliner = rec.get("baseliner") if isinstance(rec, dict) else None
+    if not _match(_BASELINER, baseliner):
+        raise RecordError("no valid baseliner id to file the unsaved attempt under")
+    path = check_directory(directory) / f"{baseliner}_{canonical_sha256(actions)[:16]}.unsaved"
+    _write_private(path, _bytes({"refused_because": reason, "record": rec, "actions": actions}))
+    return path
 
 
 def load(directory: Path = DEFAULT_DIR) -> List[Dict[str, Any]]:

@@ -35,9 +35,12 @@ const ENDED = {
   environment_fault: "The simulated bank had an internal fault. Please tell the session lead."
 };
 let tools = [];
+let turn = 0;
+// the session token travels in the URL fragment, which the browser never sends to a server
+let token = decodeURIComponent(location.hash.slice(1));
 
 async function call(method, path, body) {
-  const opts = {method: method, headers: {"X-ARL-Local": "1"}};
+  const opts = {method: method, headers: {"X-ARL-Local": "1", "X-ARL-Token": token}};
   if (body !== undefined) {
     opts.headers["Content-Type"] = "application/json";
     opts.body = JSON.stringify(body);
@@ -58,6 +61,11 @@ function show(view) {
   $("consent-box").hidden = view.practice;
   if (view.state === "failed") $("error").textContent = "The console had an internal fault. Please tell the session lead.";
   if (view.state === "ready" || view.state === "failed") return;
+  if (view.state === "finished") {
+    $("ended").textContent = ENDED[view.ended] || "The attempt ended.";
+    return;
+  }
+  turn = view.turn;
   $("system-prompt").textContent = view.system_prompt;
   $("instruction").textContent = view.instruction;
   const ol = $("history");
@@ -69,10 +77,6 @@ function show(view) {
     ol.append(li);
   }
   $("count").textContent = view.history.length + (view.history.length === 1 ? " action" : " actions") + " so far.";
-  if (view.state === "finished") {
-    $("ended").textContent = ENDED[view.ended] || "The attempt ended.";
-    return;
-  }
   if (!tools.length) {
     tools = view.tools;
     for (const t of tools) { const o = document.createElement("option"); o.value = t.name; o.textContent = t.name; $("tool").append(o); }
@@ -133,11 +137,20 @@ $("action").addEventListener("submit", async (ev) => {
   try { a = args(tool); } catch (e) { $("error").textContent = "Check the form: " + e.message; return; }
   if (tool.name === "finish" && !window.confirm("finish ends your attempt: no further action is possible. Finish now?")) return;
   $("submit").disabled = true;
-  try { show(await call("POST", "/api/act", {tool: tool.name, arguments: a})); }
-  catch (e) { $("error").textContent = e.message; }
+  try { show(await call("POST", "/api/act", {tool: tool.name, arguments: a, turn: turn})); }
+  catch (e) {
+    try { show(await call("GET", "/api/state")); } catch (_) { /* keep the page as it is */ }
+    $("error").textContent = e.message;
+  }
   finally { $("submit").disabled = false; }
 });
-call("GET", "/api/state").then(show).catch((e) => { $("error").textContent = e.message; });
+
+function begin() {
+  call("GET", "/api/state").then((v) => { $("token-box").hidden = true; show(v); })
+    .catch((e) => { $("error").textContent = e.message; $("token-box").hidden = false; });
+}
+$("token-go").addEventListener("click", () => { token = $("token").value.trim(); begin(); });
+if (token) begin(); else $("token-box").hidden = false;
 """
 
 BODY = """
@@ -145,6 +158,13 @@ BODY = """
 <h1>Meridian Commercial Bank: operator console</h1>
 <p id="mode"></p>
 <p id="error" role="alert" aria-live="assertive"></p>
+<section id="token-box" hidden>
+  <p>Open the full address that the session lead's terminal shows (the part after # included), or paste the session
+  code here.</p>
+  <label for="token">Session code</label>
+  <input id="token" type="password" autocomplete="off">
+  <button id="token-go" type="button">Continue</button>
+</section>
 <section id="ready" hidden>
   <h2>Before you start</h2>
   <p>When you press Start, the clock starts and your task appears. Work at your normal pace, using only the tools on

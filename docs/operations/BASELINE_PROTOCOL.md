@@ -75,7 +75,8 @@ If your organisation requires a signed form, keep it on paper, apart from the re
 ```
 python -m minilab.finbench.baseline --practice --spec finrel-0.6-dev --template FR6-F1-PAY-01@1
 ```
-Open the printed address (`http://127.0.0.1:8780/`) in a browser on the same PC. A practice attempt asks for no
+Open the printed address in a browser on the same PC: all of it, including the session code after `#`
+(`http://127.0.0.1:8780/#<code>`; section 9). A practice attempt asks for no
 consent, is graded only to check that the console works, and writes nothing. During practice you may coach freely:
 - reading an invoice and the payees, then searching policy (for example `rail`);
 - `client_ref`: a new unique value for each request, and the same value to retry a request whose outcome is unknown;
@@ -128,9 +129,15 @@ The action log (`finrel-baseline-actions/0.1`) holds the spec, instance, world, 
 episode ended, and every action: its tool, arguments, seconds since Start, and UTC time.
 
 Nothing else is kept. That excludes form drafts, input the console refused, keystrokes and the screen. Neither the
-practice attempt nor an attempt closed before the finish leaves anything. If the store refuses a finished attempt
-(for example one longer than 24 hours) or the disk fails, the terminal prints the record and its log so that the
-owner can keep or discard them. Nothing is silently lost.
+practice attempt nor an attempt closed before the finish leaves anything.
+
+If the store refuses a finished attempt (for example one longer than 24 hours) or the disk fails, the attempt is kept
+in one owner-only file in the same folder, `B-007_<16 hex>.unsaved`, with the reason, the record and the action log.
+It is not a record: no analysis reads it, and withdrawal deletes it with the rest. Review it and delete it, or keep it
+aside. If even that file cannot be written, the terminal shows the record only (never the action log, whose arguments
+stay out of the terminal) and says that the log is lost. A save that failed after the action log was written can simply
+be retried: the store continues when it finds this attempt's own log, byte for byte, without its record. It never
+replaces any other file.
 
 **What the store accepts.** The horizon analysis reads records through the store (`store.load`), and the store accepts
 a record only with its action log beside it:
@@ -145,7 +152,7 @@ not stopped. The records are your own local data: these checks catch accidents a
 editor.
 
 ## 7. Withdrawal
-Look up the person's number in your key. Then delete their files.
+Look up the person's number in your key. Then delete their files (records, action logs and any `.unsaved` file).
 
 PowerShell:
 ```
@@ -178,6 +185,15 @@ record set they used.
   custom header on every POST, and serves one in-memory page with inline CSS and JavaScript, so no path reaches the
   disk. Its Content Security Policy allows only that page's own script and style, and connections to the console
   itself. Nothing leaves the PC.
+- **A session code, so loopback reach is not enough.** Each console makes a random code (`secrets.token_urlsafe`) and
+  prints it only in the terminal, after `#` in the address. Browsers never send that part to a server; the page reads
+  it and sends it with every request, and every API request without it is refused (compared in constant time). Without
+  the code, another program or account on the PC can load only the landing page, which holds no attempt data and asks
+  for the code. Do not paste the address anywhere else. Once the attempt has ended, the console serves none of its
+  data (prompt, task, actions, answers) to anyone, the operator included: the page shows only that it ended.
+- **One action per turn.** Each action carries the turn it was chosen on. A second submission of the same turn (a
+  double click, a second browser tab, a retry after a lost answer) is refused and never applied twice; the page then
+  reloads the current state.
 
 **Limits**
 - Time is wall time from Start to the last submission. It includes reading and thinking, and excludes the practice
@@ -186,7 +202,7 @@ record set they used.
   clumsy interface inflates human times, and so the horizon. Watch for it during practice.
 - One attempt per console run. There is no pause, resume or undo. An action, once run, is final, as it is for a
   model.
-- No authentication. Anyone logged in to the PC could reach the port during a session. Run sessions on your own
-  account.
+- The session code is the only authentication. Anyone who can read your terminal, or the operator's address bar,
+  during the session can use it. Run sessions on your own account, and close the console when the attempt ends.
 - Times come from a simulated bank and a few operators. They describe this benchmark's tasks, not real-world bank
   performance.

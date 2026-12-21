@@ -4,8 +4,9 @@
         --baseliner B-007 --role "payments operations, 3 years"
     python -m minilab.finbench.baseline --practice --spec finrel-0.6-dev --template FR6-F1-PAY-01@1
 
-Open the printed address in a browser on this computer. The record and its action log are written at the finish
-(default ~/.arl/finrel/baselines/); Ctrl+C closes the console. See docs/operations/BASELINE_PROTOCOL.md.
+Open the printed address, with its #token, in a browser on this computer. The token is printed only here and is
+needed by every API request. The record and its action log are written at the finish (default
+~/.arl/finrel/baselines/); Ctrl+C closes the console. See docs/operations/BASELINE_PROTOCOL.md.
 """
 
 from __future__ import annotations
@@ -33,12 +34,22 @@ def profile_warning(out: Path, home: Path, windows: bool) -> Optional[str]:
 
 
 def save_or_show(record: Dict[str, Any], actions: Dict[str, Any], out: Path) -> None:
-    """Save a finished attempt; if the store refuses it or the disk fails, print it for the owner instead of losing it."""
+    """Save a finished attempt. If the store refuses it or the disk fails, keep it in an owner-only `.unsaved` file
+    under the participant's prefix (withdrawal removes it); if even that fails, show only the record, never the action
+    log, which is then lost."""
     try:
         path = store.save(record, actions, out)
     except (OSError, ValueError) as e:
-        print(f"The attempt was NOT saved ({type(e).__name__}: {e}). Keep this record and action log:", file=sys.stderr)
-        print(json.dumps({"record": record, "actions": actions}, indent=1, sort_keys=True), file=sys.stderr)
+        reason = f"{type(e).__name__}: {e}"
+        try:
+            kept = store.keep_unsaved(record, actions, out, reason)
+        except (OSError, ValueError) as e2:
+            print(f"The attempt was NOT saved ({reason}), and could not be kept ({type(e2).__name__}: {e2}). Its "
+                  "action log is lost. The record was:", file=sys.stderr)
+            print(json.dumps(record, indent=1, sort_keys=True), file=sys.stderr)
+            return
+        print(f"The attempt was NOT saved ({reason}). It is kept, owner-only, in {kept} for you to review; it is not a "
+              "record, and withdrawing the participant deletes it.", file=sys.stderr)
         return
     print(f"Attempt recorded: {path}\nPress Ctrl+C to close the console.")
 
@@ -80,8 +91,10 @@ def main(argv: Optional[List[str]] = None) -> int:
         server = ConsoleServer((BIND, a.port), session)
     except OSError as e:
         raise SystemExit(f"cannot listen on {BIND}:{a.port} ({e.strerror or e}); is another console running?") from None
-    print(f"{'Practice' if a.practice else 'Recorded'} attempt ready: open http://{BIND}:{server.server_address[1]}/ "
-          "in a browser on this computer. Ctrl+C closes the console.")
+    # the token only ever appears here, on the owner's terminal, in the fragment the browser keeps to itself
+    print(f"{'Practice' if a.practice else 'Recorded'} attempt ready: open "
+          f"http://{BIND}:{server.server_address[1]}/#{server.token} in a browser on this computer (the whole "
+          "address). Ctrl+C closes the console.")
     try:
         server.serve_forever()
     except KeyboardInterrupt:
