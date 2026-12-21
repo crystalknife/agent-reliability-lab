@@ -103,7 +103,7 @@ class Session:
         with self._lock:
             v: Dict[str, Any] = {"state": self.state, "practice": self.practice}
             if self.state != "ready":
-                v.update(role=self.system_prompt, instruction=self.instruction, tools=self.tools,
+                v.update(system_prompt=self.system_prompt, instruction=self.instruction, tools=self.tools,
                          history=self.history)
             if self.state == "finished":
                 v["ended"] = self.result["execution"]["termination"]
@@ -151,14 +151,14 @@ class Session:
         if kind == "turn":
             if payload is not None:
                 self.history[-1]["observation"] = payload
-        elif kind == "done":
-            self._finish(payload)
-        else:
-            self.state = "failed"
+            return
+        self.state = "failed"                    # the episode thread has ended: failed until it is graded
+        if kind == "error":
             raise payload
+        self._finish(payload)
 
     def _finish(self, result: Dict[str, Any]) -> None:
-        seconds = self._timer() - self._t0
+        seconds = self.actions[-1]["t_s"]        # the operator's last submission ended the attempt, not the grading
         task = thaw(self.template.task_raw)
         goals = next(f["goal_classes"] for f in self.spec.raw["families"] if f["family_id"] == self.template.family)
         self.verdict = O.evaluate(result, task, goals, fixture=self.spec.fixture_contents())
@@ -171,12 +171,13 @@ class Session:
         self.state = "finished"
         if self.practice:
             return
-        self.record = store.validate({
+        # validated where it is saved (store.save): a refused record is the owner's to see, not a failed page
+        self.record = {
             "schema": store.SCHEMA, "spec": self.spec.spec_id, "spec_sha256": self.spec.sha256,
             "instance": self.template.template_id, "baseliner": self.baseliner, "role": self.role, "consent": True,
             "started_at": self.started_at, "minutes": round(seconds / 60, 2), "outcome": result["outcome"],
             "oracle_violations": list(self.verdict.violations), "console_version": CONSOLE_VERSION,
-            "actions_sha256": canonical_sha256(self.action_log)})
+            "actions_sha256": canonical_sha256(self.action_log)}
         if self.on_finish is not None:
             self.on_finish(copy.deepcopy(self.record), copy.deepcopy(self.action_log))
 

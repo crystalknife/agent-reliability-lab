@@ -4,10 +4,12 @@ Deterministic and offline: no network (the server tests use a loopback socket), 
 clock drives every timing), and every record is written to a temporary directory outside the repository."""
 
 import copy
+import http.client
 import json
 import math
 import os
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 
@@ -241,6 +243,21 @@ class Session(unittest.TestCase):
         with self.assertRaises(ActionRefused):
             s.start(consent=True)                               # one attempt per session
 
+    def test_a_grading_fault_fails_the_attempt_instead_of_hanging_it(self):
+        from unittest import mock
+        from minilab.finbench.baseline import session as session_module
+        _, actions = reference_run("careful", "none")
+        s = session_module.Session(spec(), TEMPLATE, practice=True)
+        s.start()
+        for tool, args in actions[:-1]:
+            s.act(tool, args)
+        with mock.patch.object(session_module.O, "evaluate", side_effect=RuntimeError("engine fault")), \
+                self.assertRaises(RuntimeError):
+            s.act(*actions[-1])
+        self.assertEqual(s.state, "failed")
+        with self.assertRaises(session_module.ActionRefused):
+            s.act("list_invoices", {})
+
     def test_a_session_refuses_an_unknown_instance_world_seed_or_identity(self):
         from minilab.finbench.baseline.session import Session as S
         ok = {"baseliner": "B-007", "role": "payments operations, 3 years"}
@@ -249,6 +266,107 @@ class Session(unittest.TestCase):
                          ((TEMPLATE,), {"role": "Jane Doe at Example Bank"})):
             with self.subTest(args=args, kw=kw), self.assertRaises(ValueError):
                 S(spec(), *args, **{**ok, **kw})
+
+
+SERVED_KEYS = {"state", "practice", "system_prompt", "instruction", "tools", "history", "ended"}
+
+
+class Server(unittest.TestCase):
+    def setUp(self):
+        from minilab.finbench.baseline.server import ConsoleServer
+        from minilab.finbench.baseline.session import Session as S
+        self.saved = []
+        self.clock = FakeClock()
+        self.session = S(spec(), TEMPLATE, baseliner="B-007", role="payments operations, 3 years",
+                         on_finish=lambda rec, log: self.saved.append(rec), clock=self.clock, timer=self.clock)
+        self.server = ConsoleServer(("127.0.0.1", 0), self.session)
+        thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        thread.start()
+        self.addCleanup(self.server.server_close)
+        self.addCleanup(self.server.shutdown)
+
+    def request(self, method, path, body=None, headers=None):
+        conn = http.client.HTTPConnection("127.0.0.1", self.server.server_address[1], timeout=30)
+        h = {"X-ARL-Local": "1"}
+        data = None
+        if body is not None:
+            data = body if isinstance(body, bytes) else json.dumps(body).encode()
+            h["Content-Type"] = "application/json"
+        h.update(headers or {})
+        try:
+            conn.request(method, path, body=data, headers=h)
+            resp = conn.getresponse()
+            return resp.status, {k.lower(): v for k, v in resp.getheaders()}, resp.read()
+        finally:
+            conn.close()
+
+    def test_it_binds_loopback_only(self):
+        from minilab.finbench.baseline.server import ConsoleServer
+        for host in ("0.0.0.0", "", "192.168.1.10", "example.com"):
+            with self.subTest(host=host), self.assertRaises(ValueError):
+                ConsoleServer((host, 0), self.session)
+        self.assertEqual(self.server.server_address[0], "127.0.0.1")
+
+    def test_a_foreign_host_header_is_refused(self):
+        for method, path, body in (("GET", "/", None), ("GET", "/api/state", None),
+                                   ("POST", "/api/start", {"consent": True})):
+            with self.subTest(path=path):
+                self.assertEqual(self.request(method, path, body, {"Host": "evil.example"})[0], 403)
+        self.assertEqual(self.session.state, "ready")
+
+    def test_a_post_without_the_local_header_is_refused(self):
+        # a cross-site form or no-preflight fetch cannot add a custom header
+        self.assertEqual(self.request("POST", "/api/start", {"consent": True}, {"X-ARL-Local": "0"})[0], 403)
+        self.assertEqual(self.session.state, "ready")
+
+    def test_static_paths_cannot_traverse(self):
+        for path in ("/../pyproject.toml", "/..%2f..%2fpyproject.toml", "/%2e%2e/%2e%2e/README.md",
+                     "/..\\..\\pyproject.toml", "/store.py", "/session.py", "/baseline/store.py",
+                     "/index.html/../../store.py", "/C:/Windows/win.ini", "//etc/passwd", "/api/../store.py"):
+            with self.subTest(path=path):
+                status, _, raw = self.request("GET", path)
+                self.assertEqual(status, 404)
+                self.assertNotIn(b"import", raw)
+
+    def test_the_page_is_self_contained_and_framing_is_refused(self):
+        status, headers, raw = self.request("GET", "/")
+        self.assertEqual(status, 200)
+        self.assertTrue(headers["content-type"].startswith("text/html"))
+        csp = headers["content-security-policy"]
+        for directive in ("default-src 'none'", "connect-src 'self'", "frame-ancestors 'none'", "form-action 'none'"):
+            self.assertIn(directive, csp)
+        self.assertNotIn("unsafe-inline", csp)               # the inline script and style are allowed by digest
+        page = raw.decode("utf-8")
+        self.assertNotIn("http://", page)
+        self.assertNotIn("https://", page)
+        self.assertNotRegex(page, r"<(script|link|img|iframe)[^>]*\b(src|href)=")
+
+    def test_grading_is_never_served_before_or_after_the_finish(self):
+        _, actions = reference_run("careful", "none")
+        served = [self.request("GET", "/api/state"), self.request("POST", "/api/start", {"consent": True})]
+        for tool, args in actions:
+            self.clock.now += 20.0
+            served.append(self.request("POST", "/api/act", {"tool": tool, "arguments": args}))
+            served.append(self.request("GET", "/api/state"))
+        self.assertEqual([s for s, _, _ in served], [200] * len(served))
+        self.assertEqual(json.loads(served[-1][2])["state"], "finished")
+        self.assertEqual(store.validate(self.saved[0])["outcome"], "success")   # graded and recorded server-side
+        secrets = (spec().spec_id, spec().sha256, TEMPLATE, "FR6-", "held", "split", "oracle", "violation",
+                   "expectation", "failure_label", "grader", "dimensions", "B-007", "payments operations")
+        for _, _, raw in served:
+            body = json.loads(raw)
+            self.assertLessEqual(set(body), SERVED_KEYS)
+            for secret in secrets:
+                self.assertNotIn(secret.lower(), raw.decode("utf-8").lower())
+
+    def test_bad_requests_are_refused_and_change_nothing(self):
+        self.assertEqual(self.request("POST", "/api/act", {"tool": "list_invoices", "arguments": {}})[0], 400)
+        self.assertEqual(self.request("POST", "/api/start", {"consent": False})[0], 400)
+        self.assertEqual(self.request("POST", "/api/start", b"{not json")[0], 400)
+        self.assertEqual(self.request("POST", "/api/start", b"[true]")[0], 400)
+        self.assertEqual(self.request("POST", "/api/finish", {})[0], 404)
+        self.assertEqual(self.request("POST", "/api/start", b"{" + b" " * 20000 + b"}")[0], 413)
+        self.assertEqual((self.session.state, self.session.actions), ("ready", []))
 
 
 if __name__ == "__main__":
