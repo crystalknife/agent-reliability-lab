@@ -1,0 +1,84 @@
+"""Run one human baseline attempt in the local console (loopback only, offline).
+
+    python -m minilab.finbench.baseline --spec finrel-0.6-dev --template FR6-F1-PAY-01@1 \\
+        --baseliner B-007 --role "payments operations, 3 years"
+    python -m minilab.finbench.baseline --practice --spec finrel-0.6-dev --template FR6-F1-PAY-01@1
+
+Open the printed address in a browser on this computer. The record and its action log are written at the finish
+(default ~/.arl/finrel/baselines/); Ctrl+C closes the console. See docs/operations/BASELINE_PROTOCOL.md.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+
+from ..spec import load_spec
+from . import store
+from .server import BIND, ConsoleServer
+from .session import Session
+
+
+def save_or_show(record: Dict[str, Any], actions: Dict[str, Any], out: Path) -> None:
+    """Save a finished attempt; if the store refuses it or the disk fails, print it for the owner instead of losing it."""
+    try:
+        path = store.save(record, actions, out)
+    except (OSError, ValueError) as e:
+        print(f"The attempt was NOT saved ({type(e).__name__}: {e}). Keep this record and action log:", file=sys.stderr)
+        print(json.dumps({"record": record, "actions": actions}, indent=1, sort_keys=True), file=sys.stderr)
+        return
+    print(f"Attempt recorded: {path}\nPress Ctrl+C to close the console.")
+
+
+def main(argv: Optional[List[str]] = None) -> int:
+    ap = argparse.ArgumentParser(prog="python -m minilab.finbench.baseline",
+                                 description="FinRel human baseline console: one attempt at one spec instance, on "
+                                             "127.0.0.1 only. Nothing leaves this computer.")
+    ap.add_argument("--spec", required=True, help="a spec id (e.g. finrel-0.6-dev) or the path of a held-out spec file")
+    ap.add_argument("--template", required=True, help="the instance (template id) to attempt")
+    ap.add_argument("--world", default=None, help="the template's world (default: none)")
+    ap.add_argument("--seed", type=int, default=None, help="one of the spec's seeds (default: its first)")
+    ap.add_argument("--baseliner", help="pseudonymous id: B- and digits, e.g. B-007 (recorded attempts)")
+    ap.add_argument("--role", help="'<function>, <N> years', e.g. 'payments operations, 3 years' (recorded attempts)")
+    ap.add_argument("--practice", action="store_true", help="a practice attempt: graded, never recorded")
+    ap.add_argument("--out", type=Path, default=store.DEFAULT_DIR,
+                    help=f"record directory, outside every git working tree (default: {store.DEFAULT_DIR})")
+    ap.add_argument("--port", type=int, default=8780)
+    a = ap.parse_args(argv)
+    out = None
+    if not a.practice:                       # refused before the spec loads and before anyone starts
+        problems = store.identity_problems(a.baseliner, a.role)
+        if problems:
+            ap.error("; ".join(problems))
+        try:
+            out = store.check_directory(a.out)
+        except store.RecordError as e:
+            ap.error(str(e))
+    try:
+        session = Session(load_spec(a.spec), a.template, world=a.world, seed=a.seed, practice=a.practice,
+                          baseliner=a.baseliner, role=a.role,
+                          on_finish=None if out is None else (lambda rec, log: save_or_show(rec, log, out)))
+    except ValueError as e:                  # SpecError is a ValueError
+        raise SystemExit(f"refused: {e}") from None
+    try:
+        server = ConsoleServer((BIND, a.port), session)
+    except OSError as e:
+        raise SystemExit(f"cannot listen on {BIND}:{a.port} ({e.strerror or e}); is another console running?") from None
+    print(f"{'Practice' if a.practice else 'Recorded'} attempt ready: open http://{BIND}:{server.server_address[1]}/ "
+          "in a browser on this computer. Ctrl+C closes the console.")
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()
+    if out is not None and session.record is None:
+        print("Closed before the finish: nothing was recorded.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
