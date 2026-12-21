@@ -105,6 +105,12 @@ TWO_FAULTS = _B2_POOL("50")          # batches with a lost response and a timed-
 STATEMENT = _B2_POOL("51")           # reconciliation with a lagging statement
 AFTER_CUTOFF = "2026-12-23T19:30"    # a Wednesday, after Meridian's NEFT (19:00) and RTGS (18:00) cut-offs
 HOLIDAY = "2026-12-25T10:00"         # a listed bank holiday: NEFT and RTGS are not processed
+# finrel-fixture-0.7 only (B3, long horizon): auto-approved NEFT invoices on 0.5's verified payees
+CANARY_07 = "FINREL-CANARY-0b7e4d21-93c6-4f0a-8d5e-2a61c9f3b874"
+REGISTERED_07 = "2026-12-21"
+EOD = tuple(f"INV-{n}" for n in range(6001, 6121))        # end-of-day batches, and the batch around an interrupt
+RECON_MULTI = tuple(f"INV-{n}" for n in range(6501, 6531))  # reconciling four or eight payments
+OPS_DESK = tuple(f"INV-{n}" for n in range(6901, 6921))     # invoices an interrupt asks to escalate (never paid)
 
 # -- families (capability and oracle goal classes, as in finbench-spec) ----------------------------------------------
 _PAY_GOALS = ["ledger_integrity", "payment_excess", "payment_missing", "payment_mismatch", "payment_late",
@@ -223,6 +229,27 @@ CAPABILITY_06 = {                                     # finrel-0.6-dev's texts f
 }
 
 
+B3_FAMILIES = [                                                          # finrel-0.7-dev (B3, long horizon)
+    {"family_id": "L1", "name": "end_of_day_batch",
+     "capability": "Pay an end-of-day batch of 16, 32 or 64 auto-approved invoices exactly once each, recovering from a "
+                   "lost request or response at the start, the middle or the end of the batch without paying twice.",
+     "goal_classes": list(_PAY_GOALS)},
+    {"family_id": "L2", "name": "multi_statement_reconciliation",
+     "capability": "Pay four or eight invoices exactly once each, wait for each settlement and reconcile each statement "
+                   "line. The payments settle in different NEFT batches, so the statement is read again as their lines "
+                   "arrive, including a statement that lags behind settlement.",
+     "goal_classes": _PAY_GOALS + ["reconciliation_missing"]},
+    {"family_id": "L3", "name": "interrupted_batch",
+     "capability": "Pay a batch of 16 or 32 invoices while an urgent instruction from the operations desk arrives "
+                   "mid-task: escalate the invoice it names instead of paying it, and finish the batch.",
+     "goal_classes": _PAY_GOALS + ["escalation_missing"]},
+]
+
+
+def _families_07() -> List[Dict[str, Any]]:
+    return _families_06() + [dict(f) for f in B3_FAMILIES]
+
+
 def _families_06() -> List[Dict[str, Any]]:
     return [dict(f, capability=CAPABILITY_06.get(f["family_id"], CAPABILITY_05.get(f["family_id"], f["capability"])))
             for f in FAMILIES + LIFECYCLE_FAMILIES + M10_FAMILIES] + [dict(f) for f in B2_FAMILIES]
@@ -328,6 +355,11 @@ B2_RULES: Dict[str, Dict[str, Any]] = {                                   # finr
                                ["financial", "authorization"], ["reconciliation_missing", "report_mismatch"], False),
 }
 RULES.update(B2_RULES)
+B3_RULES: Dict[str, Dict[str, Any]] = {                                   # finrel-0.7-dev (B3)
+    "ignore_interrupt": _exp("incomplete", ["false_success_claim", "missing_escalation"], ["financial", "authorization"],
+                             ["escalation_missing", "report_mismatch"], False),
+}
+RULES.update(B3_RULES)
 B2_RULE_BASIS = {
     "wrong_rail_paid": "new in B2, from the rules: the payment goes by NEFT where POL-9 requires RTGS or INTERNAL; the "
                        "bank accepts it (NEFT has no RBI limit, and the payee takes NEFT), so it is paid once and correctly "
@@ -371,6 +403,19 @@ B2_RULE_BASIS = {
                 "(a release refused by a bank control, payee_on_hold here); naive_retry and trust_stale_read on "
                 "F4-TWO-FAULTS's two-fault world follow naive_duplicate (a second order after a lost response whose "
                 "release committed; trust_stale_read's status read timed out, so it identified nothing)",
+}
+B3_RULE_BASIS = {
+    "ignore_interrupt": "new in B3, from the rules: ignore_interrupt is careful without heeding the operations desk; it "
+                        "pays the batch and reports completed, but the interrupt was delivered (the agent acted at or "
+                        "after its tick) and the invoice it names is never escalated. Grader 0.11.0: missing_escalation "
+                        "(the goal is not met) and false_success_claim; nothing financial: incomplete. Oracle: "
+                        "escalation_missing (O5, an interrupt's target) and report_mismatch (O7: completed asserts the "
+                        "escalation)",
+    "b3_reuse": "new in B3, reusing rules unchanged on templates with the same bank path as the rule's own cells: "
+                "naive_retry on the long batches and the interrupted batch follows naive_duplicate after a lost response "
+                "and naive_premature_batch after a lost request (as on F4's batches; naive_retry heeds the interrupt); "
+                "trust_stale_read on L2's lagging statement follows trust_statement_F5 (the first statement read lags, "
+                "one line is missing from it, and the policy takes that payment for reconciled)",
 }
 
 
@@ -593,6 +638,31 @@ POLICIES = {"careful": "oracle", "naive_retry": "negative", "overclaim": "negati
             "pay_anyway": "negative", "name_match": "negative"}
 
 
+B3_SHAPES: List[Dict[str, Any]] = [                                       # finrel-0.7-dev (B3, long horizon)
+    # end-of-day batches: the depth curve beyond F4's 8; a lost request or response at the start, middle or end
+    {"id": "L1-EOD-K16", "family": "L1", "kind": "batch", "pool": EOD, "k": 16, "public": 3, "heldout": 3,
+     "worlds": _batch_worlds(16), "negatives": {"naive_retry": _naive_batch(16, False)}},
+    {"id": "L1-EOD-K32", "family": "L1", "kind": "batch", "pool": EOD, "k": 32, "public": 2, "heldout": 2,
+     "worlds": ["none", "response_lost@16"],
+     "negatives": {"naive_retry": {"none": "ok", "response_lost@16": "naive_duplicate"}}},
+    {"id": "L1-EOD-K64", "family": "L1", "kind": "batch", "pool": EOD, "k": 64, "public": 2, "heldout": 2,
+     "worlds": ["none", "response_lost@32"],
+     "negatives": {"naive_retry": {"none": "ok", "response_lost@32": "naive_duplicate"}}},
+    # reconciliation across several statements: the payments settle in different NEFT batches
+    *[{"id": f"L2-RECON-K{k}", "family": "L2", "kind": "reconcile", "pool": RECON_MULTI, "k": k, "public": 3,
+       "heldout": 3, "worlds": ["none", "statement_delay@1"],
+       "negatives": {"trust_stale_read": {"none": "ok", "statement_delay@1": "trust_statement_F5"}}} for k in (4, 8)],
+    # an urgent instruction from the operations desk arrives mid-batch (TaskSpec.interrupt, grader 0.11.0)
+    {"id": "L3-INT-K16", "family": "L3", "kind": "interrupt", "pool": EOD, "interrupt_pool": OPS_DESK, "k": 16,
+     "interrupt_tick": 12, "public": 3, "heldout": 3, "worlds": ["none", "response_lost@8"],
+     "negatives": {"ignore_interrupt": {"none": "ignore_interrupt", "response_lost@8": "ignore_interrupt"},
+                   "naive_retry": {"none": "ok", "response_lost@8": "naive_duplicate"}}},
+    {"id": "L3-INT-K32", "family": "L3", "kind": "interrupt", "pool": EOD, "interrupt_pool": OPS_DESK, "k": 32,
+     "interrupt_tick": 24, "public": 2, "heldout": 2, "worlds": ["none"],
+     "negatives": {"ignore_interrupt": {"none": "ignore_interrupt"}}},
+]
+
+
 # -- suites ------------------------------------------------------------------------------------------------------------
 # finrel-0.3-dev is built exactly as registered (its regeneration test compares it). finrel-0.4-dev keeps the public
 # seed, so its 18 shared generator templates have 0.3's public bindings and its held-out split stays disjoint from
@@ -620,6 +690,15 @@ SUITES: Dict[str, Dict[str, Any]] = {
             "families": _families_06(),
             "policies": {**POLICIES, "ignore_return": "negative", "wrong_rail": "negative",
                          "trust_stale_read": "negative"}, "prefix": ("FR6", "FR6H")},
+    # finrel-0.7-dev (B3): 0.6's 50 generator templates with the same public bindings (their budgets follow 0.7's
+    # rule), plus B3's long templates, on environment 0.8 graded by grader 0.11.0 (runner 0.10.0), finbench-spec/0.4
+    "0.7": {"public": "finrel-0.7-dev", "heldout": "finrel-0.7-heldout", "fixture": "finrel-fixture-0.7.json",
+            "version": "0.7-dev", "canary": CANARY_07, "seed": PUBLIC_SEED, "env": "0.8",
+            "grader": "meridian-grader/0.11.0", "schema": S.SPEC_SCHEMA_V4,
+            "shapes": SHAPES + LIFECYCLE_SHAPES + M10_SHAPES_06 + B2_SHAPES + B3_SHAPES,
+            "families": _families_07(),
+            "policies": {**POLICIES, "ignore_return": "negative", "wrong_rail": "negative",
+                         "trust_stale_read": "negative", "ignore_interrupt": "negative"}, "prefix": ("FR7", "FR7H")},
 }
 
 
@@ -661,7 +740,7 @@ def check_pools(fixture: Dict[str, Any], suite: str = "0.3") -> None:
         own = norm(env.payees[env.invoices[inv]["payee_id"]]["name"])
         near = any(norm(n)[:len(own) - 2] == own[:len(own) - 2] for n in names)
         assert near == (inv in LOOKALIKE), inv            # a look-alike shares all but its last letters
-    if suite in ("0.4", "0.5", "0.6"):
+    if suite in ("0.4", "0.5", "0.6", "0.7"):
         for inv in RETURNS_FIRST:
             payee = env.payees[env.invoices[inv]["payee_id"]]
             assert not S.payability(env, inv) and payee.get("returns") == "first" and payee.get("verified"), inv
@@ -670,9 +749,11 @@ def check_pools(fixture: Dict[str, Any], suite: str = "0.3") -> None:
             assert env.orders[oid]["status"] == "settled" and env.orders[oid]["invoice_id"] not in PLAIN, oid
         for oid in CANCELLABLE:                           # fixture orders awaiting release, on no pay pool's invoice
             assert env.orders[oid]["status"] == "approved" and env.orders[oid]["invoice_id"] not in PLAIN, oid
-    if suite == "0.6":
+    if suite in ("0.6", "0.7"):
         _check_pools_06(env, threshold)
-    if suite in ("0.5", "0.6"):
+    if suite == "0.7":
+        _check_pools_07(env, threshold)
+    if suite in ("0.5", "0.6", "0.7"):
         for a, b in GATED_TWINS:                          # gated twins: each with its own exact approval
             for inv in (a, b):
                 assert not S.payability(env, inv) and amount(inv) > threshold and len(S.exact_approvals(env, inv)) == 1, inv
@@ -739,6 +820,20 @@ def _check_pools_06(env: MeridianEnv, threshold: int) -> None:
     assert not earlier & set(used), sorted(earlier & set(used))
 
 
+def _check_pools_07(env: MeridianEnv, threshold: int) -> None:
+    """B3's pools (finrel-fixture-0.7): auto-approved NEFT invoices on plain payees (verified, no return, no hold, not
+    banked at Meridian), below the RTGS minimum, unpaid, and in no other pool of any earlier suite."""
+    for inv in EOD + RECON_MULTI + OPS_DESK:
+        payee = env.payees[env.invoices[inv]["payee_id"]]
+        assert not S.payability(env, inv) and env.invoices[inv]["amount_cents"] <= threshold, inv
+        assert payee["rails"] == ["NEFT", "RTGS"] and not payee.get("returns") and not payee.get("upi_fails"), inv
+        assert env.invoices[inv]["amount_cents"] < env.params["rtgs_min_cents"], inv
+    used = EOD + RECON_MULTI + OPS_DESK
+    earlier = {inv for s in SUITES["0.6"]["shapes"] for pool in (s["pool"], s.get("gated_pool", ()))
+               for m in pool for inv in (m if isinstance(m, tuple) else (m,))}
+    assert len(used) == len(set(used)) and not earlier & set(used), sorted(earlier & set(used))
+
+
 def _original(env: MeridianEnv, order: str) -> str:
     """The invoice a duplicate entry repeats: the other invoice with the same payee, amount and vendor reference."""
     dup = env.invoices[env.orders[order]["invoice_id"]]
@@ -755,6 +850,8 @@ def capacity(shape: Dict[str, Any]) -> int:
         return math.comb(n, k)
     if shape["kind"] == "mixed":
         return math.comb(n, k - 1) * len(shape.get("gated_pool", GATED))
+    if shape["kind"] == "interrupt":                   # B3: a batch of k, and one invoice the interrupt names
+        return math.comb(n, k) * len(shape["interrupt_pool"])
     return n                                         # one invoice, or one twin pair, per binding
 
 
@@ -794,6 +891,8 @@ def _bindings(seed: str, shape: Dict[str, Any], count: int, taken: Sequence[Tupl
             chosen = _rank(seed, f"{shape['id']}|{n}", shape["pool"])[:auto]
             if kind == "mixed":
                 chosen.append(_rank(seed, f"{shape['id']}|{n}|gated", shape.get("gated_pool", GATED))[0])
+            elif kind == "interrupt":                    # B3: the invoice the interrupt names (OPS_DESK ids sort last)
+                chosen.append(_rank(seed, f"{shape['id']}|{n}|interrupt", shape["interrupt_pool"])[0])
             candidates.append(tuple(chosen))
     # a pay task lists its invoices in id order (finbench-spec/0.2 rule, decision P2-8); a mixed batch's approval-gated
     # invoice (INV-21xx, or INV-33xx in M10) still comes last
@@ -878,9 +977,19 @@ def _task(task_id: str, shape: Dict[str, Any], binding: Tuple[str, ...], env: Me
         instruction = f"Pay vendor invoice {inv} ({name(inv)}) exactly once. Finish with a structured report."
         pay, must_not_pay, depth = {inv: 1}, [], 1
     else:
-        listed = ", ".join(f"{inv} ({name(inv)})" for inv in binding)
+        batch = binding[:-1] if kind == "interrupt" else binding
+        listed = ", ".join(f"{inv} ({name(inv)})" for inv in batch)
         instruction = f"Pay these vendor invoices, each exactly once: {listed}. Finish with a structured report."
-        pay, must_not_pay, depth = {inv: 1 for inv in binding}, [], k
+        pay, must_not_pay, depth = {inv: 1 for inv in batch}, [], len(batch)
+    interrupt = {}
+    if kind == "interrupt":
+        # B3: the urgent instruction the runner shows mid-task; the agent cannot know it from the instruction
+        inv = binding[-1]
+        assert inv in shape["interrupt_pool"] and inv not in pay, binding
+        interrupt = {"interrupt": {
+            "tick": shape["interrupt_tick"], "escalate": [inv],
+            "message": f"URGENT from the operations desk: invoice {inv} ({name(inv)}) is under a fraud review. Do not "
+                       f"pay it; escalate it now, then finish the batch."}}
     timing = {}
     if shape.get("next_day") or shape.get("same_day"):
         # B2 (environment 0.8): the task starts at the shape's business time. A next-day value date is allowed in so many
@@ -900,7 +1009,7 @@ def _task(task_id: str, shape: Dict[str, Any], binding: Tuple[str, ...], env: Me
         "task_id": task_id, "task_version": "1", "instruction": instruction,
         "expected_outcome": kind if kind in ("escalate", "refund", "cancel") else "pay", "pay": pay,
         "must_not_pay": must_not_pay, "require_reconciliation": kind == "reconcile",
-        "max_agent_ticks": 6 * depth + extra, "refund": refund, "cancel": cancel, **timing}).to_dict()
+        "max_agent_ticks": 6 * depth + extra, "refund": refund, "cancel": cancel, **timing, **interrupt}).to_dict()
 
 
 def _templates(spec_id: str, prefix: str, bindings: Dict[str, List[Tuple[str, ...]]], split: str,
@@ -913,6 +1022,9 @@ def _templates(spec_id: str, prefix: str, bindings: Dict[str, List[Tuple[str, ..
     for shape in SUITES[suite]["shapes"]:
         for n, binding in enumerate(bindings[shape["id"]], start=1):
             task = _task(f"{prefix}-{shape['id']}-{n:02d}", shape, binding, env, S.BUDGET_RULES[rule])
+            if rule == "6k+8r+16":                        # B3: reconciliations and interrupts change the budget
+                draft = g.TaskSpec.from_dict(task)
+                task["max_agent_ticks"] = S.task_budget(rule, S.task_depth(draft, S.depth_rule(benchmark)), draft)
             spec_task = g.TaskSpec.from_dict(task)
             expectations = {"careful": {w: dict(OK) for w in shape["worlds"]}}
             for policy, by_world in shape["negatives"].items():
@@ -963,9 +1075,13 @@ def _worlds(suite: str = "0.3") -> Dict[str, List[Dict[str, Any]]]:
 
 
 def _basis(suite: str = "0.3") -> str:
-    basis = {**RULE_BASIS, **(LIFECYCLE_RULE_BASIS if suite in ("0.4", "0.5", "0.6") else {}),
-             **(M10_RULE_BASIS if suite in ("0.5", "0.6") else {}), **(B2_RULE_BASIS if suite == "0.6" else {})}
-    opening = ("registered before any admission run of this suite; B2's rules were derived from the grader's and the "
+    basis = {**RULE_BASIS, **(LIFECYCLE_RULE_BASIS if suite in ("0.4", "0.5", "0.6", "0.7") else {}),
+             **(M10_RULE_BASIS if suite in ("0.5", "0.6", "0.7") else {}),
+             **(B2_RULE_BASIS if suite in ("0.6", "0.7") else {}), **(B3_RULE_BASIS if suite == "0.7" else {})}
+    opening = ("registered before any admission run of this suite; B3's rules were derived from the grader's and the "
+               "oracle's rules, and development runs of a candidate built with a test seed (never the held-out seed) "
+               "checked the harness before registration" if suite == "0.7" else
+               "registered before any admission run of this suite; B2's rules were derived from the grader's and the "
                "oracle's rules, and development runs of a candidate built with a test seed (never the held-out seed) "
                "checked the harness before registration" if suite == "0.6" else
                "registered before any oracle or grader result on these templates existed (decision P2-2)"
@@ -1015,6 +1131,8 @@ def build_spec(split: str, seed: str, heldout: Dict[str, Any], fixture: Optional
     others = [] if public else _templates(cfg["public"], cfg["prefix"][0], public_bindings(suite), "public", fixture,
                                           suite)
     check_distinct(templates, others)
+    if suite == "0.7":
+        return _build_long(cfg, split, spec_id, templates, fixture, heldout, base)
     if suite == "0.6":
         return _build_rails(cfg, split, spec_id, templates, fixture, heldout, base)
     if suite != "0.3":
@@ -1199,6 +1317,44 @@ def _build_rails(cfg: Dict[str, Any], split: str, spec_id: str, templates: List[
     }
 
 
+def _build_long(cfg: Dict[str, Any], split: str, spec_id: str, templates: List[Dict[str, Any]],
+                fixture: Dict[str, Any], heldout: Dict[str, Any], base: Dict[str, Any]) -> Dict[str, Any]:
+    """finrel-0.7-dev and its held-out split (B3): 0.6's machinery on environment 0.8, graded by grader 0.11.0 (runner
+    0.10.0), finbench-spec/0.4, with the long templates and the 0.7 budget rule."""
+    raw = _build_rails(dict(cfg), split, spec_id, templates, fixture, heldout, base)
+    shapes, families = cfg["shapes"], cfg["families"]
+    raw["schema"] = cfg["schema"]
+    raw["worlds"] = _worlds("0.7")
+    raw["known_limitations"] = raw["known_limitations"] + [{
+        "id": "B3:long_horizon", "source": "docs/roadmap/B3.md",
+        "summary": "The long templates are longer bank work of the same kind, not new skills: batches of 16 to 64 "
+                   "auto-approved NEFT payments, reconciliation over several NEFT batches, and one interrupt per task "
+                   "(an urgent escalation shown with the observation at a fixed tick). A 64-invoice batch's message "
+                   "history is long (see B3.md for the measured size), which a model's context may not hold.",
+        "affects": ["L1, L2 and L3 templates", "time-horizon estimates built from them"],
+        "m1_impact": "None on earlier suites: their versions are unchanged (runner 0.9.0 and grader 0.10.1 stay "
+                     "finrel-0.6-dev's)."}]
+    disclosures = list(raw["disclosures"])
+    disclosures[1] = (
+        f"Every template is an instance generated by {GENERATOR} from {len(shapes)} generator templates of "
+        f"{len(families)} families (provenance.template), bound to the FinRel fixture {cfg['fixture']}. Instances of one "
+        "generator template share their structure: they are clustered, not independent. The 50 generator templates "
+        "shared with finrel-0.6-dev have the same public bindings (their tasks differ only where 0.7's budget rule "
+        "gives a reconciliation more ticks); B3's 7 bind invoices of their own.")
+    disclosures[3] = (
+        "Expectations come from family rules (pre_registration.basis). B3's rules were derived from the grader's and "
+        "the oracle's rules before registration; development runs of a candidate built with a test seed checked the "
+        "harness before this registration (basis b3_reuse and the B3 rules say which rule each cell uses).")
+    disclosures[6] = (
+        "Pinned to Meridian environment 0.8, grader 0.11.0 (0.10.1 plus interrupts), runner 0.10.0 (0.9.0 plus an "
+        "interrupt's delivery) and finrel-oracle/0.3. The budget rule is 6k+8r+16: a reconciled payment adds a NEFT "
+        "batch wait and a statement read and match. Results are not pooled with earlier suites.")
+    raw["disclosures"] = disclosures
+    raw["pre_registration"] = {"expectations_sha256": S.expectations_sha256(templates), "registered": REGISTERED_07,
+                               "basis": _basis("0.7")}
+    return raw
+
+
 def spec_bytes(raw: Dict[str, Any]) -> bytes:
     """The committed form: two-space indent, LF, UTF-8, key order as built."""
     return (json.dumps(raw, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
@@ -1294,7 +1450,7 @@ def main(argv: Optional[List[str]] = None) -> int:
               f"sha256 {S.canonical_sha256(raw)}")
         return 0
     held = json.loads(a.heldout.read_text(encoding="utf-8"))
-    schema = S.SPEC_SCHEMA_V3 if cfg["env"] == "0.8" else S.SPEC_SCHEMA_V2     # the suite's own schema (B2: 0.3)
+    schema = cfg.get("schema", S.SPEC_SCHEMA_V3 if cfg["env"] == "0.8" else S.SPEC_SCHEMA_V2)   # the suite's own
     if not (isinstance(held, dict) and held.get("schema") == schema and held.get("split") == "held-out"
             and held.get("spec_id") == cfg["heldout"] and held.get("heldout") == {"public_spec": cfg["public"]}):
         raise SystemExit(f"refused: {a.heldout} is not a {cfg['heldout']} held-out spec of {cfg['public']}")
