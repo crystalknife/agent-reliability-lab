@@ -97,8 +97,9 @@ def load_ratings(path: Path, spec: Any) -> Dict[str, float]:
     for tid, minutes in raw.items():
         if tid not in known:
             raise ValueError(f"the ratings name a template that is not in {spec.spec_id}")
-        if isinstance(minutes, bool) or not isinstance(minutes, (int, float)) or not 0 < minutes < math.inf:
-            raise ValueError("every rating must be a finite, positive number of minutes")
+        if (isinstance(minutes, bool) or not isinstance(minutes, (int, float))
+                or not 0 < minutes < 2.0 ** MAX_LOG2_MINUTES):            # beyond it no bin edge is a float
+            raise ValueError("every rating must be a positive number of minutes below 2^1000")
     return {tid: float(minutes) for tid, minutes in raw.items()}
 
 
@@ -331,7 +332,8 @@ def _bins(points: List[Tuple], fit: Optional[Tuple[float, float]], T: float) -> 
         pearson = None
         if logistic is not None and 0 < logistic < 1:
             pearson = _round((observed - logistic) / math.sqrt(logistic * (1 - logistic) / (W * W / W2)))
-        out.append({"minutes": [_round(2.0 ** k), _round(2.0 ** (k + 1))], "runs": n, "observed": _round(observed),
+        # edges are exact powers of two, never rounded: a rounded edge of a very short task is 0, and log2(0) fails
+        out.append({"minutes": [2.0 ** k, 2.0 ** (k + 1)], "runs": n, "observed": _round(observed),
                     "logistic": None if logistic is None else _round(logistic), "half_life": _round(Q / W),
                     "residual": None if logistic is None else _round(observed - logistic), "pearson": pearson})
     return out
@@ -379,9 +381,10 @@ def analyse(facts: List[Dict[str, Any]], ratings: Optional[Mapping[str, float]],
         parts.append(reason)
     if fit and finite:
         parts.append(f"slope {_round(fit[1])} per doubling of task length")
-        if not points[0][0] <= h50 <= points[-1][0]:
-            parts.append(f"h50 extrapolated outside the rated range ({_round(2 ** points[0][0])} to "
-                         f"{_round(2 ** points[-1][0])} minutes)")
+        for name, h in (("h50", h50), ("h80", h80)):
+            if not points[0][0] <= h <= points[-1][0]:
+                parts.append(f"{name} extrapolated outside the rated range ({2 ** points[0][0]:.4g} to "
+                             f"{2 ** points[-1][0]:.4g} minutes)")
     if half_life is not None:
         parts.append(f"constant-hazard half-life {half_life} minutes, log loss {hl_loss} vs logistic "
                      f"{logistic['log_loss'] if logistic else None}")
@@ -501,6 +504,17 @@ def _fmt(block: Dict[str, Any], key: str) -> str:
     return ("null" if block[key] is None else f"{block[key]} min") + (f" [{ci[0]}, {ci[1]}]" if ci else "")
 
 
+def _figure_files(directory: Path, labels: List[str]) -> Dict[str, Path]:
+    """One figure per agent: its label made safe as a file name (a label holds ":" and "#"), unique."""
+    files: Dict[str, Path] = {}
+    for label in sorted(labels):
+        name = re.sub(r"[^A-Za-z0-9._-]+", "-", label)
+        while directory / f"{name}.svg" in files.values():
+            name += "_"
+        files[label] = directory / f"{name}.svg"
+    return files
+
+
 def horizon_main(a: argparse.Namespace) -> int:
     """`python -m minilab.finbench horizon`. Exit codes: 0 estimated (a null horizon with its reason included);
     1 refused (a bundle does not verify or changed, bundles of different specs); 2 unreadable input or bad options."""
@@ -529,8 +543,12 @@ def horizon_main(a: argparse.Namespace) -> int:
         except SpecError as e:
             raise CMP.InputError(f"the spec {a.spec} cannot be loaded ({e})")
         spec, agents = CMP.load_bundles(inputs, spec, min_agents=1)
-        if any(out == Path(spec.path).resolve() for out in outs):
-            raise CMP.InputError("an output would overwrite the spec file this analysis read")
+        figures = _figure_files(Path(a.svg).resolve(), [g["label"] for g in agents]) if a.svg else {}
+        protected = inputs + [p for p in (baselines, Path(spec.path).resolve()) if p is not None]
+        for target in outs + list(figures.values()):
+            if any(target == p or p in target.parents for p in protected):
+                raise CMP.InputError(f"{target} would overwrite an input (a bundle, the ratings or records, or the "
+                                     "spec)")
         ratings, source = ratings_and_source(
             "synthetic" if synthetic else BaselineRecords(baselines) if records is not None else baselines, spec)
     except CMP.InputError as e:
@@ -562,16 +580,10 @@ def horizon_main(a: argparse.Namespace) -> int:
             V.publish(Path(a.json).resolve(), (json.dumps(result, indent=2, sort_keys=True) + "\n").encode("utf-8"))
             print(f"wrote {a.json}")
         if a.svg:
-            directory = Path(a.svg).resolve()
-            directory.mkdir(parents=True, exist_ok=True)
-            used = set()
-            for label, agent in sorted(result["agents"].items()):
-                name = re.sub(r"[^A-Za-z0-9._-]+", "-", label)    # a label holds ":" and "#"
-                while name in used:
-                    name += "_"
-                used.add(name)
-                V.publish(directory / f"{name}.svg", render_svg(agent, label).encode("utf-8"))
-            print(f"wrote {len(used)} figure(s) to {a.svg}")
+            Path(a.svg).resolve().mkdir(parents=True, exist_ok=True)
+            for label, path in figures.items():
+                V.publish(path, render_svg(result["agents"][label], label).encode("utf-8"))
+            print(f"wrote {len(figures)} figure(s) to {a.svg}")
     except OSError as e:
         print(f"refused: could not write the outputs ({type(e).__name__})", file=sys.stderr)
         return 2

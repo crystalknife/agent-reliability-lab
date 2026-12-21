@@ -314,12 +314,17 @@ def report_main(a: argparse.Namespace) -> int:
               file=sys.stderr)
         return 2
     from .horizon import BaselineRecords      # local: the report path needs it only with --baseline-records
-    try:
-        clobbers = a.weights is not None and Path(a.weights).resolve() == Path(a.bundle).resolve() / "record.json"
-    except (OSError, RuntimeError):            # unresolvable: loading the weights refuses it below
-        clobbers = False
+    try:                                       # no input may be the record this report writes, or a folder holding it
+        target = Path(a.bundle).resolve() / "record.json"
+        given = [(flag, Path(p).resolve(), folder) for flag, p, folder in (
+            ("--weights", a.weights, False), ("--baselines", a.baselines, False),
+            ("--baseline-records", a.baseline_records, True)) if p is not None]
+        clobbers = [flag for flag, p, folder in given if p == target or (folder and p in target.parents)]
+    except (OSError, RuntimeError):            # unresolvable: loading the input refuses it below
+        clobbers = []
     if clobbers:
-        print("refused: --weights names the record this report writes (<bundle>/record.json)", file=sys.stderr)
+        print(f"refused: {clobbers[0]} names the record this report writes (<bundle>/record.json)"
+              + (" or a folder holding it" if clobbers[0] == "--baseline-records" else ""), file=sys.stderr)
         return 2
     try:
         record, refused, verification_record = reporting.build_record(a.bundle, spec,

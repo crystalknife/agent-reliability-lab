@@ -15,7 +15,8 @@ and the SVG figures are written by hand.
 - **Baseline ratings.** One time per template, `{template_id: minutes}`: the geometric mean of the minutes of the
   successful attempts by consenting operators (METR's rule), from `finrel-baseline/0.1` records
   (`finbench.baseline.store.ratings`). A template without a rating is left out; its runs are counted as unrated.
-  Ratings files are checked: one JSON object, every id a template of the spec, every value a finite positive number.
+  Ratings files are checked: one JSON object, every id a template of the spec, every value a
+  positive number of minutes below 2^1000 (so every bin edge, an exact power of two, is a float).
 - **Source.** `human` (the console's records, `--baseline-records`), `ratings-file` (a plain ratings file,
   `--baselines`, origin unchecked), `synthetic` (section 6) or `none`. Every output carries it as `baseline_source`.
   Only `human` can be published: `results` refuses `ratings-file` and `synthetic`.
