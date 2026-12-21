@@ -50,10 +50,10 @@ class _Operator:
     def model_fn(self) -> Callable:
         return self._fn
 
-    def config(self, env_version: str) -> Dict[str, Any]:
+    def config(self, env_version: str, grader_version: Optional[str] = None) -> Dict[str, Any]:
         return {"profile_id": "human:baseline-console", "kind": "human", "base_url": None,
                 "model_id": "human-operator", "temperature": 0.0,
-                "scaffold": f"{CONSOLE_VERSION}; {r.runner_version(env_version)} finish-tool"}
+                "scaffold": f"{CONSOLE_VERSION}; {r.runner_version(env_version, grader_version)} finish-tool"}
 
 
 class Session:

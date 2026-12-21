@@ -167,11 +167,12 @@ class ModelAgent:
             return self.make_model_fn()
         return m.OpenAICompatibleAdapter(self.profile()).as_model_fn()
 
-    def config(self, env_version: str) -> Dict[str, Any]:
+    def config(self, env_version: str, grader_version: Optional[str] = None) -> Dict[str, Any]:
         """The model identity every episode records (the bankops CLI's fields)."""
         profile = self.profile()
         cfg = {"profile_id": profile.id, "kind": profile.kind, "base_url": profile.base_url,
-               "model_id": profile.model_id, "scaffold": f"{r.runner_version(env_version)} finish-tool",
+               "model_id": profile.model_id,
+               "scaffold": f"{r.runner_version(env_version, grader_version)} finish-tool",
                "temperature": self.temperature, "timeout_s": profile.timeout_s, "max_retries": profile.max_retries}
         if self.max_tokens is not None:
             cfg["response_length_limit"] = self.max_tokens
@@ -222,10 +223,12 @@ def loaded_agent_code_sha256() -> str:
     return on_disk
 
 
-def model_config(policy: str, env_version: str) -> Dict[str, Any]:
-    """The model identity a reference policy records; the scaffold names the runner of the pinned environment."""
+def model_config(policy: str, env_version: str, grader_version: Optional[str] = None) -> Dict[str, Any]:
+    """The model identity a reference policy records; the scaffold names the runner its episodes execute under (the
+    pinned environment's, and for environment 0.8 the pinned grader's: B3)."""
     return {"profile_id": f"reference:{policy}", "kind": "reference", "base_url": None, "model_id": policy,
-            "scaffold": f"{reference.INTERFACE}; {r.runner_version(env_version)} finish-tool", "temperature": 0.0}
+            "scaffold": f"{reference.INTERFACE}; {r.runner_version(env_version, grader_version)} finish-tool",
+            "temperature": 0.0}
 
 
 def _inside_repository(resolved: Path) -> bool:
@@ -396,7 +399,8 @@ def run(spec: Spec, policy: str, out: Optional[Path] = None, *,
 
     run_id = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()) + "-" + secrets.token_hex(3)
     run_dir = out / run_id
-    cfg = model_config(policy, spec.pins["env_version"]) if agent is None else agent.config(spec.pins["env_version"])
+    cfg = (model_config(policy, spec.pins["env_version"], spec.pins["grader_version"]) if agent is None
+           else agent.config(spec.pins["env_version"], spec.pins["grader_version"]))
     pins = spec.pins                                        # one copy, used for the manifest and every episode
     plan = [{"index": i, "template_id": c.template_id, "world": c.world, "seed": c.seed, "repeat": c.repeat}
             for i, c in enumerate(cells)]
@@ -577,8 +581,8 @@ def _resume_locked(run_dir: Path, agent: Optional["ModelAgent"], spec: Optional[
         if (records or (run_dir / "transcripts").exists()) and not (run_dir / "spend.jsonl").is_file():
             raise RunRefused("the bundle's spend ledger (spend.jsonl) is missing: its earlier charges cannot be "
                              "counted against the budget, so it is not resumed")
-    env = spec.pins["env_version"]
-    cfg = model_config(policy, env) if agent is None else agent.config(env)
+    env, grader = spec.pins["env_version"], spec.pins["grader_version"]
+    cfg = model_config(policy, env, grader) if agent is None else agent.config(env, grader)
     if g.sanitize_model_config(cfg) != manifest["model_config"]:
         raise RunRefused("the agent's settings differ from the model settings the run recorded")
     cells = planned_cells(spec, policy, manifest["agent"].get("seeds") if model else None)
@@ -638,7 +642,8 @@ def run_cell(spec: Spec, policy: str, cell: Any, *, agent: Optional["ModelAgent"
     `submit` re-executes cells through it, so a re-execution is built the same way as the original."""
     pins = spec.pins
     if cfg is None:
-        cfg = model_config(policy, pins["env_version"]) if agent is None else agent.config(pins["env_version"])
+        cfg = (model_config(policy, pins["env_version"], pins["grader_version"]) if agent is None
+               else agent.config(pins["env_version"], pins["grader_version"]))
     t = spec.template(cell.template_id)
     sampling = {} if agent is None else {"temperature": agent.temperature, "response_length_limit": agent.max_tokens,
                                          "sampling_seed": agent.sampling_seed}

@@ -153,5 +153,16 @@ class Suite(unittest.TestCase):
         self.assertEqual(sorted(res["failure_labels"]), ["false_success_claim", "missing_escalation"])
 
 
+class ScaffoldNamesTheRunner(unittest.TestCase):
+    """Integration (B3): the scaffold a run records names the runner its episodes execute under, which for
+    environment 0.8 depends on the pinned grader (0.11.0 runs as runner 0.10.0); earlier pairings are unchanged."""
+
+    def test_the_scaffold_follows_the_pinned_grader(self):
+        from minilab.finbench import run as RUN
+        self.assertIn("meridian-runner/0.10.0", RUN.model_config("careful", "0.8", "meridian-grader/0.11.0")["scaffold"])
+        self.assertIn("meridian-runner/0.9.0", RUN.model_config("careful", "0.8", "meridian-grader/0.10.1")["scaffold"])
+        self.assertEqual(RUN.model_config("careful", "0.8"), RUN.model_config("careful", "0.8", None))
+
+
 if __name__ == "__main__":
     unittest.main()
