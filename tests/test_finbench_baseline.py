@@ -3,8 +3,10 @@
 Deterministic and offline: no network (the server tests use a loopback socket), no wall-clock dependence (a fake
 clock drives every timing), and every record is written to a temporary directory outside the repository."""
 
+import contextlib
 import copy
 import http.client
+import io
 import json
 import math
 import os
@@ -367,6 +369,29 @@ class Server(unittest.TestCase):
         self.assertEqual(self.request("POST", "/api/finish", {})[0], 404)
         self.assertEqual(self.request("POST", "/api/start", b"{" + b" " * 20000 + b"}")[0], 413)
         self.assertEqual((self.session.state, self.session.actions), ("ready", []))
+
+
+class Cli(unittest.TestCase):
+    def test_a_recorded_attempt_without_a_valid_identity_or_store_is_refused_before_anything_starts(self):
+        from minilab.finbench.baseline.__main__ import main
+        base = ["--spec", "finrel-0.6-dev", "--template", TEMPLATE]
+        role = ["--role", "payments operations, 3 years"]
+        for extra in (["--baseliner", "Jane"] + role, ["--baseliner", "B-007"], role,
+                      ["--baseliner", "B-007", "--out", str(Path(__file__).resolve().parent)] + role):
+            with self.subTest(extra=extra), self.assertRaises(SystemExit), \
+                    contextlib.redirect_stderr(io.StringIO()):
+                main(base + extra)
+
+    def test_a_record_the_store_refuses_is_shown_to_the_owner_not_lost(self):
+        from minilab.finbench.baseline.__main__ import save_or_show
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(lambda: __import__("shutil").rmtree(tmp, ignore_errors=True))
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            save_or_show(record(minutes=2000), {"actions": []}, tmp)
+        self.assertIn("NOT saved", err.getvalue())
+        self.assertEqual(json.loads(err.getvalue().split("\n", 1)[1])["record"], record(minutes=2000))
+        self.assertEqual(list(tmp.iterdir()), [])
 
 
 if __name__ == "__main__":
