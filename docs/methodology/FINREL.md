@@ -209,6 +209,18 @@ unchanged) is 0.2 plus:
 
 With deterministic reference policies the intervals are pipeline checks, not statistical claims.
 
+**Human baselines (B3).** Human time baselines come from bank operators working in the FinRel baseline console
+(`python -m minilab.finbench.baseline`).
+- **Same pipeline as a model.** The console plays one spec instance through the same `run_cell` episode, grader and
+  oracle as a model run; the operator's form submissions are the model function.
+- **Records.** Each attempt is one `finrel-baseline/0.1` record: pseudonymous id, role, consent, minutes, grader
+  outcome, oracle violations and an action-log digest. Records are stored owner-only outside every git working tree
+  and never committed.
+- **Ratings.** A template's rating is the geometric mean minutes of successful attempts by consenting baseliners
+  (METR's rule). An attempt is successful when the grader outcome is `success` and the oracle reports no violation.
+
+Protocol, consent text and limits are in `docs/operations/BASELINE_PROTOCOL.md`.
+
 ## 8. Held-out split and contamination
 
 The public split's specs and fixture are published under CC BY 4.0 and carry a **canary** string so that their

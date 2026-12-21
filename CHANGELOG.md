@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **B3 (in progress): FinRel baseline console** (`python -m minilab.finbench.baseline`). Human operators attempt
+  spec instances on the Meridian tools through the same runner, grader and oracle as a model run. Adds:
+  - `finrel-baseline/0.1` records, stored owner-only outside git;
+  - METR-rule ratings and counts;
+  - the baseline session protocol (`docs/operations/BASELINE_PROTOCOL.md`).
+
+  The FinRel network guard exempts exactly the console's loopback-only server.
 - **B2: environment 0.8, Indian rails, read faults and suite finrel-0.6 (registered: 214 of 214 public and 182 of
   182 held-out instances admitted):** Meridian environment 0.8 (rails NEFT, RTGS, UPI, INTERNAL with RBI and NPCI
   rules, Meridian's processing calendar and value dates, UPI pending and reversal, a compliance hold, `get_account`,

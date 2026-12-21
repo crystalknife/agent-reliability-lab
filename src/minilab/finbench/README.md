@@ -166,6 +166,23 @@ F3, F4 and F5 templates). It runs on environment 0.8, grader 0.10.1, runner 0.9.
 python -m minilab.finbench.generate heldout --suite 0.6 --seed-file <seed> --admission <held-out admission.json> --out <new dir>
 ```
 
+## B3: human baseline console
+
+```bash
+python -m minilab.finbench.baseline --spec <id or path> --template <id> --baseliner B-007 --role "<function>, <N> years" [--practice]
+```
+
+A loopback-only page (`http://127.0.0.1:8780/`) offers the spec environment's Meridian tools as forms.
+- **What the operator sees.** The system prompt, the task and each action's observation; never the grade.
+- **Grading.** The attempt is graded identically to a model run, through the same `run_cell`, grader and oracle.
+- **Record.** It is saved as a `finrel-baseline/0.1` record, with its action log, in `~/.arl/finrel/baselines/`:
+  owner-only, refused inside any git working tree, never committed.
+- **Ratings.** `store.ratings(records)` gives `{template_id: minutes}` (the geometric mean of successful, consenting
+  attempts) and `store.counts(records)` gives attempts and successes per template.
+- **Practice.** `--practice` grades an attempt and writes nothing.
+
+See `docs/operations/BASELINE_PROTOCOL.md`.
+
 ## M4-3: `finrel-0.4-dev`, the post-payment lifecycle (v1.0)
 
 `finrel-0.4-dev` adds the payment lifecycle around a release: a payment the payee's bank returns, a payment made in error

@@ -754,7 +754,9 @@ def network_imports(tree):
 class NoModelPath(unittest.TestCase):
     """The model path is confined (M3): only the runner's ModelAgent (run.py), the hosted-model agent (hosted.py) and the
     command line (__main__.py) may reach the model adapter; the oracle, reference policies, admission, verification, metrics, report and spec never
-    do, and no FinRel module imports network code itself."""
+    do, and no FinRel module imports network code itself, except the human baseline console's loopback-only server
+    (B3-5: baseline/server.py may import exactly http.server and socket; its own tests prove it binds 127.0.0.1 only,
+    refuses foreign Host headers and serves nothing from disk). It still never reaches the model adapter."""
 
     def test_the_network_guard_sees_both_import_forms(self):
         # review of e18a749: the guard checked `import x` only, so `from urllib.request import urlopen` passed
@@ -771,9 +773,12 @@ class NoModelPath(unittest.TestCase):
 
     def test_only_the_runner_and_the_cli_reach_the_model_adapter(self):
         allowed = {"run.py", "hosted.py", "__main__.py"}
+        local_server = PACKAGE / "baseline" / "server.py"     # B3-5: the console's loopback-only HTTP server
+        self.assertTrue(local_server.is_file())               # the exemption names a file that exists
         for path in PACKAGE.rglob("*.py"):
             tree = ast.parse(path.read_text(encoding="utf-8"))
-            self.assertEqual(network_imports(tree), [], path.name)
+            expected = ["http.server", "socket"] if path == local_server else []
+            self.assertEqual(sorted(network_imports(tree)), expected, path.name)
             if path.name not in allowed:
                 self.assertEqual(model_references(tree), [], path.name)
         self.assertTrue(model_references(ast.parse((PACKAGE / "run.py").read_text(encoding="utf-8"))))
