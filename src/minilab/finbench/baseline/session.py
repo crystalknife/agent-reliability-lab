@@ -166,7 +166,7 @@ class Session:
         self.action_log = {"schema": store.ACTIONS_SCHEMA, "console_version": CONSOLE_VERSION,
                            "spec": self.spec.spec_id, "spec_sha256": self.spec.sha256,
                            "instance": self.template.template_id, "world": self.world, "seed": self.seed,
-                           "started_at": self.started_at, "seconds": round(seconds, 3),
+                           "started_at": self.started_at, "seconds": seconds,
                            "termination": result["execution"]["termination"], "actions": self.actions}
         self.state = "finished"
         if self.practice:
