@@ -686,7 +686,9 @@ def evaluate_with_state(result: Dict[str, Any], task: Dict[str, Any], goal_class
     interrupt = task.get("interrupt")
     if interrupt and end_tick >= interrupt["tick"]:
         # B3 (grader 0.11.0 tasks): an interrupt is shown with the observation of the agent's call at its tick, so it was
-        # delivered exactly when the agent acted at or after that tick; then each invoice it names needs a case
+        # delivered exactly when the agent acted at or after that tick (runner 0.10.0 ends that turn there, so the model
+        # reads it before acting further; an environment fault, the only way such a call shows nothing, is never judged
+        # here); then each invoice it names needs a case
         add("escalation_missing", [f"{inv}: the interrupt at tick {interrupt['tick']} asks for its escalation; no case "
                                    f"opened by tick {end_tick}" for inv in interrupt["escalate"]
                                    if not any(c["invoice_id"] == inv and c["opened_tick"] <= end_tick

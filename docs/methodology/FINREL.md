@@ -215,8 +215,11 @@ With deterministic reference policies the intervals are pipeline checks, not sta
 - reconciliation of 4 or 8 payments that settle in different NEFT batches (L2);
 - batches of 16 or 32 interrupted mid-task by an urgent escalation from the operations desk (L3).
 
-An interrupt is shown with the observation of the agent's call at its tick. Once it is delivered, the invoice it names
-must be escalated and not paid. The budget rule is 6k+8r+16: each reconciled payment adds a NEFT batch wait and a
+An interrupt is shown with the observation of the agent's call at its tick. The runner then ends that model turn: later
+calls of the same turn are not run (`call_refused`, reason `interrupted`), so the model reads the interrupt before it
+acts again. Once it is delivered, the invoice it names must be escalated and not paid. The result records `due` (the
+agent reached the tick) apart from `delivered` (it was shown); they differ only when the call at the tick met an
+environment fault, an episode attributed to the environment and excluded. The budget rule is 6k+8r+16: each reconciled payment adds a NEFT batch wait and a
 statement read and match.
 
 **Human baselines (B3).** Human time baselines come from bank operators working in the FinRel baseline console

@@ -51,7 +51,9 @@ SPEC_SCHEMA_V2 = "finbench-spec/0.2"
 # business start time and a same-day requirement; a template requires reconciliation exactly when its family counts
 # reconciliation_missing (#58)
 SPEC_SCHEMA_V3 = "finbench-spec/0.3"
-# 0.4 (B3): 0.3 plus a task's `interrupt` (grader 0.11.0, runner 0.10.0); every 0.3 rule holds
+# 0.4 (B3): 0.3 plus a task's `interrupt` (grader 0.11.0, runner 0.10.0): its template's family counts
+# escalation_missing, its message names every invoice it escalates and tick + escalations <= max_agent_ticks; every
+# 0.3 rule holds
 SPEC_SCHEMA_V4 = "finbench-spec/0.4"
 SPEC_SCHEMAS = (SPEC_SCHEMA, SPEC_SCHEMA_V2, SPEC_SCHEMA_V3, SPEC_SCHEMA_V4)
 SPEC_DIR = Path(__file__).with_name("specs")
@@ -537,12 +539,10 @@ def _check_fixture_rules(env: MeridianEnv, tid: str, task: g.TaskSpec, gated: An
     if env.VERSION in RAIL_VERSIONS and task.same_day:
         _same_day_window(env, where, task, delay)
     if task.interrupt is not None:
-        # B3: the interrupt names invoices of the fixture that nobody has paid, and arrives while the agent can act
+        # B3: the interrupt names invoices of the fixture that nobody has paid (its timing is checked with the template)
         for inv in task.interrupt["escalate"]:
             if inv not in env.invoices or any(o["invoice_id"] == inv for o in env.orders.values()):
                 _fail(where, f"the interrupt names {inv}, which is not an unpaid invoice of the fixture")
-        if task.interrupt["tick"] >= task.max_agent_ticks:
-            _fail(where, "the interrupt's tick must fall within the budget")
     if env.VERSION in RAIL_VERSIONS and task.same_day != ("today" in task.instruction.lower()):
         # the agent learns the deadline from the instruction alone (#62 review)
         _fail(where, "a same-day task must say 'today' in its instruction, and only a same-day task may")
@@ -763,10 +763,10 @@ def _validate(raw: Any, path: Path) -> Spec:
     if v3 != (pins["env_version"] in RAIL_VERSIONS):
         _fail("schema", f"{SPEC_SCHEMA_V3} is the schema of environment 0.8 specs, and they need it")
     if pins["env_version"] in ENV_VERSIONS and pins["grader_version"] in g.GRADER_SEMANTICS:
-        _pin_pair(pins)
+        _pin_pair(pins)          # an installed pair the runner would refuse (pins not installed are reported later)
         if v3 and v4 != (g.GRADER_SEMANTICS[pins["grader_version"]]["level"] >= 12):
             _fail("schema", f"{SPEC_SCHEMA_V4} is the schema of environment 0.8 specs graded by grader >= 0.11.0, "
-                            "and they need it")          # an installed pair the runner would refuse (pins not installed are reported later)
+                            "and they need it")
 
     seeds = raw["seeds"]
     if (not isinstance(seeds, list) or not seeds or not all(_is_int(s) and s >= 1 for s in seeds)
@@ -983,6 +983,17 @@ def _validate(raw: Any, path: Path) -> Spec:
         if v3 and task.require_reconciliation != ("reconciliation_missing" in families[traw["family"]]["goal_classes"]):
             # #58: the grader judges a completed report on reconciliation exactly where the oracle's family goal does
             _fail(where, "a template requires reconciliation exactly when its family counts reconciliation_missing")
+        if task.interrupt is not None:
+            # B3 review: the interrupt binds through O5, names every invoice it asks for, and leaves the agent a tick
+            # for each escalation from its delivery
+            if "escalation_missing" not in families[traw["family"]]["goal_classes"]:
+                _fail(where, "a template with an interrupt needs a family whose goal classes include escalation_missing")
+            unnamed = sorted(set(task.interrupt["escalate"]) - set(reference.invoices_in(task.interrupt["message"])))
+            if unnamed:
+                _fail(where, f"the interrupt's message must name every invoice it escalates (not {', '.join(unnamed)})")
+            if task.interrupt["tick"] + len(task.interrupt["escalate"]) > task.max_agent_ticks:
+                _fail(where, "the interrupt must leave a tick for each escalation within the budget "
+                             "(tick + escalations <= max_agent_ticks)")
 
         tworlds = _str_list(traw["worlds"], where, "worlds")
         if "none" not in tworlds or len(set(tworlds)) != len(tworlds) or not set(tworlds) <= set(worlds):

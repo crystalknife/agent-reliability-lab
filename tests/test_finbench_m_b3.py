@@ -83,6 +83,42 @@ class Suite(unittest.TestCase):
             self.assertNotIn(inv, t.task.instruction)                   # the agent learns it only from the interrupt
             self.assertEqual(t.depth, len(t.task.pay) + 1)
 
+    def edited(self, change):
+        """The public candidate with its first interrupted template's task changed by `change`, its depth, budget and
+        digest made consistent again (so only the interrupt rules can refuse it)."""
+        raw = copy.deepcopy(self.public)
+        t = next(t for t in raw["templates"] if "interrupt" in t["task"])
+        change(t["task"])
+        task = g.TaskSpec.from_dict(t["task"])
+        t["depth"] = S.task_depth(task, S.depth_rule(raw["benchmark"]))
+        t["task"]["max_agent_ticks"] = S.task_budget(S.budget_rule(raw["benchmark"]), t["depth"], task)
+        t["task"]["interrupt"]["tick"] = min(t["task"]["interrupt"]["tick"], t["task"]["max_agent_ticks"] - 1)
+        t["task_sha256"] = g.TaskSpec.from_dict(t["task"]).sha256()
+        return raw
+
+    def test_spec_0_4_checks_an_interrupts_family_message_and_budget(self):
+        # review finding 4: an interrupt binds through O5, names what it asks for, and leaves a tick per escalation
+        no_o5 = copy.deepcopy(self.public)
+        for fam in no_o5["families"]:
+            if fam["family_id"] == "L3":
+                fam["goal_classes"].remove("escalation_missing")
+        with self.assertRaisesRegex(S.SpecError, "escalation_missing"):
+            load(no_o5)
+
+        def unnamed(task):
+            task["interrupt"]["message"] = "URGENT from the operations desk: escalate the flagged invoice now."
+        with self.assertRaisesRegex(S.SpecError, "message must name"):
+            load(self.edited(unnamed))
+
+        def two_at_the_end(task):
+            extra = next(inv for inv in G.OPS_DESK if inv not in task["interrupt"]["escalate"])
+            task["interrupt"]["escalate"].append(extra)
+            task["interrupt"]["message"] += f" Escalate {extra} too."
+            task["interrupt"]["tick"] = 10 ** 6                     # clamped to the budget's last tick
+        with self.assertRaisesRegex(S.SpecError, "a tick for each escalation"):
+            load(self.edited(two_at_the_end))
+        load(self.edited(lambda task: None))                         # the helper alone changes nothing that fails
+
     def test_schema_0_4_goes_with_grader_0_11_0_and_only_0_4_carries_an_interrupt(self):
         older = copy.deepcopy(self.public)
         older["schema"] = S.SPEC_SCHEMA_V3
