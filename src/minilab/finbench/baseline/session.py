@@ -8,7 +8,10 @@ episode exactly as admission and the metrics do.
 
 The operator sees the system prompt and the task instruction (what a model is given), the tool schemas and, after
 each action, its observation. Never the grade, the expectations, the oracle classes, the spec, the template id or
-the split: `view()` is all the console serves.
+the split: `view()` is all the console serves, and once the attempt is over it serves only that it ended.
+
+Every action names the turn it was chosen on (the number of actions already taken, which `view()` reports). A stale or
+repeated submission, from a second browser view or a retry after a lost response, is refused and never applied twice.
 """
 
 from __future__ import annotations
@@ -33,6 +36,10 @@ _TYPES = {"string": str, "integer": int, "number": (int, float), "boolean": bool
 
 class ActionRefused(ValueError):
     """A request the console refuses. Nothing reaches the environment and nothing is recorded."""
+
+
+class StaleTurn(ActionRefused):
+    """An action chosen on another turn than the current one (already submitted, or from an out-of-date page)."""
 
 
 def _utc(t: float) -> str:
@@ -99,12 +106,13 @@ class Session:
 
     # -- the operator's side (HTTP handler threads) ----------------------------------------------------------------
     def view(self) -> Dict[str, Any]:
-        """Everything the console serves: never a grade, an expectation, a spec or template id, or the split."""
+        """Everything the console serves: never a grade, an expectation, a spec or template id, or the split. The
+        attempt's own data (prompt, task, tools, history) only while it runs: after it, only that it ended."""
         with self._lock:
             v: Dict[str, Any] = {"state": self.state, "practice": self.practice}
-            if self.state != "ready":
+            if self.state == "running":
                 v.update(system_prompt=self.system_prompt, instruction=self.instruction, tools=self.tools,
-                         history=self.history)
+                         history=self.history, turn=len(self.actions))
             if self.state == "finished":
                 v["ended"] = self.result["execution"]["termination"]
             return copy.deepcopy(v)
@@ -121,10 +129,13 @@ class Session:
             self._await()
             return self.view()
 
-    def act(self, tool: Any, arguments: Any) -> Dict[str, Any]:
+    def act(self, tool: Any, arguments: Any, turn: Any) -> Dict[str, Any]:
+        """Apply one action chosen on `turn` (the `turn` of the view it was chosen from)."""
         with self._lock:
             if self.state != "running":
                 raise ActionRefused("no attempt is in progress")
+            if type(turn) is not int or turn != len(self.actions):
+                raise StaleTurn("this action was already submitted, or the page was out of date: it was not applied")
             args = self._checked(tool, arguments)
             self.actions.append({"seq": len(self.actions) + 1, "t_s": round(self._timer() - self._t0, 3),
                                  "at": _utc(self._clock()), "tool": tool, "arguments": copy.deepcopy(args)})
