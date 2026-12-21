@@ -8,7 +8,8 @@
     python -m minilab.finbench profiles
     python -m minilab.finbench admit --spec finrel-0.1-dev
     python -m minilab.finbench verify <bundle directory>
-    python -m minilab.finbench report <bundle directory> [--metrics-version 0.2|0.3] [--weights file]
+    python -m minilab.finbench report <bundle directory> [--metrics-version 0.2|0.3|0.4] [--weights file]
+                                      [--baselines ratings.json | --synthetic-baselines]
     python -m minilab.finbench compare <bundle A> <bundle B> [...] [--plan <plan.json>] [--json <out.json>]
     python -m minilab.finbench plan-size --delta 0.10 --family-size 4 --from-compare <compare.json>
 
@@ -86,13 +87,15 @@ def build_parser() -> argparse.ArgumentParser:
     pp = sub.add_parser("report", help="write the metrics record of a verified run bundle (record.json)")
     pp.add_argument("bundle", type=Path, help="the run bundle directory (<out>/<run_id>)")
     pp.add_argument("--spec", default=None, help="spec id or path (default: the spec id the bundle's manifest names)")
-    pp.add_argument("--metrics-version", choices=("0.1", "0.2", "0.3"), default="0.1",
+    pp.add_argument("--metrics-version", choices=("0.1", "0.2", "0.3", "0.4"), default="0.1",
                     help="finrel-metrics version: 0.1 (default; every published record), 0.2 (clusters by "
-                         "generator template, adds the headline block with pass^k and the unsafe rate) or 0.3 "
-                         "(0.2 plus severity tiers, breach and unsafe rates, family intervals and cost)")
+                         "generator template, adds the headline block with pass^k and the unsafe rate), 0.3 "
+                         "(0.2 plus severity tiers, breach and unsafe rates, family intervals and cost) or 0.4 "
+                         "(0.3 plus the time-horizon block, null without baselines)")
     pp.add_argument("--weights", type=Path, default=None,
-                    help="finrel-severity-weights/0.1 file for --metrics-version 0.3 (default: the shipped "
+                    help="finrel-severity-weights/0.1 file for --metrics-version 0.3 or 0.4 (default: the shipped "
                          "placeholder weights, under which the weighted score is null)")
+    _baseline_args(pp, required=False)
     cp = sub.add_parser("compare", help="paired comparison of two or more verified bundles of one spec (finrel-metrics/0.2)")
     cp.add_argument("bundles", nargs="+", type=Path, help="one verified run bundle per agent")
     cp.add_argument("--plan", type=Path, default=None,
@@ -146,6 +149,14 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--date", default=None, help="YYYY-MM-DD (default: today, UTC)")
     sp.add_argument("--out", type=Path, default=None, help="results directory (default: results/finrel)")
     return p
+
+
+def _baseline_args(p: argparse.ArgumentParser, required: bool) -> None:
+    g = p.add_mutually_exclusive_group(required=required)
+    g.add_argument("--baselines", type=Path, default=None,
+                   help="human baseline ratings: a JSON object {template_id: minutes} (finrel-baseline/0.1 ratings)")
+    g.add_argument("--synthetic-baselines", action="store_true",
+                   help="timings from task depth (3 + 4 x depth minutes): a pipeline check, never published")
 
 
 def _hosted_args(p: argparse.ArgumentParser, run_args: bool) -> None:
@@ -277,8 +288,11 @@ def report_main(a: argparse.Namespace) -> int:
         except SpecError as e:
             print(f"refused: invalid spec: {e}", file=sys.stderr)
             return 2
-    if a.weights is not None and a.metrics_version != "0.3":
-        print("refused: --weights is for --metrics-version 0.3", file=sys.stderr)
+    if a.weights is not None and a.metrics_version not in ("0.3", "0.4"):
+        print("refused: --weights is for --metrics-version 0.3 or 0.4", file=sys.stderr)
+        return 2
+    if (a.baselines is not None or a.synthetic_baselines) and a.metrics_version != "0.4":
+        print("refused: --baselines and --synthetic-baselines are for --metrics-version 0.4", file=sys.stderr)
         return 2
     try:
         clobbers = a.weights is not None and Path(a.weights).resolve() == Path(a.bundle).resolve() / "record.json"
@@ -290,8 +304,10 @@ def report_main(a: argparse.Namespace) -> int:
     try:
         record, refused, verification_record = reporting.build_record(a.bundle, spec,
                                                                        f"finrel-metrics/{a.metrics_version}",
-                                                                       weights_path=a.weights)
-    except ValueError as e:                    # an unreadable or invalid taxonomy or weights file
+                                                                       weights_path=a.weights,
+                                                                       baselines="synthetic" if a.synthetic_baselines
+                                                                       else a.baselines)
+    except ValueError as e:                    # an unreadable or invalid taxonomy, weights or ratings file
         print(f"refused: {e}", file=sys.stderr)
         return 2
     if record is None:
@@ -331,6 +347,11 @@ def report_main(a: argparse.Namespace) -> int:
                                                    if cost["cost_incomplete"] else "")
                                                 + "from the run's own spend ledger, not verified)"
                                                 if cost["cost_per_successful_task_usd"] is not None else f"null ({cost['reason']})"))
+    if "horizon" in record:
+        hz = record["horizon"]
+        print(f"  horizon ({hz['baseline_source']} baselines, {hz['n_baselines']} rated template(s)): h50 "
+              f"{hz['h50_minutes']} min, h80 {hz['h80_minutes']} min, half-life {hz['half_life_minutes']} min; "
+              f"{hz['diagnostics']}")
     print(f"  normalised episodes sha256 {record['normalised_episodes_sha256']}")
     return 0
 

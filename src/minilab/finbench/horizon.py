@@ -5,9 +5,11 @@ the time, in the manner of METR's time-horizon analysis. Method, formulas and li
     python -m minilab.finbench horizon <bundle> [...] (--baselines ratings.json | --synthetic-baselines)
                                        [--spec X] [--json out.json] [--svg DIR]
 
-Inputs: per-episode facts from the independent oracle (`metrics.episode_facts`, valid episodes only; success is
-oracle success) and a baseline rating per template, `{template_id: minutes}` (the geometric mean of the successful
-attempts' minutes, `finbench.baseline.store.ratings`), with its source: `human`, `synthetic` or `none`.
+Inputs: per-episode facts (`metrics.episode_facts`, valid episodes only) and a baseline rating per template,
+`{template_id: minutes}` (the geometric mean of the successful attempts' minutes, `finbench.baseline.store.ratings`),
+with its source: `human`, `synthetic` or `none`. A run succeeds when both instruments accept it: grader success and
+oracle success, the rule the baseline store applies to a human attempt (grader outcome `success`, no oracle
+violation), so model and human success mean the same thing.
 
 - **Logistic fit.** P(success) = sigmoid(a + b log2 minutes) by weighted maximum likelihood (Newton's method with
   step halving), with a small ridge penalty on the slope only (`RIDGE`), so separable data give a finite fit.
@@ -33,12 +35,15 @@ No output names an instance: only bins of task length, counts and agents.
 
 from __future__ import annotations
 
+import json
 import math
 import random
+from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 from xml.sax.saxutils import escape
 
 from . import metrics as M
+from .spec import _no_constant, _object_without_duplicates
 
 HORIZON_VERSION = "finrel-horizon/0.1"
 SOURCES = ("human", "synthetic", "none")
@@ -60,6 +65,25 @@ def null_block() -> Dict[str, Any]:
     return {"baseline_source": "none", "n_baselines": 0, "h50_minutes": None, "h80_minutes": None, "ci95": None,
             "half_life_minutes": None,
             "diagnostics": "no baselines: a horizon needs a baseline time per template; nothing is estimated"}
+
+
+def load_ratings(path: Path, spec: Any) -> Dict[str, float]:
+    """A ratings file: one JSON object {template_id: minutes}, as `baseline.store.ratings` returns, every id a template
+    of `spec` and every value a finite positive number. Raises ValueError (the message names no template)."""
+    try:
+        raw = json.loads(Path(path).read_text(encoding="utf-8"), object_pairs_hook=_object_without_duplicates,
+                         parse_constant=_no_constant)
+    except (OSError, UnicodeDecodeError) as e:
+        raise ValueError(f"cannot read the ratings file {path} ({type(e).__name__})") from None
+    if not isinstance(raw, dict) or not raw:
+        raise ValueError("a ratings file is a non-empty JSON object {template_id: minutes}")
+    known = {t.template_id for t in spec.templates}
+    for tid, minutes in raw.items():
+        if tid not in known:
+            raise ValueError(f"the ratings name a template that is not in {spec.spec_id}")
+        if isinstance(minutes, bool) or not isinstance(minutes, (int, float)) or not 0 < minutes < math.inf:
+            raise ValueError("every rating must be a finite, positive number of minutes")
+    return {tid: float(minutes) for tid, minutes in raw.items()}
 
 
 def synthetic_ratings(spec: Any) -> Dict[str, float]:
@@ -161,7 +185,7 @@ def _tree(facts: List[Dict[str, Any]], ratings: Mapping[str, float]) -> Tuple[Li
             continue
         rated.add(f["template_id"])
         tree.setdefault(f["family"], {}).setdefault(f.get("cluster") or f["template_id"], []).append(
-            (math.log2(ratings[f["template_id"]]), bool(f["oracle_success"])))
+            (math.log2(ratings[f["template_id"]]), bool(f["grader_success"] and f["oracle_success"])))
     return [[tree[fam][g] for g in sorted(tree[fam])] for fam in sorted(tree)], unrated, len(rated)
 
 
