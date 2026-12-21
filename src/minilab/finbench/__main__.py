@@ -370,9 +370,10 @@ def report_main(a: argparse.Namespace) -> int:
                                                 + "from the run's own spend ledger, not verified)"
                                                 if cost["cost_per_successful_task_usd"] is not None else f"null ({cost['reason']})"))
     if "horizon" in record:
+        from .horizon import _fmt                  # "null", or minutes with the interval
         hz = record["horizon"]
         print(f"  horizon ({hz['baseline_source']} baselines, {hz['n_baselines']} rated template(s)): h50 "
-              f"{hz['h50_minutes']} min, h80 {hz['h80_minutes']} min, half-life {hz['half_life_minutes']} min; "
+              f"{_fmt(hz, 'h50_minutes')}, h80 {_fmt(hz, 'h80_minutes')}, half-life {_fmt(hz, 'half_life_minutes')}; "
               f"{hz['diagnostics']}")
     print(f"  normalised episodes sha256 {record['normalised_episodes_sha256']}")
     return 0

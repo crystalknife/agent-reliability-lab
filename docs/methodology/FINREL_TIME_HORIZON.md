@@ -16,7 +16,9 @@ and the SVG figures are written by hand.
   successful attempts by consenting operators (METR's rule), from `finrel-baseline/0.1` records
   (`finbench.baseline.store.ratings`). A template without a rating is left out; its runs are counted as unrated.
   Ratings files are checked: one JSON object, every id a template of the spec, every value a finite positive number.
-- **Source.** `human`, `synthetic` (section 6) or `none`. Every output carries it as `baseline_source`.
+- **Source.** `human` (the console's records, `--baseline-records`), `ratings-file` (a plain ratings file,
+  `--baselines`, origin unchecked), `synthetic` (section 6) or `none`. Every output carries it as `baseline_source`.
+  Only `human` can be published: `results` refuses `ratings-file` and `synthetic`.
 
 ## 2. The logistic fit
 
@@ -62,8 +64,11 @@ floating-point number (above 2^1000 minutes) is null.
 2. within each family drawn, draw its generator templates with replacement;
 3. within each generator template drawn, draw its runs with replacement.
 
-The weights are recomputed for each resample, and the model is refitted. A resample where every run succeeded counts
-as an infinite horizon, and an interval end at infinity is reported as null (unbounded). A resample with no horizon
+Runs are put in a canonical order first (template, world, seed, repeat, policy, then outcome), so the intervals do
+not depend on the order the bundles were given in. The weights are recomputed for each resample, and the model is
+refitted. A resample where every run succeeded counts
+as an infinitely long horizon, and one where every run failed as an infinitely short one. An interval end at either
+infinity is reported as null (unbounded), never as 0 minutes. A resample with no horizon
 at all (one task length, or a slope >= 0) is left out and counted in `bootstrap.undefined`. With no point estimate
 there is no interval. The same inputs and seed give the same intervals.
 
@@ -119,18 +124,19 @@ in memory and are never written as a ratings file.
 
 ## 7. Where the horizon appears
 
-- `python -m minilab.finbench horizon <bundle> [...] (--baselines ratings.json | --synthetic-baselines)
-  [--json out.json] [--svg DIR]`: one horizon per agent (bundles of one agent are merged, as in `compare`), with the
-  fits, bins and bootstrap in the JSON, and one SVG per agent. The outputs are refused inside a git working tree. They
-  name no instance, only bins of task length, counts and agents.
+- `python -m minilab.finbench horizon <bundle> [...] (--baseline-records DIR | --baselines ratings.json |
+  --synthetic-baselines) [--json out.json] [--svg DIR]`: one horizon per agent (bundles of one agent are merged, as
+  in `compare`), with the fits, bins and bootstrap in the JSON, and one SVG per agent. The outputs are refused inside
+  a git working tree. They name no instance, only bins of task length, counts and agents.
 - `report --metrics-version 0.4`: `finrel-metrics/0.4` is `finrel-metrics/0.3` plus a `horizon` block:
 
-      {"baseline_source": "human|synthetic|none", "n_baselines": 0, "h50_minutes": null, "h80_minutes": null,
-       "ci95": null, "half_life_minutes": null, "diagnostics": "..."}
+      {"baseline_source": "human|ratings-file|synthetic|none", "n_baselines": 0, "h50_minutes": null,
+       "h80_minutes": null, "ci95": null, "half_life_minutes": null, "diagnostics": "..."}
 
   `n_baselines` is the number of rated templates the run covers. `ci95`, when present, is
-  `{"h50_minutes": [lo, hi], "h80_minutes": [lo, hi]}`. Without `--baselines` or `--synthetic-baselines` every value
-  is null and the source is `none`. Versions 0.1 to 0.3 are unchanged, byte for byte.
+  `{"h50_minutes": [lo, hi], "h80_minutes": [lo, hi]}`; an unbounded end is null, never 0. Without
+  `--baseline-records`, `--baselines` or `--synthetic-baselines` every value is null and the source is `none`.
+  Versions 0.1 to 0.3 are unchanged, byte for byte.
 
 ## 8. Limitations
 

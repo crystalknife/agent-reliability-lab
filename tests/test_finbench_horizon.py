@@ -153,6 +153,25 @@ class Bootstrap(unittest.TestCase):
         self.assertTrue(lo <= one["horizon"]["h50_minutes"] <= hi, (lo, hi))
         self.assertEqual(one["bootstrap"]["levels"], ["family", "generator_template", "run"])
 
+    def test_an_unbounded_interval_end_is_null_never_zero(self):
+        # review: three families, one where every run fails; a resample drawing only that family has an infinitely
+        # short horizon, which must give a null lower end (unbounded), never 0 minutes
+        ratings = {"A": 2.0, "B": 8.0, "C": 32.0}
+        facts = ([fact("A", "F1", "A", i < 4) for i in range(5)] + [fact("B", "F2", "B", i < 2) for i in range(5)]
+                 + [fact("C", "F3", "C", False) for _ in range(5)])
+        ci = H.analyse(facts, ratings, "human", resamples=500)["horizon"]["ci95"]
+        self.assertIsNone(ci["h50_minutes"][0])
+        self.assertNotIn(0.0, ci["h50_minutes"] + ci["h80_minutes"])
+
+    def test_intervals_do_not_depend_on_the_order_of_the_runs(self):
+        # review: facts arrive in the order the bundles were given; the resample must not see that order
+        facts, ratings = simulated(families=4, per_family=3, runs=8)
+        for i, f in enumerate(facts):
+            f.update(world="none", seed=i % 8, repeat=0, policy="p")
+        for order in (facts[::-1], random.Random(3).sample(facts, len(facts))):
+            self.assertEqual(H.analyse(order, ratings, "human", resamples=200),
+                             H.analyse(facts, ratings, "human", resamples=200))
+
     def test_the_default_seed_and_resamples_are_the_house_ones(self):
         self.assertEqual((H.BOOTSTRAP_RESAMPLES, H.BOOTSTRAP_SEED), (2000, 20261203))
 
@@ -311,6 +330,8 @@ class Records(unittest.TestCase):
                 self.assertEqual(cli.main(["report", str(bundle), "--metrics-version", "0.4",
                                            "--synthetic-baselines"]), 0)
             self.assertIn("horizon (synthetic baselines", out.getvalue())
+            self.assertIn("h50 null", out.getvalue())                 # careful: every run succeeded
+            self.assertNotIn("h50 None", out.getvalue())
             record = json.loads((bundle / "record.json").read_text(encoding="utf-8"))
             self.assertEqual(record["horizon"]["baseline_source"], "synthetic")
             err = io.StringIO()

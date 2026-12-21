@@ -2,12 +2,15 @@
 the time, in the manner of METR's time-horizon analysis. Method, formulas and limits:
 `docs/methodology/FINREL_TIME_HORIZON.md`.
 
-    python -m minilab.finbench horizon <bundle> [...] (--baselines ratings.json | --synthetic-baselines)
-                                       [--spec X] [--json out.json] [--svg DIR]
+    python -m minilab.finbench horizon <bundle> [...]
+        (--baseline-records DIR | --baselines ratings.json | --synthetic-baselines) [--spec X] [--json out.json]
+        [--svg DIR]
 
 Inputs: per-episode facts (`metrics.episode_facts`, valid episodes only) and a baseline rating per template,
 `{template_id: minutes}` (the geometric mean of the successful attempts' minutes, `finbench.baseline.store.ratings`),
-with its source: `human`, `synthetic` or `none`. A run succeeds when both instruments accept it: grader success and
+with its source (`ratings_and_source`): `human` (the console's `finrel-baseline/0.1` records, `--baseline-records`:
+the only publishable source), `ratings-file` (a plain ratings file, `--baselines`, whose origin cannot be checked),
+`synthetic` or `none`. A run succeeds when both instruments accept it: grader success and
 oracle success, the rule the baseline store applies to a human attempt (grader outcome `success`, no oracle
 violation), so model and human success mean the same thing.
 
@@ -21,14 +24,17 @@ violation), so model and human success mean the same thing.
   fall with length).
 - **Bootstrap.** 95% percentile intervals from a three-level resample: families, then generator templates within
   each family drawn, then runs within each template drawn, with replacement, seeded (`BOOTSTRAP_SEED`). A resample
-  where every run succeeded counts as an infinite horizon (an unbounded upper end is null); one with no horizon at
-  all is counted in `undefined` and left out. No interval without a point estimate.
+  where every run succeeded (or failed) counts as an infinitely long (or short) horizon, and an interval end at either
+  infinity is null, never 0 minutes; one with no horizon at all is counted in `undefined` and left out. Runs are put
+  in a canonical order first (`RUN_ORDER`), so the intervals do not depend on the order of the bundles. No interval
+  without a point estimate.
 - **Half-life model** (Toby Ord): a constant hazard, P(success) = 2^(-minutes / T), by weighted maximum likelihood;
   a one-parameter comparison, with each model's weighted log loss.
 - **Diagnostics** (after Nguyen and Fithian): observed success by doubling bin of task length beside both fitted
   curves, the residual and a Pearson residual (Kish effective size) per bin.
 - **Synthetic timings** (`synthetic_ratings`): 3 + 4 x depth minutes per template, so the pipeline runs without
-  humans. Everything made from them says `"baseline_source": "synthetic"`, and `results` refuses to publish it.
+  humans. Everything made from them says `"baseline_source": "synthetic"`, and `results` refuses to publish it, as it
+  refuses `ratings-file`.
 
 No output names an instance: only bins of task length, counts and agents.
 """
@@ -62,6 +68,7 @@ SYNTHETIC_MINUTES_PER_DEPTH = 4.0
 SYNTHETIC_FORMULA = "minutes = 3 + 4 x depth"
 MAX_LOG2_MINUTES = 1000         # beyond this 2^x overflows a float: such a horizon is null
 LN4 = math.log(4.0)             # logit(0.8)
+RUN_ORDER = ("template_id", "world", "seed", "repeat", "policy")   # canonical, so no input order reaches the bootstrap
 NOTICE = ("A time horizon describes one agent on this spec's tasks against the stated baselines. Reference policies "
           "are scripted: their horizons validate the harness, never a model. Synthetic baselines are a pipeline check "
           "and are never published.")
@@ -217,10 +224,12 @@ def fit_half_life(points: List[Tuple]) -> float:
 # -- data -----------------------------------------------------------------------------------------------------------
 def _tree(facts: List[Dict[str, Any]], ratings: Mapping[str, float]) -> Tuple[List, int, int]:
     """(valid rated runs as families -> generator templates -> [(log2 minutes, success)], valid runs without a
-    rating, rated templates with a run). Families and templates sorted; runs in the facts' order."""
+    rating, rated templates with a run). Families and templates sorted; runs in `RUN_ORDER`, then by outcome, so the
+    resample draws the same runs whatever order the bundles were given in."""
     tree: Dict[str, Dict[str, List[Tuple[float, bool]]]] = {}
     unrated, rated = 0, set()
-    for f in facts:
+    for f in sorted(facts, key=lambda f: (tuple(str(f.get(k)) for k in RUN_ORDER),
+                                          bool(f.get("grader_success") and f.get("oracle_success")))):
         if not f["valid"]:
             continue
         if f["template_id"] not in ratings:
@@ -272,14 +281,16 @@ def _estimate(points: List[Tuple]) -> Tuple[Optional[Tuple[float, float]], Optio
 
 
 def _minutes(log2: Optional[float]) -> Optional[float]:
-    """Minutes of a log2 horizon; None for none, +inf or one too large for a float."""
-    if log2 is None or log2 > MAX_LOG2_MINUTES:
+    """Minutes of a log2 horizon; None for none, either infinity (an unbounded interval end, never 0 minutes) or one
+    too large for a float."""
+    if log2 is None or not math.isfinite(log2) or log2 > MAX_LOG2_MINUTES:
         return None
     return _round(2.0 ** log2)
 
 
 def _interval(draws: List[float]) -> Optional[List[Optional[float]]]:
-    """95% percentile interval (the index rule of `metrics._bootstrap`), in minutes; an infinite end is null."""
+    """95% percentile interval (the index rule of `metrics._bootstrap`), in minutes; an infinite end (every run of
+    the resample succeeded, or every one failed) is null."""
     if not draws:
         return None
     draws = sorted(draws)
