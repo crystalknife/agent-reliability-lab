@@ -223,6 +223,11 @@ def loaded_agent_code_sha256() -> str:
     return on_disk
 
 
+def reference_model(policy: str, spec: Spec) -> Dict[str, Any]:
+    """The model identity a reference policy's run of `spec` records: what `run` writes and what admission expects."""
+    return model_config(policy, spec.pins["env_version"], spec.pins["grader_version"])
+
+
 def model_config(policy: str, env_version: str, grader_version: Optional[str] = None) -> Dict[str, Any]:
     """The model identity a reference policy records; the scaffold names the runner its episodes execute under (the
     pinned environment's, and for environment 0.8 the pinned grader's: B3)."""
@@ -399,7 +404,7 @@ def run(spec: Spec, policy: str, out: Optional[Path] = None, *,
 
     run_id = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()) + "-" + secrets.token_hex(3)
     run_dir = out / run_id
-    cfg = (model_config(policy, spec.pins["env_version"], spec.pins["grader_version"]) if agent is None
+    cfg = (reference_model(policy, spec) if agent is None
            else agent.config(spec.pins["env_version"], spec.pins["grader_version"]))
     pins = spec.pins                                        # one copy, used for the manifest and every episode
     plan = [{"index": i, "template_id": c.template_id, "world": c.world, "seed": c.seed, "repeat": c.repeat}

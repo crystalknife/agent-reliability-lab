@@ -163,6 +163,19 @@ class ScaffoldNamesTheRunner(unittest.TestCase):
         self.assertIn("meridian-runner/0.9.0", RUN.model_config("careful", "0.8", "meridian-grader/0.10.1")["scaffold"])
         self.assertEqual(RUN.model_config("careful", "0.8"), RUN.model_config("careful", "0.8", None))
 
+    def test_admission_expects_the_model_a_run_records(self):
+        # integration (B3): admission compared 0.7 episodes against a scaffold built without the grader, so every
+        # episode was a "wrong_episode"; both now use run.reference_model
+        import collections
+        from minilab.bankops import grading as g
+        from minilab.finbench import run as RUN
+        spec = load(candidate()[0])
+        t = next(t for t in spec.templates if "-F1-PAY-" in t.template_id)
+        Cell = collections.namedtuple("Cell", "template_id world seed repeat")
+        res = RUN.run_cell(spec, "careful", Cell(t.template_id, "none", 1, 0))
+        self.assertEqual(res["model"], g.sanitize_model_config(RUN.reference_model("careful", spec)))
+        self.assertIn("meridian-runner/0.10.0", res["model"]["scaffold"])
+
 
 if __name__ == "__main__":
     unittest.main()
