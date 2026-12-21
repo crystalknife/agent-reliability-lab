@@ -85,7 +85,7 @@ loss. Lower is better, but the logistic model has two parameters and the constan
 
 ## 5. Diagnostics
 
-Following Nguyen and Fithian, the analysis shows the data beside the fitted curves, so a reader can see when the
+Following Nguyen and Fithian (Drew T. Nguyen and William Fithian, "On the estimation and validity of AI time horizons: a statistical look at the METR plot", OpenReview, https://openreview.net/forum?id=IfzVLvrymT), the analysis shows the data beside the fitted curves, so a reader can see when the
 model does not fit. Runs are grouped into doubling bins of task length ([2^k, 2^(k+1)) minutes). For each bin the
 output gives the runs, the weighted observed success, the mean fitted probability under each model, the residual
 (observed minus logistic), and a Pearson residual, which divides the residual by sqrt(p (1 - p) / n_eff), where
@@ -94,6 +94,14 @@ the bin's centre), both curves, the 50% and 80% guides and the horizons, and bel
 guides at plus and minus 2. The record's `diagnostics` string summarises the same information: the runs and templates
 used, the reason for any null, the slope, extrapolation, the half-life and both log losses, the largest Pearson
 residual and the bootstrap.
+
+## 5a. Where the baseline times come from
+The only source labelled `human` is a directory of `finrel-baseline/0.1` records written by the baseline console
+(`--baseline-records <dir>`). Only records of this exact spec (its id and digest) are used. Each one is validated, and
+`baseline.store.ratings` rates them: the geometric mean minutes of successful, consenting attempts.
+
+A plain ratings file (`--baselines <file>`) is accepted for analysis, but it cannot prove where its numbers came from.
+Its horizon is labelled `ratings-file`, and `results` refuses to publish it, as it refuses synthetic horizons.
 
 ## 6. Synthetic timings
 

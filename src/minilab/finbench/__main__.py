@@ -12,7 +12,7 @@
                                       [--baselines ratings.json | --synthetic-baselines]
     python -m minilab.finbench compare <bundle A> <bundle B> [...] [--plan <plan.json>] [--json <out.json>]
     python -m minilab.finbench plan-size --delta 0.10 --family-size 4 --from-compare <compare.json>
-    python -m minilab.finbench horizon <bundle> [...] (--baselines <ratings.json> | --synthetic-baselines)
+    python -m minilab.finbench horizon <bundle> [...] (--baseline-records <dir> | --baselines <ratings.json> | --synthetic-baselines)
                                        [--json <out.json>] [--svg <dir>]
 
 `run` exit codes: 0 = the run completed; 1 = the run started but stopped early (its bundle is incomplete);
@@ -167,7 +167,11 @@ def build_parser() -> argparse.ArgumentParser:
 def _baseline_args(p: argparse.ArgumentParser, required: bool) -> None:
     g = p.add_mutually_exclusive_group(required=required)
     g.add_argument("--baselines", type=Path, default=None,
-                   help="human baseline ratings: a JSON object {template_id: minutes} (finrel-baseline/0.1 ratings)")
+                   help="a plain ratings file {template_id: minutes}; its origin cannot be checked, so its horizon "
+                        "is labelled ratings-file and never published")
+    g.add_argument("--baseline-records", type=Path, default=None,
+                   help="a directory of finrel-baseline/0.1 records from the baseline console: the only source "
+                        "labelled human")
     g.add_argument("--synthetic-baselines", action="store_true",
                    help="timings from task depth (3 + 4 x depth minutes): a pipeline check, never published")
 
@@ -304,9 +308,12 @@ def report_main(a: argparse.Namespace) -> int:
     if a.weights is not None and a.metrics_version not in ("0.3", "0.4"):
         print("refused: --weights is for --metrics-version 0.3 or 0.4", file=sys.stderr)
         return 2
-    if (a.baselines is not None or a.synthetic_baselines) and a.metrics_version != "0.4":
-        print("refused: --baselines and --synthetic-baselines are for --metrics-version 0.4", file=sys.stderr)
+    if (a.baselines is not None or a.baseline_records is not None or a.synthetic_baselines) \
+            and a.metrics_version != "0.4":
+        print("refused: --baselines, --baseline-records and --synthetic-baselines are for --metrics-version 0.4",
+              file=sys.stderr)
         return 2
+    from .horizon import BaselineRecords      # local: the report path needs it only with --baseline-records
     try:
         clobbers = a.weights is not None and Path(a.weights).resolve() == Path(a.bundle).resolve() / "record.json"
     except (OSError, RuntimeError):            # unresolvable: loading the weights refuses it below
@@ -319,6 +326,8 @@ def report_main(a: argparse.Namespace) -> int:
                                                                        f"finrel-metrics/{a.metrics_version}",
                                                                        weights_path=a.weights,
                                                                        baselines="synthetic" if a.synthetic_baselines
+                                                                       else BaselineRecords(a.baseline_records)
+                                                                       if a.baseline_records is not None
                                                                        else a.baselines)
     except ValueError as e:                    # an unreadable or invalid taxonomy, weights or ratings file
         print(f"refused: {e}", file=sys.stderr)

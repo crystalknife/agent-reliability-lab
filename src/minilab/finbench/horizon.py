@@ -52,7 +52,7 @@ from . import verify as V
 from .spec import SpecError, _no_constant, _object_without_duplicates, load_spec
 
 HORIZON_VERSION = "finrel-horizon/0.1"
-SOURCES = ("human", "synthetic", "none")
+SOURCES = ("human", "ratings-file", "synthetic", "none")   # ratings-file: a plain file, origin unchecked
 BOOTSTRAP_RESAMPLES = M.BOOTSTRAP_RESAMPLES
 BOOTSTRAP_SEED = M.BOOTSTRAP_SEED
 LEVELS = ["family", "generator_template", "run"]
@@ -93,6 +93,40 @@ def load_ratings(path: Path, spec: Any) -> Dict[str, float]:
         if isinstance(minutes, bool) or not isinstance(minutes, (int, float)) or not 0 < minutes < math.inf:
             raise ValueError("every rating must be a finite, positive number of minutes")
     return {tid: float(minutes) for tid, minutes in raw.items()}
+
+
+class BaselineRecords:
+    """A directory of `finrel-baseline/0.1` records, as the baseline console writes them: the only source a horizon
+    labels `human`."""
+
+    def __init__(self, directory: Path):
+        self.directory = Path(directory)
+
+
+def load_record_ratings(directory: Path, spec: Any) -> Dict[str, float]:
+    """Ratings from the console's records of this exact spec (id and digest), by `baseline.store.ratings` (geometric
+    mean minutes of successful, consenting attempts). A malformed record is refused, never skipped (ValueError)."""
+    from .baseline import store                           # local: only this path needs the console's store
+    known = {t.template_id for t in spec.templates}
+    mine = [r for r in store.load(directory)
+            if r["spec"] == spec.spec_id and r["spec_sha256"] == spec.sha256 and r["instance"] in known]
+    ratings = store.ratings(mine)
+    if not ratings:
+        raise ValueError(f"no successful, consenting baseline attempt of {spec.spec_id} in {directory}")
+    return ratings
+
+
+def ratings_and_source(baselines: Any, spec: Any) -> Tuple[Optional[Dict[str, float]], str]:
+    """-> (ratings or None, `baseline_source`). None: no baselines (`none`); "synthetic": timings from depth;
+    `BaselineRecords`: the console's records (`human`); a path: a plain ratings file, whose origin cannot be checked
+    (`ratings-file`, never published)."""
+    if baselines is None:
+        return None, "none"
+    if isinstance(baselines, str) and baselines == "synthetic":
+        return synthetic_ratings(spec), "synthetic"
+    if isinstance(baselines, BaselineRecords):
+        return load_record_ratings(baselines.directory, spec), "human"
+    return load_ratings(Path(baselines), spec), "ratings-file"
 
 
 def synthetic_ratings(spec: Any) -> Dict[str, float]:
@@ -460,10 +494,11 @@ def horizon_main(a: argparse.Namespace) -> int:
     """`python -m minilab.finbench horizon`. Exit codes: 0 estimated (a null horizon with its reason included);
     1 refused (a bundle does not verify or changed, bundles of different specs); 2 unreadable input or bad options."""
     synthetic = bool(a.synthetic_baselines)
+    records = getattr(a, "baseline_records", None)
     try:
         try:                                       # the inputs are bound once: these exact paths are read below
             inputs = [Path(b).resolve() for b in a.bundles]
-            baselines = None if synthetic else Path(a.baselines).resolve()
+            baselines = None if synthetic else Path(records if records is not None else a.baselines).resolve()
             outs = [Path(p).resolve() for p in (a.json, a.svg) if p is not None]
         except (OSError, RuntimeError) as e:      # e.g. a symlink loop
             raise CMP.InputError(f"cannot resolve the output or input paths: {type(e).__name__}") from None
@@ -475,7 +510,8 @@ def horizon_main(a: argparse.Namespace) -> int:
             if in_repo:
                 raise CMP.InputError(f"{out}: horizon outputs are not written inside this source tree or a git "
                                      "working tree (publish them deliberately; synthetic ones never)")
-            if out == baselines or any(out == b or b in out.parents for b in inputs):
+            if out == baselines or (baselines is not None and baselines in out.parents) or any(
+                    out == b or b in out.parents for b in inputs):
                 raise CMP.InputError(f"{out} would overwrite an input (a bundle or the ratings)")
         try:
             spec = load_spec(a.spec) if a.spec else None
@@ -484,7 +520,8 @@ def horizon_main(a: argparse.Namespace) -> int:
         spec, agents = CMP.load_bundles(inputs, spec, min_agents=1)
         if any(out == Path(spec.path).resolve() for out in outs):
             raise CMP.InputError("an output would overwrite the spec file this analysis read")
-        ratings = synthetic_ratings(spec) if synthetic else load_ratings(baselines, spec)
+        ratings, source = ratings_and_source(
+            "synthetic" if synthetic else BaselineRecords(baselines) if records is not None else baselines, spec)
     except CMP.InputError as e:
         print(f"refused: {e}", file=sys.stderr)
         return 2
@@ -494,7 +531,6 @@ def horizon_main(a: argparse.Namespace) -> int:
     except (OSError, ValueError, KeyError) as e:
         print(f"refused: unreadable input ({type(e).__name__}: {e})", file=sys.stderr)
         return 2
-    source = "synthetic" if synthetic else "human"
     result = {"schema": HORIZON_VERSION, "baseline_source": source, "notice": NOTICE,
               "spec": {"spec_id": spec.spec_id, "sha256": spec.sha256},
               **({"synthetic_formula": SYNTHETIC_FORMULA} if synthetic else {}),

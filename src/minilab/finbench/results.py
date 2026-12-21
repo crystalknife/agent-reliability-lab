@@ -60,11 +60,22 @@ def _dig(record: Dict[str, Any], path: tuple) -> Optional[Dict[str, Any]]:
     return {k: node[k] for k in RATE_KEYS} if isinstance(node, dict) and "rate" in node else None
 
 
-def _synthetic(node: Any) -> bool:
-    """Whether any object in the record says `"baseline_source": "synthetic"` (B3)."""
+UNPUBLISHABLE_SOURCES = ("synthetic", "ratings-file")   # B3: only record-backed (`human`) horizons may be published
+
+
+def _unpublishable(node: Any) -> Any:
+    """The first unpublishable `baseline_source` any object in the record carries (B3): a synthetic horizon, or one
+    from a plain ratings file whose origin cannot be checked; None when there is none."""
     if isinstance(node, dict):
-        return node.get("baseline_source") == "synthetic" or any(_synthetic(v) for v in node.values())
-    return isinstance(node, list) and any(_synthetic(v) for v in node)
+        if node.get("baseline_source") in UNPUBLISHABLE_SOURCES:
+            return node["baseline_source"]
+        node = list(node.values())
+    if isinstance(node, list):
+        for v in node:
+            found = _unpublishable(v)
+            if found is not None:
+                return found
+    return None
 
 
 def load_entry(directory: Path) -> Dict[str, Any]:
@@ -75,8 +86,9 @@ def load_entry(directory: Path) -> Dict[str, Any]:
     if hashlib.sha256(data).hexdigest() != entry.get("record_sha256"):
         raise ResultsError(f"{directory.name}: record.json does not match its record_sha256")
     record = json.loads(data.decode("utf-8"))
-    if _synthetic(record):
-        raise ResultsError(f"{directory.name}: the record carries a horizon from synthetic baselines, which is never "
+    source = _unpublishable(record)
+    if source is not None:
+        raise ResultsError(f"{directory.name}: the record carries a horizon from {source} baselines, which is never "
                            "published")
     if record.get("schema") != P.RECORD_SCHEMA or record.get("verification", {}).get("verdict") != "verified":
         raise ResultsError(f"{directory.name}: not a record of a verified bundle")

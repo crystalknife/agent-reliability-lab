@@ -166,6 +166,27 @@ F3, F4 and F5 templates). It runs on environment 0.8, grader 0.10.1, runner 0.9.
 python -m minilab.finbench.generate heldout --suite 0.6 --seed-file <seed> --admission <held-out admission.json> --out <new dir>
 ```
 
+## B3: time horizon
+
+```bash
+python -m minilab.finbench horizon <bundle> [...] (--baseline-records <dir> | --baselines <ratings.json> | --synthetic-baselines) [--json out.json] [--svg DIR]
+python -m minilab.finbench report <bundle> --metrics-version 0.4 [--baseline-records <dir> | --baselines <ratings.json> | --synthetic-baselines]
+```
+
+- **`horizon`** gives one horizon per agent (bundles of one agent are merged):
+  - h50 and h80 with 95% intervals;
+  - the constant-hazard half-life;
+  - diagnostics.
+
+  `--json` holds the fits, doubling bins and bootstrap; `--svg` writes one figure per agent. Outputs are refused
+  inside a git working tree and name no instance. Exit codes 0, 1 and 2 are as for `compare`.
+- **`report --metrics-version 0.4`** is 0.3 plus the `horizon` block: null with source `none` without baselines.
+  Metrics 0.1 to 0.3 are unchanged.
+- **Baseline sources.** Only `--baseline-records` (the console's `finrel-baseline/0.1` records) gives a `human`
+  horizon. `--baselines` (a plain ratings file) gives `ratings-file`, and `--synthetic-baselines` (3 + 4 x depth
+  minutes) gives `synthetic`. `results` refuses to publish either.
+- **Method.** `docs/methodology/FINREL_TIME_HORIZON.md`.
+
 ## B3: human baseline console
 
 ```bash

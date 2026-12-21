@@ -9,6 +9,15 @@
   - the baseline session protocol (`docs/operations/BASELINE_PROTOCOL.md`).
 
   The FinRel network guard exempts exactly the console's loopback-only server.
+- **B3 (in progress): time-horizon analysis** (`finrel-horizon/0.1`, `horizon.py`). It gives:
+  - logistic h50 and h80 on log2 human minutes;
+  - a hierarchical bootstrap (family, generator template, run);
+  - the constant-hazard half-life comparison and binned residual diagnostics;
+  - stdlib SVG figures.
+
+  The new `horizon` command and `report --metrics-version 0.4` (0.3 plus the horizon block, null without baselines;
+  0.1 to 0.3 unchanged) come with it. Only console records give a `human` horizon; plain ratings files and synthetic
+  baselines are labelled as such and refused by `results`. `compare.load_bundles` takes `min_agents`.
 - **B2: environment 0.8, Indian rails, read faults and suite finrel-0.6 (registered: 214 of 214 public and 182 of
   182 held-out instances admitted):** Meridian environment 0.8 (rails NEFT, RTGS, UPI, INTERNAL with RBI and NPCI
   rules, Meridian's processing calendar and value dates, UPI pending and reversal, a compliance hold, `get_account`,

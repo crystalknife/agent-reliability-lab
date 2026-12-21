@@ -221,6 +221,22 @@ With deterministic reference policies the intervals are pipeline checks, not sta
 
 Protocol, consent text and limits are in `docs/operations/BASELINE_PROTOCOL.md`.
 
+**Time horizon (B3).** Following METR, FinRel reports, per agent, the human task length at which it succeeds 50% and
+80% of the time (h50 and h80).
+- **Success.** A run succeeds when the grader and the oracle both accept it, the same rule as for human attempts.
+- **Human times.** Each template's time is its rating from the console's records.
+- **Fit.** A weighted logistic regression of success on log2 minutes gives the horizons. Families and generator
+  templates are diversity-weighted, and a small ridge applies to the slope.
+- **Intervals.** A seeded three-level bootstrap (family, generator template, run) gives 95% intervals.
+- **Checks.** A constant-hazard half-life model (Ord) is fitted alongside for comparison. Success per doubling bin,
+  with residuals, shows where the curve fails (Nguyen and Fithian).
+- **What can be published.** Only horizons from console records are labelled `human`. Synthetic timings
+  (3 + 4 x depth minutes) and plain ratings files exist for pipeline checks and analysis; they are labelled as such
+  and never published.
+- **Honest claims.** Reference-policy horizons validate the harness, never models.
+
+Full method: `FINREL_TIME_HORIZON.md`.
+
 ## 8. Held-out split and contamination
 
 The public split's specs and fixture are published under CC BY 4.0 and carry a **canary** string so that their

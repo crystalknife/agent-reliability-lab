@@ -216,6 +216,52 @@ class Ratings(unittest.TestCase):
                 H.load_ratings(path, SPEC)
 
 
+class Provenance(unittest.TestCase):
+    """Integration (B3): a horizon is labelled `human` only from validated finrel-baseline/0.1 records of this exact spec
+    (the console's output); a plain ratings file cannot prove its origin and is labelled `ratings-file`, and neither it
+    nor a synthetic horizon is ever published."""
+
+    def records_dir(self, d, spec, minutes, other_spec=None):
+        from minilab.finbench.baseline import store
+        from minilab.finbench.spec import canonical_sha256
+        tid = spec.templates[0].template_id
+        for i, m in enumerate(minutes):
+            actions = {"schema": store.ACTIONS_SCHEMA, "n": i}
+            rec = {"schema": store.SCHEMA, "spec": other_spec or spec.spec_id,
+                   "spec_sha256": "0" * 64 if other_spec else spec.sha256, "instance": tid, "baseliner": f"B-{i + 1}",
+                   "role": "payments operations, 3 years", "consent": True, "started_at": "2026-12-21T10:00:00Z",
+                   "minutes": m, "outcome": "success", "oracle_violations": [],
+                   "console_version": "finrel-baseline-console/0.1", "actions_sha256": canonical_sha256(actions)}
+            store.save(rec, actions, d)
+        return tid
+
+    def test_records_give_human_ratings_and_a_ratings_file_does_not(self):
+        spec = S.load_spec("finrel-0.2-dev")
+        with tempfile.TemporaryDirectory() as d:
+            tid = self.records_dir(Path(d), spec, [4.0, 9.0])
+            ratings, source = H.ratings_and_source(H.BaselineRecords(Path(d)), spec)
+            self.assertEqual((source, sorted(ratings)), ("human", [tid]))
+            self.assertAlmostEqual(ratings[tid], 6.0)
+            f = Path(d) / "ratings.json"
+            f.write_text(json.dumps({tid: 6.0}), encoding="utf-8")
+            self.assertEqual(H.ratings_and_source(f, spec)[1], "ratings-file")
+        self.assertEqual(H.ratings_and_source(None, spec), (None, "none"))
+        self.assertEqual(H.ratings_and_source("synthetic", spec)[1], "synthetic")
+
+    def test_records_of_another_spec_are_not_this_specs_baselines(self):
+        spec = S.load_spec("finrel-0.2-dev")
+        with tempfile.TemporaryDirectory() as d:
+            self.records_dir(Path(d), spec, [5.0], other_spec="finrel-0.6-dev")
+            with self.assertRaisesRegex(ValueError, "no successful"):
+                H.ratings_and_source(H.BaselineRecords(Path(d)), spec)
+
+    def test_only_record_backed_horizons_could_be_published(self):
+        from minilab.finbench import results as RS
+        for source, publishable in (("human", True), ("none", True), ("synthetic", False), ("ratings-file", False)):
+            self.assertEqual(RS._unpublishable({"metrics": {"horizon": {"baseline_source": source}}}) is None,
+                             publishable, source)
+
+
 class Records(unittest.TestCase):
     def test_released_metrics_versions_are_unchanged(self):
         tx = TX.load_taxonomy()
@@ -355,7 +401,8 @@ class Command(unittest.TestCase):
                                           "--json", again)[0], 0)
             self.assertEqual(again.read_bytes(), out.read_bytes())
 
-    def test_one_agent_with_human_ratings(self):
+    def test_one_agent_with_a_plain_ratings_file(self):
+        # integration (B3): a plain ratings file cannot prove its origin, so it is `ratings-file`, never `human`
         with tempfile.TemporaryDirectory() as tmp:
             ratings = Path(tmp) / "ratings.json"
             ratings.write_text(json.dumps({t.template_id: 5.0 + i for i, t in enumerate(SPEC.templates)}),
@@ -365,7 +412,7 @@ class Command(unittest.TestCase):
             self.assertEqual(code, 0)
             self.assertNotIn("SYNTHETIC", stdout)
             agent = json.loads(out.read_text(encoding="utf-8"))["agents"]["reference:naive_retry"]
-            self.assertEqual(agent["horizon"]["baseline_source"], "human")
+            self.assertEqual(agent["horizon"]["baseline_source"], "ratings-file")
 
     def test_refusals(self):
         bundle = BUNDLES["careful"]

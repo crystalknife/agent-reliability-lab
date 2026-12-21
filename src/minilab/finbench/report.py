@@ -148,7 +148,8 @@ def build_record(bundle: Path, spec: Optional[Spec] = None, metrics_version: str
     `finrel-metrics/0.2` (generator-template clusters and the headline block) or `finrel-metrics/0.3` (0.2 plus the
     severity block, family-clustered intervals and cost; `weights_path` overrides the shipped placeholder weights) or
     `finrel-metrics/0.4` (0.3 plus the `horizon` block; `baselines`: None for a null block with source none,
-    "synthetic" for timings from depth, never published, or the Path of a human ratings file)."""
+    "synthetic" for timings from depth, never published, `horizon.BaselineRecords(dir)` for the console's records
+    (source `human`), or the Path of a plain ratings file (source `ratings-file`, never published))."""
     if metrics_version not in REPORT_VERSIONS:              # a caller's error, not something in the bundle
         raise ValueError(f"unknown metrics version {metrics_version!r} (known: {', '.join(REPORT_VERSIONS)})")
     if baselines is not None and metrics_version != HORIZON_METRICS:
@@ -180,15 +181,13 @@ def build_record(bundle: Path, spec: Optional[Spec] = None, metrics_version: str
         # the caller's weights, which must be for that taxonomy: a bad file is the caller's error (ValueError)
         taxonomy = TX.load_taxonomy(oracle_version=O.oracle_version(spec.pins["env_version"]))
         weights = TX.load_weights(taxonomy, weights_path)
-    ratings = (H.synthetic_ratings(spec) if baselines == "synthetic"
-               else H.load_ratings(baselines, spec) if baselines is not None else None)   # a bad file: ValueError
+    ratings, source = H.ratings_and_source(baselines, spec)         # a bad file or records: ValueError
     records, _ = R.parse_persisted(files["episodes.jsonl"])
     try:
         facts = [M.episode_facts(r, spec) for r in records]
         spend = run_spend(bundle, manifest["agent"]) if base == M.METRICS_V3 else None
         metrics = M.compute(facts, spec, base, taxonomy=taxonomy, weights=weights, spend=spend)
         if metrics_version == HORIZON_METRICS:
-            source = "none" if ratings is None else "synthetic" if baselines == "synthetic" else "human"
             metrics = {**metrics, "metrics_version": HORIZON_METRICS,
                        "horizon": H.analyse(facts, ratings, source)["horizon"]}
     except Exception as e:  # noqa: BLE001 - verified episodes should never fail here; if one does, no record
