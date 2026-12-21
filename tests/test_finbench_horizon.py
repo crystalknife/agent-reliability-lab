@@ -245,13 +245,16 @@ class Provenance(unittest.TestCase):
         from minilab.finbench.spec import canonical_sha256
         tid = spec.templates[0].template_id
         for i, m in enumerate(minutes):
-            actions = {"schema": store.ACTIONS_SCHEMA, "n": i}
             rec = {"schema": store.SCHEMA, "spec": other_spec or spec.spec_id,
                    "spec_sha256": "0" * 64 if other_spec else spec.sha256, "instance": tid, "baseliner": f"B-{i + 1}",
                    "role": "payments operations, 3 years", "consent": True, "started_at": "2026-12-21T10:00:00Z",
                    "minutes": m, "outcome": "success", "oracle_violations": [],
-                   "console_version": "finrel-baseline-console/0.1", "actions_sha256": canonical_sha256(actions)}
-            store.save(rec, actions, d)
+                   "console_version": "finrel-baseline-console/0.1"}
+            # the log the console would write: its last action is where the minutes end
+            actions = {"schema": store.ACTIONS_SCHEMA, "seconds": m * 60,
+                       "actions": [{"seq": 1, "t_s": m * 60, "tool": "finish", "arguments": {}}],
+                       **{k: rec[k] for k in ("spec", "spec_sha256", "instance", "started_at", "console_version")}}
+            store.save(dict(rec, actions_sha256=canonical_sha256(actions)), actions, d)
         return tid
 
     def test_records_give_human_ratings_and_a_ratings_file_does_not(self):
