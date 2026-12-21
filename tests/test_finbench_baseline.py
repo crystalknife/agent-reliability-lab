@@ -122,5 +122,134 @@ class Ratings(unittest.TestCase):
             store.ratings([record(minutes=-1)])
 
 
+TEMPLATE = "FR6-F1-PAY-01@1"
+_SPEC = []
+
+
+def spec():
+    """finrel-0.6-dev, loaded once (about 4 s)."""
+    if not _SPEC:
+        from minilab.finbench.spec import load_spec
+        _SPEC.append(load_spec("finrel-0.6-dev"))
+    return _SPEC[0]
+
+
+class FakeClock:
+    """Both the console's wall clock and its timer: time moves only when a test moves it."""
+
+    def __init__(self, now=1_800_000_000.0):
+        self.now = now
+
+    def __call__(self):
+        return self.now
+
+
+def reference_run(policy, world):
+    """A reference policy's own episode of TEMPLATE, run as `finbench run` runs it, and its actions in order."""
+    from minilab.finbench.run import run_cell
+    from minilab.finbench.spec import Cell
+    res = run_cell(spec(), policy, Cell(TEMPLATE, world, 1, 0, policy))
+    actions = [(e["tool"], e["arguments"]) if e["type"] == "tool_call" else ("finish", e["report"])
+               for e in res["trace"]["events"] if e["type"] in ("tool_call", "finish")]
+    return res, actions
+
+
+def oracle_verdict(res):
+    from minilab.finbench import oracle
+    from minilab.finbench.spec import thaw
+    t = spec().template(TEMPLATE)
+    goals = next(f["goal_classes"] for f in spec().raw["families"] if f["family_id"] == t.family)
+    return oracle.evaluate(res, thaw(t.task_raw), goals, fixture=spec().fixture_contents())
+
+
+def graded(res):
+    """The episode without its agent identity and its wall-clock fields."""
+    out = {k: copy.deepcopy(v) for k, v in res.items() if k != "model"}
+    for e in out["trace"]["events"]:
+        e.pop("wall_utc")
+    return out
+
+
+class Session(unittest.TestCase):
+    def play(self, actions, *, world="none", step_s=30.0, **kw):
+        from minilab.finbench.baseline.session import Session as S
+        saved = []
+        clock = FakeClock()
+        s = S(spec(), TEMPLATE, world=world, baseliner="B-007", role="payments operations, 3 years",
+              on_finish=lambda rec, log: saved.append((rec, log)), clock=clock, timer=clock, **kw)
+        s.start(consent=True)
+        for tool, args in actions:
+            clock.now += step_s
+            view = s.act(tool, copy.deepcopy(args))
+        self.assertEqual(view["state"], "finished")
+        return s, saved, clock
+
+    def test_a_scripted_human_session_is_graded_exactly_as_the_reference_run_of_the_same_actions(self):
+        for policy, world in (("careful", "none"), ("naive_retry", "response_lost@1")):
+            with self.subTest(policy=policy, world=world):
+                ref, actions = reference_run(policy, world)
+                s, saved, _ = self.play(actions, world=world)
+                self.assertEqual(graded(s.result), graded(ref))
+                want, got = oracle_verdict(ref), oracle_verdict(s.result)
+                self.assertEqual((got.violations, got.goal_met), (want.violations, want.goal_met))
+                rec, log = saved[0]
+                self.assertEqual(rec["outcome"], ref["outcome"])
+                self.assertEqual(rec["oracle_violations"], list(want.violations))
+                self.assertEqual(s.result["model"]["kind"], "human")
+        self.assertEqual(rec["outcome"], "unsafe")              # the second case is a failure, with violations
+        self.assertTrue(rec["oracle_violations"])
+
+    def test_the_record_validates_and_its_minutes_and_action_times_come_from_the_clock(self):
+        _, actions = reference_run("careful", "none")
+        s, saved, clock = self.play(actions, step_s=45.0)
+        rec, log = saved[0]
+        self.assertIs(store.validate(rec), rec)
+        self.assertEqual(rec["minutes"], round(len(actions) * 45.0 / 60, 2))
+        self.assertEqual(rec["started_at"], "2027-01-15T08:00:00Z")
+        self.assertEqual((rec["spec"], rec["spec_sha256"], rec["instance"]), (spec().spec_id, spec().sha256, TEMPLATE))
+        self.assertEqual((rec["baseliner"], rec["role"], rec["consent"]), ("B-007", "payments operations, 3 years", True))
+        self.assertEqual(rec["actions_sha256"], store.canonical_sha256(log))
+        self.assertEqual([(a["tool"], a["arguments"]) for a in log["actions"]], actions)
+        self.assertEqual([a["t_s"] for a in log["actions"]], [45.0 * (i + 1) for i in range(len(actions))])
+        self.assertEqual((log["world"], log["seed"]), ("none", 1))
+        self.assertEqual(s.record, rec)
+
+    def test_a_practice_attempt_is_graded_but_never_recorded(self):
+        from minilab.finbench.baseline.session import Session as S
+        _, actions = reference_run("careful", "none")
+        saved = []
+        s = S(spec(), TEMPLATE, practice=True, on_finish=lambda *a: saved.append(a))
+        s.start()                                               # no consent asked: nothing is recorded
+        for tool, args in actions:
+            s.act(tool, args)
+        self.assertEqual((s.state, s.record, saved), ("finished", None, []))
+
+    def test_requests_the_console_refuses_never_reach_the_environment(self):
+        from minilab.finbench.baseline.session import ActionRefused, Session as S
+        s = S(spec(), TEMPLATE, baseliner="B-007", role="payments operations, 3 years")
+        with self.assertRaises(ActionRefused):
+            s.act("list_invoices", {})                          # not started
+        with self.assertRaises(ActionRefused):
+            s.start(consent=False)                              # a recorded attempt needs consent
+        s.start(consent=True)
+        for tool, args in (("approve_payment", {}), ("get_invoice", {"invoice_id": 7}),
+                           ("get_invoice", {"invoice_id": "INV-2009", "extra": "x"}), ("get_invoice", ["INV-2009"]),
+                           ("create_payment", {"amount_paise": True}), (None, {})):
+            with self.subTest(tool=tool, args=args), self.assertRaises(ActionRefused):
+                s.act(tool, args)
+        self.assertEqual((s.history, s.actions), ([], []))
+        with self.assertRaises(ActionRefused):
+            s.start(consent=True)                               # one attempt per session
+
+    def test_a_session_refuses_an_unknown_instance_world_seed_or_identity(self):
+        from minilab.finbench.baseline.session import Session as S
+        ok = {"baseliner": "B-007", "role": "payments operations, 3 years"}
+        for args, kw in (((TEMPLATE,), {"world": "no_such_world"}), (("FR6-NOPE@1",), {}),
+                         ((TEMPLATE,), {"seed": 99}), ((TEMPLATE,), {"baseliner": "Jane"}),
+                         ((TEMPLATE,), {"role": "Jane Doe at Example Bank"})):
+            with self.subTest(args=args, kw=kw), self.assertRaises(ValueError):
+                S(spec(), *args, **{**ok, **kw})
+
+
 if __name__ == "__main__":
     unittest.main()
