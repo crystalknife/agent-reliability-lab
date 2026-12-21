@@ -166,6 +166,17 @@ F3, F4 and F5 templates). It runs on environment 0.8, grader 0.10.1, runner 0.9.
 python -m minilab.finbench.generate heldout --suite 0.6 --seed-file <seed> --admission <held-out admission.json> --out <new dir>
 ```
 
+## B3: `finrel-0.7-dev`, long tasks and interrupts
+
+`finrel-0.7-dev` is a `finbench-spec/0.4` spec: 0.3 plus a task's `interrupt`, for grader 0.11.0 or later. It has
+57 generator templates and 232 public instances, on environment 0.8 with grader 0.11.0, runner 0.10.0 and
+`finrel-oracle/0.3`, a fixture of its own (`fixtures/finrel-fixture-0.7.json`) and the budget rule 6k+8r+16.
+- 0.6's 50 generator templates are kept with the same public bindings.
+- The long templates are batches of 16, 32 and 64 invoices (L1); reconciliation across several NEFT batches (L2); and
+  batches interrupted by an urgent escalation (L3).
+- The new negative policy `ignore_interrupt` is `careful` without escalating the interrupt's invoices.
+- Plan, decisions and evidence: `docs/roadmap/B3.md`.
+
 ## B3: time horizon
 
 ```bash

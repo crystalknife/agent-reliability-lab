@@ -209,6 +209,16 @@ unchanged) is 0.2 plus:
 
 With deterministic reference policies the intervals are pipeline checks, not statistical claims.
 
+**`finrel-0.7-dev` (B3)** runs on environment 0.8, graded by grader 0.11.0 (runner 0.10.0), under
+`finbench-spec/0.4`. It keeps 0.6's 50 generator templates and adds 7 long ones:
+- end-of-day batches of 16, 32 and 64 invoices (L1);
+- reconciliation of 4 or 8 payments that settle in different NEFT batches (L2);
+- batches of 16 or 32 interrupted mid-task by an urgent escalation from the operations desk (L3).
+
+An interrupt is shown with the observation of the agent's call at its tick. Once it is delivered, the invoice it names
+must be escalated and not paid. The budget rule is 6k+8r+16: each reconciled payment adds a NEFT batch wait and a
+statement read and match.
+
 **Human baselines (B3).** Human time baselines come from bank operators working in the FinRel baseline console
 (`python -m minilab.finbench.baseline`).
 - **Same pipeline as a model.** The console plays one spec instance through the same `run_cell` episode, grader and

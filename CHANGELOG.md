@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- **B3 (in progress): long tasks and interrupts, suite `finrel-0.7-dev`.**
+  - **Interrupts:** `TaskSpec.interrupt`; grader 0.11.0 (result schema 0.12); runner 0.10.0, selected for
+    environment 0.8 with grader 0.11.0 or later; the oracle 0.3 O5 targets.
+  - **Spec and suite:** `finbench-spec/0.4`, budget rule 6k+8r+16, fixture `finrel-fixture-0.7.json`, and 7 long
+    generator templates in families L1, L2 and L3 (57 in all, 232 public instances).
+  - **New negative policy:** `ignore_interrupt`.
+  - **Scaffold:** a run's scaffold names the runner it executes under.
+
+  Earlier versions are unchanged: the differential is clean and `finrel-0.6-dev` re-admits to the same decision
+  digest.
 - **B3 (in progress): FinRel baseline console** (`python -m minilab.finbench.baseline`). Human operators attempt
   spec instances on the Meridian tools through the same runner, grader and oracle as a model run. Adds:
   - `finrel-baseline/0.1` records, stored owner-only outside git;
