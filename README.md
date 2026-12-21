@@ -93,6 +93,7 @@ METR-style time horizon per agent:
 
 ```bash
 python -m minilab.finbench.baseline --spec finrel-0.6-dev --template <id> --baseliner B-007 --role "payments operations, 3 years"
+python -m minilab.finbench run --spec finrel-0.6-dev --agent reference:careful --out ~/finrel-runs   # the run to rate
 python -m minilab.finbench horizon ~/finrel-runs/<run-id> --baseline-records ~/.arl/finrel/baselines --svg ~/finrel-horizon
 python -m minilab.finbench horizon ~/finrel-runs/<run-id> --synthetic-baselines   # pipeline check only, never published
 ```
