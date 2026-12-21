@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -20,6 +21,15 @@ from ..spec import load_spec
 from . import store
 from .server import BIND, ConsoleServer
 from .session import Session
+
+
+def profile_warning(out: Path, home: Path, windows: bool) -> Optional[str]:
+    """On Windows the records only inherit their folder's permissions (no 0600): outside the user profile, other
+    accounts on the PC may be able to read them."""
+    if windows and not out.is_relative_to(home):
+        return (f"warning: {out} is outside your user profile ({home}). On Windows the records only inherit this "
+                "folder's permissions, which may let other accounts read them: keep --out inside your profile.")
+    return None
 
 
 def save_or_show(record: Dict[str, Any], actions: Dict[str, Any], out: Path) -> None:
@@ -57,6 +67,9 @@ def main(argv: Optional[List[str]] = None) -> int:
             out = store.check_directory(a.out)
         except store.RecordError as e:
             ap.error(str(e))
+        warning = profile_warning(out, Path.home().resolve(), os.name == "nt")
+        if warning:
+            print(warning, file=sys.stderr)
     try:
         session = Session(load_spec(a.spec), a.template, world=a.world, seed=a.seed, practice=a.practice,
                           baseliner=a.baseliner, role=a.role,

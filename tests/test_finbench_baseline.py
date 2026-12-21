@@ -30,6 +30,19 @@ def record(**changes):
     return rec
 
 
+def attempt(minutes=11.4, **changes):
+    """A record and its action log, consistent as the console writes them: the minutes end at the last action."""
+    seconds = round(minutes * 60, 3)
+    log = {"schema": store.ACTIONS_SCHEMA, "console_version": "finrel-baseline-console/0.1", "spec": "finrel-0.6-dev",
+           "spec_sha256": SHA, "instance": "FR6-F1-PAY-01@1", "world": "none", "seed": 1,
+           "started_at": "2026-12-21T10:00:00Z", "seconds": seconds, "termination": "finished",
+           "actions": [{"seq": 1, "t_s": round(seconds / 2, 3), "at": "2026-12-21T10:05:42Z", "tool": "list_invoices",
+                        "arguments": {}},
+                       {"seq": 2, "t_s": seconds, "at": "2026-12-21T10:11:24Z", "tool": "finish",
+                        "arguments": {"status": "failed", "payments": []}}]}
+    return record(minutes=minutes, actions_sha256=store.canonical_sha256(log), **changes), log
+
+
 class RecordSchema(unittest.TestCase):
     def test_the_b3_example_record_validates(self):
         self.assertEqual(store.validate(record()), record())
@@ -59,6 +72,13 @@ class RecordSchema(unittest.TestCase):
             with self.subTest(rec=rec), self.assertRaises(store.RecordError):
                 store.validate(rec)
 
+    def test_the_role_check_is_a_format_check_and_says_so(self):
+        # it cannot tell a job from a person or an employer: the session lead checks that (BASELINE_PROTOCOL.md)
+        self.assertEqual(store.identity_problems("B-7", "Jane Smith at Acme Bank, 4 years"), [])
+        message = " ".join(store.identity_problems("B-7", "Jane"))
+        self.assertIn("session lead", message)
+        self.assertNotIn("no name", message)
+
     def test_violations_and_fractional_start_times_that_are_well_formed_validate(self):
         store.validate(record(outcome="unsafe", oracle_violations=["payment_excess", "status_check_missing"]))
         store.validate(record(started_at="2026-12-21T10:00:00.250Z", minutes=3))
@@ -68,8 +88,8 @@ class Store(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
         self.addCleanup(lambda: __import__("shutil").rmtree(self.tmp, ignore_errors=True))
-        self.actions = {"schema": "finrel-baseline-actions/0.1", "actions": [{"tool": "list_invoices"}]}
-        self.rec = record(actions_sha256=store.canonical_sha256(self.actions))
+        self.rec, self.actions = attempt()
+        self.dir = self.tmp / "baselines"
 
     def test_a_record_and_its_action_log_are_saved_owner_only_and_load_back(self):
         path = store.save(self.rec, self.actions, self.tmp / "baselines")
@@ -101,7 +121,56 @@ class Store(unittest.TestCase):
 
     def test_a_record_whose_actions_digest_is_not_its_log_is_refused(self):
         with self.assertRaises(store.RecordError):
-            store.save(self.rec, dict(self.actions, actions=[]), self.tmp / "baselines")
+            store.save(self.rec, dict(self.actions, actions=[]), self.dir)
+
+    def test_save_refuses_a_log_that_does_not_support_the_record(self):
+        other = dict(self.actions, instance="FR6-F1-PAY-02@1")               # the log of another attempt
+        late = dict(self.actions, actions=list(reversed(self.actions["actions"])))   # times out of order
+        for rec, log in ((attempt(30.0)[0] | {"actions_sha256": self.rec["actions_sha256"]}, self.actions),
+                         (dict(self.rec, actions_sha256=store.canonical_sha256(other)), other),
+                         (dict(self.rec, actions_sha256=store.canonical_sha256(late)), late),
+                         (dict(self.rec, actions_sha256=store.canonical_sha256({})), {})):
+            with self.subTest(log=log), self.assertRaises(store.RecordError):
+                store.save(rec, log, self.dir)
+        self.assertFalse(self.dir.exists())
+
+    def test_load_refuses_a_record_without_its_action_log(self):
+        self.dir.mkdir()
+        hand = record(baseliner="B-1", minutes=1.0, actions_sha256="0" * 64)          # written by hand, no log
+        (self.dir / "B-1_hand.json").write_text(json.dumps(hand), encoding="utf-8")
+        with self.assertRaisesRegex(store.RecordError, "B-1_hand.json"):
+            store.load(self.dir)
+        (self.dir / "B-1_hand.json").unlink()
+        path = store.save(self.rec, self.actions, self.dir)
+        path.with_name(path.stem + ".actions.json").unlink()
+        with self.assertRaisesRegex(store.RecordError, "action log"):
+            store.load(self.dir)
+
+    def test_load_refuses_a_record_or_log_changed_after_it_was_saved(self):
+        edits = {"log": lambda rec, log: (rec, dict(log, seed=2)),
+                 "renamed baseliner": lambda rec, log: (dict(rec, baseliner="B-008"), log),
+                 "minutes": lambda rec, log: (dict(rec, minutes=30.0), log)}
+        for name, edit in edits.items():
+            with self.subTest(edit=name):
+                where = self.tmp / name
+                path = store.save(self.rec, self.actions, where)
+                rec, log = edit(self.rec, self.actions)
+                path.write_text(json.dumps(rec), encoding="utf-8")
+                path.with_name(path.stem + ".actions.json").write_text(json.dumps(log), encoding="utf-8")
+                with self.assertRaises(store.RecordError):
+                    store.load(where)
+
+    def test_minutes_agree_with_the_last_action_within_the_recorded_rounding(self):
+        # the log says the last action came 684 s after Start: 11.4 minutes; the record rounds to 0.01 minutes
+        for minutes, accepted in ((11.4, True), (11.405, True), (11.395, True), (11.41, False), (11.39, False)):
+            with self.subTest(minutes=minutes):
+                where = self.tmp / str(minutes)
+                path = store.save(self.rec, self.actions, where)
+                path.write_text(json.dumps(dict(self.rec, minutes=minutes)), encoding="utf-8")
+                if accepted:
+                    self.assertEqual(store.load(where)[0]["minutes"], minutes)
+                else:
+                    self.assertRaises(store.RecordError, store.load, where)
 
 
 class Ratings(unittest.TestCase):
@@ -217,6 +286,10 @@ class Session(unittest.TestCase):
         self.assertEqual([a["t_s"] for a in log["actions"]], [45.0 * (i + 1) for i in range(len(actions))])
         self.assertEqual((log["world"], log["seed"]), ("none", 1))
         self.assertEqual(s.record, rec)
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(lambda: __import__("shutil").rmtree(tmp, ignore_errors=True))
+        store.save(rec, log, tmp)
+        self.assertEqual(store.load(tmp), [rec])                  # what the console writes, the store accepts
 
     def test_a_practice_attempt_is_graded_but_never_recorded(self):
         from minilab.finbench.baseline.session import Session as S
@@ -381,6 +454,13 @@ class Cli(unittest.TestCase):
             with self.subTest(extra=extra), self.assertRaises(SystemExit), \
                     contextlib.redirect_stderr(io.StringIO()):
                 main(base + extra)
+
+    def test_on_windows_an_out_folder_outside_the_user_profile_is_warned_about(self):
+        from minilab.finbench.baseline.__main__ import profile_warning
+        home = Path("/home/op")
+        self.assertIsNone(profile_warning(home / ".arl" / "baselines", home, windows=True))
+        self.assertIn("permissions", profile_warning(Path("/data/baselines"), home, windows=True))
+        self.assertIsNone(profile_warning(Path("/data/baselines"), home, windows=False))
 
     def test_a_record_the_store_refuses_is_shown_to_the_owner_not_lost(self):
         from minilab.finbench.baseline.__main__ import save_or_show

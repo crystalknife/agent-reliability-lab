@@ -1,13 +1,23 @@
 """Human baseline records (`finrel-baseline/0.1`, B3.md): validation, owner-only storage outside git, and ratings.
 
 One record describes one attempt by one human operator at one spec instance (a template). It keeps a pseudonymous
-baseliner id, a bounded role ("payments operations, 3 years"), the consent flag and the attempt's timing and grade;
-never a name or an employer. The attempt's action log is kept next to it; `actions_sha256` binds the two.
+baseliner id, a role in a restricted form ("payments operations, 3 years"), the consent flag and the attempt's timing
+and grade. The role check is a format check only: it cannot tell a job from a person's or an employer's name, so the
+session lead checks that the role names neither (BASELINE_PROTOCOL.md). The attempt's action log is kept next to the
+record; `actions_sha256` binds the two.
 
 Storage: records are written only outside every git working tree and outside this source tree (default
-`~/.arl/finrel/baselines/`), owner-only (0600 files in a 0700 directory on POSIX; on Windows the user profile's ACL),
-and never replaced. Files are named `<baseliner>_<digest prefix>.json` and `.actions.json`, so a withdrawal deletes
-`<baseliner>_*`.
+`~/.arl/finrel/baselines/`), and never replaced. Owner-only: 0600 files in a 0700 directory on POSIX. On Windows the
+files only inherit their folder's permissions: the default folder, inside the user profile, is private to the account;
+a folder passed as `--out` should be inside the profile too. Files are named `<baseliner>_<digest prefix>.json` and
+`.actions.json`, so a withdrawal deletes `<baseliner>_*`.
+
+Provenance (`save` and `load` alike): a record is accepted only with its action log beside it, whose canonical sha256 is
+the record's `actions_sha256`, which belongs to the same attempt (schema, spec, digest, instance, start, console), whose
+per-action seconds never decrease, and whose last action is where the minutes end: |minutes - last t_s / 60| at most
+0.005 (half the 0.01-minute rounding the console records). Any record that fails is refused, never skipped. The outcome
+is not re-derived by replaying the log: a person who writes a consistent record and log by hand is not stopped. The
+records are the owner's local data, and this guards against accidents and stray files, not against the owner.
 
 Rating (METR's rule): per template, the geometric mean of the minutes of successful attempts by consenting
 baseliners. An attempt succeeds when the grader's outcome is `success` and the oracle finds no violation. Records of
@@ -35,6 +45,8 @@ DEFAULT_DIR = Path.home() / ".arl" / "finrel" / "baselines"
 KEYS = ("schema", "spec", "spec_sha256", "instance", "baseliner", "role", "consent", "started_at", "minutes",
         "outcome", "oracle_violations", "console_version", "actions_sha256")
 MAX_MINUTES = 24 * 60                       # one sitting; anything longer is not a timed attempt
+MINUTES_TOLERANCE = 0.005                   # half the 0.01-minute rounding of the recorded minutes
+_LOG_BINDS = ("spec", "spec_sha256", "instance", "started_at", "console_version")   # the log's fields the record repeats
 _BASELINER = re.compile(r"B-[0-9]{1,6}")
 # "<function>, <N> years": the two facts the analysis needs, ASCII, one line, no room for an address or a long story
 _ROLE = re.compile(r"[A-Za-z][A-Za-z ,&/()'-]{1,59}, [0-9]{1,2} (?:years?|months?)")
@@ -69,8 +81,9 @@ def identity_problems(baseliner: Any, role: Any) -> List[str]:
     if not _match(_BASELINER, baseliner):
         problems.append("baseliner must be a pseudonymous id: 'B-' and 1 to 6 digits (e.g. B-007), never a name")
     if not _match(_ROLE, role):
-        problems.append("role must read '<function>, <N> years' (e.g. 'payments operations, 3 years'), at most "
-                        "about 70 plain characters, with no name or employer")
+        problems.append("role must read '<function>, <N> years' (e.g. 'payments operations, 3 years'), in at most "
+                        "about 70 plain ASCII characters; this checks the form only, so the session lead checks that "
+                        "the role names no person or employer")
     return problems
 
 
@@ -144,13 +157,38 @@ def check_directory(directory: Path) -> Path:
     return resolved
 
 
+def _number(value: Any) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+
+
+def log_problems(rec: Dict[str, Any], log: Any) -> List[str]:
+    """Why a validated record's action log does not support it (empty: it does). See the module's provenance rule."""
+    if canonical_sha256(log) != rec["actions_sha256"]:
+        return ["actions_sha256 is not the digest of this action log"]
+    if not isinstance(log, dict):
+        return ["the action log is not a JSON object"]
+    problems = []
+    if log.get("schema") != ACTIONS_SCHEMA or any(log.get(k) != rec[k] for k in _LOG_BINDS):
+        problems.append("the action log is of another attempt (schema, spec, instance, start or console)")
+    actions = log.get("actions")
+    times = [a.get("t_s") for a in actions] if isinstance(actions, list) and all(
+        isinstance(a, dict) for a in actions) else []
+    if not times or not all(map(_number, times)) or times[0] < 0 or times != sorted(times):
+        problems.append("the action log's per-action seconds are missing or out of order")
+    elif log.get("seconds") != times[-1] or abs(rec["minutes"] - times[-1] / 60) > MINUTES_TOLERANCE + 1e-9:
+        problems.append(f"the minutes do not end at the log's last action ({times[-1]} s after Start)")
+    return problems
+
+
 def save(rec: Dict[str, Any], actions: Dict[str, Any], directory: Path = DEFAULT_DIR) -> Path:
-    """Write a consenting attempt's record and its action log, owner-only, never replacing a file. -> the record."""
+    """Write a consenting attempt's record and its action log, owner-only, never replacing a file. -> the record.
+    Refused unless the log supports the record (`log_problems`): nothing is saved that `load` would refuse."""
     validate(rec)
     if rec["consent"] is not True:
         raise RecordError("no consent: the attempt is not recorded")
-    if canonical_sha256(actions) != rec["actions_sha256"]:
-        raise RecordError("actions_sha256 is not the digest of this action log")
+    problems = log_problems(rec, actions)
+    if problems:
+        raise RecordError("; ".join(problems))
     where = check_directory(directory)
     stem = f"{rec['baseliner']}_{rec['actions_sha256'][:16]}"
     _write_private(where / f"{stem}.actions.json", _bytes(actions))
@@ -159,9 +197,26 @@ def save(rec: Dict[str, Any], actions: Dict[str, Any], directory: Path = DEFAULT
 
 
 def load(directory: Path = DEFAULT_DIR) -> List[Dict[str, Any]]:
-    """Every record in the directory, validated (a malformed one is refused, never skipped)."""
+    """Every record (`B-*.json`) in the directory, each validated and checked against the action log beside it. Any
+    record that fails is refused (RecordError naming its file), never skipped."""
     paths = sorted(p for p in Path(directory).expanduser().glob("B-*.json") if not p.name.endswith(".actions.json"))
-    return [validate(json.loads(p.read_text(encoding="utf-8"))) for p in paths]
+    return [_load_one(p) for p in paths]
+
+
+def _load_one(path: Path) -> Dict[str, Any]:
+    log_path = path.with_name(path.stem + ".actions.json")
+    try:
+        rec = validate(json.loads(path.read_text(encoding="utf-8")))
+        if path.stem != f"{rec['baseliner']}_{rec['actions_sha256'][:16]}":
+            raise RecordError("the file name is not <baseliner>_<first 16 of actions_sha256>")
+        if not log_path.is_file():
+            raise RecordError("its action log is missing")
+        problems = log_problems(rec, json.loads(log_path.read_text(encoding="utf-8")))
+    except (OSError, ValueError) as e:            # includes RecordError and a file that is not JSON
+        raise RecordError(f"{path.name}: {e}") from None
+    if problems:
+        raise RecordError(f"{path.name}: {'; '.join(problems)}")
+    return rec
 
 
 def _bytes(obj: Any) -> bytes:

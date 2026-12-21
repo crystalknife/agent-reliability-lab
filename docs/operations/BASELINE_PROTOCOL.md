@@ -11,9 +11,11 @@ sampled template.
    paper, or in a private file outside the repository and outside the records folder. The key lets you honour a
    withdrawal. It is never stored with the records.
 3. Agree the operator's role line in the form `<function>, <N> years`, for example `payments operations, 3 years`.
-   Leave out names, employers and branches. The console refuses any other form.
-4. Use your own PC. Check that `~/.arl/finrel/baselines/` (or the folder you pass as `--out`) is not synced to a
-   cloud drive.
+   The console accepts only this form, but it checks the form, not the words: it would accept
+   `Jane Smith at Acme Bank, 4 years`. You check that the role names no person, employer or branch.
+4. Use your own PC and your own Windows or user account. Check that `~/.arl/finrel/baselines/` (or the folder you pass
+   as `--out`) is not synced to a cloud drive. On Windows, keep `--out` inside your user profile (section 6); the
+   console warns if it is not.
 
 ## 2. Consent statement (read it with the operator; give them a copy)
 
@@ -99,12 +101,17 @@ python -m minilab.finbench.baseline --spec finrel-0.6-dev --template <template_i
   operator is never shown whether a task is held out.
 - `--world` and `--seed` select the template's fault world and seed. The defaults are `none` and the spec's first
   seed. They are recorded in the action log. A rating is per template.
-- `finrel-0.7-dev` (the long tasks, B3 stream C) runs the same way once it exists.
+- `finrel-0.7-dev` (registered: 232 admitted templates from 57 generator templates, including the long tasks) runs
+  the same way: `--spec finrel-0.7-dev --template FR7-...`.
 
 ## 6. What is recorded, and where
 Two files per attempt, in `~/.arl/finrel/baselines/` (or `--out`): `B-007_<16 hex>.json` and
-`B-007_<16 hex>.actions.json`. They are written owner-only (0600 files in a 0700 folder on Linux and macOS; on
-Windows, the user profile's permissions), and an existing file is never replaced.
+`B-007_<16 hex>.actions.json`. An existing file is never replaced. They are written owner-only:
+- on Linux and macOS, as 0600 files in a 0700 folder;
+- on Windows, the files only inherit their folder's permissions. The default folder is inside your user profile,
+  which only your account (and administrators) can open. With `--out`, keep the folder inside your profile too: a
+  folder elsewhere (another drive, a shared folder) may be readable by other accounts. The console prints a warning
+  when `--out` on Windows is outside the profile.
 
 The record (`finrel-baseline/0.1`, exactly these fields):
 
@@ -124,6 +131,18 @@ Nothing else is kept. That excludes form drafts, input the console refused, keys
 practice attempt nor an attempt closed before the finish leaves anything. If the store refuses a finished attempt
 (for example one longer than 24 hours) or the disk fails, the terminal prints the record and its log so that the
 owner can keep or discard them. Nothing is silently lost.
+
+**What the store accepts.** The horizon analysis reads records through the store (`store.load`), and the store accepts
+a record only with its action log beside it:
+- the log's canonical sha256 is the record's `actions_sha256`, and the file name is `<baseliner>_<first 16 of it>`;
+- the log is of the same attempt (spec, spec digest, instance, start time, console version);
+- the log's per-action seconds never decrease, and the minutes end at the last action: the record's minutes are within
+  0.005 minutes (0.3 s, half the 0.01-minute rounding the console records) of the last action's seconds / 60.
+
+A record that fails any check is refused, with the file named, and the whole analysis stops; it is never skipped. The
+store does not replay the log to re-derive the outcome, so a person who writes a consistent record and log by hand is
+not stopped. The records are your own local data: these checks catch accidents and stray files, not a determined
+editor.
 
 ## 7. Withdrawal
 Look up the person's number in your key. Then delete their files.
