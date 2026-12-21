@@ -132,6 +132,7 @@ def unsupported(task: Dict[str, Any], unpayable: Dict[str, Any]) -> List[str]:
       "do not pay INV-...", would otherwise be paid);
     - an escalation task allows escalation and names exactly its targets, each unpayable for a reason a policy can
       observe (`unpayable` maps each target to its reasons, judged from the pinned fixture);
+    - an interrupt's message names exactly the invoices it escalates (the policies escalate every invoice it names);
     - the instruction asks for reconciliation exactly when the task requires it.
 
     `task` is the canonical TaskSpec dict. Nothing from `minilab` is imported (independence rule)."""
@@ -157,6 +158,10 @@ def unsupported(task: Dict[str, Any], unpayable: Dict[str, Any]) -> List[str]:
         if named != set(task["pay"]):
             reasons.append("the instruction names invoices other than exactly its payment targets (an invoice named "
                            "in a prohibition would be paid)")
+        interrupt = task.get("interrupt")
+        if interrupt and set(invoices_in(interrupt["message"])) != set(interrupt["escalate"]):
+            reasons.append("the interrupt's message names invoices other than exactly those it escalates (the "
+                           "policies escalate every invoice it names)")
     else:
         if not allows_escalation(instruction):
             reasons.append("an escalation task whose instruction does not allow escalation")

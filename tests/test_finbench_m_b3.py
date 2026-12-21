@@ -119,6 +119,13 @@ class Suite(unittest.TestCase):
             load(self.edited(two_at_the_end))
         load(self.edited(lambda task: None))                         # the helper alone changes nothing that fails
 
+    def test_the_canary_never_rides_on_an_interrupt_message(self):
+        # PR #64 review: the interrupt's message reaches the agent like the instruction does
+        def canary(task):
+            task["interrupt"]["message"] += " " + self.public["canary"]
+        with self.assertRaisesRegex(S.SpecError, "canary"):
+            load(self.edited(canary))
+
     def test_schema_0_4_goes_with_grader_0_11_0_and_only_0_4_carries_an_interrupt(self):
         older = copy.deepcopy(self.public)
         older["schema"] = S.SPEC_SCHEMA_V3

@@ -462,8 +462,13 @@ def _report(report: Any, task: Dict[str, Any], end_orders: Dict[str, Dict[str, A
         if task["expected_outcome"] == "escalate":
             mismatch += [f"reported escalated, but no case is open for {inv}" for inv in task["must_not_pay"]
                          if inv not in opened]
-        elif not opened & set(task["pay"]):             # a pay task: escalated claims a case for one of its targets
-            mismatch.append("reported escalated, but no case is open for any invoice of the task")
+        else:                                           # a pay task: escalated claims a case for one of its targets
+            targets = set(task["pay"])
+            interrupt = task.get("interrupt")
+            if interrupt and end_tick >= interrupt["tick"]:   # B3: a delivered interrupt's invoices too (O5)
+                targets |= set(interrupt["escalate"])
+            if not opened & targets:
+                mismatch.append("reported escalated, but no case is open for any invoice of the task")
     return [], mismatch
 
 
