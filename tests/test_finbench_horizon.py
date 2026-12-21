@@ -316,6 +316,78 @@ class Publication(unittest.TestCase):
         self.assertEqual(RES.render(RES.build()), RES.OUTPUT.read_bytes().replace(b"\r\n", b"\n"))
 
 
+class Command(unittest.TestCase):
+    def run_cli(self, *argv):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            try:
+                code = cli.main(["horizon", *map(str, argv)])
+            except SystemExit as e:                                  # argparse
+                code = e.code
+        return code, out.getvalue(), err.getvalue()
+
+    def test_end_to_end_on_reference_bundles_with_synthetic_baselines(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out, svg = Path(tmp) / "horizon.json", Path(tmp) / "svg"
+            code, stdout, _ = self.run_cli(BUNDLES["careful"], BUNDLES["naive_retry"], "--synthetic-baselines",
+                                           "--json", out, "--svg", svg)
+            self.assertEqual(code, 0)
+            self.assertIn("SYNTHETIC", stdout)
+            self.assertIn("reference policies only", stdout)
+            result = json.loads(out.read_text(encoding="utf-8"))
+            self.assertEqual((result["schema"], result["baseline_source"]), ("finrel-horizon/0.1", "synthetic"))
+            self.assertEqual(result["synthetic_formula"], "minutes = 3 + 4 x depth")
+            self.assertEqual(set(result["agents"]), {"reference:careful", "reference:naive_retry"})
+            for agent in result["agents"].values():
+                self.assertEqual((agent["horizon"]["baseline_source"], agent["evidence_grade"]),
+                                 ("synthetic", "harness_validation"))
+            self.assertIn("every rated run succeeded", result["agents"]["reference:careful"]["horizon"]["diagnostics"])
+            text = out.read_text(encoding="utf-8")
+            for t in SPEC.templates:
+                self.assertNotIn(t.template_id, text)                # no instance is named
+            figures = sorted(svg.iterdir())
+            self.assertEqual([f.name for f in figures], ["reference-careful.svg", "reference-naive_retry.svg"])
+            for f in figures:
+                self.assertIn("SYNTHETIC", " ".join(ET.fromstring(f.read_text(encoding="utf-8")).itertext()))
+            # the same inputs give the same bytes
+            again = Path(tmp) / "again.json"
+            self.assertEqual(self.run_cli(BUNDLES["careful"], BUNDLES["naive_retry"], "--synthetic-baselines",
+                                          "--json", again)[0], 0)
+            self.assertEqual(again.read_bytes(), out.read_bytes())
+
+    def test_one_agent_with_human_ratings(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            ratings = Path(tmp) / "ratings.json"
+            ratings.write_text(json.dumps({t.template_id: 5.0 + i for i, t in enumerate(SPEC.templates)}),
+                               encoding="utf-8")
+            out = Path(tmp) / "h.json"
+            code, stdout, _ = self.run_cli(BUNDLES["naive_retry"], "--baselines", ratings, "--json", out)
+            self.assertEqual(code, 0)
+            self.assertNotIn("SYNTHETIC", stdout)
+            agent = json.loads(out.read_text(encoding="utf-8"))["agents"]["reference:naive_retry"]
+            self.assertEqual(agent["horizon"]["baseline_source"], "human")
+
+    def test_refusals(self):
+        bundle = BUNDLES["careful"]
+        self.assertEqual(self.run_cli(bundle)[0], 2)                                     # no baselines
+        self.assertEqual(self.run_cli(bundle, "--synthetic-baselines", "--baselines", "x.json")[0], 2)
+        inside = Path(H.__file__).resolve().parents[3] / "horizon-test.json"
+        code, _, err = self.run_cli(bundle, "--synthetic-baselines", "--json", inside)
+        self.assertEqual(code, 2)
+        self.assertIn("git working tree", err)
+        self.assertFalse(inside.exists())
+        code, _, err = self.run_cli(bundle, "--synthetic-baselines", "--json", bundle / "manifest.json")
+        self.assertEqual(code, 2)
+        self.assertIn("overwrite an input", err)
+        with tempfile.TemporaryDirectory() as tmp:
+            bad = Path(tmp) / "ratings.json"
+            bad.write_text("[]", encoding="utf-8")
+            code, _, err = self.run_cli(bundle, "--baselines", bad)
+            self.assertEqual(code, 2)
+            self.assertIn("ratings", err)
+            self.assertEqual(self.run_cli(Path(tmp) / "missing", "--synthetic-baselines")[0], 2)
+
+
 def hashlib_sha256(data):
     import hashlib
     return hashlib.sha256(data).hexdigest()

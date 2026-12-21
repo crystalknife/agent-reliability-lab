@@ -12,6 +12,8 @@
                                       [--baselines ratings.json | --synthetic-baselines]
     python -m minilab.finbench compare <bundle A> <bundle B> [...] [--plan <plan.json>] [--json <out.json>]
     python -m minilab.finbench plan-size --delta 0.10 --family-size 4 --from-compare <compare.json>
+    python -m minilab.finbench horizon <bundle> [...] (--baselines <ratings.json> | --synthetic-baselines)
+                                       [--json <out.json>] [--svg <dir>]
 
 `run` exit codes: 0 = the run completed; 1 = the run started but stopped early (its bundle is incomplete);
 2 = refused before anything was written (invalid or unreadable spec, pin mismatch, unknown agent, output inside
@@ -31,6 +33,9 @@ inside this repository or another git working tree.
 `compare` exit codes: 0 = compared; 1 = refused (a bundle does not verify or changed after verifying, the bundles
 are not of one spec and version, fewer than two distinct agents, two bundles hold the same attempt of one agent, or
 the plan does not match them); 2 = unreadable input (a missing bundle directory, plan or spec) or bad options.
+
+`horizon` exit codes: 0 = estimated (a null horizon states its reason); 1 = refused (a bundle does not verify or
+changed, bundles of different specs); 2 = unreadable input (a bundle, ratings or spec) or bad options.
 
 `report` exit codes: 0 = `record.json` written; 1 = refused (the bundle does not verify, changed during reporting,
 or the oracle's exposure disagrees with the grader); 2 = the bundle is unverifiable here, or the record could not be
@@ -104,6 +109,14 @@ def build_parser() -> argparse.ArgumentParser:
     cp.add_argument("--spec", default=None,
                     help="spec id or path (default: the spec id the manifests name; needed for a held-out spec)")
     cp.add_argument("--json", type=Path, default=None, help="also write the full comparison as JSON here")
+    hp = sub.add_parser("horizon", help="50%% and 80%% time horizons of each agent from verified bundles and baseline "
+                                        "ratings (finrel-horizon/0.1)")
+    hp.add_argument("bundles", nargs="+", type=Path, help="verified run bundles (bundles of one agent are merged)")
+    _baseline_args(hp, required=True)
+    hp.add_argument("--spec", default=None,
+                    help="spec id or path (default: the spec id the manifests name; needed for a held-out spec)")
+    hp.add_argument("--json", type=Path, default=None, help="also write the full analysis as JSON here")
+    hp.add_argument("--svg", type=Path, default=None, help="also write one SVG figure per agent into this directory")
     np_ = sub.add_parser("plan-size", help="how many generator templates a study needs (sends nothing, runs nothing)")
     np_.add_argument("--delta", type=float, default=None,
                      help="smallest difference in success rate worth detecting between two agents (e.g. 0.10)")
@@ -494,6 +507,9 @@ def main(argv: Optional[List[str]] = None) -> int:
     if a.command == "compare":
         from . import compare as CMP
         return CMP.compare_main(a)
+    if a.command == "horizon":
+        from . import horizon as HZ
+        return HZ.horizon_main(a)
     if a.command == "plan-size":
         from . import compare as CMP
         return CMP.plan_size_main(a)

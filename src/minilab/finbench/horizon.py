@@ -35,15 +35,21 @@ No output names an instance: only bins of task length, counts and agents.
 
 from __future__ import annotations
 
+import argparse
 import json
 import math
 import random
+import re
+import sys
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 from xml.sax.saxutils import escape
 
+from . import compare as CMP
 from . import metrics as M
-from .spec import _no_constant, _object_without_duplicates
+from . import run as R
+from . import verify as V
+from .spec import SpecError, _no_constant, _object_without_duplicates, load_spec
 
 HORIZON_VERSION = "finrel-horizon/0.1"
 SOURCES = ("human", "synthetic", "none")
@@ -56,6 +62,9 @@ SYNTHETIC_MINUTES_PER_DEPTH = 4.0
 SYNTHETIC_FORMULA = "minutes = 3 + 4 x depth"
 MAX_LOG2_MINUTES = 1000         # beyond this 2^x overflows a float: such a horizon is null
 LN4 = math.log(4.0)             # logit(0.8)
+NOTICE = ("A time horizon describes one agent on this spec's tasks against the stated baselines. Reference policies "
+          "are scripted: their horizons validate the harness, never a model. Synthetic baselines are a pipeline check "
+          "and are never published.")
 
 _round = M._round
 
@@ -316,7 +325,8 @@ def analyse(facts: List[Dict[str, Any]], ratings: Optional[Mapping[str, float]],
         "intercept": _round(fit[0]), "slope": _round(fit[1]),
         "log_loss": _log_loss(points, lambda x: _sigmoid(fit[0] + fit[1] * x))}
     n_runs = sum(p[4] for p in points)
-    parts = [f"SYNTHETIC baselines ({SYNTHETIC_FORMULA}): a pipeline check, never published"] if source == "synthetic" else []
+    parts = ([f"SYNTHETIC baselines ({SYNTHETIC_FORMULA}): a pipeline check, never published"]
+             if source == "synthetic" else [])
     parts.append(f"logistic fit on {n_runs} rated run(s) of {n_templates} template(s) "
                  f"({sum(len(f) for f in tree)} generator templates, {len(tree)} families); "
                  f"{unrated} valid run(s) without a rating left out")
@@ -327,9 +337,11 @@ def analyse(facts: List[Dict[str, Any]], ratings: Optional[Mapping[str, float]],
         if not points[0][0] <= h50 <= points[-1][0]:
             parts.append(f"h50 extrapolated outside the rated range ({_round(2 ** points[0][0])} to "
                          f"{_round(2 ** points[-1][0])} minutes)")
-    if T is not None:
+    if half_life is not None:
         parts.append(f"constant-hazard half-life {half_life} minutes, log loss {hl_loss} vs logistic "
                      f"{logistic['log_loss'] if logistic else None}")
+    elif T is not None:
+        parts.append("no constant-hazard half-life: " + ("no run failed" if T == math.inf else "no run succeeded"))
     pearsons = [abs(b["pearson"]) for b in bins if b["pearson"] is not None]
     if pearsons:
         parts.append(f"{len(bins)} doubling bin(s), largest |Pearson residual| {max(pearsons)}")
@@ -436,3 +448,84 @@ def render_svg(analysis: Dict[str, Any], label: str) -> str:
                        f'fill="{INK}"/>')
     out.append("</svg>")
     return "\n".join(out) + "\n"
+
+
+# -- the command ------------------------------------------------------------------------------------------------------
+def _fmt(block: Dict[str, Any], key: str) -> str:
+    ci = (block["ci95"] or {}).get(key)
+    return ("null" if block[key] is None else f"{block[key]} min") + (f" [{ci[0]}, {ci[1]}]" if ci else "")
+
+
+def horizon_main(a: argparse.Namespace) -> int:
+    """`python -m minilab.finbench horizon`. Exit codes: 0 estimated (a null horizon with its reason included);
+    1 refused (a bundle does not verify or changed, bundles of different specs); 2 unreadable input or bad options."""
+    synthetic = bool(a.synthetic_baselines)
+    try:
+        try:                                       # the inputs are bound once: these exact paths are read below
+            inputs = [Path(b).resolve() for b in a.bundles]
+            baselines = None if synthetic else Path(a.baselines).resolve()
+            outs = [Path(p).resolve() for p in (a.json, a.svg) if p is not None]
+        except (OSError, RuntimeError) as e:      # e.g. a symlink loop
+            raise CMP.InputError(f"cannot resolve the output or input paths: {type(e).__name__}") from None
+        for out in outs:
+            try:
+                in_repo = R._inside_repository(out)
+            except (OSError, RuntimeError):
+                in_repo = True                     # cannot tell: refused, like compare
+            if in_repo:
+                raise CMP.InputError(f"{out}: horizon outputs are not written inside this source tree or a git "
+                                     "working tree (publish them deliberately; synthetic ones never)")
+            if out == baselines or any(out == b or b in out.parents for b in inputs):
+                raise CMP.InputError(f"{out} would overwrite an input (a bundle or the ratings)")
+        try:
+            spec = load_spec(a.spec) if a.spec else None
+        except SpecError as e:
+            raise CMP.InputError(f"the spec {a.spec} cannot be loaded ({e})")
+        spec, agents = CMP.load_bundles(inputs, spec, min_agents=1)
+        if any(out == Path(spec.path).resolve() for out in outs):
+            raise CMP.InputError("an output would overwrite the spec file this analysis read")
+        ratings = synthetic_ratings(spec) if synthetic else load_ratings(baselines, spec)
+    except CMP.InputError as e:
+        print(f"refused: {e}", file=sys.stderr)
+        return 2
+    except CMP.CompareError as e:
+        print(f"refused: {e}", file=sys.stderr)
+        return 1
+    except (OSError, ValueError, KeyError) as e:
+        print(f"refused: unreadable input ({type(e).__name__}: {e})", file=sys.stderr)
+        return 2
+    source = "synthetic" if synthetic else "human"
+    result = {"schema": HORIZON_VERSION, "baseline_source": source, "notice": NOTICE,
+              "spec": {"spec_id": spec.spec_id, "sha256": spec.sha256},
+              **({"synthetic_formula": SYNTHETIC_FORMULA} if synthetic else {}),
+              "agents": {g["label"]: {"evidence_grade": g["evidence_grade"], "bundles": sorted(g["bundles"]),
+                                      **analyse(g["facts"], ratings, source)} for g in agents}}
+    print(f"{HORIZON_VERSION} on {spec.spec_id} ({source} baselines; success = grader and oracle success)")
+    if synthetic:
+        print(f"  SYNTHETIC baselines ({SYNTHETIC_FORMULA}): a pipeline check, never published")
+    if all(g["evidence_grade"] == "harness_validation" for g in agents):
+        print("  reference policies only: this validates the pipeline, it says nothing about models")
+    for label, agent in sorted(result["agents"].items()):
+        hz = agent["horizon"]
+        print(f"  {label} [{agent['evidence_grade']}]: h50 {_fmt(hz, 'h50_minutes')}, h80 {_fmt(hz, 'h80_minutes')}, "
+              f"half-life {_fmt(hz, 'half_life_minutes')}")
+        print(f"    {hz['diagnostics']}")
+    try:
+        if a.json:
+            V.publish(Path(a.json).resolve(), (json.dumps(result, indent=2, sort_keys=True) + "\n").encode("utf-8"))
+            print(f"wrote {a.json}")
+        if a.svg:
+            directory = Path(a.svg).resolve()
+            directory.mkdir(parents=True, exist_ok=True)
+            used = set()
+            for label, agent in sorted(result["agents"].items()):
+                name = re.sub(r"[^A-Za-z0-9._-]+", "-", label)    # a label holds ":" and "#"
+                while name in used:
+                    name += "_"
+                used.add(name)
+                V.publish(directory / f"{name}.svg", render_svg(agent, label).encode("utf-8"))
+            print(f"wrote {len(used)} figure(s) to {a.svg}")
+    except OSError as e:
+        print(f"refused: could not write the outputs ({type(e).__name__})", file=sys.stderr)
+        return 2
+    return 0
