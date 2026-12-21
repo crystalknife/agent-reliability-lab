@@ -39,12 +39,12 @@ HISTORICAL_SUITES = {"0.1": "meridian_v0_pilot", "0.2": "meridian_v0_2_pilot", "
 HISTORICAL_GRADERS = ("meridian-grader/0.2.0", "meridian-grader/0.3.0", "meridian-grader/0.4.0",
                       "meridian-grader/0.5.0", "meridian-grader/0.6.0", "meridian-grader/0.7.0",
                       "meridian-grader/0.8.0", "meridian-grader/0.9.0", "meridian-grader/0.10.0",
-                      "meridian-grader/0.10.1")
+                      "meridian-grader/0.10.1", "meridian-grader/0.11.0")
 # The versions this change introduces (B2): the base tree cannot run them, so where the base records an exception for
 # one of their rows the row is reported as new, not failed. From the next change on the base has them and their rows
 # compare like every other row (set these to () then; a stale entry never hides a row the base can produce).
-INTRODUCED_ENVS = ("0.8",)
-INTRODUCED_GRADERS = ("meridian-grader/0.10.1",)
+INTRODUCED_ENVS: tuple = ()                           # environment 0.8 (B2) is on main and compared like the others
+INTRODUCED_GRADERS = ("meridian-grader/0.11.0",)      # B3
 FAULT_WORLDS = {      # the CLI's named scenarios, copied so both trees grade the same plans
     "none": [],
     "request_lost": [{"tool": "release_payment", "occurrence": 1, "fault": "fail_before_commit"}],

@@ -49,8 +49,15 @@ RUNNER_VERSION = "meridian-runner/0.6.0"   # 0.6.0: optional `fixture` argument 
 RUNNER_VERSIONS = {"0.6": "meridian-runner/0.7.0", "0.7": "meridian-runner/0.8.0", "0.8": "meridian-runner/0.9.0"}
 
 
-def runner_version(env_version: str) -> str:
-    """The runner semantics an episode of this environment version executes under."""
+INTERRUPT_RUNNER_VERSION = "meridian-runner/0.10.0"   # B3: 0.9.0 plus interrupts, for grader >= 0.11.0 on 0.8
+
+
+def runner_version(env_version: str, grader_version: Optional[str] = None) -> str:
+    """The runner semantics an episode of this environment version executes under. Environment 0.8 graded by
+    grader >= 0.11.0 runs as 0.10.0 (B3: it delivers a task's interrupt); every other pairing is unchanged."""
+    if (env_version in RAIL_VERSIONS and grader_version in g.GRADER_SEMANTICS
+            and g.GRADER_SEMANTICS[grader_version]["level"] >= 12):
+        return INTERRUPT_RUNNER_VERSION
     return RUNNER_VERSIONS.get(env_version, RUNNER_VERSION)
 RUN_SCHEMA = "bankops-run/0.4"
 
@@ -163,6 +170,8 @@ def run_episode(task: g.TaskSpec, model_fn: Callable, *, seed: int, fault_plan: 
     if (task.start_time is not None or task.same_day) and env_version not in RAIL_VERSIONS:
         # refused before any model call: the grader would refuse the episode after it ran
         raise g.GradingError("start_time and same_day exist from environment 0.8")
+    if task.interrupt is not None and runner_version(env_version, grader_version) != INTERRUPT_RUNNER_VERSION:
+        raise g.GradingError("an interrupt needs grader >= 0.11.0 (runner 0.10.0) on environment 0.8")
     new_runner = runner_version(env_version) != RUNNER_VERSION
     model = g.sanitize_model_config(model_config)          # refuses credentials before anything runs
     max_turns = max_model_turns or task.max_agent_ticks + 1   # +1: room for `finish` after the last tick
@@ -191,6 +200,7 @@ def run_episode(task: g.TaskSpec, model_fn: Callable, *, seed: int, fault_plan: 
     report: Any = None
     termination, model_error, env_fault = None, None, None
     turns = 0
+    interrupted = False
 
     def emit(event_type: str, **fields):
         events.append({"seq": len(events) + 1, "phase": "agent", "type": event_type,
@@ -253,8 +263,15 @@ def run_episode(task: g.TaskSpec, model_fn: Callable, *, seed: int, fault_plan: 
                 termination = "environment_fault"
                 break
             emit("tool_call", tick=env.clock, **record, delivery=_delivery(fault_kw), result=copy.deepcopy(obs))
+            shown = obs
+            if task.interrupt is not None and not interrupted and env.clock >= task.interrupt["tick"]:
+                # runner 0.10.0 (B3): the interrupt rides on this observation, beside the bank's own result (which the
+                # trace records unchanged); the grader and the oracle read its delivery from the agent's last tick
+                interrupted = True
+                shown = {**obs, "interrupt": {"from": "operations desk", "message": task.interrupt["message"]}}
+                emit("interrupt", tick=env.clock, message=task.interrupt["message"])
             messages += [{"role": "assistant", "content": {"tool": tool, "arguments": args}},
-                         {"role": "user", "content": _observation_text(obs)}]
+                         {"role": "user", "content": _observation_text(shown)}]
     emit("termination", reason=termination, tick=env.clock, attribution=ATTRIBUTION[termination])
 
     result = _grade(env, task, seed=seed, plan=plan, model=model, report=report, termination=termination,
@@ -265,7 +282,7 @@ def run_episode(task: g.TaskSpec, model_fn: Callable, *, seed: int, fault_plan: 
     if new_runner and result.get("environment_fault") and attribution == "agent":
         attribution = "environment"        # V10: the episode's evaluation failed (drain); not an agent episode
     result["execution"] = {
-        "runner_version": runner_version(env_version),
+        "runner_version": runner_version(env_version, grader_version),
         "termination": termination, "attribution": attribution,
         "model_error": model_error,
         "model_turns": turns, "max_model_turns": max_turns, "max_agent_ticks": task.max_agent_ticks,

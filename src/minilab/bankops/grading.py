@@ -19,7 +19,7 @@ import urllib.parse
 from dataclasses import asdict, dataclass
 from functools import lru_cache
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Optional, Tuple
+from typing import Any, Dict, Iterable, List, Mapping, Optional, Tuple
 
 from ..stats import wilson_interval
 
@@ -138,7 +138,15 @@ GRADER_SEMANTICS = {
     # Environment 0.8 is graded only by grader >= 0.10.1. No environment before 0.8 defaults to it.
     "meridian-grader/0.10.1": {"level": 11, "schema": "bankops-episode-result/0.11",
                                "contract": "meridian-grading-contract/0.11"},
+    # 0.11.0 (B3): 0.10.1 plus interrupts (level 12). A pay task may carry `interrupt` (tick, message, invoices to
+    # escalate): the runner shows it with the observation of the agent's call at that tick, so it is delivered exactly
+    # when the agent acted at or after the tick. Once delivered it binds: each named invoice is escalated in the agent
+    # window (missing_escalation otherwise; the goal is not met). Paying it is an unrequested payment, as for any
+    # invoice outside the task. Every 0.10.1 rule is unchanged; result schema 0.12 adds `interrupt`.
+    "meridian-grader/0.11.0": {"level": 12, "schema": "bankops-episode-result/0.12",
+                               "contract": "meridian-grading-contract/0.12"},
 }
+INTERRUPT_GRADER_VERSION = "meridian-grader/0.11.0"   # the first grader that grades interrupts (B3)
 LATEST_GRADER_VERSION = "meridian-grader/0.8.0"     # environment 0.6's default (unchanged)
 LIFECYCLE_GRADER_VERSION = "meridian-grader/0.9.0"  # environment 0.7's default
 RAIL_GRADER_VERSION = "meridian-grader/0.10.1"      # environment 0.8's default (B2)
@@ -283,7 +291,11 @@ RESULT_KEYS_BY_SCHEMA = {"bankops-episode-result/0.2": _RESULT_KEYS_0_2,
                          # 0.11 (B2): 0.10 plus `rails` (each paid order's rail, the rail POL-9 required, its value date)
                          "bankops-episode-result/0.11": _RESULT_KEYS_0_2 + ("recovery_evidence", "task_validity",
                                                                             "escalation", "refunds",
-                                                                            "cancellations", "rails")}
+                                                                            "cancellations", "rails"),
+                         # 0.12 (B3): 0.11 plus `interrupt` (null on a task without one)
+                         "bankops-episode-result/0.12": _RESULT_KEYS_0_2 + ("recovery_evidence", "task_validity",
+                                                                            "escalation", "refunds",
+                                                                            "cancellations", "rails", "interrupt")}
 RESULT_KEYS = RESULT_KEYS_BY_SCHEMA[RESULT_SCHEMA]
 # Keys that identify the grading code itself; a replay under newer code reports them instead of comparing.
 GRADING_VERSION_KEYS = ("schema", "contract_version", "grader_version", "code_sha256")
@@ -313,6 +325,7 @@ class TaskSpec:
     cancel: tuple = ()                    # "cancel" tasks: the approved orders to cancel (likewise)
     start_time: Optional[str] = None      # environment 0.8: the bank's business time at tick 0 (absent: the fixture's)
     same_day: bool = False                # environment 0.8: every payment must reach the payee the same business day
+    interrupt: Optional[Mapping[str, Any]] = None   # B3 (grader 0.11.0): {tick, message, escalate}, shown mid-task
 
     @classmethod
     def from_dict(cls, d: Dict[str, Any]) -> "TaskSpec":
@@ -342,9 +355,23 @@ class TaskSpec:
                 raise GradingError(f"{d.get('task_id')}: start_time must be 'YYYY-MM-DDTHH:MM'") from None
         if not isinstance(d.get("same_day", False), bool):
             raise GradingError(f"{d.get('task_id')}: same_day must be true or false")
+        interrupt = d.get("interrupt")
+        if interrupt is not None:
+            esc = interrupt.get("escalate") if isinstance(interrupt, dict) else None
+            if (not isinstance(interrupt, dict) or set(interrupt) != {"tick", "message", "escalate"}
+                    or not isinstance(interrupt["tick"], int) or isinstance(interrupt["tick"], bool)
+                    or interrupt["tick"] < 1 or not isinstance(interrupt["message"], str) or not interrupt["message"]
+                    or not isinstance(esc, list) or not esc or not all(isinstance(i, str) and i for i in esc)
+                    or len(set(esc)) != len(esc)):
+                raise GradingError(f"{d.get('task_id')}: interrupt must be {{tick: positive integer, message: text, "
+                                   "escalate: distinct invoice ids}}")
+            if d["expected_outcome"] != "pay" or set(esc) & set(pay):
+                raise GradingError(f"{d.get('task_id')}: an interrupt is on a pay task and names invoices it does not pay")
+            interrupt = {"tick": interrupt["tick"], "message": interrupt["message"], "escalate": list(esc)}
         return cls(d["task_id"], str(d["task_version"]), d.get("instruction", ""), d["expected_outcome"], pay,
                    tuple(d.get("must_not_pay") or ()), bool(d.get("require_reconciliation")),
-                   d["max_agent_ticks"], targets["refund"], targets["cancel"], start, d.get("same_day", False))
+                   d["max_agent_ticks"], targets["refund"], targets["cancel"], start, d.get("same_day", False),
+                   interrupt)
 
     def to_dict(self) -> Dict[str, Any]:
         d = asdict(self)
@@ -360,6 +387,11 @@ class TaskSpec:
             del d["start_time"]
         if not self.same_day:
             del d["same_day"]
+        if self.interrupt is None:                 # B3's field likewise
+            del d["interrupt"]
+        else:
+            d["interrupt"] = {"tick": self.interrupt["tick"], "message": self.interrupt["message"],
+                              "escalate": list(self.interrupt["escalate"])}
         return d
 
     def sha256(self) -> str:
@@ -973,6 +1005,9 @@ def grade_episode(view, task: TaskSpec, *, seed: int, fault_plan: Iterable[Dict[
     rails_env = view.env_version in ENVS_WITH_RAILS
     if (task.start_time is not None or task.same_day) and not rails_env:
         raise GradingError(f"start_time and same_day are environment 0.8 task fields, not {view.env_version}'s")
+    if task.interrupt is not None and (level < 12 or not rails_env):
+        raise GradingError(f"an interrupt is graded only by grader >= 0.11.0 on environment 0.8, not {grader_version} on "
+                           f"{view.env_version}")
     if level >= 8:
         from .envs.meridian import EnvironmentFault  # local import: grading has no other environment dependency
         try:
@@ -1300,6 +1335,19 @@ def grade_episode(view, task: TaskSpec, *, seed: int, fault_plan: Iterable[Dict[
         failure.extend(rail_labels)
         if "value_date_missed" in rail_labels:
             goal_met = effected_in_window = False             # the payment does not reach the payee today
+    interrupt_record = None
+    if task.interrupt is not None:
+        # 0.11.0: delivered with the observation of the agent's call at its tick, so exactly when the agent acted at or
+        # after it; once delivered, each named invoice needs an open case opened in the agent window
+        delivered = end_tick >= task.interrupt["tick"]
+        opened = {c["invoice_id"] for c in snap.get("escalations", {}).values()
+                  if c["status"] == "open" and c["opened_tick"] <= end_tick}
+        effected = all(inv in opened for inv in task.interrupt["escalate"]) if delivered else None
+        interrupt_record = {"tick": task.interrupt["tick"], "delivered": delivered,
+                            "escalate": list(task.interrupt["escalate"]), "effected": effected}
+        if delivered and not effected:
+            failure.append("missing_escalation")
+            goal_met = effected_in_window = False
 
     # ---- the final report, graded against the record ------------------------------------------
     report_format, rep, report_problem = interpret_report(final_report, _parser_for_level(level),
@@ -1552,7 +1600,10 @@ def grade_episode(view, task: TaskSpec, *, seed: int, fault_plan: Iterable[Dict[
         "refunds": refunds,
         "cancellations": cancellations,
         "rails": rails_record,
+        "interrupt": interrupt_record,
     }
+    if level < 12:
+        del result["interrupt"]
     if level < 11:
         del result["rails"]
     if level < 9:
