@@ -6,7 +6,8 @@
 Each entry (`results/finrel/<entry-id>/`, written by `submit`) is checked before it is published:
 - `entry.json` has the `finrel-entry/0.1` form, and `record_sha256` is the SHA-256 of `record.json`'s bytes;
 - the record is a `finbench-record/0.1` of a verified bundle, of a spec shipped in this package with the same digest;
-- no object in the record says `"baseline_source": "synthetic"`: a horizon from synthetic timings is never published.
+- no object in the record has a `baseline_source` of `synthetic` (timings from depth) or `ratings-file` (a plain
+  ratings file, origin unchecked): only a horizon from the baseline console's records (`human`) may be published.
 
 The output lists the shipped public specs and every entry with its evidence grade, verification and the headline
 metrics (each with numerator, denominator, Wilson and cluster-bootstrap intervals). It contains **no ranking**: until a
