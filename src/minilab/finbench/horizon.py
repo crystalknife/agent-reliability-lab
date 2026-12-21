@@ -36,6 +36,7 @@ from __future__ import annotations
 import math
 import random
 from typing import Any, Dict, List, Mapping, Optional, Tuple
+from xml.sax.saxutils import escape
 
 from . import metrics as M
 
@@ -319,3 +320,95 @@ def analyse(facts: List[Dict[str, Any]], ratings: Optional[Mapping[str, float]],
             "half_life": {"minutes": half_life, "log_loss": hl_loss},
             "bins": bins, "bootstrap": {"resamples": resamples, "seed": seed, "levels": LEVELS,
                                         "undefined": undefined}}
+
+
+# -- the figure (SVG by the standard library; matplotlib is not a dependency) ------------------------------------------
+INK, INK2, GRID = "#191919", "#666666", "#e0e0e0"
+LOGISTIC, HALF_LIFE = "#257de0", "#f47230"       # categorical slots 1 and 2; the half-life line is also dashed
+
+
+def render_svg(analysis: Dict[str, Any], label: str) -> str:
+    """A static figure of `analyse`'s output: success by doubling bin of task length (dots at the bin's centre) with
+    the logistic and half-life curves, the 50% and 80% guides and horizons; below, the Pearson residual per bin."""
+    block, bins = analysis["horizon"], analysis.get("bins") or []
+    W, L, R, T1, B1, T2, B2 = 720, 70, 690, 110, 360, 410, 510
+    title = f"{label}: time horizon ({block['baseline_source']} baselines)"
+    out = [f'<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="560" viewBox="0 0 {W} 560" role="img" '
+           f'font-family="sans-serif" font-size="12" fill="{INK}">', f"<title>{escape(title)}</title>",
+           f'<rect width="{W}" height="560" fill="#ffffff"/>',
+           f'<text x="{L}" y="28" font-size="15" font-weight="bold">{escape(title)}</text>']
+    if block["baseline_source"] == "synthetic":
+        out.append(f'<text x="{L}" y="48" font-weight="bold">SYNTHETIC BASELINES ({SYNTHETIC_FORMULA}): a pipeline '
+                   "check, never published</text>")
+    h = "; ".join(f"{k} " + ("null" if block[k + "_minutes"] is None else f"{block[k + '_minutes']:.4g} min")
+                  for k in ("h50", "h80", "half_life"))
+    out.append(f'<text x="{L}" y="66" fill="{INK2}">{h}</text>')
+    if not bins:
+        out.append(f'<text x="{L}" y="{T1 + 40}">no rated runs: nothing to plot</text></svg>')
+        return "\n".join(out) + "\n"
+    x0, x1 = math.log2(bins[0]["minutes"][0]), math.log2(bins[-1]["minutes"][1])
+
+    def px(x: float) -> float:
+        return round(L + (x - x0) / (x1 - x0) * (R - L), 1)
+
+    def py(p: float) -> float:
+        return round(B1 - p * (B1 - T1), 1)
+
+    for i, (name, colour, dash) in enumerate((("observed (per doubling bin)", INK, None),
+                                              ("logistic fit", LOGISTIC, None),
+                                              ("constant hazard (half-life)", HALF_LIFE, "6 4"))):
+        x = L + i * 210
+        out.append(f'<circle cx="{x + 10}" cy="86" r="4" fill="{INK}"/>' if i == 0 else
+                   f'<line x1="{x}" y1="86" x2="{x + 20}" y2="86" stroke="{colour}" stroke-width="2"'
+                   + (f' stroke-dasharray="{dash}"' if dash else "") + "/>")
+        out.append(f'<text x="{x + 26}" y="90">{name}</text>')
+    step = 1 if x1 - x0 <= 12 else 2
+    for k in range(int(x0), int(x1) + 1, step):
+        out.append(f'<line x1="{px(k)}" y1="{T1}" x2="{px(k)}" y2="{B2}" stroke="{GRID}"/>')
+        out.append(f'<text x="{px(k)}" y="{B2 + 16}" text-anchor="middle">{2.0 ** k:g}</text>')
+    out.append(f'<text x="{(L + R) / 2}" y="{B2 + 36}" text-anchor="middle">human baseline minutes (log scale)</text>')
+    for p in (0.0, 0.25, 0.5, 0.75, 1.0):
+        out.append(f'<line x1="{L}" y1="{py(p)}" x2="{R}" y2="{py(p)}" stroke="{GRID}"/>')
+        out.append(f'<text x="{L - 8}" y="{py(p) + 4}" text-anchor="end">{p:g}</text>')
+    for p in (0.5, 0.8):
+        out.append(f'<line x1="{L}" y1="{py(p)}" x2="{R}" y2="{py(p)}" stroke="{INK2}" stroke-dasharray="2 3"/>')
+    out.append(f'<text x="{L - 50}" y="{(T1 + B1) / 2}" transform="rotate(-90 {L - 50} {(T1 + B1) / 2})" '
+               'text-anchor="middle">success</text>')
+    xs = [x0 + (x1 - x0) * i / 200 for i in range(201)]
+    curves = []
+    if analysis.get("logistic"):
+        a, b = analysis["logistic"]["intercept"], analysis["logistic"]["slope"]
+        curves.append((LOGISTIC, None, [_sigmoid(a + b * x) for x in xs]))
+    T = (analysis.get("half_life") or {}).get("minutes")
+    if T:
+        curves.append((HALF_LIFE, "6 4", [_p_half_life(x, T) for x in xs]))
+    for colour, dash, ps in curves:
+        out.append('<polyline fill="none" stroke-width="2" stroke="' + colour + '"'
+                   + (f' stroke-dasharray="{dash}"' if dash else "") + ' points="'
+                   + " ".join(f"{px(x)},{py(p)}" for x, p in zip(xs, ps)) + '"/>')
+    for name in ("h50", "h80"):
+        m = block[name + "_minutes"]
+        if m and x0 <= math.log2(m) <= x1:
+            out.append(f'<line x1="{px(math.log2(m))}" y1="{T1}" x2="{px(math.log2(m))}" y2="{B1}" stroke="{INK}"/>')
+            out.append(f'<text x="{px(math.log2(m)) + 4}" y="{T1 + 14 + 16 * (name == "h80")}">{name}</text>')
+    for bin_ in bins:
+        cx = px(math.log2(bin_["minutes"][0]) + 0.5)
+        out.append(f'<circle cx="{cx}" cy="{py(bin_["observed"])}" r="4" fill="{INK}" stroke="#ffffff" '
+                   f'stroke-width="2"><title>{bin_["minutes"][0]:g} to {bin_["minutes"][1]:g} min: '
+                   f'{bin_["observed"]} observed over {bin_["runs"]} runs</title></circle>')
+    res = [b_["pearson"] for b_ in bins if b_["pearson"] is not None]
+    span = max([3.0] + [abs(r) for r in res])
+
+    def pr(r: float) -> float:
+        return round((T2 + B2) / 2 - r / span * (B2 - T2) / 2, 1)
+
+    out.append(f'<text x="{L}" y="{T2 - 8}">Pearson residual per bin (observed - logistic), guides at +-2</text>')
+    for r in (-2.0, 0.0, 2.0):
+        out.append(f'<line x1="{L}" y1="{pr(r)}" x2="{R}" y2="{pr(r)}" stroke="{INK2 if r == 0 else GRID}"/>')
+        out.append(f'<text x="{L - 8}" y="{pr(r) + 4}" text-anchor="end">{r:g}</text>')
+    for bin_ in bins:
+        if bin_["pearson"] is not None:
+            out.append(f'<circle cx="{px(math.log2(bin_["minutes"][0]) + 0.5)}" cy="{pr(bin_["pearson"])}" r="4" '
+                       f'fill="{INK}"/>')
+    out.append("</svg>")
+    return "\n".join(out) + "\n"

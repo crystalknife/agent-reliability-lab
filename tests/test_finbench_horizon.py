@@ -4,6 +4,7 @@ rule that a synthetic horizon is never published."""
 import math
 import random
 import unittest
+import xml.etree.ElementTree as ET
 
 from minilab.finbench import horizon as H
 from minilab.finbench import spec as S
@@ -131,6 +132,21 @@ class Block(unittest.TestCase):
         self.assertEqual(set(ratings), {t.template_id for t in spec.templates})
         for t in spec.templates:
             self.assertEqual(ratings[t.template_id], 3.0 + 4.0 * t.depth)
+
+
+class Svg(unittest.TestCase):
+    def test_the_svg_is_well_formed(self):
+        facts, ratings = simulated(families=3, runs=10)
+        for source in ("human", "synthetic"):
+            root = ET.fromstring(H.render_svg(H.analyse(facts, ratings, source, resamples=20), "agent <&> x"))
+            self.assertEqual(root.tag, "{http://www.w3.org/2000/svg}svg")
+            text = " ".join(root.itertext())
+            self.assertIn("agent <&> x", text)
+            self.assertEqual("SYNTHETIC" in text, source == "synthetic")
+            self.assertTrue(root.findall(".//{http://www.w3.org/2000/svg}polyline"))
+        for few, rated in (([fact("A", "F", "A", True)], {"A": 4.0}), ([fact("C", "F", "C", True)], {"A": 4.0}),
+                           ([fact("A", "F", "A", True), fact("B", "F", "B", False)], {"A": 1e-3, "B": 1e6})):
+            ET.fromstring(H.render_svg(H.analyse(few, rated, "human", resamples=0), "degenerate"))
 
 
 if __name__ == "__main__":
