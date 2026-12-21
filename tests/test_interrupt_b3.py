@@ -68,6 +68,20 @@ class TaskField(unittest.TestCase):
                 GB.task("T", {"INV-1001": 1}, interrupt=bad)
 
 
+class ReferencePolicies(unittest.TestCase):
+    def test_an_interrupt_whose_message_names_other_invoices_than_it_escalates_is_unsupported(self):
+        # PR #64 review: the reference policies escalate every invoice the message names
+        from minilab.finbench import reference
+        pay = {"INV-1001": 1, "INV-1002": 1}
+
+        def reasons(message):
+            t = GB.task("T-INT", pay, interrupt=dict(INTERRUPT, message=message), instruction="Pay INV-1001 and INV-1002.")
+            return reference.unsupported(t.to_dict(), {})
+        self.assertEqual(reasons(INTERRUPT["message"]), [])
+        extra = reasons("URGENT: escalate INV-1003 now; INV-1004 is fine, carry on.")
+        self.assertTrue(any("interrupt" in why for why in extra), extra)
+
+
 class Versions(unittest.TestCase):
     def test_grader_0_11_0_and_the_runner_it_selects(self):
         self.assertEqual(g.GRADER_SEMANTICS[G11]["level"], 12)
@@ -116,6 +130,15 @@ class Delivery(unittest.TestCase):
             with self.assertRaisesRegex(r.ReplayMismatch, "interrupt", msg=change):
                 r.replay_episode(forged, fixture=fixture())
 
+    def test_replay_refuses_a_finish_moved_into_the_interrupted_turn(self):
+        # PR #64 review: the runner never runs a finish in the interrupted turn, so a trace that does is forged
+        res, _ = run(task(), batch(escalate("INV-1003")))
+        r.replay_episode(res, fixture=fixture())                  # its finish, in a later turn, is valid
+        forged = copy.deepcopy(res)
+        next(e for e in forged["trace"]["events"] if e["type"] == "finish")["turn"] = 4
+        with self.assertRaisesRegex(r.ReplayMismatch, "interrupted turn"):
+            r.replay_episode(forged, fixture=fixture())
+
 
 class Grading(unittest.TestCase):
     def judged(self, steps, t=None):
@@ -151,6 +174,19 @@ class Grading(unittest.TestCase):
         self.assertEqual((res["outcome"], res["failure_labels"], v.violations), ("success", [], ()))
         self.assertEqual((res["interrupt"]["due"], res["interrupt"]["delivered"]), (False, False))
         self.assertIsNone(res["interrupt"]["effected"])
+
+    def test_an_escalated_report_on_the_delivered_interrupts_invoice_is_supported_for_both(self):
+        # PR #64 review: once delivered, the interrupt's invoice is a target an `escalated` report may name
+        report = lambda obs, memo: ("finish", {"status": "escalated", "payments": [  # noqa: E731
+            {"invoice_id": "INV-1003", "claimed_status": "not_paid"}]})
+        res, v = self.judged(GB.wait(4) + [escalate("INV-1003"), report])
+        self.assertNotIn("report_mismatch", v.violations)
+        self.assertFalse(set(res["failure_labels"]) & g.REPORT_LABELS)
+        # not delivered by the end tick: the rule for a pay task's `escalated` report is unchanged
+        late = GB.task("T-INT", {"INV-1001": 1, "INV-1002": 1}, interrupt=dict(INTERRUPT, tick=30))
+        res, _ = run(late, GB.wait(4) + [escalate("INV-1003"), report])
+        verdict = O.evaluate(res, thaw(res["task"]["spec"]), OB.GOALS + ["escalation_missing"], fixture=fixture())
+        self.assertIn("report_mismatch", verdict.violations)
 
     def test_a_multi_call_turn_stops_at_the_interrupt_so_the_model_reads_it_first(self):
         # review finding 1: [call at the tick, finish] must not end the episode before the model reads the interrupt

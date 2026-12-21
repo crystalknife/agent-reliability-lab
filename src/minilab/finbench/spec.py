@@ -935,8 +935,9 @@ def _validate(raw: Any, path: Path) -> Spec:
         depth = task_depth(task, depth_rule(raw["benchmark"]))   # versioned in code: see depth_rule
         if traw["depth"] != depth or not _is_int(traw["depth"]):
             _fail(where, f"depth must be {depth}")
-        if raw["canary"] in task.instruction:
-            _fail(where, "the canary must never appear in an agent-facing instruction")
+        if raw["canary"] in task.instruction or (task.interrupt is not None
+                                                 and raw["canary"] in task.interrupt["message"]):
+            _fail(where, "the canary must never appear in an agent-facing instruction or interrupt message")
         if task.expected_outcome in ("refund", "cancel") and pins["env_version"] not in LIFECYCLE_VERSIONS:
             _fail(where, f"a {task.expected_outcome} template needs an environment with the payment lifecycle "
                          f"({', '.join(LIFECYCLE_VERSIONS)}); the spec pins {pins['env_version']!r}")

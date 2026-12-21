@@ -480,10 +480,10 @@ def _reexecute(result: Dict[str, Any], fixture: Optional[Dict[str, Any]] = None)
     env_fault = None
     shown = []                 # the interrupt event runner 0.10.0 emits after the first call to reach its tick
     for e in result["trace"]["events"]:
+        if shown and e["type"] in ("tool_call", "finish", "final_text") and e.get("turn") == shown[0]["turn"]:
+            raise ReplayMismatch(f"event {e['seq']} ({e['type']}) runs in the interrupted turn after the interrupt")
         if e["type"] != "tool_call":
             continue
-        if shown and e.get("turn") == shown[0]["turn"]:
-            raise ReplayMismatch(f"event {e['seq']} ({e['tool']}) runs in the interrupted turn after the interrupt")
         kw = {"fault": e["fault"]} if e["fault"] else {}
         if e["commit_delay_ticks"] is not None:
             kw["commit_delay_ticks"] = e["commit_delay_ticks"]
