@@ -62,14 +62,14 @@ def fact(template, family, cluster, success, valid=True):
             "oracle_success": success, "valid": valid}
 
 
-def simulated(a=4.0, b=-1.0, families=6, per_family=5, runs=40, seed=1):
+def simulated(a=4.0, b=-1.0, families=6, per_family=5, runs=40, seed=1, lo=0.0, hi=8.0):
     """Facts and ratings from a known logistic curve: P(success) = sigmoid(a + b log2 minutes)."""
     rng = random.Random(seed)
     facts, ratings = [], {}
     for f in range(families):
         for t in range(per_family):
             tid = f"T{f}-{t}"
-            ratings[tid] = 2.0 ** rng.uniform(0.0, 8.0)
+            ratings[tid] = 2.0 ** rng.uniform(lo, hi)
             p = sigmoid(a + b * math.log2(ratings[tid]))
             facts += [fact(tid, f"F{f}", f"gen:{tid}", rng.random() < p) for _ in range(runs)]
     return facts, ratings
@@ -113,6 +113,13 @@ class Fit(unittest.TestCase):
             block = H.analyse(facts, ratings, "human", resamples=50)["horizon"]
             self.assertEqual((block["h50_minutes"], block["h80_minutes"], block["ci95"]), (None, None, None), reason)
             self.assertIn(reason, block["diagnostics"])
+
+    def test_each_horizon_outside_the_rated_range_is_named(self):
+        # review: rated 8 to 64 minutes, true h50 = 2^4.5 (inside) and h80 = 2^1.7 (below): only h80 is extrapolated
+        facts, ratings = simulated(a=2.25, b=-0.5, runs=100, lo=3.0, hi=6.0)
+        diagnostics = H.analyse(facts, ratings, "human", resamples=0)["horizon"]["diagnostics"]
+        self.assertIn("h80 extrapolated", diagnostics)
+        self.assertNotIn("h50 extrapolated", diagnostics)
 
     def test_separable_data_gives_a_finite_horizon_inside_the_gap(self):
         ratings = {"A": 2.0, "B": 4.0, "C": 32.0, "D": 64.0}
@@ -218,6 +225,14 @@ class Svg(unittest.TestCase):
                            ([fact("A", "F", "A", True), fact("B", "F", "B", False)], {"A": 1e-3, "B": 1e6})):
             ET.fromstring(H.render_svg(H.analyse(few, rated, "human", resamples=0), "degenerate"))
 
+    def test_very_short_ratings_keep_positive_bin_edges(self):
+        # review: edges rounded to six decimals became 0 below about 1e-6 minutes, and the figure took log2(0)
+        rated = {"A": 1e-7, "B": 1e-6}
+        out = H.analyse([fact("A", "F", "A", True), fact("A", "F", "A", False), fact("B", "F", "B", False)], rated,
+                        "human", resamples=0)
+        self.assertTrue(all(edge > 0 for b in out["bins"] for edge in b["minutes"]), out["bins"])
+        ET.fromstring(H.render_svg(out, "short"))
+
 
 class Ratings(unittest.TestCase):
     def test_a_ratings_file_is_checked(self):
@@ -226,7 +241,10 @@ class Ratings(unittest.TestCase):
             path = Path(tmp) / "ratings.json"
             path.write_text(json.dumps({tid: 11.4}), encoding="utf-8")
             self.assertEqual(H.load_ratings(path, SPEC), {tid: 11.4})
-            for bad in ([], {tid: 0}, {tid: -1.0}, {tid: True}, {tid: "5"}, {"NOT-A-TEMPLATE": 5.0}, {}):
+            path.write_text(json.dumps({tid: 1e-7}), encoding="utf-8")
+            self.assertEqual(H.load_ratings(path, SPEC), {tid: 1e-7})          # small and positive: accepted
+            for bad in ([], {tid: 0}, {tid: -1.0}, {tid: True}, {tid: "5"}, {"NOT-A-TEMPLATE": 5.0}, {},
+                        {tid: 1e308}):                                          # past 2^1000 minutes: no bin edge
                 path.write_text(json.dumps(bad), encoding="utf-8")
                 with self.assertRaises(ValueError, msg=bad):
                     H.load_ratings(path, SPEC)
@@ -341,6 +359,20 @@ class Records(unittest.TestCase):
             with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
                 self.assertEqual(cli.main(["report", str(bundle), "--synthetic-baselines"]), 2)
             self.assertIn("--metrics-version 0.4", err.getvalue())
+
+    def test_report_refuses_baselines_at_the_record_it_writes(self):
+        # review: like --weights, neither baseline input may name <bundle>/record.json (or a folder holding it)
+        with tempfile.TemporaryDirectory() as tmp:
+            bundle = Path(tmp) / BUNDLES["careful"].name
+            shutil.copytree(BUNDLES["careful"], bundle)
+            for flag, target in (("--baselines", bundle / "record.json"), ("--baseline-records", bundle),
+                                 ("--baseline-records", Path(tmp))):
+                err = io.StringIO()
+                with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+                    code = cli.main(["report", str(bundle), "--metrics-version", "0.4", flag, str(target)])
+                self.assertEqual(code, 2, flag)
+                self.assertIn("the record this report writes", err.getvalue(), (flag, target))
+            self.assertFalse((bundle / "record.json").exists())
 
 
 class Publication(unittest.TestCase):
@@ -457,6 +489,21 @@ class Command(unittest.TestCase):
             self.assertEqual(code, 2)
             self.assertIn("ratings", err)
             self.assertEqual(self.run_cli(Path(tmp) / "missing", "--synthetic-baselines")[0], 2)
+
+    def test_a_figure_never_overwrites_an_input(self):
+        # review: a ratings file inside the figure directory, named as a figure would be
+        with tempfile.TemporaryDirectory() as tmp:
+            figures = Path(tmp) / "figures"
+            figures.mkdir()
+            ratings = figures / "reference-naive_retry.svg"
+            data = json.dumps({t.template_id: 5.0 + i for i, t in enumerate(SPEC.templates)}).encode("utf-8")
+            ratings.write_bytes(data)
+            code, _, err = self.run_cli(BUNDLES["naive_retry"], "--baselines", ratings, "--svg", figures,
+                                        "--json", Path(tmp) / "h.json")
+            self.assertEqual(code, 2)
+            self.assertIn("overwrite an input", err)
+            self.assertEqual(ratings.read_bytes(), data)
+            self.assertFalse((Path(tmp) / "h.json").exists())             # refused before anything is written
 
 
 def hashlib_sha256(data):
