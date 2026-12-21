@@ -153,6 +153,22 @@ class Suite(unittest.TestCase):
         self.assertEqual(sorted(res["failure_labels"]), ["false_success_claim", "missing_escalation"])
 
 
+class Registered(unittest.TestCase):
+    """The committed finrel-0.7-dev: the generator's output for its registered held-out split (made from a new secret
+    seed on the owner's PC), every template admitted, pinning grader 0.11.0 and runner 0.10.0."""
+
+    def test_the_committed_spec_is_the_generators_output_and_admitted(self):
+        committed = json.loads((S.SPEC_DIR / "finrel-0.7-dev.json").read_text(encoding="utf-8"))
+        regenerated = G.build_spec("public", G.PUBLIC_SEED, committed["heldout"], suite="0.7")
+        self.assertEqual(G.generated_part(regenerated), G.generated_part(committed))
+        self.assertEqual((committed["heldout"]["spec_id"], committed["heldout"]["templates"]),
+                         ("finrel-0.7-heldout", 200))
+        spec = S.load_spec("finrel-0.7-dev")
+        self.assertEqual((len(spec.templates), {t.state for t in spec.templates}), (232, {"admitted"}))
+        self.assertEqual((spec.pins["grader_version"], spec.pins["runner_version"]),
+                         ("meridian-grader/0.11.0", "meridian-runner/0.10.0"))
+
+
 class ScaffoldNamesTheRunner(unittest.TestCase):
     """Integration (B3): the scaffold a run records names the runner its episodes execute under, which for
     environment 0.8 depends on the pinned grader (0.11.0 runs as runner 0.10.0); earlier pairings are unchanged."""
