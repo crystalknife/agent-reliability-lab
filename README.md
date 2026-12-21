@@ -88,6 +88,18 @@ python -m minilab.finbench run --spec finrel-0.2-dev --agent local:<model-id> \
     --base-url http://127.0.0.1:8081/v1 --seeds 1 --temperature 0
 ```
 
+**Time horizons and human baselines (B3).** A bank operator works a task in a local console, and the times feed a
+METR-style time horizon per agent:
+
+```bash
+python -m minilab.finbench.baseline --spec finrel-0.6-dev --template <id> --baseliner B-007 --role "payments operations, 3 years"
+python -m minilab.finbench horizon ~/finrel-runs/<run-id> --baseline-records ~/.arl/finrel/baselines --svg ~/finrel-horizon
+python -m minilab.finbench horizon ~/finrel-runs/<run-id> --synthetic-baselines   # pipeline check only, never published
+```
+
+The protocol for sessions with operators is in [BASELINE_PROTOCOL.md](docs/operations/BASELINE_PROTOCOL.md) and the
+method is in [FINREL_TIME_HORIZON.md](docs/methodology/FINREL_TIME_HORIZON.md).
+
 A run whose process was killed before it was finalised can be finished with `python -m minilab.finbench resume`; the
 conditions are in [Resuming a stopped run](src/minilab/finbench/README.md#resuming-a-stopped-run).
 
