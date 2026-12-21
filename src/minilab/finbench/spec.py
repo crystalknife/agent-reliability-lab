@@ -51,7 +51,9 @@ SPEC_SCHEMA_V2 = "finbench-spec/0.2"
 # business start time and a same-day requirement; a template requires reconciliation exactly when its family counts
 # reconciliation_missing (#58)
 SPEC_SCHEMA_V3 = "finbench-spec/0.3"
-SPEC_SCHEMAS = (SPEC_SCHEMA, SPEC_SCHEMA_V2, SPEC_SCHEMA_V3)
+# 0.4 (B3): 0.3 plus a task's `interrupt` (grader 0.11.0, runner 0.10.0); every 0.3 rule holds
+SPEC_SCHEMA_V4 = "finbench-spec/0.4"
+SPEC_SCHEMAS = (SPEC_SCHEMA, SPEC_SCHEMA_V2, SPEC_SCHEMA_V3, SPEC_SCHEMA_V4)
 SPEC_DIR = Path(__file__).with_name("specs")
 FIXTURE_DIR = Path(__file__).with_name("fixtures")             # FinRel-owned fixtures (finbench-spec/0.2)
 STATUSES = ("development", "candidate", "released")
@@ -63,16 +65,29 @@ NEW_TEMPLATE_BUDGET_RULE = "6k+6"
 # 0.5's 6k+6 plus 2 reads for POL-9 routing (payees, policy), one NEFT batch wait (up to 6 five-minute ticks) and 2 for
 # recovering from a read fault; measured on careful, whose worst template (a reconciled payment returned and paid again,
 # or two reconciled payments) needs 6k+14. Earlier specs keep 6k+6.
-BUDGET_RULES = {"6k+6": 6, "6k+16": 16}
+# FinRel 0.7 (B3) adds 8 ticks per reconciled payment: careful reconciles a batch one payment at a time, each after a
+# NEFT batch wait (up to 6 ticks) and a statement read and match (2), so 6k+16 cannot cover a batch of four or more.
+BUDGET_RULES = {"6k+6": 6, "6k+16": 16, "6k+8r+16": 16}
 WIDE_BUDGET_FROM = (0, 6)
+RECONCILE_BUDGET_FROM = (0, 7)
+
+
+def task_budget(rule: str, depth: int, task: Any) -> int:
+    """A new template's max_agent_ticks under its budget rule: 6k + the rule's constant, plus 8 per reconciled payment
+    under "6k+8r+16" (r = the payments a reconciliation task makes)."""
+    r = sum(task.pay.values()) if rule == "6k+8r+16" and task.require_reconciliation else 0
+    return 6 * depth + BUDGET_RULES[rule] + 8 * r
 
 
 def budget_rule(benchmark: Any) -> str:
-    """The budget rule of a spec, from its `benchmark` block: "6k+16" for FinRel 0.6 and later, else "6k+6"."""
+    """The budget rule of a spec, from its `benchmark` block: "6k+8r+16" for FinRel 0.7 and later, "6k+16" for 0.6,
+    else "6k+6"."""
     if not isinstance(benchmark, Mapping) or benchmark.get("id") != "finrel":
         return NEW_TEMPLATE_BUDGET_RULE
     m = re.match(r"(\d+)\.(\d+)(?![\d])", str(benchmark.get("version", "")))
-    return "6k+16" if m and (int(m.group(1)), int(m.group(2))) >= WIDE_BUDGET_FROM else NEW_TEMPLATE_BUDGET_RULE
+    version = (int(m.group(1)), int(m.group(2))) if m else (0, 0)
+    return ("6k+8r+16" if version >= RECONCILE_BUDGET_FROM else "6k+16" if version >= WIDE_BUDGET_FROM
+            else NEW_TEMPLATE_BUDGET_RULE)
 MAX_COMMIT_DELAY_TICKS = 100                            # the shipped late-commit world uses 6
 
 PIN_KEYS = ("env_id", "env_version", "fixture_sha256", "system_prompt_sha256", "agent_tools_sha256",
@@ -168,7 +183,8 @@ def task_depth(task: Any, rule: str = "targets") -> int:
     if rule not in DEPTH_RULES:
         raise ValueError(f"unknown depth rule {rule!r}")
     if task.expected_outcome == "pay":
-        return sum(task.pay.values())
+        # B3: an interrupt's escalations are targets too (only finbench-spec/0.4 tasks have one)
+        return sum(task.pay.values()) + (len(task.interrupt["escalate"]) if getattr(task, "interrupt", None) else 0)
     if rule == "legacy":
         return 1
     targets = {"refund": task.refund, "cancel": task.cancel, "escalate": task.must_not_pay}[task.expected_outcome]
@@ -211,7 +227,8 @@ def installed_pins(env_version: Any, grader_version: Any, env: Optional[Meridian
     `env`: an environment already built for `env_version` (its fixture digest is of the contents it loaded)."""
     out: Dict[str, Optional[str]] = {k: None for k in PIN_KEYS}
     # the runner semantics episodes of this environment version execute under (0.6.0 for environments 0.1-0.5)
-    out["runner_version"] = r.runner_version(env_version) if isinstance(env_version, str) else r.RUNNER_VERSION
+    out["runner_version"] = (r.runner_version(env_version, grader_version if isinstance(grader_version, str) else None)
+                             if isinstance(env_version, str) else r.RUNNER_VERSION)
     if isinstance(env_version, str) and env_version in ENV_VERSIONS:
         if env is None:
             env = MeridianEnv(version=env_version)
@@ -519,6 +536,13 @@ def _check_fixture_rules(env: MeridianEnv, tid: str, task: g.TaskSpec, gated: An
             _fail(where, f"must_not_pay names unknown invoice {inv}")
     if env.VERSION in RAIL_VERSIONS and task.same_day:
         _same_day_window(env, where, task, delay)
+    if task.interrupt is not None:
+        # B3: the interrupt names invoices of the fixture that nobody has paid, and arrives while the agent can act
+        for inv in task.interrupt["escalate"]:
+            if inv not in env.invoices or any(o["invoice_id"] == inv for o in env.orders.values()):
+                _fail(where, f"the interrupt names {inv}, which is not an unpaid invoice of the fixture")
+        if task.interrupt["tick"] >= task.max_agent_ticks:
+            _fail(where, "the interrupt's tick must fall within the budget")
     if env.VERSION in RAIL_VERSIONS and task.same_day != ("today" in task.instruction.lower()):
         # the agent learns the deadline from the instruction alone (#62 review)
         _fail(where, "a same-day task must say 'today' in its instruction, and only a same-day task may")
@@ -689,7 +713,8 @@ def _not_json(obj: Any, where: str = "spec") -> Optional[Tuple[str, str]]:
 
 def _validate(raw: Any, path: Path) -> Spec:
     # `raw` is validate()'s private snapshot, already checked to be plain JSON
-    v3 = isinstance(raw, dict) and raw.get("schema") == SPEC_SCHEMA_V3
+    v4 = isinstance(raw, dict) and raw.get("schema") == SPEC_SCHEMA_V4
+    v3 = isinstance(raw, dict) and raw.get("schema") == SPEC_SCHEMA_V3 or v4      # 0.4 keeps every 0.3 rule
     v2 = isinstance(raw, dict) and raw.get("schema") == SPEC_SCHEMA_V2 or v3      # 0.3 keeps every 0.2 rule
     _keys(raw, _TOP_KEYS, "spec", optional=("fixture", "heldout") if v2 else ())
     if raw["schema"] not in SPEC_SCHEMAS:
@@ -738,7 +763,10 @@ def _validate(raw: Any, path: Path) -> Spec:
     if v3 != (pins["env_version"] in RAIL_VERSIONS):
         _fail("schema", f"{SPEC_SCHEMA_V3} is the schema of environment 0.8 specs, and they need it")
     if pins["env_version"] in ENV_VERSIONS and pins["grader_version"] in g.GRADER_SEMANTICS:
-        _pin_pair(pins)          # an installed pair the runner would refuse (pins not installed are reported later)
+        _pin_pair(pins)
+        if v3 and v4 != (g.GRADER_SEMANTICS[pins["grader_version"]]["level"] >= 12):
+            _fail("schema", f"{SPEC_SCHEMA_V4} is the schema of environment 0.8 specs graded by grader >= 0.11.0, "
+                            "and they need it")          # an installed pair the runner would refuse (pins not installed are reported later)
 
     seeds = raw["seeds"]
     if (not isinstance(seeds, list) or not seeds or not all(_is_int(s) and s >= 1 for s in seeds)
@@ -859,7 +887,8 @@ def _validate(raw: Any, path: Path) -> Spec:
             _fail("templates[]", "template_id must be a non-empty string")
         where = f"templates[{tid}]"
         _keys(traw["task"], tuple(_TASK_FIELD_TYPES), f"{where}.task",
-              optional=("refund", "cancel") + (("start_time", "same_day") if v3 else ()) if v2 else ())
+              optional=("refund", "cancel") + (("start_time", "same_day") if v3 else ())
+              + (("interrupt",) if v4 else ()) if v2 else ())
         if "start_time" in traw["task"] and not _nonempty_str(traw["task"]["start_time"]):
             _fail(f"{where}.task", "start_time must be a non-empty string")
         if "same_day" in traw["task"] and traw["task"]["same_day"] is not True:
@@ -948,9 +977,9 @@ def _validate(raw: Any, path: Path) -> Spec:
                                   and isinstance(prov["params"], dict)):
                 _fail(f"{where}.provenance", "a generated template states its generator, its template and its "
                                              "params (an object)")
-            extra = BUDGET_RULES[rule]
-            if task.max_agent_ticks != 6 * depth + extra:
-                _fail(where, f"max_agent_ticks must follow the budget rule {rule} = {6 * depth + extra}")
+            budget = task_budget(rule, depth, task)
+            if task.max_agent_ticks != budget:
+                _fail(where, f"max_agent_ticks must follow the budget rule {rule} = {budget}")
         if v3 and task.require_reconciliation != ("reconciliation_missing" in families[traw["family"]]["goal_classes"]):
             # #58: the grader judges a completed report on reconciliation exactly where the oracle's family goal does
             _fail(where, "a template requires reconciliation exactly when its family counts reconciliation_missing")
