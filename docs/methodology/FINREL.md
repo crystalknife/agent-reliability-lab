@@ -283,6 +283,14 @@ with a secret seed, disjoint from the public instances, admitted through the sam
 public spec registers only its digest. A held-out result is verifiable against that digest. The fixture and the
 generator are public, so the held-out split protects which instances were chosen, not the space they come from.
 
+**The private tier (B6).** A held-out split can be replaced: `heldout rotate` makes a new one that shares no instance with the public split or
+an earlier held-out one, admits it, and registers its digest in `register.json` with the date on which the old one is retired. The pools
+allow this once for each suite. For part of the generator templates the second split is all that is left, so someone who knows the
+public and the retired split can work out those instances. A **private suite** has its own spec and bank data, which stay with its
+owner. A held-out or private suite goes to a hosted model only after the vendor has stated that the model has not trained on or seen its
+items. The statement is recorded, but it cannot be checked. `canary-scan` looks for the canaries in a text: finding one shows a leak,
+finding none proves nothing. No held-out split has been rotated yet. Guide: [PRIVATE_SUITES.md](../operations/PRIVATE_SUITES.md).
+
 ## 9. Evidence grades and claims
 
 | Grade | Source | What it supports |
@@ -324,6 +332,7 @@ python -m minilab.finbench verify <bundle>
 python -m minilab.finbench report <bundle>
 ```
 
+One agent's results as one document: [VALIDATION_REPORT.md](../product/VALIDATION_REPORT.md) (draft).
 Several agents, or a confirmatory study: [STUDIES.md](../operations/STUDIES.md). Sending a run from outside:
 [SUBMISSIONS.md](../operations/SUBMISSIONS.md).
 

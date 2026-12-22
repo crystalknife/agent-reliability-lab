@@ -44,10 +44,12 @@ Every validation report prints one short governance statement. Its text is `GOVE
 
 - A provider whose model is evaluated sees the tasks of a run, because the model must read them. Held-out tasks go to a
   provider's own endpoint only after the provider has confirmed in writing that it will not train on them or keep them for
-  that purpose, and the confirmation is recorded.
+  that purpose, and the confirmation is recorded. The tool refuses such a run without a recorded statement
+  ([how](../operations/PRIVATE_SUITES.md#hidden-suites-and-hosted-models)).
 - Nobody sends held-out or private text to another outside service, such as a chat assistant or an issue tracker.
-- A held-out split that was seen by someone who should not have seen it is retired and replaced. The date and the reason
-  are recorded.
+- A held-out split that was seen by someone who should not have seen it is retired. The date and the reason are recorded. A
+  second split of the same suite can partly be worked out from the first, so a leaked one is replaced by a new suite version
+  ([why](../operations/PRIVATE_SUITES.md#a-new-held-out-split)).
 
 ## 4. Data and procedures from clients
 

@@ -26,7 +26,7 @@ the first estimate to a published confirmatory result. The runner itself, its bu
 | Field | Meaning | Default |
 |---|---|---|
 | `id` | The study's name: its folder and the start of its entry ids. Lower-case letters, digits, `.`, `_`, `-` | required |
-| `specs` | Suites by id | required |
+| `specs` | Suites by id. A suite outside the package can be given by the path of its file | required |
 | `agents` | `{"profile": id}`, a hosted model from the profiles file; or `{"reference": policy}`, a scripted policy | required |
 | `configurations` | `single`, and for `finrel-0.6-team` also `maker_checker` and `three_desk`. A profile then sits at every desk; a reference agent names the team's policy (`careful_pair`, `careful_team`) | `["single"]` |
 | `seeds` | Seeds of the suite, for models | the suite's |
@@ -34,6 +34,7 @@ the first estimate to a published confirmatory result. The runner itself, its bu
 | `budget_usd` | The most the whole study may spend. Required with a profile | none |
 | `max_usd_per_episode` | The most one episode may spend | none |
 | `workers` | Processes that play episodes at the same time | 1 |
+| `attestations` | A vendor's statement that its model has not trained on or seen a suite. A hosted model gets a held-out or private suite only with one ([how](PRIVATE_SUITES.md#hidden-suites-and-hosted-models)) | none |
 
 A scripted policy plays its whole grid once, whatever `seeds` and `repeats` say: it does the same thing every time, so repeats
 of it say nothing about reliability. The file never holds a key; profiles name an environment variable.
@@ -117,7 +118,7 @@ python -m minilab.finbench study publish ~/finrel-studies/stage1-pilot
 python -m minilab.finbench.results
 ```
 
-`publish` needs every run of the study to be complete, so that nobody chooses among its runs. It verifies and compares the bundles
+`publish` refuses a study with a held-out or private suite. It needs every run of the study to be complete, so that nobody chooses among its runs. It verifies and compares the bundles
 again, writes one entry per run to `results/finrel/` (with metrics 0.4) and the study's files to `results/finrel-studies/<id>/`. Scripted runs
 are re-executed in part. Hosted runs cannot be, so their entries say `verified`, not `reproduced`. If it stops half way, run
 it again.
