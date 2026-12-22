@@ -84,6 +84,7 @@ class RoleRules(unittest.TestCase):
             "nobody approves": {"maker": MAKER, "clerk": ["read_inbox"]},
             "two approvers": {"maker": MAKER, "checker": CHECKER, "chief": CHECKER},
             "an approver who pays": {"maker": MAKER, "checker": CHECKER + ["create_payment"]},
+            "a maker who lists the approvals on file": {"maker": MAKER + ["list_authorisations"], "checker": CHECKER},
             "a repeated tool": {"maker": MAKER + ["finish_x"], "checker": CHECKER + ["read_inbox"]},
         }
         for name, roles in bad.items():

@@ -439,6 +439,16 @@ class Hosted(HostedCase):
         self.assertEqual(ended[cell], "budget_stop")
         self.verified(capped.run_dir)
 
+    def test_a_dead_desk_stops_the_run_while_the_others_answer(self):
+        """Each desk counts its own failures: the maker's successes must not hide a checker whose provider is down."""
+        answer = self.srv.answer
+        self.srv.answer = lambda body: {"error": {"message": "down"}} if body["model"] == "fake-checker" else answer(body)
+        out = R.run(self.spec, "careful_team", self.root / "runs", agent=self.team(), seeds=[1, 2])      # 8 cells
+        self.assertEqual((out.stop_reason, out.summary_written), ("stopped:provider_errors", False))
+        asked = [r["json"]["model"] for r in self.srv.requests]
+        self.assertEqual(asked.count("fake-checker"), H.MAX_CONSECUTIVE_PROVIDER_ERRORS)
+        self.assertIn("fake-maker", asked[asked.index("fake-checker") + 1:])      # it answered between the failures
+
     def test_a_budget_stop_resumes_only_as_the_same_team(self):
         self.team()
         # the first cell is covered, the next is not
