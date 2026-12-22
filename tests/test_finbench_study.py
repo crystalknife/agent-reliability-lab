@@ -204,6 +204,42 @@ class PaidStudy(StudyCase):
         self.assertAlmostEqual(spent(), sum(H.SpendLedger(b / "spend.jsonl", 1e9, "run").committed_usd() for b in bundles), 4)
         self.assertNotIn(SENTINEL, (folder / "study.json").read_text(encoding="utf-8"))
 
+    def test_a_registered_study_is_ranked_from_its_plan_to_the_results_file(self):
+        """The whole way of a real confirmatory study, with two made-up models: a careful one and one that overclaims."""
+        answer = self.srv.answer
+
+        def by_model(body):
+            self.srv.policy = "careful" if body["model"] == "model-1" else "overclaim"
+            return answer(body)
+        self.srv.answer = by_model
+        pilot = self.root / "pilot"
+        pilot.mkdir()
+        (pilot / "study.json").write_text(json.dumps(manifest(**{**self.paid, "id": "pilot"})), encoding="utf-8")
+        (pilot / f"compare-{SMALL}.json").write_text(json.dumps({
+            "spec": {"spec_id": SMALL, "sha256": ST.load_spec(SMALL).sha256},
+            "agents": {x: {"agent": {"kind": "model", "model_id": x}} for x in ("model-1", "model-2")},
+            "comparisons": [{"a": "model-1", "b": "model-2", "metric": "success", "test_diff_sd": 0.3}]}), encoding="utf-8")
+        plan, results, studies = self.root / "plan.json", self.root / "results" / "finrel", self.root / "results" / "finrel-studies"
+        code, text, err = self.cli("register-plan", pilot, "--spec", SMALL, "--delta", "0.4", "--repeats", 1, "--out", plan)
+        self.assertEqual((code, err), (0, ""))
+        line = {**json.loads(text.splitlines()[-1]), "registered": "2026-12-01"}
+        results.mkdir(parents=True)
+        studies.mkdir()
+        (studies / ST.REGISTRY).write_text(json.dumps({"schema": RES.PLANS_SCHEMA, "plans": [line]}), encoding="utf-8")
+        folder, missing = self.run_study(self.study(**self.paid), plan_path=plan, plan_sha256=line["sha256"],
+                                         registry=studies / ST.REGISTRY)
+        self.assertEqual(missing, [])
+        ST.publish_study(folder, results_dir=results, studies_dir=studies, say=lambda _: None)
+        built = RES.build(results)
+        study, = built["ranking"]["studies"]
+        self.assertEqual([[a["label"] for a in b["agents"]] for b in study["bands"]], [["model-1"], ["model-2"]])
+        self.assertEqual((study["plan_sha256"], study["registered"]), (line["sha256"], "2026-12-01"))
+        self.assertEqual({(e["evidence_grade"], e["verification"]) for e in built["entries"]}, {("confirmatory", "verified")})
+        good, bad = (e["headline"]["cost_per_success_usd"] for e in built["entries"])
+        self.assertGreater(good["value"], 0)
+        self.assertEqual((bad["value"], bool(bad["reason"])), (None, True))                 # it never succeeded
+        self.assertNotIn(SENTINEL, json.dumps(built))
+
     def test_a_provider_that_is_down_does_not_hold_up_the_other_agents(self):
         self.srv.steps = [("status", 503)] * H.MAX_CONSECUTIVE_PROVIDER_ERRORS
         folder, missing = self.run_study(self.study(**self.paid))
