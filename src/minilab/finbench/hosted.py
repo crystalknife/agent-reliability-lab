@@ -438,12 +438,13 @@ def worst_case_usd(prices: Prices, body_bytes: int, output_limit: int) -> float:
 def _lock(fd: int) -> None:
     if os.name == "nt":
         import msvcrt
-        for _ in range(600):                        # msvcrt has no blocking lock: retry for up to a minute
+        deadline = time.monotonic() + 60            # msvcrt has no blocking lock: retry for up to a minute
+        while time.monotonic() < deadline:
             try:
                 msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
                 return
             except OSError:
-                time.sleep(0.1)
+                time.sleep(0.01)                    # held for a few milliseconds, by one of a run's workers
         raise OSError("the spend ledger is locked by another process")
     import fcntl
     fcntl.flock(fd, fcntl.LOCK_EX)
@@ -473,13 +474,25 @@ class SpendLedger:
             raise HostedConfigError(f"the {scope} budget must be a positive number of US dollars")
         self.path, self.budget_usd, self.scope = Path(path), float(budget_usd), scope
         self.path.parent.mkdir(parents=True, exist_ok=True)
+        self._entries: Dict[str, Dict[str, Any]] = {}    # what the first `_offset` bytes of the ledger say
+        self._offset = 0
 
     def _read(self) -> Dict[str, Dict[str, Any]]:
-        entries: Dict[str, Dict[str, Any]] = {}
+        """Every entry. The ledger only grows, so only what was added since the last call is read: a study's ledger is read
+        before every request."""
+        entries = self._entries
         try:
-            data = self.path.read_bytes()
+            with open(self.path, "rb") as fh:
+                if fh.seek(0, os.SEEK_END) < self._offset:           # not the file read before
+                    entries.clear()
+                    self._offset = 0
+                fh.seek(self._offset)
+                data = fh.read()
         except FileNotFoundError:
+            entries.clear()
+            self._offset = 0
             return entries
+        self._offset += data.rfind(b"\n") + 1
         for line in data.split(b"\n")[:-1]:              # a torn final line (no newline) is not counted
             try:
                 e = json.loads(line.decode("utf-8"))
@@ -1070,16 +1083,20 @@ class HostedAgent:
             return {}
         return {lg.scope: round(lg.committed_usd(), 6) for lg in self._ledgers}
 
-    def begin_cell(self, index: int) -> None:
+    def _worst_case(self, index: int) -> float:
+        need = self.admission_usd.get(index) or 0.0
+        return need if self.max_usd_per_episode is None else min(need, self.max_usd_per_episode)
+
+    def begin_cell(self, index: int, beside: Sequence[int] = ()) -> None:
         """Before each cell: stop cleanly (nothing sent) when the remaining budget cannot cover this cell's
-        estimated worst case, so a run does not pay for an episode it cannot finish."""
+        estimated worst case, so a run does not pay for an episode it cannot finish. `beside`: the cells other workers are
+        playing now, whose worst cases must fit too."""
         if self._ledgers is None:
             raise HostedConfigError("open_run must be called before a cell runs")
         self._index = index
-        need = self.admission_usd.get(index)
-        if need is not None and self.max_usd_per_episode is not None:
-            need = min(need, self.max_usd_per_episode)
+        need = self._worst_case(index)
         if need:
+            need += sum(map(self._worst_case, beside))
             for ledger in self._ledgers:
                 committed = ledger.committed_usd()
                 if committed + need > ledger.budget_usd:
@@ -1121,13 +1138,13 @@ class _Recorder:
         return self.inner(messages, tool_schemas, config)
 
 
-def estimate_team(spec: Any, policy: str, seeds: Optional[Sequence[int]],
-                  profiles: Dict[str, HostedProfile]) -> Dict[str, Any]:
+def estimate_team(spec: Any, policy: str, seeds: Optional[Sequence[int]], profiles: Dict[str, HostedProfile],
+                  repeats: Optional[int] = None) -> Dict[str, Any]:
     """`estimate_run` for a team (B4): `policy` is the team policy whose cells are run, `profiles` the hosted desks. Each
     desk is estimated as if the scripted team sat at every other desk. The high case gives every hosted desk the whole
     tick budget, which the desks in fact share."""
     replay = _replayer(spec, policy, profiles)
-    desks = {role: estimate_run(spec, policy, seeds, profile, desk=role, replay=replay)
+    desks = {role: estimate_run(spec, policy, seeds, profile, desk=role, replay=replay, repeats=repeats)
              for role, profile in profiles.items()}
     parts = list(desks.values())
     cells = {n: round(sum(e["admission_usd"][n] for e in parts), 6) for n in parts[0]["admission_usd"]}
@@ -1173,7 +1190,7 @@ def _replayer(spec: Any, policy: str, profiles: Dict[Optional[str], HostedProfil
 
 def estimate_run(spec: Any, policy: str, seeds: Optional[Sequence[int]], profile: HostedProfile,
                  progress: Optional[Callable[[int, int], None]] = None, desk: Optional[str] = None,
-                 replay: Optional[Callable[[Any], Dict[Any, Any]]] = None) -> Dict[str, Any]:
+                 replay: Optional[Callable[[Any], Dict[Any, Any]]] = None, repeats: Optional[int] = None) -> Dict[str, Any]:
     """A cost estimate for running `profile` on `policy`'s cells: low, expected and high, in USD. Sends nothing.
     `desk`: only the requests of that desk of a team policy (`replay`: its team's `_replayer`).
 
@@ -1190,7 +1207,7 @@ def estimate_run(spec: Any, policy: str, seeds: Optional[Sequence[int]], profile
       covers it. All of these are estimates: future prompt sizes are not known until the model answers.
     A cell the reference policy cannot replay is estimated from its tick budget alone (counted in `unreplayed`)."""
     from . import run as R
-    cells = R.planned_cells(spec, policy, seeds)
+    cells = R.planned_cells(spec, policy, seeds, repeats)
     replay = replay if replay is not None else _replayer(spec, policy, {desk: profile})
     prices = profile.prices
     cached_price = prices.input if prices.cached_input is None else prices.cached_input

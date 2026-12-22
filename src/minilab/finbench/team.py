@@ -17,7 +17,7 @@ given, one cap per episode. Each episode also records each desk's own token usag
 
 from __future__ import annotations
 
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from ..bankops import grading as g
 from ..bankops import runner as r
@@ -224,9 +224,9 @@ class TeamAgent:
         for who in self.paid.values():
             who.open_run(run_dir)
 
-    def begin_cell(self, index: int) -> None:
+    def begin_cell(self, index: int, beside: Sequence[int] = ()) -> None:
         for who in self.paid.values():
-            who.begin_cell(index)
+            who.begin_cell(index, beside)
 
     def spent_usd(self) -> Dict[str, float]:
         """The run's ledgers, which every hosted member charges."""

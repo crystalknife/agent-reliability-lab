@@ -237,6 +237,8 @@ def _agent_identity(agent: Dict[str, Any]) -> Dict[str, Any]:
         out["configuration"] = agent["configuration"]
     if isinstance(agent.get("members"), dict):
         out["members"] = {desk: _member_identity(who) for desk, who in agent["members"].items()}
+    if agent.get("repeats") is not None:                     # B5: only when it is not the spec's own number
+        out["repeats"] = agent["repeats"]
     if agent.get("kind") == "model":
         server = agent.get("server") if isinstance(agent.get("server"), dict) else {}
         out.update({k: agent.get(k) for k in ("model_id", "adapter_version", "seeds", "sampling")},

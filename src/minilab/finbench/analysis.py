@@ -116,9 +116,10 @@ def summarise(episodes: Iterable[Dict[str, Any]], ks: Sequence[int] = (1, 2, 4),
 def cohort_key(manifest: Dict[str, Any]) -> str:
     """What must be equal for attempts to be pooled: the spec and its digest, the pins and the agent's identity (kind,
     policy, model and adapter, sampling including its seed, the server's description, the code digest). Not the run
-    id, and not the seed selection: the cells themselves say which seeds were run."""
+    id, and not the seeds or repeats selected: the cells themselves say which were run."""
     agent = dict(manifest.get("agent") or {})
     agent.pop("seeds", None)                  # the grid selection: default seeds and the same list run the same grid
+    agent.pop("repeats", None)
     server = agent.pop("server", None) or {}
     if isinstance(server, dict):                         # else it is damaged: `verify` refuses it
         server = {k: v for k, v in server.items() if k != "model_path"}

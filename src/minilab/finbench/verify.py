@@ -169,7 +169,9 @@ def _verify(bundle: Path, spec: Optional[Spec], out: Dict[str, Any]) -> None:
         if seeds is not None and not (isinstance(seeds, list) and seeds and set(seeds) <= set(spec.raw["seeds"])):
             _problem(out, "manifest", "the model run's seed selection is not a subset of the spec's seeds")
             return
-        cells = R.planned_cells(spec, policy, seeds)
+        if R.repeats_problem(agent.get("repeats")):
+            return                                       # already a manifest problem
+        cells = R.planned_cells(spec, policy, seeds, agent.get("repeats"))
         try:
             model = g.sanitize_model_config(manifest.get("model_config"))
         except (g.GradingError, AttributeError, TypeError) as e:

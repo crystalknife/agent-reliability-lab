@@ -577,8 +577,11 @@ def _manifest_problems(manifest: bytes, summary: bytes, spec: Spec, policy: str,
     if seeds is not None and not (isinstance(seeds, list) and seeds and set(seeds) <= set(spec.raw["seeds"])
                                   and seeds == sorted(set(seeds))):
         return ["the manifest's seed selection is not a sorted subset of the spec's seeds"]
+    repeats = sub("agent", "repeats")
+    if R.repeats_problem(repeats) or (repeats is not None and sub("agent", "kind") != "model"):
+        return ["the manifest's number of repeats is not one a model run can have"]
     plan = [{"index": i, "template_id": c.template_id, "world": c.world, "seed": c.seed, "repeat": c.repeat}
-            for i, c in enumerate(R.planned_cells(spec, policy, seeds))]
+            for i, c in enumerate(R.planned_cells(spec, policy, seeds, repeats))]
     checks = (("run_id", m.get("run_id"), run_id), ("spec sha256", sub("spec", "sha256"), spec.sha256),
               ("pins", m.get("pins"), dict(spec.pins)), ("policy", sub("agent", "policy"), policy),
               ("plan", m.get("plan"), plan))

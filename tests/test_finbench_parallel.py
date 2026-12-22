@@ -1,0 +1,321 @@
+"""Runs with worker processes (B5): the same bundle as a serial run, one spending cap for all workers, and nothing that
+was paid for is lost when a run stops. The paid runs use the fake provider of `test_finbench_hosted` on loopback."""
+
+import json
+import os
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+
+from minilab.bankops import models as m
+from minilab.finbench import analysis as AN
+from minilab.finbench import hosted as H
+from minilab.finbench import reference
+from minilab.finbench import report as P
+from minilab.finbench import run as R
+from minilab.finbench import spec as S
+from minilab.finbench import verify as V
+from test_finbench_hosted import KEY_ENV, SENTINEL, FakeProvider, _TlsTerminatedLoopback, profile_dict
+
+SPEC = S.load_spec("finrel-0.2-dev")
+HERE = Path(__file__).resolve().parent
+
+
+def noon():
+    return 1_800_000_000.0
+
+
+class Scripted:
+    """A local "model" that plays the careful policy; it leaves its process id in `folder`, and the process that reaches
+    episode `dies_at` ends without a word, once."""
+
+    def __init__(self, folder, dies_at=None, delay_s=0.0):
+        self.folder, self.dies_at, self.delay_s = str(folder), dies_at, delay_s
+
+    def __call__(self):
+        folder = Path(self.folder)
+        (folder / f"{os.getpid()}.pid").touch()
+        started = len(list(folder.glob("*.start")))
+        (folder / f"{started:04d}-{os.getpid()}.start").touch()
+        if self.dies_at is not None and started >= self.dies_at and not (folder / "died").exists():
+            (folder / "died").touch()
+            os._exit(3)
+        time.sleep(self.delay_s)
+        return reference.ReferenceAgent("careful")
+
+
+def local(folder, **kw):
+    return R.ModelAgent("scripted", "http://127.0.0.1:9/v1", make_model_fn=Scripted(folder, **kw))
+
+
+class LoopbackAgent(H.HostedAgent):
+    """A hosted agent whose https hop is replaced inside each worker too, where a patch made by the test is not seen."""
+
+    def open_run(self, run_dir):
+        m._opener_for = lambda url: _TlsTerminatedLoopback()
+        super().open_run(run_dir)
+
+
+class ConcurrentProvider(FakeProvider):
+    """Answers each request from its own history, so episodes can be interleaved, and charges for long answers."""
+
+    def answer(self, body):
+        history, self.agent = self.history(body), reference.ReferenceAgent(self.policy)
+        for n in range(2, len(history), 2):
+            self.agent(history[:n], [], {})
+        out = super().answer(body)
+        out["usage"]["completion_tokens"] = 900
+        return out
+
+
+def alive(pid):
+    if os.name == "nt":
+        out = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/NH"], capture_output=True, text=True).stdout
+        return str(pid) in out
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    return True
+
+
+class Case(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.marks = self.root / "marks"
+        self.marks.mkdir()
+
+    def episodes(self, bundle):
+        records, integrity = R.read_persisted(bundle / "episodes.jsonl")
+        self.assertEqual(sum(integrity.values()), 0)
+        return records
+
+    def verified(self, bundle):
+        record = V.verify(bundle)
+        self.assertEqual(record["verdict"], "verified", record["problems"][:3])
+
+
+class SameBundle(Case):
+    def test_a_parallel_reference_bundle_is_the_serial_one_byte_for_byte(self):
+        files = []
+        for workers in (None, 1, 4):
+            out = R.run(SPEC, "careful", self.root / str(workers), wall_clock=noon, workers=workers)
+            self.assertEqual((out.stop_reason, out.episodes_recorded), ("completed", out.episodes_planned))
+            run_id = out.run_dir.name.encode()
+            files.append({p.name: p.read_bytes().replace(run_id, b"RUN").replace(run_id[:16], b"CREATED")
+                          for p in out.run_dir.iterdir()})
+            self.verified(out.run_dir)
+        for other in files[1:]:
+            self.assertEqual(sorted(other), sorted(files[0]))
+            self.assertEqual(other["episodes.jsonl"], files[0]["episodes.jsonl"])
+            for name in ("manifest.json", "summary.json"):
+                a, b = json.loads(files[0][name]), json.loads(other[name])
+                a.pop("manifest_sha256", None), b.pop("manifest_sha256", None)
+                self.assertEqual(a, b)
+
+    def test_a_model_run_says_how_many_workers_it_had_and_that_is_not_who_it_is(self):
+        runs = [R.run(SPEC, "careful", self.root / "runs", agent=local(self.marks), seeds=[1], workers=w).run_dir
+                for w in (None, 2)]
+        manifests = [json.loads((b / "manifest.json").read_text(encoding="utf-8")) for b in runs]
+        self.assertEqual([x.get("workers") for x in manifests], [None, 2])
+        self.assertEqual(*[AN.cohort_key(x) for x in manifests])
+        self.verified(runs[1])
+
+    def test_what_cannot_run_in_a_worker_is_refused_before_anything_is_written(self):
+        for kw, why in (({"workers": 0}, "workers"), ({"workers": True}, "workers"), ({"workers": 61}, "workers"),
+                        ({"workers": 2, "wall_clock": lambda: 0.0}, "worker process")):
+            with self.subTest(**{k: str(v) for k, v in kw.items()}), self.assertRaisesRegex(R.RunRefused, why):
+                R.run(SPEC, "careful", self.root / "refused", **kw)
+        self.assertFalse((self.root / "refused").exists())
+
+
+class Stops(Case):
+    def whole(self, bundle):
+        """The finished bundle holds the episodes of an uninterrupted run."""
+        self.verified(bundle)
+        self.assertEqual(sorted(p.name for p in bundle.iterdir()), ["episodes.jsonl", "manifest.json", "summary.json"])
+        plain = R.run(SPEC, "careful", self.root / "plain").run_dir
+        self.assertEqual([x["trace"]["final"] if "final" in x["trace"] else x["outcome"] for x in self.episodes(bundle)],
+                         [x["trace"]["final"] if "final" in x["trace"] else x["outcome"] for x in self.episodes(plain)])
+
+    def test_ctrl_c_keeps_the_episodes_in_flight_and_the_run_resumes(self):
+        done = []
+
+        def press(n, total, episode):
+            done.append(episode["finbench"]["index"])
+            if n == 5:
+                signal.raise_signal(signal.SIGINT)
+        out = R.run(SPEC, "careful", self.root / "runs", workers=3, progress=press)
+        self.assertEqual((out.stop_reason, out.summary_written), ("stopped:interrupted", False))
+        self.assertLess(len(done), out.episodes_planned)
+        self.assertIs(signal.getsignal(signal.SIGINT), signal.default_int_handler)
+        kept = len(self.episodes(out.run_dir)) + len(list(out.run_dir.glob("pending/*.json")))
+        self.assertEqual(kept, len(done))
+        again = []
+        finished = R.resume(out.run_dir, workers=3, progress=lambda n, total, e: again.append(e["finbench"]["index"]))
+        self.assertEqual((finished.stop_reason, finished.summary_written), ("completed", True))
+        self.assertEqual(sorted(done + again), list(range(out.episodes_planned)))         # nothing ran twice
+        self.whole(out.run_dir)
+
+    def test_a_worker_that_dies_leaves_the_run_resumable(self):
+        agent = local(self.marks, dies_at=6)
+        out = R.run(SPEC, "careful", self.root / "runs", agent=agent, seeds=[1], workers=3)
+        self.assertEqual((out.stop_reason, out.summary_written), ("stopped:worker_died", False))
+        self.assertGreater(out.episodes_recorded, 0)
+        finished = R.resume(out.run_dir, agent)                  # without --workers: what waits in pending/ is still used
+        self.assertEqual(finished.stop_reason, "completed")
+        self.verified(out.run_dir)
+        self.assertFalse((out.run_dir / "pending").exists())
+
+    def test_killing_the_run_ends_its_workers_and_it_resumes(self):
+        code = ("import sys; from pathlib import Path; import test_finbench_parallel as T; from minilab.finbench import run as R\n"
+                "if __name__ == '__main__':\n"
+                "    R.run(T.SPEC, 'careful', Path(sys.argv[1]), agent=T.local(sys.argv[2], delay_s=0.2), seeds=[1], workers=3)\n")
+        script = self.root / "go.py"
+        script.write_text(code, encoding="utf-8")
+        env = {**os.environ, "PYTHONPATH": os.pathsep.join([str(HERE.parent / "src"), str(HERE)])}
+        parent = subprocess.Popen([sys.executable, str(script), str(self.root / "runs"), str(self.marks)], env=env)
+        try:
+            deadline = time.time() + 60
+            while time.time() < deadline and not any(
+                    f.stat().st_size for f in self.root.glob("runs/*/episodes.jsonl")):
+                time.sleep(0.05)
+        finally:
+            parent.kill()
+            parent.wait(10)
+        pids = [int(p.stem) for p in self.marks.glob("*.pid")]
+        self.assertEqual(len(pids), 3)
+        deadline = time.time() + 20
+        while time.time() < deadline and any(map(alive, pids)):
+            time.sleep(0.2)
+        self.assertEqual([p for p in pids if alive(p)], [])
+        bundle, = (p.parent for p in self.root.glob("runs/*/manifest.json"))
+        self.assertFalse((bundle / "summary.json").exists())
+        with open(bundle / "episodes.jsonl", "ab") as fh:
+            fh.write(b'{"cut": "in the middle of a wr')              # what a kill during a write leaves
+        self.assertEqual(R.resume(bundle, local(self.marks), workers=2).stop_reason, "completed")
+        self.verified(bundle)
+
+    def test_a_waiting_episode_that_is_not_the_plans_is_refused(self):
+        out = R.run(SPEC, "careful", self.root / "runs", agent=local(self.marks, dies_at=6), seeds=[1], workers=3)
+        pending = out.run_dir / "pending"
+        pending.mkdir(exist_ok=True)
+        (pending / "00020.json").write_text(json.dumps(self.episodes(out.run_dir)[0]), encoding="utf-8")
+        before = (out.run_dir / "manifest.json").read_bytes()
+        with self.assertRaisesRegex(R.RunRefused, "00020.json"):
+            R.resume(out.run_dir, local(self.marks), workers=2)
+        self.assertEqual((out.run_dir / "manifest.json").read_bytes(), before)
+
+
+class Paid(Case):
+    def setUp(self):
+        super().setUp()
+        self.srv = ConcurrentProvider("openai")
+        self.addCleanup(self.srv.close)
+        os.environ[KEY_ENV] = SENTINEL
+        self.addCleanup(os.environ.pop, KEY_ENV, None)
+        self.addCleanup(setattr, m, "_opener_for", m._opener_for)          # LoopbackAgent.open_run replaces it here too
+        self.profile = H.parse_profile(profile_dict("openai", self.srv.tls_url))
+        self.worst = H.estimate_run(SPEC, "careful", [1], self.profile)["admission_usd"]
+
+    def agent(self, budget, **kw):
+        return LoopbackAgent(self.profile, budget_usd=budget, approve_paid=True, admission_usd=self.worst, **kw)
+
+    def spent(self, bundle):
+        return H.SpendLedger(bundle / "spend.jsonl", 1e9, "run").committed_usd()
+
+    def test_one_cap_holds_for_all_workers_and_no_episode_is_started_that_cannot_be_paid(self):
+        budget = max(self.worst.values()) * 2.5                              # two worst cases fit, a third does not
+        out = R.run(SPEC, "careful", self.root / "runs", agent=self.agent(budget), seeds=[1], workers=4)
+        self.assertEqual((out.stop_reason, out.summary_written), ("stopped:budget:run", False))
+        self.assertLessEqual(self.spent(out.run_dir), budget)
+        finished = {x["finbench"]["index"] for x in self.episodes(out.run_dir)} | {
+            int(p.stem) for p in out.run_dir.glob("pending/*.json")}
+        started = {int(p.name[:5]) for p in out.run_dir.glob("transcripts/*.gz")}
+        self.assertEqual(started, finished)                                  # nothing half paid for
+        self.assertGreater(len(finished), 2)                                 # settled money was used again
+        sent = len(self.srv.requests)
+        done = R.resume(out.run_dir, self.agent(100.0), workers=4)
+        self.assertEqual((done.stop_reason, done.summary_written), ("completed", True))
+        self.verified(out.run_dir)
+        turns = sum(x["execution"]["model_turns"] for x in self.episodes(out.run_dir))
+        self.assertEqual(len(self.srv.requests), turns)                      # no episode was paid for twice
+        self.assertGreater(turns, sent)
+        manifest = json.loads((out.run_dir / "manifest.json").read_text(encoding="utf-8"))
+        self.assertEqual((manifest["workers"], manifest["resumed"][0]["workers"]), (4, 4))
+        self.assertNotIn(SENTINEL, json.dumps(manifest))
+
+    def test_two_runs_share_one_ledger(self):
+        shared, budget = self.root / "study.jsonl", max(self.worst.values()) * 2.5
+        for _ in range(2):
+            out = R.run(SPEC, "careful", self.root / "runs", seeds=[1], workers=3, agent=self.agent(
+                100.0, pilot_ledger=shared, pilot_budget_usd=budget))
+            self.assertEqual(out.stop_reason, "stopped:budget:pilot")
+        self.assertLessEqual(H.SpendLedger(shared, 1e9, "pilot").committed_usd(), budget)
+
+    def test_a_provider_that_keeps_failing_stops_every_worker(self):
+        self.srv.steps = [("status", 503)] * 1000
+        out = R.run(SPEC, "careful", self.root / "runs", agent=self.agent(1000.0), seeds=[1], workers=3)
+        self.assertEqual((out.stop_reason, out.summary_written), ("stopped:provider_errors", False))
+        self.assertLessEqual(len(self.srv.requests), 3 * H.MAX_CONSECUTIVE_PROVIDER_ERRORS)
+
+
+class Ledger(Case):
+    def test_a_ledger_reads_only_what_is_new_and_still_sees_every_writer(self):
+        a, b = (H.SpendLedger(self.root / "l.jsonl", 10, "run") for _ in range(2))
+        a.reserve(1.0, "x", {})
+        self.assertEqual(b.committed_usd(), 1.0)
+        b.settle("x", 0.25, {})
+        with open(a.path, "ab") as fh:
+            fh.write(b'{"op": "reserve", "id": "torn", "usd": 5')           # a write cut short
+        self.assertEqual(a.committed_usd(), 0.25)
+        b.reserve(2.0, "y", {})
+        self.assertEqual((a.committed_usd(), b.committed_usd()), (2.25, 2.25))
+        self.assertEqual(H.SpendLedger(a.path, 10, "run").committed_usd(), 2.25)
+        a.path.write_bytes(b"")                                             # another file under the same name
+        self.assertEqual(a.committed_usd(), 0)
+
+
+class Repeats(Case):
+    def test_a_model_run_repeats_every_cell_and_verifies(self):
+        out = R.run(SPEC, "careful", self.root / "runs", agent=local(self.marks), seeds=[1], repeats=3, workers=4)
+        self.assertEqual(out.episodes_planned, 3 * len(R.planned_cells(SPEC, "careful", [1])))
+        manifest = json.loads((out.run_dir / "manifest.json").read_text(encoding="utf-8"))
+        self.assertEqual(manifest["agent"]["repeats"], 3)
+        self.assertEqual([p["repeat"] for p in manifest["plan"][:6]], [0, 1, 2, 0, 1, 2])
+        self.verified(out.run_dir)
+        record, refused, _ = P.build_record(out.run_dir, metrics_version="finrel-metrics/0.2")
+        self.assertEqual((refused, record["agent"]["repeats"]), ([], 3))
+        self.assertEqual({b["k"]: b["cells"] > 0 for b in record["headline"]["pass_hat_k"]}, {1: True, 4: False, 8: False})
+        once = R.run(SPEC, "careful", self.root / "runs", agent=local(self.marks), seeds=[1], repeats=1)
+        plain = json.loads((once.run_dir / "manifest.json").read_text(encoding="utf-8"))
+        self.assertNotIn("repeats", plain["agent"])                          # the suite's own number: nothing to say
+        self.assertEqual(AN.cohort_key(plain), AN.cohort_key(manifest))
+        for damage in (True, 0, 10 ** 9, "3", 2):
+            manifest["agent"]["repeats"] = damage
+            (out.run_dir / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+            with self.subTest(damage=damage):
+                self.assertEqual(V.verify(out.run_dir)["verdict"], "failed")
+
+    def test_repeats_are_for_models(self):
+        with self.assertRaisesRegex(R.RunRefused, "repeats"):
+            R.run(SPEC, "careful", self.root / "runs", repeats=2)
+        for bad in (0, True, 101):
+            with self.subTest(bad=bad), self.assertRaisesRegex(R.RunRefused, "repeats"):
+                R.run(SPEC, "careful", self.root / "runs", agent=local(self.marks), repeats=bad)
+
+    def test_the_estimate_counts_repeats(self):
+        profile = H.parse_profile(profile_dict("openai", "https://example.invalid/v1"))
+        one, three = (H.estimate_run(SPEC, "careful", [1], profile, repeats=n) for n in (None, 3))
+        self.assertEqual(three["cells"], 3 * one["cells"])
+        self.assertAlmostEqual(three["usd"]["high"], 3 * one["usd"]["high"], places=3)
+
+
+if __name__ == "__main__":
+    unittest.main()
