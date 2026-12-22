@@ -227,6 +227,10 @@ class HostedProfile:
     def api_base_url(self) -> str:
         return self.base_url or PROVIDERS[self.provider]["base_url"]
 
+    def require_key(self) -> None:
+        """ConfigError unless the key is in the environment. The value is neither returned, printed nor recorded."""
+        m.resolve_credential(self.api_credential_ref)
+
     @property
     def api_credential_ref(self) -> str:
         return self.credential_ref or PROVIDERS[self.provider]["credential_ref"]

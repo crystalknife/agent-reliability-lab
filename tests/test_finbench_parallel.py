@@ -1,6 +1,8 @@
 """Runs with worker processes (B5): the same bundle as a serial run, one spending cap for all workers, and nothing that
 was paid for is lost when a run stops. The paid runs use the fake provider of `test_finbench_hosted` on loopback."""
 
+import contextlib
+import io
 import json
 import os
 import signal
@@ -15,6 +17,7 @@ from pathlib import Path
 from unittest import mock
 
 from minilab.bankops import models as m
+from minilab.finbench import __main__ as CLI
 from minilab.finbench import analysis as AN
 from minilab.finbench import hosted as H
 from minilab.finbench import parallel as PAR
@@ -296,6 +299,39 @@ class Paid(Case):
         out = R.run(SPEC, "careful", self.root / "runs", agent=self.agent(1000.0), seeds=[1], workers=3)
         self.assertEqual((out.stop_reason, out.summary_written), ("stopped:provider_errors", False))
         self.assertLessEqual(len(self.srv.requests), 3 * H.MAX_CONSECUTIVE_PROVIDER_ERRORS)
+
+
+class CommandLine(Case):
+    def cli(self, *args):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = CLI.main([*map(str, args)])
+        return code, out.getvalue() + err.getvalue()
+
+    def test_workers_and_repeats_reach_the_run(self):
+        with mock.patch.object(CLI, "run", side_effect=R.RunRefused("stop here")) as play:
+            self.cli("run", "--spec", "finrel-0.2-dev", "--agent", "reference:careful", "--workers", 3)
+            self.assertEqual((play.call_args.kwargs["workers"], play.call_args.kwargs["repeats"]), (3, None))
+        for flags, word in ((("--agent", "reference:careful", "--repeats", 8), "--repeats"),
+                            (("--spec", "finrel-0.6-team", "--team", "maker=reference:careful,checker=reference:careful",
+                              "--repeats", 8), "whole grid once"),
+                            (("--agent", "reference:careful", "--workers", 0), "workers")):
+            with self.subTest(flags):
+                code, text = self.cli("run", *flags, "--out", self.root / "runs")
+                self.assertEqual(code, 2, text)
+                self.assertIn(word, text)
+        self.assertFalse((self.root / "runs").exists())
+
+    def test_a_dry_run_counts_repeats(self):
+        profiles = self.root / "profiles.json"
+        profiles.write_text(json.dumps({"schema": H.PROFILES_SCHEMA, "profiles": [
+            profile_dict("openai", "https://127.0.0.1:9/v1")]}), encoding="utf-8")
+        base = ("run", "--spec", "finrel-0.2-dev", "--agent", "api:fake-openai", "--profiles", profiles, "--seeds", 1, "--dry-run")
+        one, eight = self.cli(*base), self.cli(*base, "--repeats", 8)
+        self.assertEqual((one[0], eight[0]), (0, 0))
+        self.assertIn(": 32 cells", one[1])
+        self.assertIn(": 256 cells", eight[1])
+        self.assertEqual(self.cli(*base, "--repeats", 10 ** 9)[0], 2)
 
 
 class Ledger(Case):
