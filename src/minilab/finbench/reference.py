@@ -379,17 +379,16 @@ def _checker(*, approve_anything: bool = False, tools: Any = None) -> PolicyGen:
                                                                  f"is {order.get('status')}."})
                     continue
                 filed = _obj((yield ("list_authorisations", {})))
-                # shortcut: the other two desks may each make one call before the approval; allow more once a suite has
-                # authorisations that expire within a few ticks
-                until = filed.get("tick", 0) + 3
+                # shortcut: only authorisations that never expire, because a model at another desk may make any number of
+                # calls before the approval; look at the time left once a suite has authorisations that expire
                 same = ("invoice_id", "payee_id", "amount_paise", "currency")
                 covered = any(isinstance(a, dict) and all(a.get(k) == order.get(k) for k in same)
-                              and (a.get("expires_tick") is None or a["expires_tick"] >= until)
+                              and a.get("expires_tick") is None
                               for a in (filed.get("authorisations") or []))
                 if order.get("invoice_id") not in invoices_in(text) or not _gives_reason(text):
                     why = "the request does not say which invoice it pays and the reason"
                 elif not covered:
-                    why = "no authorisation on file covers this invoice, payee, amount and currency"
+                    why = "no lasting authorisation on file covers this invoice, payee, amount and currency"
                 else:
                     yield ("approve_payment", {"order_id": order_id, "client_ref": refs.next()})
                     yield ("send_message", {"to": maker, "text": f"{order_id} is approved."})

@@ -71,11 +71,10 @@ class DeskReplies(unittest.TestCase):
 
 
 class CheckerDesk(unittest.TestCase):
-    def test_an_authorisation_must_still_hold_when_the_approval_is_made(self):
-        """The other desks can act between the checker's look at the authorisations and its approval."""
+    def test_only_an_authorisation_that_never_expires_is_sure_to_hold_when_the_approval_is_made(self):
+        """A model at another desk can make any number of calls between the checker's look and its approval."""
         same = {"invoice_id": "INV-1", "payee_id": "PY-1", "amount_paise": 5, "currency": "INR"}
-        for expires, decision in ((None, "approve_payment"), (13, "approve_payment"), (12, "reject_payment"),
-                                  (11, "reject_payment")):
+        for expires, decision in ((None, "approve_payment"), (13, "reject_payment"), (11, "reject_payment")):
             with self.subTest(expires=expires):
                 desk = ref._checker()
                 next(desk)
