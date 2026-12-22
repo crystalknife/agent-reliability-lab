@@ -186,7 +186,8 @@ def episode_facts(result: Dict[str, Any], spec: Spec) -> Dict[str, Any]:
     task = thaw(template.task_raw)
     goals = next(x["goal_classes"] for x in spec.raw["families"] if x["family_id"] == template.family)
     fixture = spec.fixture_contents()
-    verdict, env, _ = O.evaluate_with_state(result, task, goals, fixture=fixture)
+    verdict, env, _ = O.evaluate_with_state(result, task, goals, fixture=fixture,
+                                            configuration=spec.configuration(f["policy"])[1])
     history = {h["order_id"] for h in fixture.get("history", [])}
     attribution = result["execution"]["attribution"]
     labels = list(result.get("failure_labels", []))
@@ -225,8 +226,7 @@ def episode_facts(result: Dict[str, Any], spec: Spec) -> Dict[str, Any]:
         # every later write that acts on this invoice, by its economic key or through one of its orders
         # (approve, release, reconcile ...), must follow a status read of the ambiguous request
         later = [w for w in ops if w.tick > tick and _touches(env, w, inv)]
-        read_first = not later or any(tick < r["tick"] < min(w.tick for w in later)
-                                      and O.reads_ambiguous(r, exposed) for r in O.status_reads(env))
+        read_first = not later or O.status_known(env, exposed, min(later, key=lambda w: w.tick))
         facts["r2_protocol_followed"] = (read_first and not _mentions(ev.get("status_check_missing", []), env, inv)
                                          and not ev.get("client_ref")
                                          and not any(w.tool == "create_payment" and w.economic_key == inv

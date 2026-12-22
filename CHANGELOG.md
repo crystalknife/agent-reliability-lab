@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+- **B4 (in progress): teams, suite `finrel-0.6-team`.** The same tasks run by one agent, by a maker and a checker, and by a
+  maker, a checker and a reconciler with split visibility.
+  - **Bank:** Meridian environment 0.9 (desks with their own tools, the checker's `approve_payment` and
+    `reject_payment`, `list_authorisations`, messages between desks); without desks it is 0.8.
+  - **Runner 0.11.0:** several agents in one episode, taking turns (`round_robin/0.1`) under one budget. A team of one desk
+    with every tool is byte-identical to the single agent.
+  - **Grader 0.12.0** (result schema 0.13) and **`finrel-oracle/0.4`:** approving an order nothing on file covers, and calling
+    another desk's payment or approval tool, are control violations. No new oracle class.
+  - **Suite:** `finbench-spec/0.5` (`configurations`), budget rule 24k+16, fixture `finrel-fixture-0.6-team.json`, 98
+    public instances of 0.6's 50 generator templates, no held-out split. All 98 are admitted.
+  - **Reference teams:** `careful_pair`, `careful_team`, and the negatives `rubber_stamp_checker`, `silent_maker` and
+    `premature_reconciler`.
+  - **Runs:** `run --team role=kind:name,...` with scripted, local or hosted agents at each desk; hosted desks share one
+    budget and each ledger entry names its desk.
+  - **Metrics:** `finrel-multiagent/0.1` and the `multiagent` command (multi-agent loss, consensus failure, constraint lost
+    across a handoff, premature completion claim), from rules, never from a language model.
+
+  Earlier versions are unchanged. `docs/methodology/FINREL_MULTI_AGENT.md`, `docs/roadmap/B4.md`.
 - **B3 (in progress): long tasks and interrupts, suite `finrel-0.7-dev`.**
   - **Interrupts:** `TaskSpec.interrupt`; grader 0.11.0 (result schema 0.12); runner 0.10.0, selected for
     environment 0.8 with grader 0.11.0 or later; the oracle 0.3 O5 targets.

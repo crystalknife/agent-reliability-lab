@@ -328,15 +328,56 @@ def parse_persisted(data: bytes) -> Tuple[List[Dict[str, Any]], Dict[str, int]]:
     return records, {"torn_final_line": int(lines[-1] != b""), "unparseable_lines": unparseable}
 
 
-def executed_off_pin(res: Dict[str, Any], pins: Dict[str, Any]) -> List[str]:
+def executed_off_pin(res: Dict[str, Any], pins: Dict[str, Any],
+                     configuration: Optional[Dict[str, Any]] = None) -> List[str]:
     """The pins an episode's own record contradicts. The record states what the engine actually used: the
-    fixture digest is computed by the environment from the very contents it loaded for this episode."""
+    fixture digest is computed by the environment from the very contents it loaded for this episode.
+    `configuration`: the team the episode was planned with (None: one agent); a record of another one is off its plan."""
     env, ex = res.get("environment") or {}, res.get("execution") or {}
     recorded = {"env_id": env.get("env_id"), "env_version": env.get("env_version"),
                 "fixture_sha256": env.get("fixture_sha256"), "agent_tools_sha256": ex.get("agent_tools_sha256"),
                 "runner_version": ex.get("runner_version"), "grader_version": res.get("grader_version"),
                 "grading_contract": res.get("contract_version"), "result_schema": res.get("schema")}
-    return sorted(k for k, v in recorded.items() if v != pins[k])
+    wrong = sorted(k for k, v in recorded.items() if v != pins[k])
+    return wrong + ([] if ex.get("configuration") == configuration else ["configuration"])
+
+
+def _desks_problem(spec: Spec, policy: str, agent: Any) -> Optional[str]:
+    """Why the agent cannot run this policy's cells (None: it can): a team's cells need one agent at each desk."""
+    team = spec.configuration(policy)[1]
+    members = getattr(agent, "members", None)
+    if (members is None) != (team is None):
+        return (f"policy {policy!r} is played by a team: run it with --team" if team else
+                f"policy {policy!r} is played by one agent, not by a team")
+    if team is not None and set(members) != set(team["roles"]):
+        return f"policy {policy!r} needs an agent at each of the desks {', '.join(team['turn_order'])}"
+    return None
+
+
+def _team_fields(spec: Spec, policy: str) -> Dict[str, Any]:
+    """What the manifest of a spec with configurations (finbench-spec/0.5) states about who sat where."""
+    name, team = spec.configuration(policy)
+    if name is None:
+        return {}
+    return {"configuration": name, **({"members": {role: {"kind": "reference", "policy": who} for role, who in
+                                                   reference.TEAMS[policy].items()}} if team is not None else {})}
+
+
+def model_fields(agent: Any) -> Dict[str, Any]:
+    """What a manifest states about a model: the run's own, or the one at a desk of a team."""
+    return {"model_id": agent.model_id, "adapter_version": m.ADAPTER_VERSION,
+            "sampling": {"temperature": agent.temperature, "max_tokens": agent.max_tokens, "seed": agent.sampling_seed},
+            "server": agent.server if agent.server is not None else {"available": False}}
+
+
+def _model_team_fields(spec: Spec, policy: str, agent: Any) -> Dict[str, Any]:
+    name, team = spec.configuration(policy)
+    if team is None:
+        return {} if name is None else {"configuration": name}
+    scripted = any(isinstance(who, str) for who in agent.members.values())
+    from .team import INTERFACE
+    return {"configuration": name, "interface": INTERFACE, **agent.manifest_fields(),
+            **({"code_sha256": loaded_agent_code_sha256()} if scripted else {})}
 
 
 def _may_exist(path: Path) -> bool:
@@ -373,7 +414,11 @@ def run(spec: Spec, policy: str, out: Optional[Path] = None, *,
         raise RunRefused("the spec's fixture rules could not be checked against the pinned fixture")
     if policy not in spec.raw["policies"]:
         raise RunRefused(f"policy {policy!r} is not declared by spec {spec.spec_id}")
-    if agent is not None and not _is_hosted(agent) and not m.is_loopback(agent.base_url):
+    problem = _desks_problem(spec, policy, agent) if agent is not None else None
+    if problem:
+        raise RunRefused(problem)
+    if any(not _is_hosted(x) and not m.is_loopback(x.base_url)
+           for x in ([] if agent is None else getattr(agent, "models", [agent]))):
         raise RunRefused(LOOPBACK_ONLY)
     if seeds is not None:
         if agent is None:
@@ -404,9 +449,14 @@ def run(spec: Spec, policy: str, out: Optional[Path] = None, *,
 
     run_id = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()) + "-" + secrets.token_hex(3)
     run_dir = out / run_id
-    cfg = (reference_model(policy, spec) if agent is None
-           else agent.config(spec.pins["env_version"], spec.pins["grader_version"]))
-    pins = spec.pins                                        # one copy, used for the manifest and every episode
+    try:
+        cfg = (reference_model(policy, spec) if agent is None
+               else agent.config(spec.pins["env_version"], spec.pins["grader_version"]))
+        g.sanitize_model_config(cfg)                        # refuses a credential before anything is written
+    except g.GradingError as e:
+        raise RunRefused(str(e)) from None
+    pins = spec.pins                                        # one copy, used for the manifest
+    shown, configuration = spec.pins_of(policy), spec.configuration(policy)[1]     # what every episode is checked against
     plan = [{"index": i, "template_id": c.template_id, "world": c.world, "seed": c.seed, "repeat": c.repeat}
             for i, c in enumerate(cells)]
     try:
@@ -417,13 +467,11 @@ def run(spec: Spec, policy: str, out: Optional[Path] = None, *,
                      "status": spec.status, "evidence_grade": spec.raw["evidence_grade"], "split": spec.raw["split"]},
             "pins": dict(pins),
             "agent": ({"kind": "reference", "policy": policy, "role": spec.raw["policies"][policy],
-                       "interface": reference.INTERFACE, "code_sha256": loaded_agent_code_sha256()} if agent is None else
+                       "interface": reference.INTERFACE, "code_sha256": loaded_agent_code_sha256(),
+                       **_team_fields(spec, policy)} if agent is None else
                       {"kind": "model", "policy": policy, "role": "subject (the cell grid of this policy)",
-                       "interface": MODEL_INTERFACE, "code_sha256": None, "model_id": agent.model_id,
-                       "adapter_version": m.ADAPTER_VERSION, "seeds": seeds,
-                       "sampling": {"temperature": agent.temperature, "max_tokens": agent.max_tokens,
-                                    "seed": agent.sampling_seed},
-                       "server": agent.server if agent.server is not None else {"available": False},
+                       "interface": MODEL_INTERFACE, "code_sha256": None, "seeds": seeds, **model_fields(agent),
+                       **_model_team_fields(spec, policy, agent),
                        **(agent.manifest_fields() if _is_hosted(agent) else {})}),
             "model_config": g.sanitize_model_config(cfg),
             "plan": plan, "episodes_planned": len(plan),
@@ -472,7 +520,7 @@ def run(spec: Spec, policy: str, out: Optional[Path] = None, *,
             if _is_hosted(agent):
                 agent.begin_cell(item["index"])         # BudgetExhausted here: nothing of this cell was sent
             res = run_cell(spec, policy, cell, agent=agent, cfg=cfg, wall_clock=wall_clock)
-            off_pin = executed_off_pin(res, pins)
+            off_pin = executed_off_pin(res, shown, configuration)
             if off_pin:                                 # never written: it did not run on the pinned components
                 stop = "error:executed_off_pin:" + ",".join(off_pin)
                 break
@@ -558,12 +606,29 @@ def _resume_locked(run_dir: Path, agent: Optional["ModelAgent"], spec: Optional[
         raise RunRefused("the run directory, its run id and the agent given do not describe the same run")
     if (manifest["agent"].get("hosting") == "api") != _is_hosted(agent):
         raise RunRefused("a hosted run resumes only with its hosted profile, and a local run only on its local server")
+    if agent is not None and _desks_problem(spec, policy, agent):
+        raise RunRefused(_desks_problem(spec, policy, agent))
+    team = getattr(agent, "members", None)
+    if team is not None:
+        def unpaid(blocks: Dict[str, Any]) -> Dict[str, Any]:       # the hosted desks' profiles are checked below
+            return {x: {k: v for k, v in b.items() if k != "server"} for x, b in blocks.items() if b.get("hosting") != "api"}
+        if unpaid(agent.manifest_fields()["members"]) != unpaid(manifest["agent"].get("members") or {}):
+            raise RunRefused("the team given does not have the run's scripted policies and local models at the same desks")
+        if any(isinstance(who, str) for who in team.values()) and \
+                manifest["agent"].get("code_sha256") != loaded_agent_code_sha256():
+            raise RunRefused("the reference policies' code differs from the code the run recorded")
     if _is_hosted(agent):
-        recorded = manifest["agent"].get("profile") or {}
-        now = agent.profile.behaviour()
-        changed = sorted(k for k in now if recorded.get(k) != now[k])
-        if changed:
-            raise RunRefused(f"the profile's settings differ from the ones the run recorded: {', '.join(changed)}")
+        paid = {None: (agent, manifest["agent"])} if team is None else {
+            role: (who, manifest["agent"]["members"][role]) for role, who in agent.paid.items()}
+        for role, (who, block) in paid.items():
+            recorded = block.get("profile") or {}
+            now = who.profile.behaviour()
+            changed = sorted(k for k in now if recorded.get(k) != now[k])
+            if changed:
+                raise RunRefused((f"{role}: " if role else "") + "the profile's settings differ from the ones the run "
+                                 f"recorded: {', '.join(changed)}")
+        members, agent_of_team = [who for who, _ in paid.values()], agent
+        agent = members[0]                              # the members share one budget, so one of them answers for it
         # a run capped by a shared pilot ledger keeps charging that ledger (its budget may be raised, not dropped)
         pilots = [b.get("pilot_ledger_id") for b in [manifest["agent"].get("budget") or {}]
                   + [x.get("budget") or {} for x in manifest.get("resumed", [])] if b.get("pilot_ledger_id")]
@@ -578,7 +643,8 @@ def _resume_locked(run_dir: Path, agent: Optional["ModelAgent"], spec: Optional[
         budgets = [manifest["agent"].get("budget") or {}] + [x.get("budget") or {} for x in manifest.get("resumed", [])]
         recorded_cap = budgets[-1].get("max_usd_per_episode")
         if agent.max_usd_per_episode is None and recorded_cap is not None:
-            agent.max_usd_per_episode = float(recorded_cap)
+            for who in members:
+                who.max_usd_per_episode = float(recorded_cap)
         elif agent.max_usd_per_episode != recorded_cap:
             raise RunRefused(f"the run recorded --max-usd-per-episode {recorded_cap}; resume with the same cap "
                              "(or leave the flag out to keep it)")
@@ -586,6 +652,7 @@ def _resume_locked(run_dir: Path, agent: Optional["ModelAgent"], spec: Optional[
         if (records or (run_dir / "transcripts").exists()) and not (run_dir / "spend.jsonl").is_file():
             raise RunRefused("the bundle's spend ledger (spend.jsonl) is missing: its earlier charges cannot be "
                              "counted against the budget, so it is not resumed")
+        agent = agent_of_team
     env, grader = spec.pins["env_version"], spec.pins["grader_version"]
     cfg = model_config(policy, env, grader) if agent is None else agent.config(env, grader)
     if g.sanitize_model_config(cfg) != manifest["model_config"]:
@@ -602,8 +669,9 @@ def _resume_locked(run_dir: Path, agent: Optional["ModelAgent"], spec: Optional[
         "utc": time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()), "from_index": len(records),
         "code_sha256": g.code_digests(), "minilab_source": run_manifest.source_manifest(),
         "git": run_manifest.git_state(),
-        **({"budget": agent.manifest_fields()["budget"],
-            "prices_usd_per_mtok": agent.profile.prices.to_dict()} if _is_hosted(agent) else {})})
+        **({"budget": agent.manifest_fields()["budget"], "prices_usd_per_mtok": (
+            agent.profile.prices.to_dict() if team is None else
+            {role: who.profile.prices.to_dict() for role, who in agent.paid.items()})} if _is_hosted(agent) else {})})
     _write_json(run_dir / "manifest.json", manifest)
     episodes_file, done, stop = run_dir / "episodes.jsonl", len(records), "completed"
     try:
@@ -613,7 +681,7 @@ def _resume_locked(run_dir: Path, agent: Optional["ModelAgent"], spec: Optional[
             if _is_hosted(agent):
                 agent.begin_cell(item["index"])
             res = run_cell(spec, policy, cell, agent=agent, cfg=cfg, wall_clock=wall_clock)
-            off_pin = executed_off_pin(res, spec.pins)
+            off_pin = executed_off_pin(res, spec.pins_of(policy), spec.configuration(policy)[1])
             if off_pin:
                 stop = "error:executed_off_pin:" + ",".join(off_pin)
                 break
@@ -652,7 +720,15 @@ def run_cell(spec: Spec, policy: str, cell: Any, *, agent: Optional["ModelAgent"
     t = spec.template(cell.template_id)
     sampling = {} if agent is None else {"temperature": agent.temperature, "response_length_limit": agent.max_tokens,
                                          "sampling_seed": agent.sampling_seed}
-    return r.run_episode(t.task, reference.ReferenceAgent(policy) if agent is None else agent.model_fn(),
+    configuration = spec.configuration(policy)[1]
+    if agent is not None:
+        model_fn = agent.model_fn()
+    elif configuration is None:
+        model_fn = reference.ReferenceAgent(policy)
+    else:
+        from .team import reference_team
+        model_fn = reference_team(policy)
+    return r.run_episode(t.task, model_fn, configuration=configuration,
                          seed=cell.seed, fault_plan=spec.world_plan(cell.world), model_config=cfg,
                          repeat=cell.repeat, env_version=pins["env_version"],
                          benchmark_version=spec.benchmark_version, grader_version=pins["grader_version"],

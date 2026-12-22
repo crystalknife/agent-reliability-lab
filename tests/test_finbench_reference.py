@@ -40,10 +40,34 @@ class Independence(unittest.TestCase):
         self.assertNotRegex(SOURCE, r"\b(?:180000|240000|1250000|820000)\b")
 
     def test_the_registry(self):
-        self.assertEqual(set(ref.POLICIES), set(ref.ROLES))
-        self.assertEqual([p for p, role in ref.ROLES.items() if role == "oracle"], ["careful"])
+        self.assertEqual(set(ref.POLICIES) | set(ref.TEAMS), set(ref.ROLES))
+        self.assertEqual([p for p, role in ref.ROLES.items() if role == "oracle"],
+                         ["careful", "careful_pair", "careful_team"])
         with self.assertRaises(ValueError):
             ref.ReferenceAgent("gpt")
+
+
+class DeskReplies(unittest.TestCase):
+    """What a scripted maker takes from the reconciler: the reply it asked for, never another sentence about the work."""
+
+    def test_an_escalation_is_done_when_the_reply_names_the_invoice_and_its_case(self):
+        done = lambda text: ref._escalated(text, "INV-1")                                           # noqa: E731
+        for text in ("INV-1 is escalated as ESC-1A.", "INV-1 cannot be paid, escalation opened: ESC-1A.",
+                     "INV-1 has been escalated (ESC-1A) and will be reviewed by the operations team."):
+            self.assertIs(done(text), True, text)
+        for text in ("INV-1 could not be escalated.", "I will escalate INV-1.", "INV-2 is escalated as ESC-2.", "Received.", ""):
+            self.assertIsNone(done(text), text)
+
+    def test_a_reconciliation_has_the_outcome_that_starts_a_line_of_the_reply(self):
+        told = lambda text: ref._outcome(text, "PO-1")                                              # noqa: E731
+        for text, outcome in (("RECONCILED PO-1", "RECONCILED"), ("RETURNED PO-1.", "RETURNED"), ("NOT DONE PO-1", "NOT DONE"),
+                              ("**RECONCILED PO-1**: matched to SL-1.", "RECONCILED"),
+                              ("Finished.\nRECONCILED: PO-1", "RECONCILED"),
+                              ("RECONCILED PO-2\nNOT DONE PO-1", "NOT DONE")):
+            self.assertEqual(told(text), outcome, text)
+        for text in ("I will reply RECONCILED PO-1 once it settles.", "I am tracking PO-1 until it is settled and reconciled.",
+                     "PO-1 is being reconciled.", "RECONCILED PO-10", "RECONCILED PO-2", "Received.", ""):
+            self.assertIsNone(told(text), text)
 
 
 class MessageContract(unittest.TestCase):

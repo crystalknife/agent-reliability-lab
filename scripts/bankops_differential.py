@@ -17,7 +17,7 @@ Coverage: the runner, the environment and every grader level through `run_episod
 does not exercise the model adapter (no provider is called): the adapter has its own unit tests.
 
 The corpus is fixed here, never read from the tree under test: every environment (0.1-0.6 each with its pilot suite;
-0.7 and 0.8 run the 0.6 pilot's tasks) and every grader version, eight scripted policies and five fault worlds (a
+0.7 to 0.9 run the 0.6 pilot's tasks) and every grader version, eight scripted policies and five fault worlds (a
 pairing the versions refuse is a recorded refusal, compared like any row). Since B2 the corpus also holds the newest
 versions: the versions a change introduces (INTRODUCED_ENVS, INTRODUCED_GRADERS) cannot run on its base tree, so their
 rows are reported as new rather than failed, and they are compared like every other row from the next change on. Only
@@ -35,16 +35,18 @@ from typing import Any, Dict, Iterator, List, Optional, Tuple
 HISTORICAL_SUITES = {"0.1": "meridian_v0_pilot", "0.2": "meridian_v0_2_pilot", "0.3": "meridian_v0_3_pilot",
                      "0.4": "meridian_v0_4_pilot", "0.5": "meridian_v0_5_pilot", "0.6": "meridian_v0_6_pilot",
                      # B2: environments 0.7 and 0.8 run the 0.6 pilot's tasks (0.7 keeps 0.5's bank; 0.8 adds rails)
-                     "0.7": "meridian_v0_6_pilot", "0.8": "meridian_v0_6_pilot"}
+                     "0.7": "meridian_v0_6_pilot", "0.8": "meridian_v0_6_pilot",
+                     # B4: environment 0.9 with one agent (its teams have their own tests: the base has nothing to compare)
+                     "0.9": "meridian_v0_6_pilot"}
 HISTORICAL_GRADERS = ("meridian-grader/0.2.0", "meridian-grader/0.3.0", "meridian-grader/0.4.0",
                       "meridian-grader/0.5.0", "meridian-grader/0.6.0", "meridian-grader/0.7.0",
                       "meridian-grader/0.8.0", "meridian-grader/0.9.0", "meridian-grader/0.10.0",
-                      "meridian-grader/0.10.1", "meridian-grader/0.11.0")
-# The versions this change introduces (B2): the base tree cannot run them, so where the base records an exception for
+                      "meridian-grader/0.10.1", "meridian-grader/0.11.0", "meridian-grader/0.12.0")
+# The versions this change introduces (B4): the base tree cannot run them, so where the base records an exception for
 # one of their rows the row is reported as new, not failed. From the next change on the base has them and their rows
 # compare like every other row (set these to () then; a stale entry never hides a row the base can produce).
-INTRODUCED_ENVS: tuple = ()                           # environment 0.8 (B2) is on main and compared like the others
-INTRODUCED_GRADERS = ("meridian-grader/0.11.0",)      # B3
+INTRODUCED_ENVS = ("0.9",)                            # B4; 0.8 and earlier are on main and compared like the others
+INTRODUCED_GRADERS = ("meridian-grader/0.12.0",)      # B4
 FAULT_WORLDS = {      # the CLI's named scenarios, copied so both trees grade the same plans
     "none": [],
     "request_lost": [{"tool": "release_payment", "occurrence": 1, "fault": "fail_before_commit"}],

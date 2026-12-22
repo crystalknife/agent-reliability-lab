@@ -551,12 +551,23 @@ def _utc() -> str:
 class Meter:
     """The budgets one episode's requests are reserved against: the run's ledger, an optional pilot ledger shared by
     several runs, and an optional per-episode cap (in memory). A reservation that does not fit any of them is
-    released from the others and raises BudgetExhausted."""
+    released from the others and raises BudgetExhausted. `same_episode`: another desk's meter in the same episode (B4);
+    the two count towards one cap."""
 
-    def __init__(self, ledgers: Sequence[SpendLedger], episode_cap_usd: Optional[float], meta: Dict[str, Any]):
+    def __init__(self, ledgers: Sequence[SpendLedger], episode_cap_usd: Optional[float], meta: Dict[str, Any],
+                 same_episode: Optional["Meter"] = None):
         self.ledgers, self.episode_cap_usd, self.meta = list(ledgers), episode_cap_usd, dict(meta)
-        self.episode_committed = 0.0
+        self._who = {k: v for k, v in self.meta.items() if k == "role"}      # a team's settlements name the desk too
+        self._episode = {"usd": 0.0} if same_episode is None else same_episode._episode
         self._open: Dict[str, float] = {}
+
+    @property
+    def episode_committed(self) -> float:
+        return self._episode["usd"]
+
+    @episode_committed.setter
+    def episode_committed(self, usd: float) -> None:
+        self._episode["usd"] = usd
 
     def reserve(self, usd: float) -> str:
         if self.episode_cap_usd is not None and self.episode_committed + usd > self.episode_cap_usd + 1e-12:
@@ -569,7 +580,7 @@ class Meter:
                 done.append(ledger)
         except BaseException:
             for ledger in done:
-                ledger.settle(rid, 0.0, {"basis": "released"})
+                ledger.settle(rid, 0.0, {"basis": "released", **self._who})
             raise
         self._open[rid] = usd
         self.episode_committed += usd
@@ -579,7 +590,7 @@ class Meter:
         reserved = self._open.pop(rid, 0.0)
         self.episode_committed += usd - reserved
         for ledger in self.ledgers:
-            ledger.settle(rid, usd, detail)
+            ledger.settle(rid, usd, {**detail, **self._who})
 
 
 class Transcript:
@@ -1074,14 +1085,20 @@ class HostedAgent:
                 if committed + need > ledger.budget_usd:
                     raise BudgetExhausted(ledger.scope, need, committed, ledger.budget_usd)
 
-    def model_fn(self) -> Callable:
+    def meter(self, desk: Optional[str] = None, same_episode: Optional[Meter] = None) -> Meter:
+        """One episode's spending meter; `desk` (a team's member) is named in every ledger entry it writes."""
         if self._ledgers is None or self._run_dir is None or self._index is None:
             raise HostedConfigError("a hosted model is used only inside a run (open_run, then begin_cell)")
+        return Meter(self._ledgers, self.max_usd_per_episode,
+                     {"cell_index": self._index, "profile": self.profile.id, "model_id": self.profile.model_id,
+                      **({"role": desk} if desk is not None else {})}, same_episode)
+
+    def model_fn(self, desk: Optional[str] = None, meter: Optional[Meter] = None) -> Callable:
+        meter = meter if meter is not None else self.meter(desk)
         self._attempt += 1
         tag = f"{self._index}-{self._attempt}-{secrets.token_hex(3)}"
-        meter = Meter(self._ledgers, self.max_usd_per_episode,
-                      {"cell_index": self._index, "profile": self.profile.id, "model_id": self.profile.model_id})
-        transcript = Transcript(self._run_dir / "transcripts" / f"{self._index:05d}.jsonl.gz", tag)
+        transcript = Transcript(self._run_dir / "transcripts"
+                                / (f"{self._index:05d}" + (f"-{desk}" if desk is not None else "") + ".jsonl.gz"), tag)
         return make_adapter(self.profile, meter=meter, transcript=transcript, sleep=self._sleep,
                             health=self.health).as_model_fn()
 
@@ -1104,56 +1121,89 @@ class _Recorder:
         return self.inner(messages, tool_schemas, config)
 
 
+def estimate_team(spec: Any, policy: str, seeds: Optional[Sequence[int]],
+                  profiles: Dict[str, HostedProfile]) -> Dict[str, Any]:
+    """`estimate_run` for a team (B4): `policy` is the team policy whose cells are run, `profiles` the hosted desks. Each
+    desk is estimated as if the scripted team sat at every other desk. The high case gives every hosted desk the whole
+    tick budget, which the desks in fact share."""
+    replay = _replayer(spec, policy, profiles)
+    desks = {role: estimate_run(spec, policy, seeds, profile, desk=role, replay=replay)
+             for role, profile in profiles.items()}
+    parts = list(desks.values())
+    cells = {n: round(sum(e["admission_usd"][n] for e in parts), 6) for n in parts[0]["admission_usd"]}
+    return {"spec_id": spec.spec_id, "policy": policy, "seeds": parts[0]["seeds"], "cells": parts[0]["cells"],
+            "unreplayed_cells": max(e["unreplayed_cells"] for e in parts),
+            "usd": {k: round(sum(e["usd"][k] for e in parts), 4) for k in parts[0]["usd"]},
+            "max_cell_high_usd": round(max(cells.values()) if cells else 0.0, 4), "admission_usd": cells, "desks": desks}
+
+
+def _replayer(spec: Any, policy: str, profiles: Dict[Optional[str], HostedProfile]) -> Callable[[Any], Dict[Any, Any]]:
+    """-> f(cell): {desk (None: the one agent): the sizes of the requests that desk's hosted model would be sent}, from
+    one replay of the cell by the scripted policy. None instead of the sizes: the policy could not replay the cell."""
+    from . import reference
+    from .team import reference_team
+    pins, configuration = spec.pins, spec.configuration(policy)[1]
+    if (None in profiles) != (configuration is None):
+        raise HostedConfigError(f"policy {policy!r} is played by " + ("a team (use --team)" if configuration else "one agent"))
+    adapters = {desk: make_adapter(p, meter=None, transcript=None) for desk, p in profiles.items()}
+    any_profile = next(iter(profiles.values()))
+    cfg = {"profile_id": "estimate", "kind": "api", "base_url": any_profile.api_base_url,
+           "model_id": any_profile.model_id, "temperature": 0.0}
+    seen: Dict[Tuple[str, str, int], Dict[Any, Any]] = {}
+
+    def replay(cell: Any) -> Dict[Any, Any]:
+        key = (cell.template_id, cell.world, cell.seed)
+        if key not in seen:
+            scripted = {None: reference.ReferenceAgent(policy)} if configuration is None else reference_team(policy)
+            recorders = {desk: _Recorder(scripted[desk], adapters[desk], p.max_output_tokens)
+                         for desk, p in profiles.items()}
+            agents, failed = {**scripted, **recorders}, False
+            try:
+                r.run_episode(spec.template(cell.template_id).task, agents[None] if configuration is None else agents,
+                              seed=cell.seed, fault_plan=spec.world_plan(cell.world), model_config=cfg,
+                              repeat=cell.repeat, env_version=pins["env_version"],
+                              benchmark_version=spec.benchmark_version, grader_version=pins["grader_version"],
+                              fixture=spec.fixture_contents(), configuration=configuration)
+            except Exception:  # noqa: BLE001 - a cell the reference cannot replay: estimated from its budget
+                failed = True
+            seen[key] = {desk: rec.bodies or (None if failed else []) for desk, rec in recorders.items()}
+        return seen[key]
+    return replay
+
+
 def estimate_run(spec: Any, policy: str, seeds: Optional[Sequence[int]], profile: HostedProfile,
-                 progress: Optional[Callable[[int, int], None]] = None) -> Dict[str, Any]:
+                 progress: Optional[Callable[[int, int], None]] = None, desk: Optional[str] = None,
+                 replay: Optional[Callable[[Any], Dict[Any, Any]]] = None) -> Dict[str, Any]:
     """A cost estimate for running `profile` on `policy`'s cells: low, expected and high, in USD. Sends nothing.
+    `desk`: only the requests of that desk of a team policy (`replay`: its team's `_replayer`).
 
     Each cell is replayed with the scripted reference policy of the same name, measuring the exact request bodies the
     hosted adapter would build (system prompt, tools, history). Then:
     - low: the reference's turns; prompt bytes / 4 tokens, with prompt caching after the first turn; 100 output
       tokens a turn;
     - expected: the reference's turns; bytes / 3.5, cached as in low; the profile's typical_output_tokens a turn;
-    - high: the tick budget + 1 turns (the runner's maximum), prompts growing as in the replay; bytes / 3 plus
-      overhead, uncached, at the highest input rate the meter can charge; the full output cap every turn.
+    - high: the tick budget + 1 turns (the runner's maximum; also one desk's, because a turn it spends resting follows a
+      message that cost another desk a tick), prompts growing as in the replay; bytes / 3 plus overhead, uncached, at
+      the highest input rate the meter can charge; the full output cap every turn.
     - admission (per cell): the high case with every turn retried the profile's max_retries times, each failed
       attempt kept at its reservation, as the meter charges them. A run starts a cell only if its remaining budget
       covers it. All of these are estimates: future prompt sizes are not known until the model answers.
     A cell the reference policy cannot replay is estimated from its tick budget alone (counted in `unreplayed`)."""
-    from . import reference
     from . import run as R
     cells = R.planned_cells(spec, policy, seeds)
-    pins = spec.pins
-    adapter = make_adapter(profile, meter=None, transcript=None)
-    cfg = {"profile_id": "estimate", "kind": "api", "base_url": profile.api_base_url, "model_id": profile.model_id,
-           "temperature": 0.0}
+    replay = replay if replay is not None else _replayer(spec, policy, {desk: profile})
     prices = profile.prices
     cached_price = prices.input if prices.cached_input is None else prices.cached_input
     per_cell: Dict[int, float] = {}
     totals = {"low": 0.0, "expected": 0.0, "high": 0.0}
     tokens = {"expected_prompt": 0, "expected_completion": 0, "high_prompt": 0, "high_completion": 0}
     unreplayed = 0
-    cache: Dict[Tuple[str, str, int], List[int]] = {}
     for n, cell in enumerate(cells):
-        t = spec.template(cell.template_id)
-        max_turns = t.task.max_agent_ticks + 1
-        key = (cell.template_id, cell.world, cell.seed)
-        bodies = cache.get(key)
-        if bodies is None:
-            rec = _Recorder(reference.ReferenceAgent(policy), adapter, profile.max_output_tokens)
-            try:
-                r.run_episode(t.task, rec, seed=cell.seed, fault_plan=spec.world_plan(cell.world), model_config=cfg,
-                              repeat=cell.repeat, env_version=pins["env_version"],
-                              benchmark_version=spec.benchmark_version, grader_version=pins["grader_version"],
-                              fixture=spec.fixture_contents())
-                bodies = rec.bodies
-            except Exception:  # noqa: BLE001 - a cell the reference cannot replay: estimated from its budget
-                bodies = rec.bodies
-            if not bodies:
-                unreplayed += 1
-            cache[key] = bodies
-        if not bodies:
-            first = 6000
-            bodies = [first]
+        max_turns = spec.template(cell.template_id).task.max_agent_ticks + 1
+        sent = replay(cell)[desk]
+        unreplayed += sent is None
+        sent = [6000] if sent is None else sent          # [] = a desk the scripted team never woke in this cell
+        bodies = sent or [6000]
         growth = (bodies[-1] - bodies[0]) / (len(bodies) - 1) if len(bodies) > 1 else 1200.0
         growth = max(growth, 300.0)
 
@@ -1168,8 +1218,8 @@ def estimate_run(spec: Any, policy: str, seeds: Optional[Sequence[int]], profile
                 prev = pt
             return usd, p_total, out_per_turn * len(prompt_tokens)
 
-        low, _, _ = cost([b / 4.0 for b in bodies], 100, True)
-        exp, ep, ec = cost([b / 3.5 for b in bodies], profile.typical_output_tokens, True)
+        low, _, _ = cost([b / 4.0 for b in sent], 100, True)
+        exp, ep, ec = cost([b / 3.5 for b in sent], profile.typical_output_tokens, True)
         high_bodies = [bodies[k] if k < len(bodies) else bodies[-1] + (k - len(bodies) + 1) * growth
                        for k in range(max_turns)]
         high, hp, hc = cost([b / CHARS_PER_TOKEN_UPPER + REQUEST_OVERHEAD_TOKENS for b in high_bodies],

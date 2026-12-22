@@ -68,18 +68,18 @@ class Compare(unittest.TestCase):
 
 class Corpus(unittest.TestCase):
     def test_the_corpus_covers_every_version(self):
-        # B2: every environment and grader version; environments 0.7 and 0.8 run the 0.6 pilot's tasks, and the
-        # versions a change introduces (B3: grader 0.11.0) are compared from the next change on
+        # B2: every environment and grader version; environments 0.7 and later run the 0.6 pilot's tasks, and the
+        # versions a change introduces (B4: environment 0.9, grader 0.12.0) are compared from the next change on
         self.assertEqual(set(D.HISTORICAL_SUITES), set(ENV_VERSIONS))
         self.assertEqual(set(D.HISTORICAL_GRADERS), set(g.GRADER_SEMANTICS))
         for env, suite in D.HISTORICAL_SUITES.items():
             self.assertEqual(g.load_suite(suite)["env_version"], env if env <= "0.6" else "0.6")
-        self.assertEqual((D.INTRODUCED_ENVS, D.INTRODUCED_GRADERS), ((), ("meridian-grader/0.11.0",)))
+        self.assertEqual((D.INTRODUCED_ENVS, D.INTRODUCED_GRADERS), (("0.9",), ("meridian-grader/0.12.0",)))
 
     def test_a_row_the_base_cannot_produce_is_new_only_for_an_introduced_version(self):
         def line(key, result):
             return json.dumps({"key": key, "result": result}, sort_keys=True)
-        new_key = {"env": "0.8", "task": "T", "policy": "p", "world": "none", "grader": "meridian-grader/0.11.0"}
+        new_key = {"env": "0.9", "task": "T", "policy": "p", "world": "none", "grader": "meridian-grader/0.12.0"}
         old_key = dict(new_key, env="0.7", grader="meridian-grader/0.9.0")
         raised, ran = {"exception": "ValueError", "message": "unknown version"}, {"outcome": "success"}
         new = []

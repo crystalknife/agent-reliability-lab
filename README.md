@@ -56,7 +56,7 @@ The repository holds two things:
 | **Two independent instruments** | A versioned grader and a separate oracle that re-executes every episode from scratch. A crosswalk requires them to agree before a task is admitted. |
 | **Pre-registered expectations** | Every task's expected outcome for each reference policy is registered (and pushed) before any result exists, then checked by an admission gate whose bar is never lowered. |
 | **Verifiable results** | Run bundles are verified episode by episode; published entries are re-executed on submission; records are byte-reproducible. |
-| **Versioned semantics** | Environments 0.1–0.7, graders 0.2.0–0.9.0: a historical version never changes behaviour, and a CI differential checks it on every pull request. |
+| **Versioned semantics** | Environments 0.1–0.9, graders 0.2.0–0.12.0: a historical version never changes behaviour, and a CI differential checks it on every pull request. |
 | **Held-out splits** | Each generated suite has a held-out split, created from a secret seed and published only as a digest. |
 | **Runs offline** | Scripted reference agents need no network. Local models run through any OpenAI-compatible server on loopback. |
 
@@ -101,6 +101,19 @@ python -m minilab.finbench horizon ~/finrel-runs/<run-id> --synthetic-baselines 
 The protocol for sessions with operators is in [BASELINE_PROTOCOL.md](docs/operations/BASELINE_PROTOCOL.md) and the
 method is in [FINREL_TIME_HORIZON.md](docs/methodology/FINREL_TIME_HORIZON.md).
 
+**Teams (B4).** The same tasks run by one agent, by a maker and a checker, or by a maker, a checker and a reconciler, to
+measure what is lost when the work is split:
+
+```bash
+python -m minilab.finbench run --spec finrel-0.6-team --agent reference:careful --out ~/finrel-runs           # one agent
+python -m minilab.finbench run --spec finrel-0.6-team \
+    --team maker=reference:careful,checker=reference:rubber_stamp_checker --out ~/finrel-runs                 # a team
+python -m minilab.finbench multiagent ~/finrel-runs/<single run> ~/finrel-runs/<team run>
+```
+
+The method, and what these results can and cannot be compared with, is in
+[FINREL_MULTI_AGENT.md](docs/methodology/FINREL_MULTI_AGENT.md).
+
 A run whose process was killed before it was finalised can be finished with `python -m minilab.finbench resume`; the
 conditions are in [Resuming a stopped run](src/minilab/finbench/README.md#resuming-a-stopped-run).
 
@@ -127,6 +140,9 @@ loses its request or its response, or commits late.
 | `finrel-0.3-dev` | 90 | 8 | 0.6 / 0.8.0 | A generated suite: batches of up to 8 payments, approvals, escalation, look-alike payees, twin invoices, reconciliation; held-out split of 77 |
 | `finrel-0.4-dev` | 99 | 10 | 0.7 / 0.9.0 | The payment lifecycle: returned payments (F5I), refunds and cancellations (F6); held-out split of 83 |
 | `finrel-0.5-dev` | 166 | 12 | 0.7 / 0.9.0 | 38 generator templates (M10): delayed commits on a later gated release, approval-gated batches and gated twins (F4G), same-payee invoices (D3), two holds or two refunds in one instruction, refunding a duplicate debit; held-out split of 146 |
+| `finrel-0.6-dev` | 214 | 15 | 0.8 / 0.10.1 | Payment rails, value dates and cut-offs, UPI pending, stale and failed reads (B2); held-out split of 182 |
+| `finrel-0.7-dev` | 232 | 18 | 0.8 / 0.11.0 | Three long-task families (L1–L3) for the time horizon (B3); held-out split of 200 |
+| `finrel-0.6-team` | 98 | 15 | 0.9 / 0.12.0 | The first two instances of each 0.6 generator template, run by one agent, a maker and checker, and three desks (B4); no held-out split |
 
 Every instance of every suite is admitted: both instruments agree with the pre-registered expectation in every cell.
 

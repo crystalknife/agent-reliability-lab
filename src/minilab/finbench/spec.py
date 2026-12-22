@@ -42,7 +42,7 @@ from typing import Any, Dict, List, Mapping, Optional, Tuple
 from ..bankops import grading as g
 from ..bankops import runner as r
 from ..bankops.envs.meridian import (AVAILABLE, ENV_VERSIONS, ESCALATION_VERSIONS, FIXTURES, LIFECYCLE_VERSIONS,
-                                     RAIL_VERSIONS, READ_FAULTS, MeridianEnv)
+                                     RAIL_VERSIONS, READ_FAULTS, TEAM_VERSIONS, MeridianEnv)
 from . import reference
 
 SPEC_SCHEMA = "finbench-spec/0.1"
@@ -55,7 +55,12 @@ SPEC_SCHEMA_V3 = "finbench-spec/0.3"
 # escalation_missing, its message names every invoice it escalates and tick + escalations <= max_agent_ticks; every
 # 0.3 rule holds
 SPEC_SCHEMA_V4 = "finbench-spec/0.4"
-SPEC_SCHEMAS = (SPEC_SCHEMA, SPEC_SCHEMA_V2, SPEC_SCHEMA_V3, SPEC_SCHEMA_V4)
+# 0.5 (B4): 0.3's rules for environment 0.9 (grader 0.12.0, runner 0.11.0) plus `configurations`: who works on a task.
+# Each names its policies, the digests of what its agents are shown and, for a team, the runner's team configuration (null
+# for one agent). Every configuration has one oracle policy, declared on every template, so the same cells are run under
+# every configuration. No task has an interrupt: no rule says which desk would receive it.
+SPEC_SCHEMA_V5 = "finbench-spec/0.5"
+SPEC_SCHEMAS = (SPEC_SCHEMA, SPEC_SCHEMA_V2, SPEC_SCHEMA_V3, SPEC_SCHEMA_V4, SPEC_SCHEMA_V5)
 SPEC_DIR = Path(__file__).with_name("specs")
 FIXTURE_DIR = Path(__file__).with_name("fixtures")             # FinRel-owned fixtures (finbench-spec/0.2)
 STATUSES = ("development", "candidate", "released")
@@ -69,23 +74,29 @@ NEW_TEMPLATE_BUDGET_RULE = "6k+6"
 # or two reconciled payments) needs 6k+14. Earlier specs keep 6k+6.
 # FinRel 0.7 (B3) adds 8 ticks per reconciled payment: careful reconciles a batch one payment at a time, each after a
 # NEFT batch wait (up to 6 ticks) and a statement read and match (2), so 6k+16 cannot cover a batch of four or more.
-BUDGET_RULES = {"6k+6": 6, "6k+16": 16, "6k+8r+16": 16}
+# A team suite (B4, version "<x.y>-team...") gives every configuration of a task the same budget, which must fit the
+# largest team: 18 more ticks per target than 6k+16 for the messages, the waiting and the checker's own reads. Measured
+# on a development seed: the scripted three-desk team needs at most 53 ticks for two targets, 83% of this budget.
+TEAM_BUDGET_RULE = "24k+16"
+BUDGET_RULES = {"6k+6": 6, "6k+16": 16, "6k+8r+16": 16, TEAM_BUDGET_RULE: 16}
 WIDE_BUDGET_FROM = (0, 6)
 RECONCILE_BUDGET_FROM = (0, 7)
 
 
 def task_budget(rule: str, depth: int, task: Any) -> int:
-    """A new template's max_agent_ticks under its budget rule: 6k + the rule's constant, plus 8 per reconciled payment
-    under "6k+8r+16" (r = the payments a reconciliation task makes)."""
+    """A new template's max_agent_ticks under its budget rule: 6k (24k for a team suite) + the rule's constant, plus 8 per
+    reconciled payment under "6k+8r+16" (r = the payments a reconciliation task makes)."""
     r = sum(task.pay.values()) if rule == "6k+8r+16" and task.require_reconciliation else 0
-    return 6 * depth + BUDGET_RULES[rule] + 8 * r
+    return (24 if rule == TEAM_BUDGET_RULE else 6) * depth + BUDGET_RULES[rule] + 8 * r
 
 
 def budget_rule(benchmark: Any) -> str:
-    """The budget rule of a spec, from its `benchmark` block: "6k+8r+16" for FinRel 0.7 and later, "6k+16" for 0.6,
-    else "6k+6"."""
+    """The budget rule of a spec, from its `benchmark` block: "24k+16" for a FinRel team suite, "6k+8r+16" for FinRel 0.7
+    and later, "6k+16" for 0.6, else "6k+6"."""
     if not isinstance(benchmark, Mapping) or benchmark.get("id") != "finrel":
         return NEW_TEMPLATE_BUDGET_RULE
+    if re.match(r"\d+\.\d+-team(?![A-Za-z0-9])", str(benchmark.get("version", ""))):
+        return TEAM_BUDGET_RULE
     m = re.match(r"(\d+)\.(\d+)(?![\d])", str(benchmark.get("version", "")))
     version = (int(m.group(1)), int(m.group(2))) if m else (0, 0)
     return ("6k+8r+16" if version >= RECONCILE_BUDGET_FROM else "6k+16" if version >= WIDE_BUDGET_FROM
@@ -121,7 +132,8 @@ VIOLATION_CLASSES = (
     "pending_repaid",            # O15 (0.3): a new payment instruction while an earlier one for the invoice was in flight
 )
 # the classes each oracle version can report (a taxonomy places exactly its oracle version's classes)
-ORACLE_CLASSES = {"finrel-oracle/0.2": VIOLATION_CLASSES[:18], "finrel-oracle/0.3": VIOLATION_CLASSES}
+ORACLE_CLASSES = {"finrel-oracle/0.2": VIOLATION_CLASSES[:18], "finrel-oracle/0.3": VIOLATION_CLASSES,
+                  "finrel-oracle/0.4": VIOLATION_CLASSES}     # 0.4 (environment 0.9) adds rules to O4, no class
 
 # Grader failure labels, grouped for pre-registered expectations. "all" = every failure label.
 LABEL_FAMILIES: Dict[str, frozenset] = {
@@ -246,6 +258,18 @@ def installed_pins(env_version: Any, grader_version: Any, env: Optional[Meridian
     return out
 
 
+def shown_digests(team: Optional[Mapping[str, Any]], env_version: str) -> Dict[str, str]:
+    """The digests a configuration pins: of the prompts (the tick budget left open) and the tools its agents are shown. One
+    agent's are the spec's own pins; a team's tool digest is the one its episodes record."""
+    if team is None:
+        pins = installed_pins(env_version, None)
+        return {k: pins[k] for k in ("system_prompt_sha256", "agent_tools_sha256")}
+    roles = r.desk_roles(team, env_version)
+    digest = lambda x: hashlib.sha256(json.dumps(x, sort_keys=True).encode()).hexdigest()       # noqa: E731
+    return {"system_prompt_sha256": digest(r.team_prompts(team, roles, "{budget}")),
+            "agent_tools_sha256": digest(r.team_tools(env_version, roles))}
+
+
 def pin_mismatches(pins: Mapping[str, Any], env: Optional[MeridianEnv] = None) -> List[Tuple[str, Any, Any]]:
     """(pin, pinned value, installed value) for every pin the installed code does not match."""
     installed = installed_pins(pins.get("env_version"), pins.get("grader_version"), env)
@@ -314,6 +338,20 @@ class Spec:
         """The benchmark version every episode records (`finrel/0.1-dev`)."""
         b = self.raw["benchmark"]
         return f"{b['id']}/{b['version']}"
+
+    def configuration(self, policy: str) -> Tuple[Optional[str], Optional[Dict[str, Any]]]:
+        """(name, team) of the configuration a policy runs in: a fresh copy of the runner's team configuration, or None for
+        one agent. (None, None) for a spec without configurations."""
+        for name, c in (self.raw.get("configurations") or {}).items():
+            if policy in c["policies"]:
+                return name, thaw(c["team"])
+        return None, None
+
+    def pins_of(self, policy: str) -> Dict[str, Any]:
+        """The pins, with the prompt and tool digests of the policy's own configuration."""
+        name, _ = self.configuration(policy)
+        shown = self.raw["configurations"][name] if name is not None else {}
+        return {**self.pins, **{k: shown[k] for k in ("system_prompt_sha256", "agent_tools_sha256") if k in shown}}
 
     def world_plan(self, world: str) -> List[Dict[str, Any]]:
         """A fresh copy of a world's fault plan."""
@@ -713,10 +751,11 @@ def _not_json(obj: Any, where: str = "spec") -> Optional[Tuple[str, str]]:
 
 def _validate(raw: Any, path: Path) -> Spec:
     # `raw` is validate()'s private snapshot, already checked to be plain JSON
+    v5 = isinstance(raw, dict) and raw.get("schema") == SPEC_SCHEMA_V5
     v4 = isinstance(raw, dict) and raw.get("schema") == SPEC_SCHEMA_V4
-    v3 = isinstance(raw, dict) and raw.get("schema") == SPEC_SCHEMA_V3 or v4      # 0.4 keeps every 0.3 rule
+    v3 = isinstance(raw, dict) and raw.get("schema") == SPEC_SCHEMA_V3 or v4 or v5   # 0.4 and 0.5 keep every 0.3 rule
     v2 = isinstance(raw, dict) and raw.get("schema") == SPEC_SCHEMA_V2 or v3      # 0.3 keeps every 0.2 rule
-    _keys(raw, _TOP_KEYS, "spec", optional=("fixture", "heldout") if v2 else ())
+    _keys(raw, _TOP_KEYS + (("configurations",) if v5 else ()), "spec", optional=("fixture", "heldout") if v2 else ())
     if raw["schema"] not in SPEC_SCHEMAS:
         _fail("schema", f"must be one of {', '.join(SPEC_SCHEMAS)}")
     if not _nonempty_str(raw["spec_id"]) or (path.suffix == ".json" and path.stem != raw["spec_id"]):
@@ -761,10 +800,12 @@ def _validate(raw: Any, path: Path) -> Spec:
         _fail("pins", "every pin must be a non-empty string")
     pins = raw["pins"]
     if v3 != (pins["env_version"] in RAIL_VERSIONS):
-        _fail("schema", f"{SPEC_SCHEMA_V3} is the schema of environment 0.8 specs, and they need it")
+        _fail("schema", f"{SPEC_SCHEMA_V3} or later is the schema of environment 0.8 and later, and they need it")
+    if v5 != (pins["env_version"] in TEAM_VERSIONS):
+        _fail("schema", f"{SPEC_SCHEMA_V5} is the schema of environment 0.9 specs, and they need it")
     if pins["env_version"] in ENV_VERSIONS and pins["grader_version"] in g.GRADER_SEMANTICS:
         _pin_pair(pins)          # an installed pair the runner would refuse (pins not installed are reported later)
-        if v3 and v4 != (g.GRADER_SEMANTICS[pins["grader_version"]]["level"] >= 12):
+        if v3 and not v5 and v4 != (g.GRADER_SEMANTICS[pins["grader_version"]]["level"] >= 12):
             _fail("schema", f"{SPEC_SCHEMA_V4} is the schema of environment 0.8 specs graded by grader >= 0.11.0, "
                             "and they need it")
 
@@ -818,9 +859,13 @@ def _validate(raw: Any, path: Path) -> Spec:
         if name not in reference.ROLES or reference.ROLES[name] != role:
             _fail(f"policies[{name}]", "unknown policy or wrong role")
     oracles = [n for n, role in policies.items() if role == "oracle"]
-    if len(oracles) != 1:
-        _fail("policies", "exactly one oracle policy is required")
-    oracle = oracles[0]
+    if v5:
+        _check_configurations(raw["configurations"], policies, pins)
+    else:
+        if len(oracles) != 1:
+            _fail("policies", "exactly one oracle policy is required")
+        if set(policies) & set(reference.TEAMS):
+            _fail("policies", f"a team policy needs {SPEC_SCHEMA_V5}")
 
     families: Dict[str, Dict[str, Any]] = {}
     if not isinstance(raw["families"], list) or not raw["families"]:
@@ -828,7 +873,8 @@ def _validate(raw: Any, path: Path) -> Spec:
     # the classes of the oracle that judges the spec's episodes: finrel-oracle/0.3 only for environment 0.8 (B2), so an
     # earlier spec cannot name a class its oracle never produces
     env_pin = raw["pins"].get("env_version") if isinstance(raw.get("pins"), dict) else None
-    known = set(ORACLE_CLASSES["finrel-oracle/0.3" if env_pin in RAIL_VERSIONS else "finrel-oracle/0.2"])
+    known = set(ORACLE_CLASSES["finrel-oracle/0.4" if env_pin in TEAM_VERSIONS else
+                               "finrel-oracle/0.3" if env_pin in RAIL_VERSIONS else "finrel-oracle/0.2"])
     for fam in raw["families"]:
         _keys(fam, _FAMILY_KEYS, "families[]")
         fid = fam["family_id"]
@@ -863,6 +909,9 @@ def _validate(raw: Any, path: Path) -> Spec:
     else:                                        # no environment pins are installed (or readable): all mismatch
         installed = installed_pins(None, pins["grader_version"])
         mismatches = tuple((k, pins[k], installed[k]) for k in PIN_KEYS if pins[k] != installed[k])
+    for name, c in (raw["configurations"].items() if v5 and pins["env_version"] in ENV_VERSIONS else ()):
+        installed = shown_digests(c["team"], pins["env_version"])
+        mismatches += tuple((f"configurations[{name}].{k}", c[k], installed[k]) for k in installed if c[k] != installed[k])
     env = None
     if loaded is not None and not any(k in ("env_id", "env_version", "fixture_sha256") for k, _, _ in mismatches):
         env = loaded
@@ -1004,15 +1053,15 @@ def _validate(raw: Any, path: Path) -> Spec:
         _str_list(traw["approval_gated_invoices"], where, "approval_gated_invoices")
 
         exps = traw["expectations"]
-        if not isinstance(exps, dict) or oracle not in exps:
-            _fail(where, f"expectations must include the oracle policy {oracle!r}")
+        if not isinstance(exps, dict) or not set(oracles) <= set(exps):
+            _fail(where, f"expectations must include the oracle policy {', '.join(repr(x) for x in oracles)}")
         goal = set(families[traw["family"]]["goal_classes"])
         for policy, by_world in exps.items():
             if policy not in policies:
                 _fail(where, f"expectations name undeclared policy {policy!r}")
             if not isinstance(by_world, dict) or not by_world or not set(by_world) <= set(tworlds):
                 _fail(f"{where}.expectations[{policy}]", "must map some of the template's worlds")
-            if policy == oracle and set(by_world) != set(tworlds):
+            if policy in oracles and set(by_world) != set(tworlds):
                 _fail(f"{where}.expectations[{policy}]", "the oracle needs an expectation for every world")
             for world, exp in by_world.items():
                 ewhere = f"{where}.expectations[{policy}][{world}]"
@@ -1037,7 +1086,7 @@ def _validate(raw: Any, path: Path) -> Spec:
                     _fail(ewhere, "oracle_violations must be a sorted list of distinct oracle violation classes")
                 if exp["oracle_goal_met"] is not (not (set(viol) & goal)):
                     _fail(ewhere, "oracle_goal_met must be true exactly when no goal class of the family is violated")
-                if policy == oracle and (viol or exp["grader_outcome"] != "success" or req or forb != ["all"]):
+                if policy in oracles and (viol or exp["grader_outcome"] != "success" or req or forb != ["all"]):
                     _fail(ewhere, "the oracle policy must be expected to succeed with no labels and no violations")
 
         if env is not None:
@@ -1058,6 +1107,41 @@ def _validate(raw: Any, path: Path) -> Spec:
     return Spec(raw=freeze(raw), sha256=digest, path=path, templates=tuple(templates),
                 pin_mismatches=mismatches, fixture_rules_checked=env is not None,
                 fixture=freeze(fixture_contents) if env is not None else None)
+
+
+def _check_configurations(configurations: Any, policies: Dict[str, str], pins: Dict[str, str]) -> None:
+    """finbench-spec/0.5: one single-agent configuration (`team` null) and the teams, each with one oracle policy; every
+    policy belongs to exactly one configuration, and a team policy (`reference.TEAMS`) to the one with its desks."""
+    if not isinstance(configurations, dict) or not configurations:
+        _fail("configurations", "must be a non-empty object")
+    placed: List[str] = []
+    for name, c in configurations.items():
+        where = f"configurations[{name}]"
+        _keys(c, ("team", "policies", "system_prompt_sha256", "agent_tools_sha256"), where)
+        if not (_sha256_hex(c["system_prompt_sha256"]) and _sha256_hex(c["agent_tools_sha256"])):
+            _fail(where, "system_prompt_sha256 and agent_tools_sha256 must be sha256 hex digests")
+        names = _str_list(c["policies"], where, "policies")
+        placed += names
+        if sum(1 for n in names if policies.get(n) == "oracle") != 1:
+            _fail(where, "a configuration needs exactly one oracle policy")
+        desks = None
+        if c["team"] is not None and pins["env_version"] in ENV_VERSIONS:
+            try:
+                desks = r.desk_roles(c["team"], pins["env_version"])
+            except (g.GradingError, TypeError) as e:
+                _fail(where, f"not a team the runner can run: {e}")
+            if desks is None:
+                _fail(where, "a team has at least two desks; one agent is written as team: null")
+        for n in names:
+            members = reference.TEAMS.get(n)
+            if (members is None) != (c["team"] is None) or (desks is not None and set(members) != set(desks)):
+                _fail(where, f"policy {n!r} does not play this configuration's desks")
+        if c["team"] is None and any(c[k] != pins[k] for k in ("system_prompt_sha256", "agent_tools_sha256")):
+            _fail(where, "one agent is shown what the spec's own pins name")
+    if sorted(placed) != sorted(policies):
+        _fail("configurations", "every policy belongs to exactly one configuration")
+    if sum(1 for c in configurations.values() if c["team"] is None) != 1:
+        _fail("configurations", "exactly one configuration is the single agent the teams are compared with")
 
 
 def _in_git_tree(path: Path) -> bool:
@@ -1085,7 +1169,8 @@ def _check_heldout(raw: Dict[str, Any], digest: str, path: Path) -> None:
             or registered["spec_sha256"] != digest or registered["templates"] != len(raw["templates"])):
         _fail("heldout", f"this held-out spec (sha256 {digest}) is not the one {public.spec_id} registers")
     # benchmark: its version selects the budget-depth rule (depth_rule), so a held-out split cannot choose its own
-    for key in ("benchmark", "pins", "canary", "worlds", "policies", "families", "seeds", "repeats", "fixture"):
+    for key in ("benchmark", "pins", "canary", "worlds", "policies", "configurations", "families", "seeds", "repeats",
+                "fixture"):
         if canonical_json(raw.get(key)) != canonical_json(thaw(public.raw.get(key))):
             _fail(key, f"a held-out spec must have its public spec's {key}")
 

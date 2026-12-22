@@ -140,7 +140,7 @@ def _verify(bundle: Path, spec: Optional[Spec], out: Dict[str, Any]) -> None:
             out["unverifiable"].append(f"the spec {spec_id!r} is not available here: {e}")
             return
     out["spec"] = {"spec_id": spec.spec_id, "sha256": spec.sha256}
-    out["oracle_version"] = O.oracle_version(spec.pins["env_version"])   # 0.3 for environment 0.8, else 0.2
+    out["oracle_version"] = O.oracle_version(spec.pins["env_version"])   # 0.4 for environment 0.9, 0.3 for 0.8, else 0.2
     if recorded_spec.get("sha256") != spec.sha256:
         _problem(out, "spec_digest_mismatch", {"manifest": recorded_spec.get("sha256"), "spec": spec.sha256})
         return

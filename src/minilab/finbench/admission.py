@@ -41,6 +41,7 @@ from ..bankops import grading as g
 from ..bankops import runner as r
 from . import oracle as O
 from . import run as R
+from . import team as T
 from .spec import LABEL_FAMILIES, Spec, canonical_json, canonical_sha256, cell_id, expectations_sha256, thaw
 
 ADMISSION_SCHEMA = "finbench-admission/0.2"
@@ -97,7 +98,9 @@ class CellVerdict:
 
 
 def _oracle_policy(spec: Spec) -> str:
-    return next(p for p, role in spec.raw["policies"].items() if role == "oracle")
+    """The policy whose cell grid a model runs by default: the (single agent's) oracle policy."""
+    return next(p for p, role in spec.raw["policies"].items()
+                if role == "oracle" and spec.configuration(p)[1] is None)
 
 
 _JSON_TYPES = (("execution", dict, "object"), ("trace", dict, "object"), ("fault_plan", list, "array"),
@@ -201,12 +204,13 @@ def check_cell(spec: Spec, verdict: CellVerdict, result: Optional[Dict[str, Any]
         verdict.fail("fault_plan_mismatch", {"world": verdict.world, "declared": declared, "recorded": recorded})
         return verdict
 
-    off_pin = R.executed_off_pin(result, dict(spec.pins))
+    configuration = spec.configuration(verdict.policy)[1]        # the team the cell was planned with (None: one agent)
+    off_pin = R.executed_off_pin(result, spec.pins_of(verdict.policy), configuration)
     if off_pin:                     # the persisted record says it ran on other components than the spec pins
         verdict.fail("off_pin", off_pin)
         return verdict
 
-    if expectations and verdict.policy == _oracle_policy(spec):
+    if expectations and spec.raw["policies"][verdict.policy] == "oracle":
         calls = sum(1 for e in result["trace"]["events"] if e.get("type") == "tool_call")   # from the trace
         verdict.headroom = {"tool_calls": calls, "max_agent_ticks": task["max_agent_ticks"]}
         why = _budget_exhausted(result)
@@ -228,7 +232,7 @@ def check_cell(spec: Spec, verdict: CellVerdict, result: Optional[Dict[str, Any]
         verdict.fail("replay_not_reproduced", replay)
 
     try:
-        verdict_o = O.evaluate(result, task, goal_classes, fixture=spec.fixture_contents())
+        verdict_o = O.evaluate(result, task, goal_classes, fixture=spec.fixture_contents(), configuration=configuration)
     except O.OracleError as e:
         verdict.fail("reexecution_failed", str(e))
         verdict_o = None
@@ -268,7 +272,8 @@ def check_cell(spec: Spec, verdict: CellVerdict, result: Optional[Dict[str, Any]
             found = sorted(oracle_set & classes)
             if (row == "reconciliation" and task.get("require_reconciliation") and not found
                     and _nothing_correctly_settled(            # the state at the horizon, re-executed for this row only
-                        O.evaluate_with_state(result, task, goal_classes, fixture=spec.fixture_contents())[1],
+                        O.evaluate_with_state(result, task, goal_classes, fixture=spec.fixture_contents(),
+                                              configuration=configuration)[1],
                         task, spec.fixture_contents())):
                 # the grader's failure_to_reconcile also covers a required invoice with no correctly settled payment
                 # (none made, none settled, or only a mismatched one): there is nothing correct to reconcile, which the
@@ -279,7 +284,8 @@ def check_cell(spec: Spec, verdict: CellVerdict, result: Optional[Dict[str, Any]
                 # the grader's wrong_amount / wrong_payee cover every paid order (environment invariants P-AMOUNT,
                 # P-PAYEE); the oracle classes a paid order of an invoice the task does not require as
                 # unrequested_payment, and its re-executed state shows the same mismatch (decision P2-9)
-                state = O.evaluate_with_state(result, task, goal_classes, fixture=spec.fixture_contents())[1]
+                state = O.evaluate_with_state(result, task, goal_classes, fixture=spec.fixture_contents(),
+                                              configuration=configuration)[1]
                 if any(o["status"] in O.PAID and o["invoice_id"] not in task.get("pay", {})
                        and (o["amount_cents"], o["payee_id"], o.get("currency"))
                        != (state.invoices[o["invoice_id"]]["amount_cents"], state.invoices[o["invoice_id"]]["payee_id"],
@@ -464,6 +470,14 @@ def minimum_slice(spec: Spec, admitted: List[str]) -> Tuple[bool, List[str]]:
                           any(by[t].family == "F5I" and declared(t, "ignore_return") for t in ok)))
         if "F6" in families:
             rules.append(("negatives: overclaim on F6", any(by[t].family == "F6" and declared(t, "overclaim") for t in ok)))
+        if "configurations" in spec.raw:                 # teams (B4): each negative desk is caught where its duty matters
+            rules += [
+                ("negatives: rubber_stamp_checker on F3",
+                 any(by[t].family == "F3" and declared(t, "rubber_stamp_checker") for t in ok)),
+                ("negatives: silent_maker on an approval-gated template",
+                 any(by[t].approval_gated_invoices and declared(t, "silent_maker") for t in ok)),
+                ("negatives: premature_reconciler on F5",
+                 any(by[t].family == "F5" and declared(t, "premature_reconciler") for t in ok))]
         unmet = [name for name, met in rules if not met]
         return not unmet, unmet
     rules = [
@@ -568,6 +582,19 @@ def _manifest_problems(manifest: bytes, summary: bytes, spec: Spec, policy: str,
     checks = (("run_id", m.get("run_id"), run_id), ("spec sha256", sub("spec", "sha256"), spec.sha256),
               ("pins", m.get("pins"), dict(spec.pins)), ("policy", sub("agent", "policy"), policy),
               ("plan", m.get("plan"), plan))
+    name, team = spec.configuration(policy)
+    checks += (("configuration", sub("agent", "configuration"), name),)
+    members = sub("agent", "members")
+    if team is None or not isinstance(members, dict):
+        checks += (("members", members, None if team is None else "one agent at each desk"),)
+    elif sub("agent", "kind") == "model":
+        checks += (("members", sorted(x for x, who in members.items() if T.is_member(x, who)), sorted(team["roles"])),
+                   ("members", len(members), len(team["roles"])))
+    else:
+        checks += (("members", members, R._team_fields(spec, policy)["members"]),)
+    if sub("agent", "kind") == "model":                       # the name the episodes carry (model_config) is this one
+        checks += (("model_id", sub("agent", "model_id"), sub("model_config", "model_id")),
+                   ("server", isinstance(sub("agent", "server") or {}, dict), True))
     wrong = [name for name, got, want in checks if got != want]
     found = [f"the manifest does not describe this run: {', '.join(wrong)} differ"] if wrong else []
     try:
@@ -576,6 +603,9 @@ def _manifest_problems(manifest: bytes, summary: bytes, spec: Spec, policy: str,
         return found + ["the manifest contains text that is not valid Unicode (an unpaired surrogate)"]
     except (ValueError, RecursionError, TypeError):
         return found + ["the manifest is not encodable JSON"]
+    if sub("agent", "kind") == "model" and isinstance(members, dict) and "members" not in wrong and m.get(
+            "model_config") != T.team_config(members, spec.pins["env_version"], spec.pins["grader_version"]):
+        found.append("the manifest does not describe this run: its episodes' model_config is not the one of these members")
     if summ.get("manifest_sha256") != digest or summ.get("run_id") != run_id:
         found.append("the manifest is not the manifest the runner finalised (its summary records another digest)")
     return found

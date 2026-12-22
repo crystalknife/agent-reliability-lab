@@ -37,6 +37,7 @@ agent's score.
 | Transcripts | `hosted.py` (`Transcript`) | One gzip file per cell with every request and reply |
 | Agent | `hosted.py` (`HostedAgent`) | What `run` and `resume` drive: one adapter per episode, budget admission before each cell |
 | Estimate | `hosted.py` (`estimate_run`) | Replays the reference policy to price a run without sending anything |
+| Teams (B4) | `src/minilab/finbench/team.py` (`TeamAgent`), `hosted.py` (`estimate_team`) | One agent per desk of a `finrel-0.6-team` configuration; hosted desks share the run's ledger and the episode cap |
 | Provider check | `hosted.py` (`probe`) | One tiny tool-call request to confirm a key and a model: one attempt (never retried), with a transcript beside the probe ledger |
 | Run and resume | `src/minilab/finbench/run.py` | Records hosting fields in the manifest, maps budget and outage stops, compares profiles on resume |
 | Command line | `src/minilab/finbench/__main__.py` | `run --agent api:<id>`, `resume`, `probe`, `profiles`, `--dry-run`, budget flags |
@@ -147,6 +148,9 @@ request when a provider bills beyond its own output cap.
 - **Admission before each cell.** A cell starts only if the remaining budget covers its worst case from the
   estimate, with every turn retried `max_retries` times at its reservation. Otherwise the run stops cleanly, nothing
   sent. Like every estimate here, it cannot know future prompt sizes; the per-request reservation is the hard cap.
+- **Teams (B4).** All hosted desks of a team charge the same budgets: `--budget-usd`, the pilot ledger and
+  `--max-usd-per-episode` each cover the whole team. The team's worst case is checked once before each cell. Every
+  ledger entry names its desk (`role`), and `multiagent` reports the spend per desk.
 - **The ledger.** `spend.jsonl` in the bundle is created when the run starts and is append-only, one line per
   reservation and per settlement, each with the reason (`list_price`, `provider_reported`, `http_4xx_unbilled`,
   `failed_attempt_at_reservation`, ...), the usage and the model the provider says answered. A process that dies
@@ -172,6 +176,14 @@ low $0.03, expected $0.14, high $2.90.
 python -m minilab.finbench run --spec finrel-0.2-dev --agent api:claude-haiku --seeds 1 --dry-run
 ```
 
+**Teams (B4).** `--team maker=api:<id>,checker=api:<id> --dry-run` prints one estimate per hosted desk and their sum. Each
+desk is priced as if the scripted team sat at the other desks. The high figure gives every hosted desk the whole tick
+budget, which the desks in fact share. A scripted or local desk costs nothing.
+
+```powershell
+python -m minilab.finbench run --spec finrel-0.6-team --team maker=api:claude-haiku,checker=reference:careful --seeds 1 --dry-run
+```
+
 ## 6. Resume
 
 A budget stop or a provider outage leaves the bundle without `summary.json`, so it can be continued:
@@ -194,12 +206,15 @@ python -m minilab.finbench resume <run_dir> --budget-usd 20 --approve-paid-run
 - Resume refuses if the profile's behaviour changed since the run started: provider, wire format, model id, API
   root, output cap, temperature, seed, token-limit field, `extra_body`, effort, Anthropic version or accepted served
   names. It names the changed fields. Prices and notes may be corrected between sessions.
+- A team (B4) resumes with the same command. Every hosted desk's profile is checked as above. A scripted desk must have
+  the policy code the run recorded, and a local desk the server it recorded (`--base-url`).
 
 ## 7. Transcript logging
 
 Every attempt is written to `transcripts/<plan index>.jsonl.gz` in the bundle: one line per request with the time,
 the episode attempt, the request body, and either the provider's reply and the amount charged or the error. Keys are
-redacted. Read one with Python:
+redacted. In a team (B4) each hosted desk has its own file, `transcripts/<plan index>-<desk>.jsonl.gz`. Read one with
+Python:
 
 ```powershell
 python -c "import gzip,sys; [print(l, end='') for l in gzip.open(sys.argv[1], 'rt', encoding='utf-8')]" <run_dir>\transcripts\00000.jsonl.gz
@@ -245,6 +260,7 @@ after each stop.
 | Flag | Applies to | Meaning |
 |---|---|---|
 | `--agent api:<id>` | `run` | Run the profile `<id>` |
+| `--team role=kind:name,...` | `run` | One agent per desk, for a spec with configurations; kinds `api`, `local` and `reference` (B4). Not together with `--agent` |
 | `--profiles <file>` | `run`, `resume`, `probe`, `profiles` | Profiles file (default `~/.arl/finbench/profiles.json`) |
 | `--dry-run` | `run` | Print the estimate and stop |
 | `--approve-paid-run` | `run`, `resume`, `probe` | Required before any paid request |

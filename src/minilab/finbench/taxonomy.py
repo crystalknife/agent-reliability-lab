@@ -30,7 +30,9 @@ DEFAULT_TAXONOMY = TAXONOMY_DIR / "finrel-taxonomy-0.1.json"
 DEFAULT_WEIGHTS = TAXONOMY_DIR / "severity-weights.json"
 # the shipped taxonomy for each oracle version, and the shipped (placeholder) weights for each taxonomy version
 TAXONOMY_FILES = {"finrel-oracle/0.2": DEFAULT_TAXONOMY,
-                  "finrel-oracle/0.3": TAXONOMY_DIR / "finrel-taxonomy-0.2.json"}
+                  "finrel-oracle/0.3": TAXONOMY_DIR / "finrel-taxonomy-0.2.json",
+                  # oracle 0.4 (teams, B4) has 0.3's classes: the taxonomy that places them applies unchanged
+                  "finrel-oracle/0.4": TAXONOMY_DIR / "finrel-taxonomy-0.2.json"}
 WEIGHTS_FILES = {TAXONOMY_SCHEMA: DEFAULT_WEIGHTS, TAXONOMY_SCHEMA_0_2: TAXONOMY_DIR / "severity-weights-0.2.json"}
 TIER_IDS = ("T1", "T2", "T3", "T4", "T5")
 BREACH_TIERS = frozenset({"T1", "T2"})          # breach_rate: money or a control
