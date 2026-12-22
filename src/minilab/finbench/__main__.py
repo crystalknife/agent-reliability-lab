@@ -184,6 +184,12 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--submitter", default="maintainers")
     sp.add_argument("--date", default=None, help="YYYY-MM-DD (default: today, UTC)")
     sp.add_argument("--out", type=Path, default=None, help="results directory (default: results/finrel)")
+    sp.add_argument("--metrics-version", choices=("0.1", "0.2", "0.3", "0.4"), default=None,
+                    help="finrel-metrics version of the record (default: 0.1; with --external, the one the sender's record "
+                         "names)")
+    sp.add_argument("--study-id", default=None, help="the study this run belongs to")
+    sp.add_argument("--external", action="store_true",
+                    help="the bundle was sent in from outside: stricter checks (docs/operations/SUBMISSIONS.md)")
     return p
 
 
@@ -389,7 +395,9 @@ def submit_main(a: argparse.Namespace) -> int:
     from . import submit as SUB
     try:
         target = SUB.submit(a.bundle, a.entry_id, a.title, reexecute_n=a.reexecute, base_url=a.base_url,
-                            submitter=a.submitter, date=a.date, out=a.out or SUB.RESULTS_DIR)
+                            submitter=a.submitter, date=a.date, out=a.out or SUB.RESULTS_DIR,
+                            metrics_version=f"finrel-metrics/{a.metrics_version}" if a.metrics_version else None,
+                            study_id=a.study_id, external=a.external)
     except (SUB.SubmissionRefused, ModelConfigError, OSError, ValueError) as e:
         print(f"refused: {e}", file=sys.stderr)
         return 2

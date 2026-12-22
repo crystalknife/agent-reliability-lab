@@ -123,7 +123,8 @@ def reexecute(bundle: Path, spec: Spec, n: int, base_url: Optional[str] = None) 
         raise SubmissionRefused("a team with a model at a desk cannot be re-executed here; publish it with "
                                 "--reexecute 0 (verified, not reproduced)")
     agent = _model_agent(manifest, base_url) if agent_info.get("kind") == "model" else None
-    cells = R.planned_cells(spec, policy, agent_info.get("seeds")) if agent is not None else spec.cells(policy)
+    cells = (R.planned_cells(spec, policy, agent_info.get("seeds"), agent_info.get("repeats")) if agent is not None
+             else spec.cells(policy))
     if len(cells) != len(records):
         raise SubmissionRefused("the bundle's episodes do not match its plan")
     chosen = _sample(cells, min(n, len(cells)), hashlib.sha256(episodes).hexdigest())

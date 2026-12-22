@@ -15,6 +15,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+from minilab.finbench import __main__ as CLI
 from minilab.finbench import compare as C
 from minilab.finbench import multiagent_metrics as MM
 from minilab.finbench import reference
@@ -636,6 +637,16 @@ class External(Temp):
             SUB.submit(self.sent, "bad", "x", reexecute_n=0, out=out, study_id="../x")
         with self.assertRaisesRegex(ValueError, "unknown metrics version"):
             SUB.submit(self.sent, "bad", "x", reexecute_n=0, out=out, metrics_version="finrel-metrics/9")
+
+    def test_the_command_line_passes_the_flags_on(self):
+        with mock.patch.object(SUB, "submit", side_effect=SUB.SubmissionRefused("stop here")) as submit, \
+                contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(CLI.main(["submit", "b", "--entry-id", "e", "--title", "t", "--metrics-version", "0.4",
+                                       "--study-id", "s", "--external", "--submitter", "Lab"]), 2)
+            CLI.main(["submit", "b", "--entry-id", "e", "--title", "t"])
+        given, plain = (c.kwargs for c in submit.call_args_list)
+        self.assertEqual((given["metrics_version"], given["study_id"], given["external"]), (V4, "s", True))
+        self.assertEqual((plain["metrics_version"], plain["study_id"], plain["external"]), (None, None, False))
 
     def test_a_reference_run_with_its_record_is_published_as_reproduced(self):
         bundle = self.copy()

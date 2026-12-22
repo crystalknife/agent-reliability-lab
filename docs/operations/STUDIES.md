@@ -1,0 +1,129 @@
+# Running a study
+
+A study is several agents on one or more suites, run, compared and published as one thing. This is the operator's guide, from
+the first estimate to a published confirmatory result. The runner itself, its budgets and its errors are in
+[HOSTED_RUNNER.md](HOSTED_RUNNER.md); why it works this way is in [B5](../roadmap/B5.md).
+
+**No model study has been run yet.** A study of real models needs the owner's model list, budget and API keys.
+
+## 1. The manifest
+
+```json
+{
+  "schema": "finrel-study/0.1",
+  "id": "stage1-pilot",
+  "specs": ["finrel-0.6-dev"],
+  "agents": [{"profile": "model-a"}, {"profile": "model-b"}, {"reference": "careful"}],
+  "configurations": ["single"],
+  "seeds": [1],
+  "repeats": 1,
+  "budget_usd": 50,
+  "max_usd_per_episode": 1,
+  "workers": 4
+}
+```
+
+| Field | Meaning | Default |
+|---|---|---|
+| `id` | The study's name: its folder and the start of its entry ids. Lower-case letters, digits, `.`, `_`, `-` | required |
+| `specs` | Suites by id | required |
+| `agents` | `{"profile": id}`, a hosted model from the profiles file; or `{"reference": policy}`, a scripted policy | required |
+| `configurations` | `single`, and for `finrel-0.6-team` also `maker_checker` and `three_desk`. A profile then sits at every desk; a reference agent names the team's policy (`careful_pair`, `careful_team`) | `["single"]` |
+| `seeds` | Seeds of the suite, for models | the suite's |
+| `repeats` | How often a model plays each cell. pass^8 needs 8 | 1 |
+| `budget_usd` | The most the whole study may spend. Required with a profile | none |
+| `max_usd_per_episode` | The most one episode may spend | none |
+| `workers` | Processes that play episodes at the same time | 1 |
+
+A scripted policy plays its whole grid once, whatever `seeds` and `repeats` say: it does the same thing every time, so repeats
+of it say nothing about reliability. The file never holds a key; profiles name an environment variable.
+
+A combination that a suite does not have (a team configuration on a suite without teams) is left out for that suite. An agent, suite or
+configuration that fits nowhere is refused, so a typing mistake cannot shrink a study unnoticed.
+
+## 2. Plan, run, look
+
+```bash
+python -m minilab.finbench study plan study.json                                  # the cost of every run and the total; sends nothing
+python -m minilab.finbench study run study.json --out ~/finrel-studies --approve-paid-run
+python -m minilab.finbench study status ~/finrel-studies/stage1-pilot
+```
+
+`plan` adds up the same estimates as `run --dry-run`. `run` refuses, before it sends or writes anything, without
+`--approve-paid-run`, a budget and every key.
+
+The runs go one after another, each on `workers` processes. All of them charge one ledger, `<out>/<id>/spend.jsonl`. Every
+request is reserved there before it is sent, so the budget holds for any number of workers. An episode starts only when the
+budget left covers its worst case and those of the episodes in flight.
+
+**Stopping and continuing.** The same `study run` command continues a study after any stop. It never plays a finished episode again.
+
+| What happened | What the study does | What you do |
+|---|---|---|
+| The budget ran out | Stops. The run is resumable | Raise `budget_usd` in the manifest and run the command again |
+| Ctrl-C | Lets the episodes in flight finish, then stops. A second Ctrl-C ends them at once | Run the command again |
+| The process was killed, or the PC restarted | Finished episodes are on disk | Run the command again |
+| A provider failed five times in a row | Goes on with the next run | Run the command again when the provider is back |
+| `status` says `failed` | The run was finalised without all its episodes. It is never run again by itself | Look at the bundle. Move its folder away to run it again |
+
+Between two sessions only `budget_usd` and `workers` may change. Any other change is another study and needs its own `id`.
+
+**Workers.** For a hosted model, choose what the provider's rate limit allows. For scripted policies, about the number of
+processor cores. A local model server usually answers one request at a time, so workers do not help there.
+
+## 3. Compare
+
+```bash
+python -m minilab.finbench study compare ~/finrel-studies/stage1-pilot
+```
+
+It writes `compare-<suite>.json` for each suite with at least two finished agents, and `multiagent-<suite>--<agent>.json` for each
+agent that worked both alone and in a team. Without a registered plan the comparison is **exploratory**: it can be published, and it never
+ranks anybody.
+
+## 4. From a pilot to a confirmatory study
+
+1. **How large must it be?** From the spread the pilot measured:
+   ```bash
+   python -m minilab.finbench study plan-size ~/finrel-studies/stage1-pilot --delta 0.10
+   ```
+   More seeds or repeats do not replace generator templates. If the suite has too few, plan for a larger difference.
+2. **Write the plan.** Every pair of agents on success, at a family-wise alpha of 0.05, with the size and its justification:
+   ```bash
+   python -m minilab.finbench study register-plan ~/finrel-studies/stage1-pilot --spec finrel-0.6-dev --delta 0.10 --out plan.json
+   ```
+   It refuses when the suite is too small for the difference you ask for. A plan file is never overwritten.
+3. **Register it.** Commit the line it prints to `results/finrel-studies/registered-plans.json` and merge. The commit is the proof
+   of the date. Do not change the plan file afterwards: its SHA-256 is what was registered.
+4. **Run it on a later day (UTC)**, with a new `id`, exactly the plan's suite, seeds, repeats and agents:
+   ```bash
+   python -m minilab.finbench study run confirmatory.json --out ~/finrel-studies --approve-paid-run \
+       --plan plan.json --plan-sha256 <the registered digest>
+   ```
+   A plan that is not registered, was registered the same day, or describes another study is refused before anything is sent. A study that
+   was started without a plan cannot take one later.
+
+The pilot's episodes are never part of the confirmatory result.
+
+## 5. Publish
+
+```bash
+python -m minilab.finbench study publish ~/finrel-studies/stage1-pilot
+python -m minilab.finbench.results
+```
+
+`publish` needs every run of the study to be complete, so that nobody chooses among its runs. It verifies and compares the bundles
+again, writes one entry per run to `results/finrel/` (with metrics 0.4) and the study's files to `results/finrel-studies/<id>/`. Scripted runs
+are re-executed in part. Hosted runs cannot be, so their entries say `verified`, not `reproduced`. If it stops half way, run
+it again.
+
+Commit both folders and `frontend/public/data/finrel-results.json` together. The results file shows rank bands only when a study meets
+every condition listed at the top of `src/minilab/finbench/results.py`. If a study claims a plan and misses a condition, the
+build stops and names it.
+
+## 6. What a study can and cannot show
+
+- A study of reference policies checks the pipeline. It is never evidence about a language model.
+- Rank bands: agents of one band were not separated by this study. That does not show that they are equal.
+- The registration date is only as good as the commit that holds it, and nobody can prove that a run was not left out. Reviewers check the
+  git history and the study's folder.

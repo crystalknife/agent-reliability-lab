@@ -337,9 +337,27 @@ python -m minilab.finbench.results           # rebuild frontend/public/data/finr
 - Only the record is published: raw episodes, and any model text, stay in the bundle (R8).
 - `results` checks every entry (the record's SHA-256, its canonical bytes, a verified bundle, a shipped spec with
   the same digest) and writes one static JSON for the frontend: the shipped specs and every entry with its evidence
-  grade, verification and headline metrics. It contains **no ranking** (`ranking: null`), only a notice. CI runs
+  grade, verification, metrics and seven headline columns; a missing number says why. `ranking` is null unless a
+  confirmatory study with a plan registered before its first run earns rank bands. CI runs
   `python -m minilab.finbench.results --check`.
+- Runs sent in from outside: `submit --external` ([SUBMISSIONS.md](../../../docs/operations/SUBMISSIONS.md)).
 - `python -m minilab.finbench.analysis <bundle> ...` reports pass^k and the ICC of success by template.
+
+## Parallel runs, repeats and studies (B5)
+
+```bash
+python -m minilab.finbench run --spec finrel-0.6-dev --agent reference:careful --workers 6
+python -m minilab.finbench resume <bundle> --workers 6
+python -m minilab.finbench study plan|run|status|compare|plan-size|register-plan|publish ...
+```
+
+- `--workers N` (`parallel.py`) plays the episodes on N processes. The parent alone decides which episode starts and writes the
+  bundle, in plan order, so a scripted policy's bundle is byte for byte the serial one. Episodes that finish before their turn
+  wait in `pending/` inside the bundle. Every stop leaves the bundle resumable, and nothing that was paid for is lost.
+- `--repeats N` (models only) plays every cell N times. The manifest records it and `verify` rebuilds the plan from it. Every suite declares one
+  repeat, so pass^8 needs `--repeats 8`.
+- `study` (`study.py`, `finrel-study/0.1`) runs several agents on several suites under one budget, compares them and publishes
+  them. Guide: [STUDIES.md](../../../docs/operations/STUDIES.md).
 
 ## Metrics 0.2, comparisons and planning (M9)
 

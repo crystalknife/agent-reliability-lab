@@ -25,6 +25,7 @@ from minilab.finbench import reference
 from minilab.finbench import report as P
 from minilab.finbench import run as R
 from minilab.finbench import spec as S
+from minilab.finbench import submit as SUB
 from minilab.finbench import verify as V
 from test_finbench_hosted import KEY_ENV, SENTINEL, FakeProvider, _TlsTerminatedLoopback, profile_dict
 
@@ -370,6 +371,13 @@ class Repeats(Case):
             (out.run_dir / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
             with self.subTest(damage=damage):
                 self.assertEqual(V.verify(out.run_dir)["verdict"], "failed")
+
+    def test_a_run_with_repeats_is_re_executed_from_its_own_plan(self):
+        out = R.run(SPEC, "careful", self.root / "runs", agent=local(self.marks), seeds=[1], repeats=2)
+        with mock.patch.object(SUB, "_model_agent", return_value=local(self.marks)):
+            target = SUB.submit(out.run_dir, "repeats", "x", reexecute_n=2, out=self.root / "results")
+        entry = json.loads((target / "entry.json").read_text(encoding="utf-8"))
+        self.assertEqual(entry["reexecuted"], {"cells": 2, "matched": 2})
 
     def test_repeats_are_for_models(self):
         with self.assertRaisesRegex(R.RunRefused, "repeats"):

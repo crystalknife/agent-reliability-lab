@@ -6,6 +6,7 @@ import hashlib
 import io
 import json
 import os
+import signal
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -14,6 +15,7 @@ from minilab.bankops import models as m
 from minilab.finbench import __main__ as CLI
 from minilab.finbench import compare as C
 from minilab.finbench import hosted as H
+from minilab.finbench import results as RES
 from minilab.finbench import study as ST
 from test_finbench_hosted import KEY_ENV, SENTINEL, profile_dict
 from test_finbench_parallel import Case, ConcurrentProvider, LoopbackAgent
@@ -95,8 +97,8 @@ class ReferenceStudy(StudyCase):
         def stopped(spec, policy, folder, **kw):
             def progress(done, total, episode):
                 if done == 5:
-                    raise KeyboardInterrupt
-            return play(spec, policy, folder, **{**kw, "progress": progress, "workers": 1})
+                    signal.raise_signal(signal.SIGINT)
+            return play(spec, policy, folder, **{**kw, "progress": progress})
         with mock.patch.object(ST.R, "run", stopped):
             folder, missing = ST.run_study(study, out, say=lambda _: None)
         self.assertEqual(len(missing), 2)
@@ -105,6 +107,36 @@ class ReferenceStudy(StudyCase):
         self.assertEqual(missing, [])
         self.assertEqual([p.parent for p in folder.glob("runs/*careful/*/manifest.json")], [first])
         self.verified(first)
+
+    def test_a_published_study_fills_the_results_file_without_a_ranking(self):
+        study, results, studies = self.study(), self.root / "results" / "finrel", self.root / "results" / "finrel-studies"
+        kw = {"results_dir": results, "studies_dir": studies, "date": "2026-12-22", "say": lambda _: None}
+        results.mkdir(parents=True)
+        studies.mkdir()
+        (studies / ST.REGISTRY).write_text(json.dumps({"schema": RES.PLANS_SCHEMA, "plans": []}), encoding="utf-8")
+        with mock.patch.object(ST, "_run_one", return_value=False):
+            folder, _ = ST.run_study(study, self.root / "out", say=lambda _: None)
+        with self.assertRaisesRegex(ST.StudyError, "not finished"):
+            ST.publish_study(folder, **kw)
+        ST.run_study(study, self.root / "out", say=lambda _: None)
+        submit, calls = ST.SUB.submit, []
+
+        def stops_at_the_second(*a, **k):
+            calls.append(a)
+            if len(calls) == 2:
+                raise ST.SUB.SubmissionRefused("the disk is full")
+            return submit(*a, **k)
+        with mock.patch.object(ST.SUB, "submit", stops_at_the_second), self.assertRaises(ST.SUB.SubmissionRefused):
+            ST.publish_study(folder, **kw)
+        self.assertFalse((studies / "s1").exists())                                      # not half a study
+        ST.publish_study(folder, **kw)                                                   # and the first entry is kept
+        built = RES.build(results)
+        self.assertIsNone(built["ranking"])
+        self.assertEqual({e["study_id"] for e in built["entries"]}, {"s1"})
+        self.assertEqual({(e["verification"], e["reexecuted"]["matched"], e["evidence_grade"]) for e in built["entries"]},
+                         {("reproduced", 5, "harness_validation")})
+        with self.assertRaisesRegex(ST.StudyError, "never replaced"):
+            ST.publish_study(folder, **kw)
 
     def test_outputs_stay_out_of_the_repository(self):
         with self.assertRaisesRegex(ST.StudyError, "inside this repository"):

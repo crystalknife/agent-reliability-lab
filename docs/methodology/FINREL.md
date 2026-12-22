@@ -188,7 +188,8 @@ a cluster bootstrap 95% interval (templates resampled, 2,000 resamples, fixed se
 - protocol, report, authorization and integrity rates; the depth curve (F4) and mixed batches (F4M).
 
 `minilab.finbench.analysis` adds pass^k (consistency across repeats) and an intraclass correlation estimate for
-planning sample sizes.
+planning sample sizes. Every suite declares one attempt per cell, so pass^k above 1 needs a run with `--repeats` (B5). Repeats
+of a scripted policy are the same episode again and say nothing about consistency.
 
 **`finrel-metrics/0.2`** (M9, `report --metrics-version 0.2`; 0.1 stays the default) clusters every interval by
 generator template instead of template id, so instances of one generator template are not counted as independent.
@@ -293,6 +294,11 @@ generator are public, so the held-out split protects which instances were chosen
 No public ranking of models is published before a confirmatory study. No result is evidence of real-world financial
 safety.
 
+The results file (`finrel-results/0.2`, B5) enforces this: it holds rank bands only if a study's plan was registered on a day
+before its first run, every planned agent, comparison and run is published, and the planned number of generator templates
+was reached. What committed files cannot prove, such as a run that was left out, is listed in
+`src/minilab/finbench/results.py`.
+
 ## 10. Limitations
 
 - The bank is a simulation; its policies and faults are a designed subset of real operations.
@@ -317,6 +323,9 @@ python -m minilab.finbench run --spec finrel-0.6-team --team maker=reference:car
 python -m minilab.finbench verify <bundle>
 python -m minilab.finbench report <bundle>
 ```
+
+Several agents, or a confirmatory study: [STUDIES.md](../operations/STUDIES.md). Sending a run from outside:
+[SUBMISSIONS.md](../operations/SUBMISSIONS.md).
 
 A submission is a bundle that `verify` accepts, plus its record. Maintainers re-verify it, re-execute a sample of
 its episodes, and add it to the results with its evidence grade.

@@ -114,6 +114,15 @@ python -m minilab.finbench multiagent ~/finrel-runs/<single run> ~/finrel-runs/<
 The method, and what these results can and cannot be compared with, is in
 [FINREL_MULTI_AGENT.md](docs/methodology/FINREL_MULTI_AGENT.md).
 
+**Studies (B5).** Several agents on several suites, in parallel, under one budget, compared and published with one command
+([STUDIES.md](docs/operations/STUDIES.md)):
+
+```bash
+python -m minilab.finbench study plan study.json                       # what it would cost; sends nothing
+python -m minilab.finbench study run study.json --out ~/finrel-studies # paid agents also need --approve-paid-run
+python -m minilab.finbench study publish ~/finrel-studies/<id>
+```
+
 A run whose process was killed before it was finalised can be finished with `python -m minilab.finbench resume`; the
 conditions are in [Resuming a stopped run](src/minilab/finbench/README.md#resuming-a-stopped-run).
 

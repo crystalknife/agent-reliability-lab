@@ -376,12 +376,12 @@ def _run_one(study: Dict[str, Any], study_dir: Path, run: StudyRun, now: Dict[st
     def progress(done: int, total: int, episode: Dict[str, Any]) -> None:
         if done % 50 == 0 or done == total:
             say(f"  {done}/{total}" + (f"; spent {agent.spent_usd()}" if agent is not None else ""))
-    workers = study["workers"] if study["workers"] > 1 else None         # one: in this process, without starting another
     if now["state"] == "stopped":
-        outcome = R.resume(now["bundle"], agent, spec=run.spec, progress=progress, workers=workers)
+        outcome = R.resume(now["bundle"], agent, spec=run.spec, progress=progress, workers=study["workers"])
     else:
         outcome = R.run(run.spec, run.policy, study_dir / "runs" / run.name, agent=agent, progress=progress,
-                        workers=workers, **_seeds_and_repeats(study, run))
+                        workers=study["workers"],       # also when it is 1: a run without workers finalises on Ctrl-C
+                        **_seeds_and_repeats(study, run))
     say(f"  {outcome.stop_reason}: {outcome.episodes_recorded}/{outcome.episodes_planned} episodes")
     # one provider that is down does not hold up the others; every other stop concerns the whole study
     return outcome.stop_reason in ("completed", "stopped:provider_errors")

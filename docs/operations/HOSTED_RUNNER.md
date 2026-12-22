@@ -148,6 +148,10 @@ request when a provider bills beyond its own output cap.
 - **Admission before each cell.** A cell starts only if the remaining budget covers its worst case from the
   estimate, with every turn retried `max_retries` times at its reservation. Otherwise the run stops cleanly, nothing
   sent. Like every estimate here, it cannot know future prompt sizes; the per-request reservation is the hard cap.
+- **Workers (B5).** With `--workers N`, N processes play episodes at the same time and charge the same ledger. A cell starts only
+  if the budget left covers its worst case beside those of the cells in flight, so the run may play fewer at once near the
+  end of its budget. Any stop (budget, provider failures, Ctrl-C, a worker that died) lets the cells in flight finish and
+  leaves the bundle resumable. A second Ctrl-C ends them at once; what they had sent stays charged.
 - **Teams (B4).** All hosted desks of a team charge the same budgets: `--budget-usd`, the pilot ledger and
   `--max-usd-per-episode` each cover the whole team. The team's worst case is checked once before each cell. Every
   ledger entry names its desk (`role`), and `multiagent` reports the spend per desk.
@@ -261,6 +265,8 @@ after each stop.
 |---|---|---|
 | `--agent api:<id>` | `run` | Run the profile `<id>` |
 | `--team role=kind:name,...` | `run` | One agent per desk, for a spec with configurations; kinds `api`, `local` and `reference` (B4). Not together with `--agent` |
+| `--workers N` | `run`, `resume` | Play the episodes on N processes (B5). Choose what the provider's rate limit allows |
+| `--repeats N` | `run` | Play every cell N times (B5); the estimate counts them. pass^8 needs 8 |
 | `--profiles <file>` | `run`, `resume`, `probe`, `profiles` | Profiles file (default `~/.arl/finbench/profiles.json`) |
 | `--dry-run` | `run` | Print the estimate and stop |
 | `--approve-paid-run` | `run`, `resume`, `probe` | Required before any paid request |
@@ -275,6 +281,8 @@ Model, sampling, output cap and timeout come from the profile; the local-model f
 Bundles are written to `~/.arl/finbench/runs/<run_id>` unless `--out` names another directory outside any git
 working tree; the last line of `run` prints the path (`<run_dir>` below). What a hosted bundle holds: `manifest.json` (with `hosting: "api"`, the provider, the full profile including the
 prices used, and the budgets), `episodes.jsonl`, `summary.json` (when finished), `spend.jsonl` and `transcripts/`.
+
+Several models, suites or a confirmatory plan: use a study ([STUDIES.md](STUDIES.md)), which runs all of this under one budget.
 
 ## 11. Running it on Windows PowerShell once a key arrives
 
