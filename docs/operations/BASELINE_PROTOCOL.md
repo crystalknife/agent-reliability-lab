@@ -168,6 +168,9 @@ It deletes every file of that participant: records, action logs, `.pending` and 
 staged copy a write left behind (`.B-007_*`). It lists each file it deleted, and each file it could not delete (then
 delete that one by hand). `B-007` never matches `B-0071`.
 
+If you imported the records folder into the annotation store (`finbench annotations import --baseline-records`), that is
+a second copy. Delete it too: `python -m minilab.finbench annotations withdraw B-007`, and delete any file you exported.
+
 By hand, if the command cannot run. PowerShell:
 ```
 Remove-Item "$HOME\.arl\finrel\baselines\B-007_*", "$HOME\.arl\finrel\baselines\.B-007_*" -Force
