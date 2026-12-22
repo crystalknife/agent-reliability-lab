@@ -606,7 +606,7 @@ def team_main(a: argparse.Namespace) -> int:
             team = T.TeamAgent({role: name if kind == "reference" else _local_agent(a, name) if kind == "local" else
                                 _hosted_agent(a, profiles[role], None) for role, (kind, name) in members.items()},
                                admission_usd)
-            if profiles and any(who.server is None or who.server.get("available") is not True for who in team.models
+            if profiles and any(T.needs_endpoint({"kind": "model", "server": who.server}) for who in team.models
                                 if not getattr(who, "hosted", False)):
                 raise ValueError("a team with a paid desk needs a local server that describes itself (llama.cpp's /props): "
                                  "a stopped run is resumed only on the server it recorded")

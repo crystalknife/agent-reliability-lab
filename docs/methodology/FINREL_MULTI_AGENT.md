@@ -238,9 +238,11 @@ or the model with its own sampling settings and server or profile. Each episode 
 `execution.roles` gives each desk's turns, calls, prompt and tool digests and tokens. A replay derives all of `execution`
 from the trace again, including why the episode ended and whose doing that was, because that decides whether it counts.
 Every episode of a team with a model also carries a digest of how each desk was set up (its policy, or its model, sampling
-settings and hosted profile), so `verify` refuses a manifest in which those were changed afterwards. **A local server's description is recorded, not
-verified:** no episode of a team or of one agent holds evidence of it. `resume` and `submit` on the command line compare it
-with the server they are given; a caller of `run.resume` in Python has to do that itself.
+settings and hosted profile), so `verify` refuses a manifest in which those were changed afterwards. The digest leaves out what
+does not change behaviour: a profile's name, credential reference, prices, timeout and number of retries. **A local
+server's description is recorded, not verified:** no episode of a team or of one agent holds evidence of it. `resume` on the
+command line compares it with the server it is given, and so does `submit` when it re-executes a single local model's run; a
+caller of `run.resume` in Python has to do that itself.
 
 ### Hosted teams and spend per desk
 - **One budget.** All hosted desks charge the run's `spend.jsonl`, and every entry names its desk (`role`). `--budget-usd`,

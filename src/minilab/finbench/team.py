@@ -107,7 +107,7 @@ def needs_endpoint(model: Dict[str, Any]) -> bool:
     """A local model (a run's own, or a desk's) whose server description identifies nothing: the request failed, or the
     server described nothing. Then the recorded local endpoint tells two servers apart (never shown in labels)."""
     def identifies(k: str, v: Any) -> bool:
-        if k in ("available", "endpoint", "note", "error"):     # set by every capture: never identity
+        if k in ("available", "endpoint", "note", "error", "model_path"):   # set by every capture, or left out of the key
             return False
         if isinstance(v, dict):                                 # default_sampling: identity only if a value is set
             return any(x not in (None, "", [], {}) for x in v.values())

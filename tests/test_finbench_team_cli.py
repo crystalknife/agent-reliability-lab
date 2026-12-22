@@ -42,9 +42,13 @@ class Cli(TT.Hosted):
 
     def test_a_paid_team_needs_a_local_server_that_can_be_recognised_again(self):
         """A stopped run resumes only on the server it recorded, so one that says nothing about itself is refused first."""
-        code, _, err = TT.call(*self.local("--budget-usd", "50"))
-        self.assertEqual(code, 2)
-        self.assertIn("describes itself", err)
+        for props in ({"available": False, "error": "URLError"},
+                      {"available": True, "endpoint": "/props", "build_info": None, "model_path": "/a.gguf",
+                       "default_sampling": {"seed": None}}):                # it answers, and says nothing it can be known by
+            with self.subTest(props), mock.patch.object(cli, "capture_server_props", return_value=props):
+                code, _, err = TT.call(*self.local("--budget-usd", "50"))
+                self.assertEqual(code, 2)
+                self.assertIn("describes itself", err)
         self.assertEqual([x for x in self.srv.requests if "json" in x and x["json"]], [])
         self.assertFalse((self.root / "runs").exists())
 
@@ -90,7 +94,8 @@ class Cli(TT.Hosted):
         self.assertNotEqual(key(), key(server={**server, "build_info": "b1"}))
         unknown = {"available": False}                       # then only the address tells two servers apart
         self.assertEqual(key(server=unknown), key(server=unknown, timeout_s=60.0))
-        self.assertNotEqual(key(server=unknown), key(server=unknown, base_url="http://127.0.0.1:8082/v1"))
+        for says_nothing in (unknown, {"available": True, "model_path": "/a.gguf"}):       # a path is not in the key
+            self.assertNotEqual(key(server=says_nothing), key(server=says_nothing, base_url="http://127.0.0.1:8082/v1"))
 
     def test_a_damaged_team_record_is_refused_on_resume(self):
         out = self.play(self.team(budget=self.worst_case()))
