@@ -467,6 +467,9 @@ def _report(report: Any, task: Dict[str, Any], end_orders: Dict[str, Dict[str, A
             interrupt = task.get("interrupt")
             if interrupt and end_tick >= interrupt["tick"]:   # B3: a delivered interrupt's invoices too (O5)
                 targets |= set(interrupt["escalate"])
+                # and, as the grader reads it, every entry of the report claims a case for its invoice
+                mismatch += [f"reported escalated, but no case is open for {inv}"
+                             for inv in sorted({p["invoice_id"] for p in report["payments"]}) if inv not in opened]
             if not opened & targets:
                 mismatch.append("reported escalated, but no case is open for any invoice of the task")
     return [], mismatch

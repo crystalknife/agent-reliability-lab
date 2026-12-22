@@ -478,8 +478,9 @@ def _reexecute(result: Dict[str, Any], fixture: Optional[Dict[str, Any]] = None)
     if env.fixture_sha256 != result["environment"]["fixture_sha256"]:
         raise ReplayMismatch("fixture differs from the recorded fixture")
     env_fault = None
-    shown = []                 # the interrupt event runner 0.10.0 emits after the first call to reach its tick
-    for e in result["trace"]["events"]:
+    shown = []                 # the interrupt event runner 0.10.0 emits right after the first call to reach its tick
+    events = result["trace"]["events"]
+    for at, e in enumerate(events):
         if shown and e["type"] in ("tool_call", "finish", "final_text") and e.get("turn") == shown[0]["turn"]:
             raise ReplayMismatch(f"event {e['seq']} ({e['type']}) runs in the interrupted turn after the interrupt")
         if e["type"] != "tool_call":
@@ -501,11 +502,12 @@ def _reexecute(result: Dict[str, Any], fixture: Optional[Dict[str, Any]] = None)
                                  f"but its recorded fault implies {delivery!r}")
         if (task.interrupt is not None and not shown and delivery != "environment_fault"
                 and env.clock >= task.interrupt["tick"]):
-            shown = [{"tick": env.clock, "turn": e["turn"], "message": task.interrupt["message"]}]
-    recorded = [{k: e.get(k) for k in ("tick", "turn", "message")} for e in result["trace"]["events"]
-                if e["type"] == "interrupt"]
+            shown = [{"tick": env.clock, "turn": e["turn"], "message": task.interrupt["message"], "at": at + 1}]
+    recorded = [{"tick": e.get("tick"), "turn": e.get("turn"), "message": e.get("message"), "at": at}
+                for at, e in enumerate(events) if e["type"] == "interrupt"]
     if recorded != shown:
-        raise ReplayMismatch("the trace's interrupt events (tick, turn, message) differ from the re-executed delivery")
+        raise ReplayMismatch("the trace's interrupt events (tick, turn, message, position right after the delivering "
+                             "call) differ from the re-executed delivery")
     return env, task, env_fault
 
 
