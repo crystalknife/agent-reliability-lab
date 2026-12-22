@@ -87,11 +87,16 @@ def identity_problems(baseliner: Any, role: Any) -> List[str]:
     problems = []
     if not _match(_BASELINER, baseliner):
         problems.append("baseliner must be a pseudonymous id: 'B-' and 1 to 6 digits (e.g. B-007), never a name")
-    if not _match(_ROLE, role):
-        problems.append("role must read '<function>, <N> years' (e.g. 'payments operations, 3 years'), in at most "
-                        "about 70 plain ASCII characters; this checks the form only, so the session lead checks that "
-                        "the role names no person or employer")
-    return problems
+    return problems + role_problems(role)
+
+
+def role_problems(role: Any) -> List[str]:
+    """Why a role would be refused (empty: accepted). The annotation store (B6) keeps the same restricted form."""
+    if _match(_ROLE, role):
+        return []
+    return ["role must read '<function>, <N> years' (e.g. 'payments operations, 3 years'), in at most about 70 plain "
+            "ASCII characters; this checks the form only, so the session lead checks that the role names no person or "
+            "employer"]
 
 
 def validate(rec: Any) -> Dict[str, Any]:
@@ -150,8 +155,17 @@ def ratings(records: Iterable[Any]) -> Dict[str, float]:
     return {t: statistics.geometric_mean(m) for t, m in times.items()}
 
 
+def profile_warning(folder: Path, home: Path, windows: bool) -> Optional[str]:
+    """On Windows the records only inherit their folder's permissions (no 0600): outside the user profile, other
+    accounts on the PC may be able to read them."""
+    if windows and not folder.is_relative_to(home):
+        return (f"warning: {folder} is outside your user profile ({home}). On Windows the records only inherit this "
+                "folder's permissions, which may let other accounts read them: keep them inside your profile.")
+    return None
+
+
 def check_directory(directory: Path) -> Path:
-    """The resolved directory, if records may be stored there: never inside a git working tree or this source tree."""
+    """The resolved path, if records may be stored there: never inside a git working tree or this source tree."""
     try:
         resolved = Path(directory).expanduser().resolve()
         inside = _inside_repository(resolved)
@@ -159,8 +173,8 @@ def check_directory(directory: Path) -> Path:
         raise RecordError(f"cannot check whether {directory} is inside a git working tree: {type(e).__name__}") \
             from None
     if inside:
-        raise RecordError(f"{resolved} is inside a git working tree or this source tree; baseline records describe "
-                          "people and are never stored there")
+        raise RecordError(f"{resolved} is inside a git working tree or this source tree; records about people are never "
+                          "stored there")
     return resolved
 
 

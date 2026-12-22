@@ -5,25 +5,7 @@ Security Policy allows exactly this script and this style (by digest) and connec
 page cannot load or send anything elsewhere. All server data is rendered with textContent, never as HTML.
 """
 
-import base64
-import hashlib
-
-STYLE = """
-body { font: 16px/1.5 system-ui, sans-serif; margin: 0; background: #f6f7f9; color: #1b1f24; }
-main { max-width: 60rem; margin: 0 auto; padding: 1rem 1.5rem 4rem; }
-h1 { font-size: 1.4rem; } h2 { font-size: 1.1rem; margin-top: 1.5rem; }
-pre { white-space: pre-wrap; word-break: break-word; background: #fff; border: 1px solid #d0d5dc; padding: .5rem;
-      margin: .25rem 0; font-size: .9rem; }
-.panel { background: #fff; border: 1px solid #d0d5dc; padding: .75rem 1rem; }
-#history li { margin-bottom: .75rem; }
-label { display: block; margin-top: .6rem; font-weight: 600; }
-.help { font-weight: 400; color: #4a5260; font-size: .9rem; }
-input, select, textarea { font: inherit; width: 100%; box-sizing: border-box; padding: .3rem; }
-input[type=checkbox] { width: auto; }
-textarea { min-height: 6rem; font-family: ui-monospace, monospace; }
-button { font: inherit; margin-top: 1rem; padding: .4rem 1.2rem; }
-#error { color: #a4000f; font-weight: 600; }
-"""
+from ..local_page import BEGIN, CALL, STYLE, TOKEN_BOX, document
 
 SCRIPT = """
 "use strict";
@@ -36,24 +18,7 @@ const ENDED = {
 };
 let tools = [];
 let turn = 0;
-// the session token travels in the URL fragment, which the browser never sends to a server
-let token = decodeURIComponent(location.hash.slice(1));
-
-async function call(method, path, body) {
-  const opts = {method: method, headers: {"X-ARL-Local": "1", "X-ARL-Token": token}};
-  if (body !== undefined) {
-    opts.headers["Content-Type"] = "application/json";
-    opts.body = JSON.stringify(body);
-  }
-  const r = await fetch(path, opts);
-  let data = {};
-  try { data = await r.json(); } catch (e) { /* no JSON body */ }
-  if (!r.ok) throw new Error(data.error || ("the console answered " + r.status));
-  return data;
-}
-
-function pre(text) { const p = document.createElement("pre"); p.textContent = text; return p; }
-
+""" + CALL + """
 function show(view) {
   $("error").textContent = "";
   $("mode").textContent = view.practice ? "Practice attempt: nothing is recorded." : "Recorded attempt.";
@@ -145,26 +110,14 @@ $("action").addEventListener("submit", async (ev) => {
   finally { $("submit").disabled = false; }
 });
 
-function begin() {
-  call("GET", "/api/state").then((v) => { $("token-box").hidden = true; show(v); })
-    .catch((e) => { $("error").textContent = e.message; $("token-box").hidden = false; });
-}
-$("token-go").addEventListener("click", () => { token = $("token").value.trim(); begin(); });
-if (token) begin(); else $("token-box").hidden = false;
-"""
+""" + BEGIN
 
 BODY = """
 <main>
 <h1>Meridian Commercial Bank: operator console</h1>
 <p id="mode"></p>
 <p id="error" role="alert" aria-live="assertive"></p>
-<section id="token-box" hidden>
-  <p>Open the full address that the session lead's terminal shows (the part after # included), or paste the session
-  code here.</p>
-  <label for="token">Session code</label>
-  <input id="token" type="password" autocomplete="off">
-  <button id="token-go" type="button">Continue</button>
-</section>
+""" + TOKEN_BOX + """
 <section id="ready" hidden>
   <h2>Before you start</h2>
   <p>When you press Start, the clock starts and your task appears. Work at your normal pace, using only the tools on
@@ -202,15 +155,4 @@ BODY = """
 </main>
 """
 
-
-def _digest(text: str) -> str:
-    return "'sha256-" + base64.b64encode(hashlib.sha256(text.encode("utf-8")).digest()).decode("ascii") + "'"
-
-
-PAGE = ("<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n"
-        "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n"
-        "<title>Meridian operator console</title>\n"
-        f"<style>{STYLE}</style>\n</head>\n<body>{BODY}<script>{SCRIPT}</script>\n</body>\n</html>\n").encode("utf-8")
-
-CSP = (f"default-src 'none'; script-src {_digest(SCRIPT)}; style-src {_digest(STYLE)}; connect-src 'self'; "
-       "img-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'")
+PAGE, CSP = document("Meridian operator console", STYLE, BODY, SCRIPT)
