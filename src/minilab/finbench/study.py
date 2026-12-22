@@ -14,7 +14,8 @@ and number of workers may be changed between two `study run`s; nothing else may.
 
 **Confirmatory studies.** `register-plan` turns a finished pilot into a plan (`finrel-confirmatory-plan/0.1`) and prints the
 SHA-256 to publish. `study run --plan` starts only if the file has that digest, the digest is in
-`results/finrel-studies/registered-plans.json` with an earlier date, and the study is the one the plan describes.
+`results/finrel-studies/registered-plans.json` with an earlier date, and the study is the one the plan describes. It
+stops before the next run once an attempt was excluded: no rank bands can come of it any more (B5-17, R13).
 
 Reference policies are scripted: a study of them checks the pipeline and says nothing about language models.
 """
@@ -222,7 +223,7 @@ def registered(plan: Dict[str, Any], sha256: str, study_id: str, registry: Path)
     if (plan.get("design") or {}).get("minimum_shared_generator_templates") is None:
         raise StudyError("the plan states no design.minimum_shared_generator_templates: nothing could show that its size was "
                          "reached")
-    for other in registry.parent.glob("*/plan.json"):
+    for other in registry.parent.glob("[!.]*/plan.json"):         # ".<id>": a publication that was stopped half way
         if other.parent.name != study_id and hashlib.sha256(other.read_bytes()).hexdigest() == sha256:
             raise StudyError(f"the published study {other.parent.name} used this plan: a plan is for one study")
     return known["registered"]
@@ -341,9 +342,10 @@ def _agent(study: Dict[str, Any], run: StudyRun, profiles: Dict[str, H.HostedPro
 def run_study(study: Dict[str, Any], out: Path, *, approve_paid: bool = False,
               profiles: Optional[Dict[str, H.HostedProfile]] = None, plan_path: Optional[Path] = None,
               plan_sha256: Optional[str] = None, registry: Path = STUDIES_DIR / REGISTRY, say: Callable[[str], None] = print,
-              today: Optional[str] = None) -> Tuple[Path, List[str]]:
+              today: Optional[str] = None, without_bands: bool = False) -> Tuple[Path, List[str]]:
     """Start or continue a study. -> (its folder, the names of the runs that are not complete). StudyError or a refusal of
-    `run`/`hosted` before anything is sent."""
+    `run`/`hosted` before anything is sent, and StudyError before the next run of a confirmatory study that has an
+    excluded attempt, unless `without_bands`."""
     profiles, runs = profiles or {}, planned_runs(study)
     study_dir = (Path(out) / study["id"]).resolve()
     if R._inside_repository(study_dir):
@@ -389,15 +391,32 @@ def run_study(study: Dict[str, Any], out: Path, *, approve_paid: bool = False,
         if plan_path is not None and not kept.exists():
             V.publish(kept, Path(plan_path).read_bytes())
         V.publish(study_dir / "study.json", (json.dumps(study, indent=1, sort_keys=True) + "\n").encode("utf-8"))
+        ranks = plan_path is not None and not without_bands
+        excluded = {run.name: _excluded(state(study_dir, run)["bundle"]) if ranks else 0 for run in runs}
         for n, run in enumerate(todo, start=1):
+            if any(excluded.values()):
+                raise StudyError("stopped before the next run: " + ", ".join(
+                    f"{name} has {count} excluded attempt(s)" for name, count in excluded.items() if count)
+                    + ", ended by the provider, the environment or a spending cap and not by the agent, so this study can "
+                    "no longer give rank bands. Playing them again does not repair that. To finish it all the same and "
+                    "publish it without bands, add --without-bands. A ranking needs the cause fixed and a new study under "
+                    "a new plan (docs/operations/STUDIES.md)")
             say(f"[{n}/{len(todo)}] {run.name}")
             now = _to_run(study_dir, run)               # read again under the lock: another command may have finished it since
             if now["state"] != "complete" and not _run_one(study, study_dir, run, now, profiles, approve_paid, say):
                 break
+            if ranks:
+                excluded[run.name] = _excluded(state(study_dir, run)["bundle"])
     finally:
         R._unlock_bundle(study_dir, lock)
     done = _complete(study_dir, runs)
     return study_dir, [run.name for run in runs if run.name not in done]
+
+
+def _excluded(bundle: Optional[Path]) -> int:
+    """How many of the bundle's attempts `compare` will leave out (`valid` in `metrics.episode_facts`)."""
+    files = [bundle / "episodes.jsonl", *bundle.glob(f"{PENDING}/*.json")] if bundle is not None else []
+    return sum(R._attribution(x) != "agent" for path in files for x in R.read_persisted(path)[0])
 
 
 def _to_run(study_dir: Path, run: StudyRun) -> Dict[str, Any]:
@@ -519,6 +538,8 @@ def add_arguments(p: argparse.ArgumentParser) -> None:
     rp.add_argument("--approve-paid-run", action="store_true", help="required if an agent is a paid profile")
     rp.add_argument("--plan", type=Path, default=None, help="a registered confirmatory plan")
     rp.add_argument("--plan-sha256", default=None, help="the digest that was registered")
+    rp.add_argument("--without-bands", action="store_true", help="go on with a confirmatory study that has an excluded "
+                    "attempt; it is published without rank bands")
     helps = {"status": "what is done and what it cost", "compare": "compare the finished runs, suite by suite",
              "plan-size": "how many generator templates a confirmatory study needs",
              "register-plan": "write the confirmatory plan of a finished pilot and print the digest to register",
@@ -579,7 +600,7 @@ def _main(a: argparse.Namespace) -> int:
         return 0
     if a.study_command == "run":
         study_dir, missing = run_study(study, a.out, approve_paid=a.approve_paid_run, profiles=profiles, plan_path=a.plan,
-                                       plan_sha256=a.plan_sha256)
+                                       plan_sha256=a.plan_sha256, without_bands=a.without_bands)
         _print_status(study_dir, *open_study(study_dir))
         print(f"study {study['id']}: " + (f"{len(missing)} run(s) not complete; the same command continues it" if missing else
                                           "complete") + f"; {study_dir}")
