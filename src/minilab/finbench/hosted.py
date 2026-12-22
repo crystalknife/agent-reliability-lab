@@ -115,11 +115,11 @@ class ModelMismatchError(m.ModelError):
 
 
 class ProviderOutage(Exception):
-    """Several provider errors in a row: the run stops, unfinished and resumable, rather than paying for cells that
-    the provider cannot serve."""
+    """Several provider errors in a row, or a refused key or account: the run stops, unfinished and resumable, rather
+    than paying for cells that the provider cannot serve."""
 
     def __init__(self, consecutive: int, last_kind: str):
-        super().__init__(f"{consecutive} provider errors in a row (last: {last_kind}); the run stopped and can be "
+        super().__init__(f"{consecutive} provider error(s) in a row (last: {last_kind}); the run stopped and can be "
                          "resumed once the provider recovers")
         self.consecutive, self.last_kind = consecutive, last_kind
         self.scope = "provider_errors"
@@ -629,7 +629,8 @@ class Transcript:
 # -- adapters -----------------------------------------------------------------------------------------------------
 class Health:
     """Consecutive failed request attempts across a run (shared by every episode's adapter). A success resets it;
-    MAX_CONSECUTIVE_PROVIDER_ERRORS failures in a row raise ProviderOutage, which stops the run resumably."""
+    MAX_CONSECUTIVE_PROVIDER_ERRORS failures in a row raise ProviderOutage, which stops the run resumably. So does the
+    first one that is about the `account`: every other request would fail too, and each would cost an attempt."""
 
     def __init__(self, limit: int = MAX_CONSECUTIVE_PROVIDER_ERRORS):
         self.limit, self.consecutive = limit, 0
@@ -637,9 +638,9 @@ class Health:
     def ok(self) -> None:
         self.consecutive = 0
 
-    def failed(self, kind: str) -> None:
+    def failed(self, kind: str, account: bool = False) -> None:
         self.consecutive += 1
-        if self.consecutive >= self.limit:
+        if account or self.consecutive >= self.limit:
             raise ProviderOutage(self.consecutive, kind)
 
 
@@ -688,7 +689,10 @@ class _Metered:
                                       error={"kind": e.kind, "status": e.status, "message": str(e)})
             e.health_counted = True                     # counted here, not again after classification
             if self.health is not None:
-                self.health.failed(e.kind)
+                # shortcut: an OpenRouter 403 can be a spent key limit, but also one flagged prompt, at which every
+                # resume would stop again; stop at it too when the adapter keeps the reply's `limit_source`
+                self.health.failed(e.kind, account=e.status in (401, 402)
+                                   or (e.status == 403 and self.hosted.provider != "openrouter"))
             raise
         except BaseException as e:                     # e.g. Ctrl-C while waiting: the request may have been sent
             self.meter.settle(rid, reserve, {"basis": "interrupted_at_reservation"})
