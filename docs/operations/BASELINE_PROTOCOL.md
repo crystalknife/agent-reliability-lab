@@ -135,9 +135,17 @@ If the store refuses a finished attempt (for example one longer than 24 hours) o
 in one owner-only file in the same folder, `B-007_<16 hex>.unsaved`, with the reason, the record and the action log.
 It is not a record: no analysis reads it, and withdrawal deletes it with the rest. Review it and delete it, or keep it
 aside. If even that file cannot be written, the terminal shows the record only (never the action log, whose arguments
-stay out of the terminal) and says that the log is lost. A save that failed after the action log was written can simply
-be retried: the store continues when it finds this attempt's own log, byte for byte, without its record. It never
-replaces any other file.
+stay out of the terminal) and says that the log is lost.
+
+**Saves that stop halfway.** A save first writes the record and its action log together, durably, as one owner-only
+file `B-007_<16 hex>.pending`; only then does it publish the action log and the record, and finally remove the pending
+file. If the console stops in between (a crash, a power cut, Ctrl+C at the wrong moment), the pending file holds the
+whole attempt. The next console start on the same records folder completes it and says so in the terminal
+(`Recovered: completed the save of ...`). It also removes staged copies (`.B-007_...tmp`) that a write could not clean
+up, and reports anything it could not complete or remove (`Needs your attention: ...`); such a file is kept for you to
+look at. A staged copy that a save could not remove is also reported right after that save. Nothing ever replaces a
+different attempt's file. Only one console (or withdrawal) can use a records folder at a time; a second one is
+refused.
 
 **What the store accepts.** The horizon analysis reads records through the store (`store.load`), and the store accepts
 a record only with its action log beside it:
@@ -152,15 +160,21 @@ not stopped. The records are your own local data: these checks catch accidents a
 editor.
 
 ## 7. Withdrawal
-Look up the person's number in your key. Then delete their files (records, action logs and any `.unsaved` file).
-
-PowerShell:
+Look up the person's number in your key. Then, with no console running on the records folder:
 ```
-Remove-Item "$HOME\.arl\finrel\baselines\B-007_*"
+python -m minilab.finbench.baseline --withdraw B-007        # add --out <folder> if you used one
+```
+It deletes every file of that participant: records, action logs, `.pending` and `.unsaved` files (`B-007_*`) and any
+staged copy a write left behind (`.B-007_*`). It lists each file it deleted, and each file it could not delete (then
+delete that one by hand). `B-007` never matches `B-0071`.
+
+By hand, if the command cannot run. PowerShell:
+```
+Remove-Item "$HOME\.arl\finrel\baselines\B-007_*", "$HOME\.arl\finrel\baselines\.B-007_*" -Force
 ```
 Git Bash:
 ```
-rm ~/.arl/finrel/baselines/B-007_*
+rm -f ~/.arl/finrel/baselines/B-007_* ~/.arl/finrel/baselines/.B-007_*
 ```
 Then remove the person from the key, and re-run any analysis that used the records. Published figures say which
 record set they used.

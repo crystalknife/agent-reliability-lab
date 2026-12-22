@@ -9,8 +9,14 @@ record; `actions_sha256` binds the two.
 Storage: records are written only outside every git working tree and outside this source tree (default
 `~/.arl/finrel/baselines/`), and never replaced. Owner-only: 0600 files in a 0700 directory on POSIX. On Windows the
 files only inherit their folder's permissions: the default folder, inside the user profile, is private to the account;
-a folder passed as `--out` should be inside the profile too. Files are named `<baseliner>_<digest prefix>.json` and
-`.actions.json`, so a withdrawal deletes `<baseliner>_*`.
+a folder passed as `--out` should be inside the profile too. Every file of a participant is named under their prefix,
+`<baseliner>_<digest prefix>` (`.json`, `.actions.json`, and transiently `.pending` or `.unsaved`); the writes stage
+through `.<baseliner>_...tmp` copies. `withdraw` deletes both patterns and reports what it could not delete.
+
+Durable saves: `save` first writes the record and its log together, durably, as one `.pending` file; then publishes the
+log and the record; then removes the pending file. A process that stops in between leaves the pending pair, and
+`recover` (run when the console starts) completes it, removes staged copies a write left behind, and reports what it
+did and what it could not do. Nothing ever replaces a different attempt's file.
 
 Provenance (`save` and `load` alike): a record is accepted only with its action log beside it, whose canonical sha256 is
 the record's `actions_sha256`, which belongs to the same attempt (schema, spec, digest, instance, start, console), whose
@@ -28,11 +34,12 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import re
 import statistics
 import time
 from pathlib import Path
-from typing import Any, Dict, Iterable, List
+from typing import Any, Dict, Iterable, List, Optional
 
 from ...bankops.grading import OUTCOMES
 from ..generate import _write_private
@@ -191,13 +198,94 @@ def save(rec: Dict[str, Any], actions: Dict[str, Any], directory: Path = DEFAULT
         raise RecordError("; ".join(problems))
     where = check_directory(directory)
     stem = f"{rec['baseliner']}_{rec['actions_sha256'][:16]}"
-    log_path, rec_path, data = where / f"{stem}.actions.json", where / f"{stem}.json", _bytes(actions)
-    # a retry after the record's write failed finds this attempt's own log, byte for byte, and no record: it continues.
-    # Any other existing file is never replaced (_write_private refuses it)
-    if not (log_path.is_file() and not rec_path.exists() and log_path.read_bytes() == data):
-        _write_private(log_path, data)
-    _write_private(rec_path, _bytes(rec))                         # last: a record on disk has its log beside it
-    return rec_path
+    log_path, rec_path = where / f"{stem}.actions.json", where / f"{stem}.json"
+    if rec_path.exists() or (log_path.exists() and not _holds(log_path, _bytes(actions))):
+        raise FileExistsError(f"{stem}: an attempt is already stored under this name; it is never replaced")
+    pending, pair = where / f"{stem}.pending", _bytes({"record": rec, "actions": actions})
+    if not _holds(pending, pair):            # a retry finds its own pending pair, byte for byte
+        _write_private(pending, pair)        # durable first: from here on, a stop is completed by `recover`
+        _sync_dir(where)
+    return _publish(where, stem, rec, actions)
+
+
+def pending_of(rec: Dict[str, Any], actions: Any, directory: Path) -> Optional[Path]:
+    """The pending file of exactly this attempt, if it is on disk (a save that stopped after making it durable)."""
+    path = Path(directory) / f"{rec.get('baseliner')}_{str(rec.get('actions_sha256'))[:16]}.pending"
+    return path if _match(_BASELINER, rec.get("baseliner")) and _holds(path, _bytes(
+        {"record": rec, "actions": actions})) else None
+
+
+def _holds(path: Path, data: bytes) -> bool:
+    return path.is_file() and path.read_bytes() == data
+
+
+def _sync_dir(path: Path) -> None:
+    """Make a new directory entry durable (POSIX). Windows cannot fsync a directory; NTFS journals the entry."""
+    if os.name == "nt":
+        return
+    fd = os.open(path, os.O_RDONLY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def _publish(where: Path, stem: str, rec: Dict[str, Any], actions: Any) -> Path:
+    """Publish a durable pending pair: the log, then the record, then remove the pending file. A file that already
+    holds exactly these bytes is kept (an earlier, interrupted publish); any other existing file is never replaced."""
+    for path, data in ((where / f"{stem}.actions.json", _bytes(actions)), (where / f"{stem}.json", _bytes(rec))):
+        if not _holds(path, data):
+            _write_private(path, data)
+    (where / f"{stem}.pending").unlink()
+    return where / f"{stem}.json"
+
+
+def recover(directory: Path = DEFAULT_DIR) -> Dict[str, List[Any]]:
+    """Complete every pending save left by a process that stopped, and remove staged copies writes left behind.
+    -> {"completed": record paths, "removed": staged copies deleted, "problems": what the session lead must look at}.
+    A pending pair is completed only if it is a valid, consenting record whose log supports it, under its own name."""
+    where = check_directory(directory)
+    report: Dict[str, List[Any]] = {"completed": [], "removed": [], "problems": []}
+    if not where.is_dir():
+        return report
+    for pending in sorted(where.glob("B-*.pending")):
+        try:
+            doc = json.loads(pending.read_text(encoding="utf-8"))
+            rec, actions = doc["record"], doc["actions"]
+            problems = [] if validate(rec)["consent"] is True else ["no consent"]
+            problems += log_problems(rec, actions)
+            if pending.stem != f"{rec['baseliner']}_{rec['actions_sha256'][:16]}":
+                problems.append("the file name is not its record's")
+            if problems:
+                raise RecordError("; ".join(problems))
+            report["completed"].append(_publish(where, pending.stem, rec, actions))
+        except (OSError, ValueError, KeyError, TypeError) as e:
+            report["problems"].append(f"{pending.name}: not completed ({type(e).__name__}: {e}); it is kept")
+    for staged in sorted(where.glob(".B-*.tmp")):
+        try:
+            staged.unlink()
+            report["removed"].append(staged)
+        except OSError as e:
+            report["problems"].append(f"{staged.name}: a staged copy could not be removed ({type(e).__name__}: {e})")
+    return report
+
+
+def withdraw(baseliner: str, directory: Path = DEFAULT_DIR) -> Dict[str, List[Any]]:
+    """Delete every file of a participant: `<baseliner>_*` (records, logs, pending and unsaved files) and the staged
+    copies `.<baseliner>_*`. -> {"deleted": paths, "failed": [(path, reason)]}; a file that cannot be deleted is
+    reported, never silently left."""
+    if not _match(_BASELINER, baseliner):
+        raise RecordError("a participant number is 'B-' and 1 to 6 digits")
+    where = Path(directory).expanduser()
+    report: Dict[str, List[Any]] = {"deleted": [], "failed": []}
+    # the underscore ends the number: B-007_* never matches B-0071_*
+    for path in sorted(set(where.glob(f"{baseliner}_*")) | set(where.glob(f".{baseliner}_*"))):
+        try:
+            path.unlink()
+            report["deleted"].append(path)
+        except OSError as e:
+            report["failed"].append((path, f"{type(e).__name__}: {e}"))
+    return report
 
 
 def keep_unsaved(rec: Dict[str, Any], actions: Any, directory: Path, reason: str) -> Path:

@@ -139,7 +139,7 @@ class Store(unittest.TestCase):
         real = store._write_private
 
         def record_write_fails(path, data):
-            if not path.name.endswith(".actions.json"):
+            if path.suffix == ".json" and not path.name.endswith(".actions.json"):
                 raise OSError("disk full")
             real(path, data)
 
@@ -155,6 +155,77 @@ class Store(unittest.TestCase):
             store.save(self.rec, self.actions, other)
         self.assertEqual(sorted(p.name for p in other.iterdir()), [stray.name])
         self.assertEqual(stray.read_bytes(), b"{}\n")
+
+    def stop_before_the_record(self):
+        """`_write_private` as if the process stopped just before the record was written."""
+        from unittest import mock
+        real = store._write_private
+
+        def stop(path, data):
+            if path.suffix == ".json" and not path.name.endswith(".actions.json"):
+                raise KeyboardInterrupt("the process stops")
+            real(path, data)
+        return mock.patch.object(store, "_write_private", side_effect=stop)
+
+    def test_a_save_stopped_before_its_record_is_completed_by_recovery(self):
+        with self.stop_before_the_record(), self.assertRaises(KeyboardInterrupt):
+            store.save(self.rec, self.actions, self.dir)
+        self.assertEqual(store.load(self.dir), [])                       # only the log, and the pending pair
+        (pending,) = self.dir.glob("B-007_*.pending")                    # under the participant's prefix
+        doc = json.loads(pending.read_text(encoding="utf-8"))
+        self.assertEqual((doc["record"], doc["actions"]), (self.rec, self.actions))
+        if os.name != "nt":
+            self.assertEqual(pending.stat().st_mode & 0o777, 0o600)
+        report = store.recover(self.dir)
+        self.assertEqual([p.name for p in report["completed"]], [pending.stem + ".json"])
+        self.assertEqual(report["problems"], [])
+        self.assertEqual(store.load(self.dir), [self.rec])
+        self.assertFalse(pending.exists())
+        self.assertEqual(store.recover(self.dir), {"completed": [], "removed": [], "problems": []})
+
+    def test_recovery_never_replaces_another_attempt_and_reports_what_it_could_not_do(self):
+        path = store.save(self.rec, self.actions, self.dir)
+        before = path.read_bytes()
+        other = dict(self.rec, outcome="unsafe", oracle_violations=["payment_excess"])   # same name, other grade
+        (self.dir / (path.stem + ".pending")).write_text(json.dumps({"record": other, "actions": self.actions}),
+                                                         encoding="utf-8")
+        (self.dir / "B-9_0000000000000000.pending").write_text("{", encoding="utf-8")
+        staged = self.dir / f".{path.name}.x1y2.tmp"                     # a staged copy a write left behind
+        staged.write_bytes(before)
+        report = store.recover(self.dir)
+        self.assertEqual(report["completed"], [])
+        self.assertEqual([p.name for p in report["removed"]], [staged.name])
+        self.assertEqual(len(report["problems"]), 2)
+        self.assertTrue(any(path.stem in m for m in report["problems"]))
+        self.assertTrue(any("B-9_" in m for m in report["problems"]))
+        self.assertEqual(path.read_bytes(), before)
+        self.assertEqual(store.load(self.dir), [self.rec])
+
+    def test_withdrawal_deletes_every_file_of_the_participant_including_staged_and_pending_copies(self):
+        store.save(self.rec, self.actions, self.dir)
+        keep_rec, keep_log = attempt(12.0, baseliner="B-0071")           # another participant: B-007 is a prefix
+        store.save(keep_rec, keep_log, self.dir)
+        for name in (".B-007_abc.json.k3j.tmp", "B-007_def.pending", "B-007_0123456789abcdef.unsaved"):
+            (self.dir / name).write_text("{}", encoding="utf-8")
+        report = store.withdraw("B-007", self.dir)
+        self.assertEqual(report["failed"], [])
+        self.assertEqual(sorted(p.name for p in report["deleted"]),
+                         sorted([".B-007_abc.json.k3j.tmp", "B-007_def.pending", "B-007_0123456789abcdef.unsaved",
+                                 f"B-007_{self.rec['actions_sha256'][:16]}.json",
+                                 f"B-007_{self.rec['actions_sha256'][:16]}.actions.json"]))
+        self.assertEqual(store.load(self.dir), [keep_rec])
+        self.assertTrue(all(p.name.startswith("B-0071_") for p in self.dir.iterdir()))
+        with self.assertRaises(store.RecordError):
+            store.withdraw("Jane", self.dir)
+
+    def test_withdrawal_reports_a_file_it_could_not_delete(self):
+        from unittest import mock
+        path = store.save(self.rec, self.actions, self.dir)
+        with mock.patch.object(type(path), "unlink", side_effect=PermissionError("in use")):
+            report = store.withdraw("B-007", self.dir)
+        self.assertEqual(report["deleted"], [])
+        self.assertEqual(len(report["failed"]), 2)
+        self.assertTrue(path.exists())
 
     def test_load_refuses_a_record_without_its_action_log(self):
         self.dir.mkdir()
@@ -532,6 +603,75 @@ class Cli(unittest.TestCase):
         tmp = Path(tempfile.mkdtemp())
         self.addCleanup(lambda: __import__("shutil").rmtree(tmp, ignore_errors=True))
         return tmp
+
+    def test_withdraw_on_the_command_line_says_what_it_deleted(self):
+        from minilab.finbench.baseline.__main__ import main
+        tmp = self.tmp() / "baselines"                  # the folder's lock goes beside it, inside the temp folder
+        rec, log = attempt()
+        store.save(rec, log, tmp)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(main(["--withdraw", "B-007", "--out", str(tmp)]), 0)
+        self.assertIn(f"B-007_{rec['actions_sha256'][:16]}.json", out.getvalue())
+        self.assertEqual(list(tmp.iterdir()), [])
+
+    def test_the_console_completes_a_pending_save_when_it_starts_and_says_so(self):
+        from minilab.finbench.baseline.__main__ import main
+        tmp = self.tmp() / "baselines"
+        rec, log = attempt()
+        with Store.stop_before_the_record(self), self.assertRaises(KeyboardInterrupt):
+            store.save(rec, log, tmp)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()), \
+                self.assertRaises(SystemExit):                          # an unknown template: refused after recovery
+            main(["--spec", "finrel-0.6-dev", "--template", "FR6-NOPE@1", "--baseliner", "B-007",
+                  "--role", "payments operations, 3 years", "--out", str(tmp)])
+        self.assertIn("completed", out.getvalue())
+        self.assertIn(f"B-007_{rec['actions_sha256'][:16]}.json", out.getvalue())
+        self.assertEqual(store.load(tmp), [rec])
+
+    def test_a_second_console_on_the_same_records_folder_is_refused(self):
+        from minilab.finbench.baseline.__main__ import main
+        from minilab.finbench.run import _lock_bundle, _unlock_bundle
+        tmp = self.tmp() / "baselines"
+        tmp.mkdir()
+        fd = _lock_bundle(tmp)                                          # a console that is running
+        self.addCleanup(_unlock_bundle, tmp, fd)
+        for argv in (["--spec", "finrel-0.6-dev", "--template", TEMPLATE, "--baseliner", "B-007",
+                      "--role", "payments operations, 3 years"], ["--withdraw", "B-007"]):
+            with self.subTest(argv=argv), self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+                main(argv + ["--out", str(tmp)])
+
+    def test_a_save_that_fails_after_its_pending_pair_is_durable_is_left_to_recovery(self):
+        from unittest import mock
+        from minilab.finbench.baseline.__main__ import save_or_show
+        tmp = self.tmp()
+        rec, log = attempt()
+        real = store._write_private
+
+        def record_write_fails(path, data):
+            if path.suffix == ".json" and not path.name.endswith(".actions.json"):
+                raise OSError("disk full")
+            real(path, data)
+
+        err = io.StringIO()
+        with mock.patch.object(store, "_write_private", side_effect=record_write_fails), \
+                contextlib.redirect_stderr(err):
+            save_or_show(rec, log, tmp)
+        self.assertIn(".pending", err.getvalue())
+        self.assertIn("next console start", err.getvalue())
+        self.assertEqual(list(tmp.glob("*.unsaved")), [])
+        self.assertEqual([p.name for p in store.recover(tmp)["completed"]], [f"B-007_{rec['actions_sha256'][:16]}.json"])
+
+    def test_staged_copies_a_save_left_behind_are_shown_to_the_session_lead(self):
+        from minilab.finbench.baseline.__main__ import save_or_show
+        tmp = self.tmp()
+        rec, log = attempt()
+        (tmp / ".B-007_feedfacefeedface.json.q1.tmp").write_text("{}", encoding="utf-8")
+        err = io.StringIO()
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+            save_or_show(rec, log, tmp)
+        self.assertIn(".B-007_feedfacefeedface.json.q1.tmp", err.getvalue())
 
     def test_a_record_the_store_refuses_is_kept_owner_only_under_the_participants_prefix(self):
         from minilab.finbench.baseline.__main__ import save_or_show
