@@ -282,10 +282,10 @@ def submit(bundle: Path, entry_id: str, title: str, *, reexecute_n: int = 5, bas
     spec = load_spec(record["spec"]["spec_id"])
     if spec.sha256 != record["spec"]["sha256"]:
         raise SubmissionRefused("the record's spec is not the spec shipped in this package")
+    if spec.raw["split"] != "public":
+        raise SubmissionRefused(f"{spec.spec_id} is not a public split: only runs of a public suite are taken")
     data = P.record_bytes(record)
     if external:
-        if spec.raw["split"] != "public":
-            raise SubmissionRefused(f"{spec.spec_id} is not a public split: only runs of a public suite are taken")
         if data != sent:
             raise SubmissionRefused("the sender's record.json is not the record this bundle gives here (another version "
                                     "of the package, other weights or baselines, or an edited file)")

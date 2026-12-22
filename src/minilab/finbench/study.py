@@ -12,6 +12,10 @@ bundles, so `study run` after any stop (a budget, Ctrl-C, a kill) finishes what 
 **Money.** All paid runs charge one ledger, `<out>/<id>/spend.jsonl`, against the study's `budget_usd`. The manifest's budget
 and number of workers may be changed between two `study run`s; nothing else may.
 
+**Suites that are not public.** `specs` also takes the path of a held-out or private suite. A paid model gets its items only
+if `attestations` holds the vendor's statement for that model and exactly those items ("has not trained on or seen these items":
+who said it, when, and the text). Such a study is never published.
+
 **Confirmatory studies.** `register-plan` turns a finished pilot into a plan (`finrel-confirmatory-plan/0.1`) and prints the
 SHA-256 to publish. `study run --plan` starts only if the file has that digest, the digest is in
 `results/finrel-studies/registered-plans.json` with an earlier date, and the study is the one the plan describes.
@@ -32,6 +36,7 @@ import shutil
 import sys
 from dataclasses import dataclass
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from . import compare as C
@@ -46,7 +51,7 @@ from . import team as T
 from . import verify as V
 from .admission import _oracle_policy
 from .parallel import MAX_WORKERS, PENDING
-from .spec import Spec, SpecError, load_spec
+from .spec import Spec, SpecError, _iso_date, _nonempty_str, _sha256_hex, load_spec
 
 STUDY_SCHEMA = "finrel-study/0.1"
 STUDIES_DIR = SUB.RESULTS_DIR.parent / "finrel-studies"
@@ -54,7 +59,8 @@ REGISTRY = "registered-plans.json"
 _ID = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}")
 _REQUIRED = {"schema", "id", "specs", "agents"}
 _OPTIONAL = {"seeds": None, "repeats": 1, "configurations": ["single"], "budget_usd": None, "max_usd_per_episode": None,
-             "workers": 1}
+             "workers": 1, "attestations": []}
+_ATTESTATION = {"provider", "model_id", "spec_sha256", "by", "date", "text"}
 _ADJUSTABLE = ("budget_usd", "workers")              # may change between two sessions of one study
 
 
@@ -102,6 +108,11 @@ def load_study(path: Path) -> Dict[str, Any]:
         isinstance(a, dict) and len(a) == 1 and set(a) <= {"profile", "reference"} and isinstance(next(iter(a.values())), str)
         for a in study["agents"]), 'agents must list distinct {"profile": "<id>"} or {"reference": "<policy>"}')
     need(not _profiles(study) or study["budget_usd"] is not None, "paid agents need budget_usd")
+    need(isinstance(study["attestations"], list) and all(
+        isinstance(a, dict) and set(a) == _ATTESTATION and all(_nonempty_str(x) for x in a.values())
+        and _sha256_hex(a["spec_sha256"]) and _iso_date(a["date"]) for a in study["attestations"]),
+        f"attestations must list objects of the texts {', '.join(sorted(_ATTESTATION))}; date is YYYY-MM-DD, spec_sha256 the "
+        "digest of the suite")
     return study
 
 
@@ -374,6 +385,9 @@ def run_study(study: Dict[str, Any], out: Path, *, approve_paid: bool = False,
         if name not in profiles:
             raise StudyError(f"no profile {name!r} in the profiles file")
         profiles[name].require_key()                                # before anything is written
+    for run in todo:
+        if run.profile is not None:
+            R.attested(run.spec, SimpleNamespace(hosted=True, profile=profiles[run.profile]), study["attestations"])
     study_dir.mkdir(parents=True, exist_ok=True)
     try:
         lock = R._lock_bundle(study_dir)
@@ -425,6 +439,7 @@ def _run_one(study: Dict[str, Any], study_dir: Path, run: StudyRun, now: Dict[st
     else:
         outcome = R.run(run.spec, run.policy, study_dir / "runs" / run.name, agent=agent, progress=progress,
                         workers=study["workers"],       # also when it is 1: a run without workers finalises on Ctrl-C
+                        attestations=study["attestations"],
                         **_seeds_and_repeats(study, run))
     say(f"  {outcome.stop_reason}: {outcome.episodes_recorded}/{outcome.episodes_planned} episodes")
     # one provider that is down does not hold up the others; every other stop concerns the whole study
@@ -471,6 +486,9 @@ def publish_study(study_dir: Path, results_dir: Path = SUB.RESULTS_DIR, studies_
     already published (an earlier attempt that was stopped) is kept."""
     study_dir = Path(study_dir)
     study, runs = open_study(study_dir)
+    hidden = sorted({run.spec.spec_id for run in runs if run.spec.raw["split"] != "public"})
+    if hidden:                                                      # before anything of the study is written
+        raise StudyError(f"{', '.join(hidden)} is not public: a study with such a suite is never published")
     done = _complete(study_dir, runs)
     missing = [run.name for run in runs if run.name not in done]
     if missing:

@@ -246,7 +246,10 @@ def _load(directory: Path) -> Tuple[Dict[str, Any], Dict[str, Any]]:
         raise ResultsError(f"{directory.name}: not a record of a verified bundle")
     if P.record_bytes(record) != data:
         raise ResultsError(f"{directory.name}: record.json is not in the record's canonical form")
-    spec = load_spec(record["spec"]["spec_id"])
+    # the record's own mark first: a private suite's id means nothing on another machine
+    spec = load_spec(record["spec"]["spec_id"]) if "split" not in record["spec"] else None
+    if spec is None or spec.raw["split"] != "public":
+        raise ResultsError(f"{directory.name}: a run of a suite that is not public is never published")
     if (spec.spec_id, spec.sha256) != (record["spec"]["spec_id"], record["spec"]["sha256"]):   # an id, never a path
         raise ResultsError(f"{directory.name}: its spec is not the one shipped in this package")
     if entry.get("verification") not in ("verified", "reproduced"):

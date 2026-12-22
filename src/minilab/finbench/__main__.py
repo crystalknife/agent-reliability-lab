@@ -66,6 +66,7 @@ from . import verify as verification
 from ..bankops.cli import capture_server_props
 from ..bankops.models import ConfigError as ModelConfigError, is_loopback
 from . import hosted as H
+from . import private as PRV
 from . import study as ST
 from . import team as T
 from .run import DEFAULT_OUT, LOOPBACK_ONLY, ModelAgent, RunRefused, repeats_problem, run
@@ -166,6 +167,7 @@ def build_parser() -> argparse.ArgumentParser:
     _hosted_args(up, run_args=False)
     ST.add_arguments(sub.add_parser("study", help="several agents on one or more suites: plan, run, compare, publish "
                                                   "(finrel-study/0.1)"))
+    PRV.add_arguments(sub)
     qp = sub.add_parser("probe", help="send one small paid tool-call request to check a hosted profile")
     qp.add_argument("profile", help="the profile id")
     qp.add_argument("--profiles", type=Path, default=None, help=f"profiles file (default {H.DEFAULT_PROFILES})")
@@ -696,6 +698,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         return CMP.plan_size_main(a)
     if a.command == "resume":
         return resume_main(a)
+    if a.command in PRV.COMMANDS:
+        return PRV.main(a)
     if a.command == "probe":
         return probe_main(a)
     if a.command == "profiles":

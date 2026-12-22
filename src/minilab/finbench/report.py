@@ -207,7 +207,8 @@ def build_record(bundle: Path, spec: Optional[Spec] = None, metrics_version: str
     record = {
         "schema": RECORD_SCHEMA,
         "benchmark": thaw(spec.raw["benchmark"]), "benchmark_version": spec.benchmark_version,
-        "spec": {"spec_id": spec.spec_id, "sha256": spec.sha256, "status": spec.status},
+        "spec": {"spec_id": spec.spec_id, "sha256": spec.sha256, "status": spec.status,
+                 **({"split": "private"} if spec.raw["split"] == "private" else {})},      # never published (`submit`, `results`)
         # a model's run is pilot evidence about that model on this setup; a reference run validates the harness
         "evidence_grade": "pilot" if manifest["agent"].get("kind") == "model" else spec.raw["evidence_grade"],
         "claims_notice": R.manifest_claims_notice(manifest),
