@@ -8,8 +8,6 @@ import sys
 
 from ..annotations.cli import add_store_argument, open_store
 from ..annotations.store import RecordError
-from ..local_page import BIND
-from .server import ReviewServer
 from .session import Review
 
 
@@ -22,6 +20,9 @@ def add_arguments(p: argparse.ArgumentParser) -> None:
 
 def review_main(a: argparse.Namespace) -> int:
     """Exit codes: 0 = closed; 2 = refused (identity, store or port)."""
+    # here, not above: every finbench command builds this parser, and only this one may load a web server
+    from ..local_page import BIND
+    from .server import ReviewServer
     try:
         review = Review(a.store, a.annotator, a.role)        # who, before the store is touched
         review.store = open_store(a.store)

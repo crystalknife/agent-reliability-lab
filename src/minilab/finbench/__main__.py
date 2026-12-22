@@ -19,6 +19,9 @@
     python -m minilab.finbench annotations import <bundle> [...] | export --out <rows.jsonl> | withdraw A-<number>
     python -m minilab.finbench review --annotator A-<number> --role "payments operations, 3 years"
     python -m minilab.finbench validate-report --bundles <bundle> [...] --out <report.html|report.md> [--spec <spec file>]
+    python -m minilab.finbench private seal|digest <suite>
+    python -m minilab.finbench heldout rotate --spec <public suite>
+    python -m minilab.finbench canary-scan <file or folder> [...]
 
 `run` exit codes: 0 = the run completed; 1 = the run started but stopped early (its bundle is incomplete);
 2 = refused before anything was written (invalid or unreadable spec, pin mismatch, unknown agent, output inside

@@ -5,6 +5,7 @@ import contextlib
 import copy
 import gzip
 import hashlib
+import html
 import importlib.util
 import io
 import json
@@ -26,6 +27,7 @@ from minilab.finbench import run as R
 from minilab.finbench import spec as S
 from minilab.finbench import study as ST
 from minilab.finbench import submit as SUB
+from minilab.finbench.review.session import Review
 from test_finbench_hosted import HostedCase
 from test_finbench_spec_v2 import finrel_fixture, v2, write
 import test_finbench_study as studies                       # not its classes: their tests would run here again
@@ -128,6 +130,27 @@ class PrivateSuite(Case):
                     self.assertRaisesRegex(RES.ResultsError, "not public"):
                 RES.build(results)
 
+    def test_a_run_is_annotated_and_reported_and_the_report_shows_nothing_of_the_suite(self):
+        spec = S.load_spec(str(self.sealed()))
+        bundle, store = R.run(spec, "overclaim", self.root / "runs").run_dir, self.root / "annotations.sqlite"
+        code, _, err = cli("annotations", "import", bundle, "--store", store)      # its spec is found by its id
+        self.assertEqual(code, 0, err)                       # on Windows it warns: outside the user profile
+        review = Review(store, "A-1", "payments operations, 3 years")
+        item = review.show("episodes")["item"]
+        self.assertIn("verdict", review.save("episodes", {"item": item["id"], "value": "unclear"})["item"])
+        code, text, err = cli("annotations", "export", "--store", store, "--out", self.root / "rows.jsonl")
+        self.assertEqual(code, 0, err)
+        self.assertIn("1 run(s) are not of a public split", text)
+
+        code, _, err = cli("validate-report", "--bundles", bundle, "--out", self.root / "report.html")
+        self.assertEqual((code, err), (0, ""))
+        page = (self.root / "report.html").read_text(encoding="utf-8")
+        self.assertIn("Private split", page)
+        self.assertIn(spec.sha256, page)
+        for hidden in (SUITE, CANARY, bundle.name, *(x for t in spec.raw["templates"] for x in (
+                t["template_id"], t["task"]["task_id"], html.escape(t["task"]["instruction"])))):
+            self.assertNotIn(hidden, page)
+
     def test_public_records_are_as_before(self):
         out = R.run(S.load_spec("finrel-0.1-dev"), "overclaim", self.root / "runs")
         self.assertEqual(set(P.build_record(out.run_dir)[0]["spec"]), {"spec_id", "sha256", "status"})
@@ -158,6 +181,15 @@ class PrivateSuite(Case):
             (path.parent / S.PRIVATE_MARKER).write_bytes(marker)
             with self.assertRaisesRegex(S.SpecError, "marker"):
                 S.load_spec(SUITE)
+
+    def test_a_suite_with_wrong_pins_is_not_sealed_and_the_right_digest_is_named(self):
+        path = private_suite(self.private / SUITE)
+        raw = json.loads(path.read_text(encoding="utf-8"))
+        right, raw["pins"]["fixture_sha256"] = raw["pins"]["fixture_sha256"], "0" * 64
+        write(path.parent, raw)
+        with self.assertRaisesRegex(PRV.PrivateError, f"fixture_sha256 pinned '0{{64}}', installed '{right}'"):
+            PRV.seal(SUITE)
+        self.assertFalse((path.parent / S.PRIVATE_MARKER).exists())
 
     def test_it_is_refused_in_a_repository_and_in_the_package(self):
         path = private_suite(self.root / "work" / SUITE)

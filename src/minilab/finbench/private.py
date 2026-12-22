@@ -53,6 +53,9 @@ def seal(ref: str) -> S.Spec:
     spec = S.load_spec(ref, candidate=True)
     if spec.raw["split"] != "private":
         raise PrivateError(f"{spec.spec_id} is not a private suite ({S.SPEC_SCHEMA_V6})")
+    if spec.pin_mismatches:                                          # the fixture's own rules were then not checked
+        raise PrivateError("the suite's pins do not match its fixture and the installed code: " + "; ".join(
+            f"{k} pinned {want!r}, installed {have!r}" for k, want, have in spec.pin_mismatches))
     if spec.raw["canary"].casefold() in _canaries([]):
         raise PrivateError("the suite needs a canary of its own: this one belongs to a public suite")
     marker = S.private_marker(spec.raw, spec.sha256, spec.path)
