@@ -50,7 +50,7 @@ from .spec import Spec, SpecError, canonical_json, canonical_sha256, load_spec
 VERIFICATION_SCHEMA = "finbench-verification/0.1"
 BUNDLE_FILES = ("manifest.json", "episodes.jsonl", "summary.json")
 _SPEC_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")      # an id in this package, never a path
-MAX_FILE_BYTES = 256 * 1024 * 1024                         # a full M1 bundle is about 2 MB
+MAX_FILE_BYTES = 2 * 1024 ** 3     # `run.MAX_EPISODES` episodes of 100 kB; a full finrel-0.6-dev run is 95 MB, 8 repeats 760
 _OPEN_FLAGS = (os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
                | getattr(os, "O_NONBLOCK", 0))             # never follow a link or block on a pipe
 
@@ -66,7 +66,7 @@ def read_bundle_file(path: Path) -> bytes:
         # the same file the lstat saw: catches a swap for a link where O_NOFOLLOW does not exist (Windows)
         if not stat.S_ISREG(opened.st_mode) or (opened.st_dev, opened.st_ino) != (before.st_dev, before.st_ino):
             raise ValueError("not a regular file")
-        data = fh.read(MAX_FILE_BYTES + 1)
+        data = fh.read(min(opened.st_size, MAX_FILE_BYTES) + 1)       # not the maximum: read() allocates what it is asked for
     if len(data) > MAX_FILE_BYTES:
         raise ValueError(f"larger than {MAX_FILE_BYTES} bytes")
     return data
@@ -206,6 +206,7 @@ def _verify(bundle: Path, spec: Optional[Spec], out: Dict[str, Any]) -> None:
             _problem(out, "cell", sorted({f["reason"] for f in v.failures}), cell=v.cell, seed=v.seed,
                      repeat=v.repeat, failures=v.failures)
 
+    records = R.for_aggregate(records)
     try:
         aggregate = g.aggregate(records) if records else None
     except Exception as e:  # noqa: BLE001 - the recorded aggregate cannot be reproduced from these records

@@ -133,6 +133,9 @@ def planned_runs(study: Dict[str, Any]) -> List[StudyRun]:
                     policy = _oracle_policy(spec) if configuration == "single" else T.oracle_policy(spec, configuration)
                 who = f"api-{profile}" if profile is not None else f"ref-{policy}"
                 runs.append(StudyRun(f"{spec.spec_id}.{configuration}.{who}", spec, configuration, policy, profile))
+                cells = R.planned_cells(spec, policy, **_seeds_and_repeats(study, runs[-1])) if profile is not None else ()
+                if len(cells) > R.MAX_EPISODES:          # known before the first run is paid for
+                    raise StudyError(f"{runs[-1].name}: " + R.TOO_LARGE.format(len(cells)))
     unused = ([c for c in study["configurations"] if not any(r.configuration == c for r in runs)]
               + [a["reference"] for a in study["agents"] if "reference" in a
                  and not any(r.policy == a["reference"] and r.profile is None for r in runs)]

@@ -63,6 +63,7 @@ Behaviour:
 
 from __future__ import annotations
 
+import collections.abc
 import copy
 import json
 import os
@@ -132,6 +133,9 @@ def _resumable_stop(stop: str) -> bool:
     return stop.startswith("stopped:budget") or stop == "stopped:provider_errors"
 
 
+MAX_EPISODES = 20_000        # a bundle `verify` can still read (`verify.MAX_FILE_BYTES`)
+TOO_LARGE = ("{} episodes are too many for one bundle, which could not be verified afterwards (the most is " + f"{MAX_EPISODES}"
+             "): use fewer seeds or repeats, or one run for each seed")
 MAX_REPEATS = 100
 
 
@@ -331,7 +335,7 @@ def _append_episode(path: Path, res: Dict[str, Any]) -> None:
         fh.write(episode_line(res))
 
 
-def read_persisted(path: Path) -> Tuple[List[Dict[str, Any]], Dict[str, int]]:
+def read_persisted(path: Path) -> Tuple[Sequence[Dict[str, Any]], Dict[str, int]]:
     """The episodes actually persisted: the complete (newline-terminated) lines that decode as UTF-8 and parse as
     JSON objects. A final fragment without a newline is a torn append; a complete line that does not decode or
     parse is counted as unparseable, never used. Raises OSError only if the file cannot be read."""
@@ -342,20 +346,43 @@ def read_persisted(path: Path) -> Tuple[List[Dict[str, Any]], Dict[str, int]]:
     return parse_persisted(data)
 
 
-def parse_persisted(data: bytes) -> Tuple[List[Dict[str, Any]], Dict[str, int]]:
+class Episodes(collections.abc.Sequence):
+    """The objects of an episodes file, each parsed again whenever it is asked for: a run with repeats writes hundreds of
+    megabytes, and parsed objects take about four times as much memory again."""
+
+    def __init__(self, data: bytes, spans: List[Tuple[int, int]]):
+        self._data, self._spans = data, spans
+
+    def __len__(self) -> int:
+        return len(self._spans)
+
+    def __getitem__(self, i: Any) -> Any:
+        if isinstance(i, slice):
+            return Episodes(self._data, self._spans[i])
+        start, end = self._spans[i]
+        return json.loads(self._data[start:end].decode("utf-8"))
+
+
+def parse_persisted(data: bytes) -> Tuple[Sequence[Dict[str, Any]], Dict[str, int]]:
     """`read_persisted` for bytes already read, so a caller can hash exactly the bytes it parses."""
-    lines = data.split(b"\n")
-    records, unparseable = [], 0
-    for line in lines[:-1]:
+    spans, unparseable, start = [], 0, 0
+    while (end := data.find(b"\n", start)) >= 0:
         try:
-            obj = json.loads(line.decode("utf-8"))
+            usable = isinstance(json.loads(data[start:end].decode("utf-8")), dict)
         except (ValueError, RecursionError):          # includes UnicodeDecodeError: a damaged line
-            obj = None
-        if isinstance(obj, dict):
-            records.append(obj)
+            usable = False
+        if usable:
+            spans.append((start, end))
         else:
             unparseable += 1
-    return records, {"torn_final_line": int(lines[-1] != b""), "unparseable_lines": unparseable}
+        start = end + 1
+    return Episodes(data, spans), {"torn_final_line": int(start < len(data)), "unparseable_lines": unparseable}
+
+
+def for_aggregate(records: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """The episodes without the large parts that no aggregate reads, so that they can be held together in memory."""
+    return [{k: v for k, v in x.items() if k not in ("trace", "task_validity", "code_sha256", "recovery_evidence")}
+            for x in records]
 
 
 def executed_off_pin(res: Dict[str, Any], pins: Dict[str, Any],
@@ -467,6 +494,8 @@ def run(spec: Spec, policy: str, out: Optional[Path] = None, *,
     cells = planned_cells(spec, policy, seeds, repeats)
     if not cells:
         raise RunRefused(f"spec {spec.spec_id} declares no cells for policy {policy!r}")
+    if len(cells) > MAX_EPISODES:
+        raise RunRefused(TOO_LARGE.format(len(cells)))
     unsupported = unsupported_templates(spec, cells) if agent is None else {}    # a model attempts anything
     if unsupported:
         raise RunRefused("the reference policies cannot perform these templates faithfully: " + "; ".join(
@@ -809,7 +838,7 @@ def _combined(stop: str, reason: str) -> str:
     return reason if stop == "completed" else f"{stop};{reason}"
 
 
-def persisted_plan_problem(records: List[Dict[str, Any]], plan: List[Dict[str, Any]],
+def persisted_plan_problem(records: Sequence[Dict[str, Any]], plan: List[Dict[str, Any]],
                            integrity: Dict[str, Any], policy: str, run_id: str) -> Optional[str]:
     """Why the persisted episodes are not exactly the plan (None = they are): every planned index once, in plan
     order, with nothing torn or unparseable. A copy of one episode standing in for another is not completion."""
@@ -831,7 +860,7 @@ def _finalise(run_dir: Path, run_id: str, stop: str, plan: List[Dict[str, Any]],
     """Final accounting. It always returns a RunOutcome, never raises KeyboardInterrupt, and never reports
     completion for an interrupted run. Stages: read_back, check, aggregate (one interrupt boundary covers all
     three), then summary (its own boundary, which also covers the return)."""
-    records: Optional[List[Dict[str, Any]]] = None          # None = the persisted count is unknown
+    records: Optional[Sequence[Dict[str, Any]]] = None      # None = the persisted count is unknown
     integrity: Dict[str, Any] = {}
     aggregate: Any = None
     summary_path = run_dir / "summary.json"
@@ -847,6 +876,7 @@ def _finalise(run_dir: Path, run_id: str, stop: str, plan: List[Dict[str, Any]],
             if stop == "completed" and persisted_plan_problem(records, plan, integrity, manifest["agent"]["policy"], run_id):
                 stop = "error:persisted_episodes_incomplete"
             stage = "aggregate"
+            records = for_aggregate(records)
             try:
                 aggregate = g.aggregate(records) if records else None
             except Exception as e:  # noqa: BLE001 - a persisted record the aggregator cannot read: say so, still finalise

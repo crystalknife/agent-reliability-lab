@@ -65,7 +65,8 @@ class Manifest(StudyCase):
 
     def test_what_fits_nowhere_is_refused_and_not_left_out(self):
         for bad in ({"agents": [{"reference": "carefull"}]}, {"configurations": ["single", "three_desk"]},
-                    {"seeds": [9]}, {"specs": ["no-such-suite"]}):
+                    {"seeds": [9]}, {"specs": ["no-such-suite"]},
+                    {"specs": ["finrel-0.6-dev"], "agents": [{"profile": "p"}], "budget_usd": 1, "repeats": 11}):   # too large
             with self.subTest(bad), self.assertRaises(ST.StudyError):
                 ST.planned_runs(self.study(**bad))
 

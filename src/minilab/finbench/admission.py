@@ -35,7 +35,7 @@ import secrets
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from ..bankops import grading as g
 from ..bankops import runner as r
@@ -310,7 +310,7 @@ def check_cell(spec: Spec, verdict: CellVerdict, result: Optional[Dict[str, Any]
     return verdict
 
 
-def judge_policy(spec: Spec, policy: str, persisted: List[Dict[str, Any]], *, run_problem: Optional[str] = None,
+def judge_policy(spec: Spec, policy: str, persisted: Sequence[Dict[str, Any]], *, run_problem: Optional[str] = None,
                  run_id: Optional[str] = None, stopped: bool = False, model: Optional[Dict[str, Any]] = None,
                  cells: Optional[List[Any]] = None, expectations: bool = True) -> Tuple[List[CellVerdict], bool]:
     """Judge one policy's persisted episodes (in its plan order) against every planned cell. Returns the verdicts

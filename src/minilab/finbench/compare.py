@@ -365,6 +365,7 @@ def load_bundles(paths: Sequence[Path], spec: Optional[Spec] = None,
                                    "is already in another bundle; bundles of one agent may only add seeds or repeats")
             attempts.add(attempt)
         group["facts"] += facts
+        del raw, records                      # hundreds of megabytes: freed before the next bundle is read
     agents = list(groups.values())
     for a in agents:
         a.pop("_attempts", None)

@@ -10,12 +10,14 @@ import subprocess
 import sys
 import tempfile
 import time
+import tracemalloc
 import unittest
 from concurrent.futures import Future
 from concurrent.futures.process import BrokenProcessPool
 from pathlib import Path
 from unittest import mock
 
+from minilab.bankops import grading as g
 from minilab.bankops import models as m
 from minilab.finbench import __main__ as CLI
 from minilab.finbench import analysis as AN
@@ -300,6 +302,34 @@ class Paid(Case):
         out = R.run(SPEC, "careful", self.root / "runs", agent=self.agent(1000.0), seeds=[1], workers=3)
         self.assertEqual((out.stop_reason, out.summary_written), ("stopped:provider_errors", False))
         self.assertLessEqual(len(self.srv.requests), 3 * H.MAX_CONSECUTIVE_PROVIDER_ERRORS)
+
+
+class Large(Case):
+    """A confirmatory run with 8 repeats is about 800 MB: it must be possible to verify it on an ordinary PC."""
+
+    def test_episodes_are_not_held_in_memory_together(self):
+        cell = R.planned_cells(SPEC, "careful")[0]
+        line = R.episode_line(R.run_cell(SPEC, "careful", cell))
+        data = line * 400
+        tracemalloc.start()
+        self.addCleanup(tracemalloc.stop)
+        records, integrity = R.parse_persisted(data + b'[1]\n{"torn')
+        small = R.for_aggregate(records)
+        self.assertEqual(sum(1 for x in records if x["trace"]), 400)
+        self.assertLess(tracemalloc.get_traced_memory()[1], 2.5 * len(data))
+        self.assertEqual((len(records), integrity), (400, {"torn_final_line": 1, "unparseable_lines": 1}))
+        self.assertEqual(records[-1], json.loads(line))
+        self.assertEqual(g.aggregate(small), g.aggregate(list(records)))
+
+    def test_the_digest_of_the_episodes_is_the_one_of_the_whole_list(self):
+        for items in ([], [{"b": 1, "a": "\u00e9"}], [{"a": 1}, {"a": [2.5, None]}]):
+            self.assertEqual(P._list_sha256(iter(items)), S.canonical_sha256(items))
+
+    def test_a_run_that_could_not_be_verified_is_refused_at_the_start(self):
+        big = S.load_spec("finrel-0.3-dev")
+        with self.assertRaisesRegex(R.RunRefused, "too many for one bundle"):
+            R.run(big, "careful", self.root / "runs", agent=local(self.marks), repeats=30)
+        self.assertFalse((self.root / "runs").exists())
 
 
 class CommandLine(Case):

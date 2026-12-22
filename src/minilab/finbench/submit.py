@@ -47,6 +47,7 @@ ENTRY_SCHEMA = "finrel-entry/0.1"
 RESULTS_DIR = Path(__file__).resolve().parents[3] / "results" / "finrel"
 ENTRY_ID = "[a-z0-9][a-z0-9._-]*"
 MAINTAINERS = "maintainers"
+MAX_EXTERNAL_BYTES = 256 * 1024 * 1024       # one file of a bundle from outside; our own may be larger (`verify`)
 # what `run`, `hosted`, `verify` and `report` write into a bundle that is finished, and the folders they make
 BUNDLE_FILE = re.compile(r"(manifest|summary|verification|record)\.json|episodes\.jsonl|spend\.jsonl(\.lock)?"
                          r"|transcripts/\d{5}(-[a-z0-9_]+)?\.jsonl\.gz")
@@ -154,8 +155,8 @@ def _refuse_unknown_files(bundle: Path) -> None:
                 folders.append((path, name + "/"))
             elif not stat.S_ISREG(found.st_mode) or not BUNDLE_FILE.fullmatch(name):
                 raise SubmissionRefused(f"the bundle holds {name}, which is not a file of a finished run")
-            elif found.st_size > V.MAX_FILE_BYTES:
-                raise SubmissionRefused(f"{name} is larger than {V.MAX_FILE_BYTES} bytes")
+            elif found.st_size > MAX_EXTERNAL_BYTES:
+                raise SubmissionRefused(f"{name} is larger than {MAX_EXTERNAL_BYTES} bytes")
 
 
 def _sent_record(bundle: Path) -> Tuple[bytes, str]:

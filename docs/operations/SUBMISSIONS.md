@@ -52,11 +52,13 @@ Unpack the archive into a new, empty folder outside every git working tree. Look
 
 ```bash
 export PYTHONPATH=src
-python -m minilab.finbench verify <bundle>
 python -m minilab.finbench submit <bundle> --external --submitter "Example Lab" --entry-id example-lab-my-model-finrel-0.6-dev --title "my-model on finrel-0.6-dev" --reexecute 0
 python -m minilab.finbench.results
 python -m minilab.finbench.results --check
 ```
+
+`submit --external` checks the files first (section 5) and then verifies the bundle. Do not run `verify` or `report` on it
+before that: they take files that are much larger.
 
 - **Reference policy:** use `--reexecute 5`. At least one cell must be run again and match. The entry says `reproduced`.
 - **Local model:** `--reexecute 0` publishes it as `verified`. It says `reproduced` only if a maintainer runs the same model

@@ -68,6 +68,11 @@ budget left covers its worst case and those of the episodes in flight.
 
 Between two sessions only `budget_usd` and `workers` may change. Any other change is another study and needs its own `id`.
 
+**Size and time.** A full `finrel-0.6-dev` run is about 100 MB on disk, and 8 repeats about 800 MB. A run of more than 20,000
+episodes is refused at the start, because its bundle would be too large to verify. Verifying replays every episode, on one
+processor core: about 2 minutes for a full run and 15 to 20 for 8 repeats. `compare` verifies each bundle once (twice in a team
+suite), and `publish` does so again and once more for each entry.
+
 **Workers.** For a hosted model, choose what the provider's rate limit allows. For scripted policies, about the number of
 processor cores. A local model server usually answers one request at a time, so workers do not help there.
 

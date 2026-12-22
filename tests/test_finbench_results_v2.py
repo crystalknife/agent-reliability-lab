@@ -717,7 +717,7 @@ class External(Temp):
             import _winapi
             _winapi.CreateJunction(str(elsewhere), str(link))
         self.refused("holds a link: transcripts", bundle)
-        with mock.patch.object(V, "MAX_FILE_BYTES", 10):
+        with mock.patch.object(SUB, "MAX_EXTERNAL_BYTES", 10):
             self.refused("larger than 10 bytes", self.sent)
 
     def test_private_text_in_the_record_or_the_entry_is_refused(self):

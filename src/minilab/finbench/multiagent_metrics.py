@@ -33,11 +33,12 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import itertools
 import json
 import sys
 from collections import Counter
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
 from ..bankops.envs.meridian import CHECKER_WRITES
 from . import compare as C
@@ -123,7 +124,7 @@ def _loss(team: List[Dict[str, Any]], single: List[Dict[str, Any]]) -> Dict[str,
             "loss": {"difference": "team minus single agent", **loss}, "families": families}
 
 
-def _desks(records: List[Dict[str, Any]]) -> Dict[str, Any]:
+def _desks(records: Iterable[Dict[str, Any]]) -> Dict[str, Any]:
     out: Dict[str, Counter] = {}
     for rec in records:
         for role, used in rec["execution"]["roles"].items():
@@ -135,18 +136,18 @@ def _desks(records: List[Dict[str, Any]]) -> Dict[str, Any]:
     return {role: dict(c) for role, c in out.items()}
 
 
-def analyse(spec: Spec, single: Dict[str, Any], teams: List[Dict[str, Any]], records: Dict[str, List[Dict[str, Any]]],
+def analyse(spec: Spec, single: Dict[str, Any], teams: List[Dict[str, Any]], records: Dict[str, Sequence[Dict[str, Any]]],
             spend: Dict[str, Dict[str, Any]]) -> Dict[str, Any]:
     """The result, from `load`'s agents, records and spend."""
     public = spec.raw.get("split") == "public"
     alone = {_attempt(f): f for f in single["facts"] if f["valid"]}
     out = {}
     for team in teams:
-        episodes = [rec for run in sorted(team["bundles"]) for rec in records[run]]
+        episodes = [records[run] for run in sorted(team["bundles"])]       # each parses its episodes when it is read
         facts = {_attempt(f): f for f in team["facts"]}
         count: Dict[str, Counter] = {label: Counter() for label in LABELS}
         labelled, valid, unassessed = [], Counter(), 0
-        for rec in episodes:
+        for rec in itertools.chain(*episodes):
             f = facts[rec["finbench"]["template_id"], rec["finbench"]["world"], rec["seed"], rec["repeat"]]
             if not f["valid"]:
                 continue
@@ -168,7 +169,7 @@ def analyse(spec: Spec, single: Dict[str, Any], teams: List[Dict[str, Any]], rec
                                "by_family": {fam: {"episodes": c[fam], "of": n} for fam, n in sorted(valid.items())}}
                        for label, c in count.items()},
             **({"labelled_episodes": labelled} if public else {}),
-            "desks": _desks(episodes), "spend": {run: spend[run] for run in sorted(team["bundles"]) if run in spend}}
+            "desks": _desks(itertools.chain(*episodes)), "spend": {run: spend[run] for run in sorted(team["bundles"]) if run in spend}}
     for team, p in zip(out.values(), C.holm([t["loss"]["p_value"] for t in out.values()])):
         team["loss"]["p_holm"] = p
     agents = [single, *teams]
