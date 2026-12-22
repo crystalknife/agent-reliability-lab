@@ -7,6 +7,7 @@ Start with the [project README](../README.md). This index lists every document, 
 | Document | What it covers |
 |---|---|
 | [FinRel methodology](methodology/FINREL.md) | The method: environment, tasks and worlds, instruments, admission, verification, metrics, evidence grades, limitations |
+| [FinRel teams](methodology/FINREL_MULTI_AGENT.md) | What is lost when the work is split between a maker, a checker and a reconciler: configurations, desks, scheduler, reference teams, metrics, comparability |
 | [FinRel dataset card](methodology/FINREL_DATASET_CARD.md) | The public dataset archive: contents, splits, canary, intended use |
 | [FinRel confirmatory plan](methodology/FINREL_CONFIRMATORY_PLAN.md) | How to pre-register a model comparison and analyse it as planned |
 | [FinRel implementation](../src/minilab/finbench/README.md) | Spec format, CLI (`run`, `verify`, `report`, `resume`, `submit`, `admit`), oracle predicates, reference policies |
@@ -41,6 +42,7 @@ Start with the [project README](../README.md). This index lists every document, 
 |---|---|
 | [v1.0](roadmap/V1.md) | What v1.0 is, and the decisions behind it |
 | [M4](roadmap/M4.md) | The financial benchmark suite and the payment lifecycle: evidence trail and decisions |
+| [B4](roadmap/B4.md) | Teams, environment 0.9 and `finrel-0.6-team`: decisions, registration and review |
 | [M9](roadmap/M9.md) | Metrics 0.2, paired comparisons, rank bands and the confirmatory plan: decisions |
 | [M2](roadmap/M2.md) | The validity fixes under new versions |
 | [Decision register](roadmap/DECISIONS.md) | Project-level decisions (R1–R11) |

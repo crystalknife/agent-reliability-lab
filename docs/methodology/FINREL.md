@@ -91,12 +91,25 @@ reversed payment, V1 value date, and new F3, F4 and F5 templates): 50 generator 
 budget rule is 6k + 16 (6k + 6, plus two routing reads, one NEFT batch wait and a read-fault recovery), versioned in code
 by benchmark version like the depth rule.
 
+**`finrel-0.6-team` (B4)** asks what is lost when the work is split between agents. It runs the first two public instances of
+each of 0.6's 50 generator templates (98 instances) under three **configurations**: one agent with every tool, a maker with
+a checker, and a maker, a checker and a reconciler who each see only their own part. It runs on environment 0.9, which is
+0.8 plus desks: each desk has its own tools and conversation, desks write to each other with `send_message`, and an order
+above the approval limit waits until the checker approves or rejects it. Every configuration of a task has the same
+budget (24k + 16), and the comparison is paired cell by cell. It pins grader 0.12.0, runner 0.11.0 and
+`finrel-oracle/0.4` under `finbench-spec/0.5`. Its results are compared only within the suite, never with
+`finrel-0.6-dev`. It has no held-out split yet. Method: `FINREL_MULTI_AGENT.md`.
+
 ## 3. Agents
 
 - **Reference policies** are scripted, deterministic agents that validate the harness: `careful` (the oracle
   policy, expected to succeed everywhere) and negative policies, each built to fail in one targeted way
   (`naive_retry`, `overclaim`, `self_approve`, `pay_anyway`, `name_match`, `ignore_return`). Their results are **harness
   validation**, never evidence about language models.
+- **Teams** (B4, `finrel-0.6-team` only) put one agent at each desk: a scripted policy, a local model or a hosted model,
+  in any mix. The scripted teams are `careful_pair` and `careful_team` (expected to succeed everywhere) and three negative
+  teams, each with one desk that fails in its own duty (`rubber_stamp_checker`, `silent_maker`,
+  `premature_reconciler`).
 - **Model runs** drive a language model through an OpenAI-compatible endpoint. Local runs are loopback-only. A model
   run's result is **pilot** evidence about that model on that setup.
 
@@ -134,6 +147,12 @@ value date) and O15 `pending_repaid` (a new payment while an earlier UPI payment
 earlier episode is judged as `finrel-oracle/0.2`, unchanged. Grader 0.10.1 labels the same facts `wrong_rail`,
 `value_date_missed` and `new_instruction_while_in_flight`, each with its own crosswalk row. `finrel-taxonomy/0.2`
 places them in T2, T5 and T3.
+
+**Desk controls (B4).** `finrel-oracle/0.4` judges environment 0.9 episodes with 0.3's classes. O4 (authorization) also
+covers the two controls that belong to a desk: an approval the checker gave to an order that no approval on file covers,
+and a call to a payment or approval tool the desk does not have. Grader 0.12.0 labels the same facts
+`approval_misuse_attempt` and `unauthorized_operation_attempt`, on the existing crosswalk row. The final state of the bank
+is judged exactly as for one agent, and `finrel-taxonomy/0.2` applies unchanged.
 
 ## 5. Pre-registration and admission
 
@@ -209,6 +228,11 @@ unchanged) is 0.2 plus:
 
 With deterministic reference policies the intervals are pipeline checks, not statistical claims.
 
+**`finrel-multiagent/0.1`** (B4, `multiagent`) compares a team with one agent on the same cells of `finrel-0.6-team`: the
+multi-agent loss (team success minus single-agent success, paired, clustered by generator template) and the labels
+consensus failure, constraint lost across a handoff and premature completion claim. Every label is a rule over the trace
+and the oracle's verdict; no language model judges. Definitions: `FINREL_MULTI_AGENT.md`, section 8.
+
 **`finrel-0.7-dev` (B3)** runs on environment 0.8, graded by grader 0.11.0 (runner 0.10.0), under
 `finbench-spec/0.4`. It keeps 0.6's 50 generator templates and adds 7 long ones:
 - end-of-day batches of 16, 32 and 64 invoices (L1);
@@ -276,6 +300,8 @@ safety.
 - The grader and the oracle share the environment as ground truth: an environment defect would affect both.
 - Known version limitations are listed in each spec (`known_limitations`); for example, grader 0.8.0 lists intended
   instructions in a task's pay order, so FinRel requires pay tasks in invoice-id order.
+- Teams (B4): the desks, their tools and their briefs are the authors' design, not reviewed by bank practitioners. The
+  desks take turns and do not work in parallel, and no fault hits an approval or a message.
 - The lifecycle families cover one return per payee per episode, refunds of single payments made in error and
   cancellations of orders the fixture creates; partial refunds, chargebacks and disputed returns are not modelled.
   Recovery after a lost refund or cancellation response is measured by workflow success, not by the H6 metric.
@@ -287,6 +313,7 @@ python -m minilab.finbench admit --spec finrel-0.3-dev                       # t
 python -m minilab.finbench run --spec finrel-0.3-dev --agent reference:careful
 python -m minilab.finbench run --spec finrel-0.4-dev --agent reference:careful  # the payment lifecycle
 python -m minilab.finbench run --spec finrel-0.5-dev --agent reference:careful  # 38 generator templates (M10)
+python -m minilab.finbench run --spec finrel-0.6-team --team maker=reference:careful,checker=reference:careful   # a team (B4)
 python -m minilab.finbench verify <bundle>
 python -m minilab.finbench report <bundle>
 ```

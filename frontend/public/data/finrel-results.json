@@ -3021,6 +3021,31 @@
    "status": "development",
    "templates": 214
   },
+  "finrel-0.6-team": {
+   "admitted": 98,
+   "benchmark_version": "finrel/0.6-team-dev",
+   "families": [
+    "F1",
+    "F2",
+    "F3",
+    "D1",
+    "D2",
+    "F4",
+    "F4M",
+    "F5",
+    "F5I",
+    "F6",
+    "F4G",
+    "D3",
+    "R1",
+    "R2",
+    "V1"
+   ],
+   "heldout_registered": null,
+   "sha256": "6f4f53ddab25369e633708e9db84619edd109516d5641889aa465f051b48155a",
+   "status": "development",
+   "templates": 98
+  },
   "finrel-0.7-dev": {
    "admitted": 232,
    "benchmark_version": "finrel/0.7-dev",

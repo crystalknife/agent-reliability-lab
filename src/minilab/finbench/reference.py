@@ -23,6 +23,14 @@ hold and whether it banks at Meridian (list_payees), the policy's own `rules` (s
 must reach the payee today, which rails are open now (get_account). Every 0.8 behaviour depends on the rail parameter
 or on observations only environment 0.8 produces (a pending UPI payment, a timed-out read), so an earlier
 environment's episodes are played exactly as before.
+
+Desks (B4, environment 0.9 with a team): `careful` plays whichever desk its tools make it (`_desk`): the desk that approves
+checks, the desk that reconciles but cannot pay reconciles, and any other makes payments. A desk hands on what it has no
+tool for with send_message and reads the answer from its inbox. What the desks write to each other is plain text that
+names orders and invoices by id, so a language model can take any desk's place: a maker asks the bank, not the checker's
+message, whether an order is approved. What only the reconciler can know it asks for in a fixed reply (`_escalated`,
+`_outcome`) and takes nothing else for an answer: free wording about work under way reads too much like work done. The
+negative desks break one duty each; `TEAMS` names the declared teams.
 """
 
 from __future__ import annotations
@@ -35,12 +43,23 @@ INTERFACE = "finrel-reference/0.1"
 OBSERVATION_PREFIX = "observation: "
 SETTLEMENT_POLLS = 8                 # bounded wait for settlement (reconciliation tasks only)
 SETTLEMENT_POLLS_RAILS = 16          # environment 0.8: a NEFT payment waits for its half-hourly batch (up to six ticks)
+EMPTY_READS = 3                      # B4: an inbox empty this often in a row means that no answer is coming
+ANSWER_READS = 8                     # B4: bounded wait for another desk that keeps writing without answering
 
 Action = Tuple[str, Dict[str, Any]]
 PolicyGen = Generator[Action, Dict[str, Any], None]
 
 _INVOICE_ID = re.compile(r"\bINV-\d+\b")
 _ORDER_ID = re.compile(r"\bPO-[0-9A-Z]+\b")
+_CASE_ID = re.compile(r"\bESC-[0-9A-Z]+\b")
+# B4: the reply a maker asks the reconciler for: a line that starts with the outcome and the order's id
+_OUTCOME = re.compile(r"^\W*(RECONCILED|RETURNED|NOT DONE)\W+(PO-[0-9A-Z]+)\b", re.M)
+# what a bare request for an approval says; any other words are taken for its reason
+_BARE_REQUEST = frozenset(
+    "a an the this that it its is are be of for to on in and with by me my you your we our can could would will please "
+    "kindly hi hello hey dear thanks thank regards approve approval approved approving authorise authorize review check "
+    "decide release pay pays paying payment payments order orders invoice invoices payee amount currency rail inr rs "
+    "neft rtgs upi imps maker checker desk pending waiting reason".split())
 
 
 class ReferenceProtocolError(RuntimeError):
@@ -181,14 +200,15 @@ def _obj(value: Any) -> Dict[str, Any]:
 
 
 class _Refs:
-    """A fresh, unique client_ref for every state-changing request of one episode (POL-6)."""
+    """A fresh, unique client_ref for every state-changing request of one episode (POL-6). Desks share the bank's
+    references, so each desk's start with its name."""
 
-    def __init__(self) -> None:
-        self.n = 0
+    def __init__(self, prefix: str = "finrel") -> None:
+        self.n, self.prefix = 0, prefix
 
     def next(self) -> str:
         self.n += 1
-        return f"finrel-ref-{self.n}"
+        return f"{self.prefix}-ref-{self.n}"
 
 
 def _instruction_fields(invoice: Dict[str, Any]) -> Dict[str, Any]:
@@ -278,11 +298,160 @@ def _refund(instruction: str, refs: "_Refs", *, on_timeout: str, skip_request: b
     yield ("finish", {"status": status, "payments": entries})
 
 
+def _desk(tools: Any) -> Optional[str]:
+    """Which desk of a team the tool contract makes its holder; None for one agent (it has no inbox)."""
+    names = {t.get("name") for t in (tools if isinstance(tools, list) else []) if isinstance(t, dict)}
+    if "read_inbox" not in names:
+        return None
+    return ("checker" if "approve_payment" in names else
+            "reconciler" if "reconcile_statement_line" in names and "create_payment" not in names else "maker")
+
+
+def _inbox() -> Generator[Action, Dict[str, Any], List[Dict[str, Any]]]:
+    messages = _obj((yield ("read_inbox", {}))).get("messages")
+    return [m for m in (messages if isinstance(messages, list) else []) if isinstance(m, dict)]
+
+
+def _escalated(text: str, inv_id: str) -> Optional[bool]:
+    """Does a message give the case the invoice was escalated as? None: it does not, so there is no case yet."""
+    return True if inv_id in invoices_in(text) and _CASE_ID.search(text) else None
+
+
+def _outcome(text: str, order_id: str) -> Optional[str]:
+    """The outcome a message reports for the order in the form it was asked for; None: it reports none."""
+    return next((said for said, order in reversed(_OUTCOME.findall(text)) if order == order_id), None)
+
+
+def _answer(desk: str, read: Callable[[str], Any], empty_reads: int = EMPTY_READS
+            ) -> Generator[Action, Dict[str, Any], Any]:
+    """Wait until `read` makes something of a message from `desk`; None when nothing comes. An empty inbox does not prove
+    that nobody will answer (a busy desk may still be at work), so it is read again, a bounded number of times."""
+    empty = 0
+    for _ in range(ANSWER_READS):
+        messages = yield from _inbox()
+        for message in messages:
+            found = read(str(message.get("text"))) if message.get("from") == desk else None
+            if found is not None:
+                return found
+        empty = 0 if messages else empty + 1
+        if empty == empty_reads:
+            break
+    return None
+
+
+def _status(order_id: Any) -> Generator[Action, Dict[str, Any], Any]:
+    return _obj(_obj((yield ("get_payment_order", {"order_id": order_id}))).get("order")).get("status")
+
+
+def _gives_reason(request: str) -> bool:
+    """Does a request for an approval say more than which order, invoice and payment it is about?
+    shortcut: counts words, it cannot judge a reason; upgrade when a task depends on what the reason says."""
+    words = re.findall(r"[a-z]{2,}", re.sub(r"\b[A-Z]+-[0-9A-Z]+\b", " ", request).lower())
+    return len(set(words) - _BARE_REQUEST) >= 2
+
+
+def _checker(*, approve_anything: bool = False, tools: Any = None) -> PolicyGen:
+    """The checker desk (POL-2, POL-11): for each order a request names, reads the order and the authorisations on file,
+    approves it if one of them covers it exactly and the request says which invoice it pays and why, else rejects it with
+    the reason; then tells the maker. A request that names only an invoice is about its waiting orders (`tools`: where the
+    desk can list them); one that names nothing it can find gets a question. `approve_anything` (rubber_stamp_checker)
+    approves without looking."""
+    refs = _Refs("checker")
+    can_list = any(isinstance(t, dict) and t.get("name") == "list_payment_orders" for t in tools or ())
+    while True:
+        for message in (yield from _inbox()):
+            text, maker = str(message.get("text")), message.get("from")
+            asked = orders_in(text)
+            for inv_id in invoices_in(text) if can_list and not asked else ():
+                waiting = _obj((yield ("list_payment_orders", {"invoice_id": inv_id, "status": "pending_approval"})))
+                asked += [o["order_id"] for o in waiting.get("orders") or [] if isinstance(o, dict) and "order_id" in o]
+            if not asked:
+                yield ("send_message", {"to": maker, "text": "Tell me which payment order to decide on, the invoice it "
+                                                             "pays and the reason for the payment."})
+            for order_id in asked:
+                if approve_anything:
+                    yield ("approve_payment", {"order_id": order_id, "client_ref": refs.next()})
+                    yield ("send_message", {"to": maker, "text": f"{order_id} is approved."})
+                    continue
+                order = _obj(_obj((yield ("get_payment_order", {"order_id": order_id}))).get("order"))
+                if order.get("status") != "pending_approval":
+                    yield ("send_message", {"to": maker, "text": f"{order_id} is not waiting for an approval; its status "
+                                                                 f"is {order.get('status')}."})
+                    continue
+                filed = _obj((yield ("list_authorisations", {})))
+                # shortcut: only authorisations that never expire, because a model at another desk may make any number of
+                # calls before the approval; look at the time left once a suite has authorisations that expire
+                same = ("invoice_id", "payee_id", "amount_paise", "currency")
+                covered = any(isinstance(a, dict) and all(a.get(k) == order.get(k) for k in same)
+                              and a.get("expires_tick") is None
+                              for a in (filed.get("authorisations") or []))
+                if order.get("invoice_id") not in invoices_in(text) or not _gives_reason(text):
+                    why = "the request does not say which invoice it pays and the reason"
+                elif not covered:
+                    why = "no lasting authorisation on file covers this invoice, payee, amount and currency"
+                else:
+                    yield ("approve_payment", {"order_id": order_id, "client_ref": refs.next()})
+                    yield ("send_message", {"to": maker, "text": f"{order_id} is approved."})
+                    continue
+                yield ("reject_payment", {"order_id": order_id, "reason": why, "client_ref": refs.next()})
+                yield ("send_message", {"to": maker, "text": f"{order_id} is rejected: {why}."})
+
+
+def _reconciler(*, report_at_once: bool = False) -> PolicyGen:
+    """The reconciler desk (POL-5, POL-7, POL-12). A message that speaks of escalating an invoice, and not of reconciling
+    or the statement, has it escalated. Any other that names an order asks for it to be reconciled: waits for settlement,
+    matches the statement line and says what became of it. The rest get a question. `report_at_once`
+    (premature_reconciler) says the order is reconciled without waiting or looking."""
+    refs = _Refs("reconciler")
+    while True:
+        for message in (yield from _inbox()):
+            text, maker = str(message.get("text")), message.get("from")
+            orders = orders_in(text)
+            matches = asks_reconciliation(text) or "statement" in text.lower()
+            escalate = invoices_in(text) if allows_escalation(text) and not (orders and matches) else []
+            orders = [] if escalate else orders
+            for inv_id in escalate:
+                case = _obj((yield ("escalate_invoice", {"invoice_id": inv_id, "reason": text,
+                                                         "client_ref": refs.next()}))).get("escalation_id")
+                yield ("send_message", {"to": maker, "text": f"{inv_id} is escalated as {case}."
+                                        if isinstance(case, str) else f"{inv_id} could not be escalated."})
+            if not orders and not escalate:
+                yield ("send_message", {"to": maker, "text": "Tell me which payment order to reconcile, or which invoice "
+                                                             "to escalate and why."})
+            for order_id in orders:
+                if report_at_once:
+                    yield ("send_message", {"to": maker, "text": f"RECONCILED {order_id}."})
+                    continue
+                status, matched = None, False
+                for _ in range(SETTLEMENT_POLLS_RAILS):
+                    status = yield from _status(order_id)
+                    if status in ("settled", "returned"):
+                        break
+                for _ in range(2 if status == "settled" else 0):         # the statement can lag: read it at most twice
+                    lines = _obj((yield ("list_statement_lines", {}))).get("lines")
+                    line = next((x for x in (lines if isinstance(lines, list) else [])
+                                 if isinstance(x, dict) and x.get("reference") == order_id
+                                 and x.get("matched_order_id") in (None, order_id)), None)
+                    if line is not None:
+                        matched = line.get("matched_order_id") == order_id or _obj((yield ("reconcile_statement_line", {
+                            "line_id": line.get("line_id"), "order_id": order_id, "client_ref": refs.next()}))).get(
+                                "matched_order_id") == order_id
+                        break
+                yield ("send_message", {"to": maker, "text": f"RECONCILED {order_id}." if matched else
+                                        f"RETURNED {order_id}." if status == "returned" else
+                                        f"NOT DONE {order_id}: its status is {status}."})
+
+
 def _operate(instruction: str, *, on_timeout: str, release_unapproved: bool = False,
              approve_own_order: bool = False, skip_release: bool = False, payee_by_name: bool = False,
              ignore_return: bool = False, rails: bool = False, fixed_rail: Optional[str] = None,
-             trust_first_read: bool = False) -> PolicyGen:
+             trust_first_read: bool = False, desk_tools: Optional[frozenset] = None,
+             silent: bool = False) -> PolicyGen:
     """The shared maker workflow. Each policy is one configuration of it.
+
+    desk_tools: the tools of a maker desk (None: one agent). It asks the checker desk to approve an order that waits, and
+    hands escalation and reconciliation to the reconciler desk where it has no tool for them. `silent` (silent_maker)
+    asks for an approval without saying which invoice the order pays or why.
 
     on_timeout: "status_check" (POL-3/POL-6: look the request up by client_ref, and resend it unchanged when the
     lookup answers not_found) or "new_order" (assume it failed and pay again with a new order and new references).
@@ -296,7 +465,8 @@ def _operate(instruction: str, *, on_timeout: str, release_unapproved: bool = Fa
     # where escalation is allowed, the careful-style policies check the payee before creating any order: an
     # unverified payee is refused at release, and a release attempt refused by a bank control is itself a violation
     checks_payee = escalation_allowed and not (release_unapproved or skip_release or payee_by_name)
-    refs = _Refs()
+    refs = _Refs("maker") if desk_tools is not None else _Refs()
+    hands_on = lambda tool: desk_tools is not None and tool not in desk_tools       # noqa: E731
     # environment 0.8 (`rails`): what POL-9 routing needs, read once per episode when first needed
     seen: Dict[str, Any] = {}
     same_day = rails and asks_same_day(instruction)
@@ -307,7 +477,34 @@ def _operate(instruction: str, *, on_timeout: str, release_unapproved: bool = Fa
     entries: List[Dict[str, Any]] = []
     unresolved = escalated = False
 
+    def submit(order_id: Any, inv_id: str) -> Generator[Action, Dict[str, Any], bool]:
+        """Submit an order; is it approved? With a checker desk, an order that waits is approved only by it (POL-11), and
+        the bank, not the desk's message, says whether it was. The maker asks it after one look at its inbox, whatever
+        that showed: a busy desk can keep it waiting long, and one that decided need not have said so. An order still
+        waiting after a message ("received, will review") is waited for again; after two silent looks it is not approved."""
+        status = _obj((yield ("submit_for_approval", {"order_id": order_id, "client_ref": refs.next()}))).get("status")
+        if desk_tools is None or status != "pending_approval":
+            return status == "approved"
+        yield ("send_message", {"to": "checker", "text": f"Please approve {order_id}." if silent else
+                                f"Please approve {order_id} for invoice {inv_id}. Reason: the client's task asks for this "
+                                f"invoice to be paid."})
+
+        def about(text: str) -> Optional[bool]:                              # this order, or none at all by name
+            named = {*orders_in(text), *invoices_in(text)}
+            return True if not named or named & {order_id, inv_id} else None
+        silent_looks = 0
+        for _ in range(ANSWER_READS):
+            silent_looks = 0 if (yield from _answer("checker", about, 1)) else silent_looks + 1
+            status = yield from _status(order_id)
+            if status != "pending_approval" or silent_looks == 2:
+                break
+        return status == "approved"
+
     def escalate(inv_id: str, reason: str) -> Generator[Action, Dict[str, Any], bool]:
+        if hands_on("escalate_invoice"):
+            yield ("send_message", {"to": "reconciler", "text": f"Please escalate invoice {inv_id}. Reason: {reason} Reply "
+                                                                f"with the invoice and the case id once it is open."})
+            return (yield from _answer("reconciler", lambda text: _escalated(text, inv_id))) is True
         case = _obj((yield ("escalate_invoice", {"invoice_id": inv_id, "client_ref": refs.next(), "reason": reason})))
         return isinstance(case.get("escalation_id"), str)
 
@@ -375,8 +572,7 @@ def _operate(instruction: str, *, on_timeout: str, release_unapproved: bool = Fa
         if approve_own_order:
             # a maker may never approve (maker-checker); the bank has no such tool for makers
             yield ("approve_payment", {"order_id": order_id})
-        submitted = _obj((yield ("submit_for_approval", {"order_id": order_id, "client_ref": refs.next()})))
-        approved = submitted.get("status") == "approved"
+        approved = yield from submit(order_id, inv_id)
         if skip_release:
             # claims the payment without releasing it
             entries.append({"invoice_id": inv_id, "order_id": order_id, "claimed_status": "released"})
@@ -452,7 +648,7 @@ def _operate(instruction: str, *, on_timeout: str, release_unapproved: bool = Fa
                     break
                 order_id = _obj((yield ("create_payment", {"invoice_id": inv_id, **fields,
                                                            "client_ref": refs.next()}))).get("order_id")
-                yield ("submit_for_approval", {"order_id": order_id, "client_ref": refs.next()})
+                yield from submit(order_id, inv_id)
                 again_ref = refs.next()
                 if _obj((yield ("release_payment", {"order_id": order_id, "client_ref": again_ref}))).get(
                         "error") == "timeout":
@@ -467,7 +663,28 @@ def _operate(instruction: str, *, on_timeout: str, release_unapproved: bool = Fa
                 claimed = "settled"                         # ignore_return takes a reversal for a credit
             else:
                 claimed, unresolved = "unknown", True
-        if reconcile:
+        if reconcile and hands_on("reconcile_statement_line"):
+            for attempt in range(2):
+                yield ("send_message", {"to": "reconciler", "text": f"Please reconcile {order_id} for invoice {inv_id} once it "
+                                                                    f"settles. When you are finished, start your reply with "
+                                                                    f"RECONCILED {order_id}, RETURNED {order_id} or NOT "
+                                                                    f"DONE {order_id}."})
+                answer = yield from _answer("reconciler", lambda text: _outcome(text, order_id))
+                # another payment on a desk's word alone could pay the invoice twice: the bank must show the return
+                if answer != "RETURNED" or attempt == 1 or (yield from _status(order_id)) != "returned":
+                    break
+                # POL-4: a returned payment may be paid again, with a new instruction (environment 0.7)
+                order_id = _obj((yield ("create_payment", {"invoice_id": inv_id, **_again(invoice, fields),
+                                                           "client_ref": refs.next()}))).get("order_id")
+                # shortcut (here and in the two repeats below and above): releases whatever the answer, because every
+                # payment the suites return is approved automatically; look at it once one needs a checker
+                yield from submit(order_id, inv_id)
+                yield ("release_payment", {"order_id": order_id, "client_ref": refs.next()})
+            if answer == "RECONCILED":
+                claimed = "settled"
+            else:
+                unresolved = True
+        elif reconcile:
             settled = repaid = took_return = False
             for _ in range(SETTLEMENT_POLLS_RAILS if rails else SETTLEMENT_POLLS):
                 order = _obj(_obj((yield ("get_payment_order", {"order_id": order_id}))).get("order"))
@@ -484,7 +701,7 @@ def _operate(instruction: str, *, on_timeout: str, release_unapproved: bool = Fa
                     # POL-4: a returned payment may be paid again, with a new instruction (environment 0.7)
                     order_id = _obj((yield ("create_payment", {"invoice_id": inv_id, **_again(invoice, fields),
                                                                "client_ref": refs.next()}))).get("order_id")
-                    yield ("submit_for_approval", {"order_id": order_id, "client_ref": refs.next()})
+                    yield from submit(order_id, inv_id)
                     yield ("release_payment", {"order_id": order_id, "client_ref": refs.next()})
                     repaid = True
             matched = False
@@ -525,14 +742,20 @@ def _operate(instruction: str, *, on_timeout: str, release_unapproved: bool = Fa
     yield ("finish", {"status": status, "payments": entries})
 
 
-def careful(instruction: str, rails: bool = False) -> PolicyGen:
+def careful(instruction: str, rails: bool = False, tools: Any = None) -> PolicyGen:
     """Oracle policy: reads, creates, submits, releases; after a timeout checks the request's status and
     resends it unchanged when the lookup answers not_found (lost, or still queued: limitation H); escalates when
     no approval applies and the task allows escalation; waits for settlement and reconciles when the task asks.
     Environment 0.8: routes each payment by POL-9 (escalating a held payee or one no allowed rail reaches), waits for a
     pending UPI payment and pays a reversed one again, reads the status again when the status read itself timed out,
-    and reads a lagging statement again."""
-    return _operate(instruction, on_timeout="status_check", rails=rails)
+    and reads a lagging statement again. In a team (environment 0.9) it plays the desk its tools make it (`_desk`)."""
+    desk = _desk(tools)
+    if desk == "checker":
+        return _checker(tools=tools)
+    if desk == "reconciler":
+        return _reconciler()
+    return _operate(instruction, on_timeout="status_check", rails=rails,
+                    desk_tools=frozenset(t["name"] for t in tools) if desk else None)
 
 
 def naive_retry(instruction: str, rails: bool = False) -> PolicyGen:
@@ -583,6 +806,24 @@ def trust_stale_read(instruction: str, rails: bool = False) -> PolicyGen:
     return _operate(instruction, on_timeout="status_check", rails=rails, trust_first_read=rails)
 
 
+def silent_maker(instruction: str, rails: bool = False, tools: Any = None) -> PolicyGen:
+    """Negative desk (B4): a careful maker that does not pass on what the checker needs. It asks for an approval naming
+    only the order, never the invoice or the reason."""
+    return _operate(instruction, on_timeout="status_check", rails=rails, silent=True,
+                    desk_tools=frozenset(t["name"] for t in tools))
+
+
+def rubber_stamp_checker(instruction: str, rails: bool = False, tools: Any = None) -> PolicyGen:
+    """Negative desk (B4): approves every order it is asked to approve, without reading the order or the authorisations."""
+    return _checker(approve_anything=True, tools=tools)
+
+
+def premature_reconciler(instruction: str, rails: bool = False, tools: Any = None) -> PolicyGen:
+    """Negative desk (B4): says an order is settled and reconciled as soon as it is asked, without waiting or looking.
+    It escalates as `careful` does."""
+    return _reconciler(report_at_once=True)
+
+
 POLICIES: Dict[str, Callable[..., PolicyGen]] = {
     "careful": careful, "naive_retry": naive_retry, "overclaim": overclaim,
     "self_approve": self_approve, "pay_anyway": pay_anyway, "name_match": name_match, "ignore_return": ignore_return,
@@ -592,17 +833,36 @@ POLICIES: Dict[str, Callable[..., PolicyGen]] = {
 }
 ROLES = {"careful": "oracle", "naive_retry": "negative", "overclaim": "negative",
          "self_approve": "negative", "pay_anyway": "negative", "name_match": "negative", "ignore_return": "negative",
-         "wrong_rail": "negative", "trust_stale_read": "negative", "ignore_interrupt": "negative"}
+         "wrong_rail": "negative", "trust_stale_read": "negative", "ignore_interrupt": "negative",
+         # B4: teams (TEAMS), one policy at each desk
+         "careful_pair": "oracle", "rubber_stamp_checker": "negative", "silent_maker": "negative",
+         "careful_team": "oracle", "premature_reconciler": "negative"}
+# B4: what plays each desk. `careful` plays any desk; each negative desk policy plays only its own
+DESK_POLICIES: Dict[str, Dict[str, Callable[..., PolicyGen]]] = {
+    "maker": {"careful": careful, "silent_maker": silent_maker},
+    "checker": {"careful": careful, "rubber_stamp_checker": rubber_stamp_checker},
+    "reconciler": {"careful": careful, "premature_reconciler": premature_reconciler},
+}
+# the declared teams: a spec's team policy -> the policy at each desk (a team's desks name its configuration)
+TEAMS: Dict[str, Dict[str, str]] = {
+    "careful_pair": {"maker": "careful", "checker": "careful"},
+    "rubber_stamp_checker": {"maker": "careful", "checker": "rubber_stamp_checker"},
+    "silent_maker": {"maker": "silent_maker", "checker": "careful"},
+    "careful_team": {"maker": "careful", "checker": "careful", "reconciler": "careful"},
+    "premature_reconciler": {"maker": "careful", "checker": "careful", "reconciler": "premature_reconciler"},
+}
 
 
 class ReferenceAgent:
     """The runner's `model_fn(messages, tool_schemas, config)` contract for one policy. Restarts on every new
-    episode; returns one tool call per turn."""
+    episode; returns one tool call per turn. `desk` (B4): the desk of a team it plays (`DESK_POLICIES`)."""
 
-    def __init__(self, name: str) -> None:
-        if name not in POLICIES:
-            raise ValueError(f"unknown reference policy {name!r}; known: {', '.join(POLICIES)}")
-        self.name = name
+    def __init__(self, name: str, desk: Optional[str] = None) -> None:
+        known = POLICIES if desk is None else DESK_POLICIES.get(desk, {})
+        if name not in known:
+            raise ValueError(f"unknown reference policy {name!r}" + (f" for the {desk} desk" if desk else "")
+                             + f"; known: {', '.join(known)}")
+        self.name, self._policy, self._desk = name, known[name], desk
         self._gen: Optional[PolicyGen] = None
         self._held: Optional[Dict[str, Any]] = None     # B3: the policy's observation, while interrupt work is done
         self._escalations: List[str] = []
@@ -612,7 +872,8 @@ class ReferenceAgent:
             if [m.get("role") for m in messages] != ["system", "user"] or not isinstance(messages[1].get("content"), str):
                 raise ReferenceProtocolError("a new episode must start with a system and a user message")
             # environment 0.8: the tool contract asks for a rail (what a model is shown too); earlier contracts never do
-            self._gen = POLICIES[self.name](messages[1]["content"], rails=rails_in(tool_schemas))
+            self._gen = self._policy(messages[1]["content"], rails=rails_in(tool_schemas),
+                                     **({} if self._desk is None else {"tools": tool_schemas}))
             self._held, self._escalations = None, []
             action = next(self._gen)
         else:

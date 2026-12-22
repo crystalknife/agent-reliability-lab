@@ -67,6 +67,7 @@ from . import metrics as M
 from . import run as R
 from . import verify as V
 from .spec import Spec, SpecError, _object_without_duplicates, canonical_sha256, load_spec
+from .team import NON_BEHAVIOURAL_PROFILE, needs_endpoint
 
 COMPARE_VERSION = "finrel-compare/0.1"
 PLAN_SCHEMA = "finrel-confirmatory-plan/0.1"
@@ -266,11 +267,6 @@ def clusters_for_precision(p: float, icc: float, per_cluster: int, half_width: f
 
 
 # -- inputs ----------------------------------------------------------------------------------------------------
-# settings recorded with a hosted agent that do not change what it does: spending limits, prices (corrected between
-# sessions), the profile's file-local id, request timeouts and retry counts, and the credential's variable name
-NON_BEHAVIOURAL_PROFILE = ("id", "credential_ref", "prices_usd_per_mtok", "timeout_s", "max_retries")
-
-
 def _agent_key(manifest: Dict[str, Any]) -> str:
     """Who the agent is: analysis.cohort_key's agent part, without the spec, pins, seed selection, and for a hosted
     model without its budget and the profile fields that do not change behaviour (so seeds run as separate bundles,
@@ -281,18 +277,7 @@ def _agent_key(manifest: Dict[str, Any]) -> str:
     if isinstance(agent.get("profile"), dict):
         agent["profile"] = {k: v for k, v in agent["profile"].items() if k not in NON_BEHAVIOURAL_PROFILE}
     key: Dict[str, Any] = {"agent": agent, "server": full["server"]}
-    server = (manifest.get("agent") or {}).get("server")
-    def identifies(k: str, v: Any) -> bool:
-        if k in ("available", "endpoint", "note", "error"):     # set by every capture: never identity
-            return False
-        if isinstance(v, dict):                                 # default_sampling: identity only if a value is set
-            return any(x not in (None, "", [], {}) for x in v.values())
-        return v not in (None, "", [], {})
-    identifying = ({k: v for k, v in server.items() if identifies(k, v)}
-                   if isinstance(server, dict) and server.get("available") is not False else {})
-    if agent.get("kind") == "model" and agent.get("hosting") != "api" and not identifying:
-        # no server identity (the request failed, or the server described nothing): the recorded local endpoint
-        # tells two servers apart (never shown in labels)
+    if needs_endpoint(manifest.get("agent") or {}, path_identifies=True):
         key["endpoint"] = (manifest.get("model_config") or {}).get("base_url")
     return json.dumps(key, sort_keys=True)
 

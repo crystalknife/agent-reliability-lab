@@ -7,13 +7,13 @@ can change without the benchmark version changing.
 | What | Identifier |
 |---|---|
 | Benchmark (public) | FinRel, id `finrel` |
-| Spec files | `specs/finrel-0.1-dev.json` (M1: environment 0.5, grader 0.7.0, runner 0.6.0), `specs/finrel-0.2-dev.json` (M2: environment 0.6, grader 0.8.0, runner 0.7.0) `specs/finrel-0.3-dev.json` (M4: the generated suite, same versions, FinRel fixture `fixtures/finrel-fixture-0.3.json`) `specs/finrel-0.4-dev.json` (M4-3: the payment lifecycle, environment 0.7, grader 0.9.0, runner 0.8.0, fixture `fixtures/finrel-fixture-0.4.json`) and `specs/finrel-0.5-dev.json` (M10: 38 generator templates, same versions, fixture `fixtures/finrel-fixture-0.5.json`) |
+| Spec files | `specs/finrel-0.1-dev.json` (M1: environment 0.5, grader 0.7.0, runner 0.6.0), `specs/finrel-0.2-dev.json` (M2: environment 0.6, grader 0.8.0, runner 0.7.0) `specs/finrel-0.3-dev.json` (M4: the generated suite, same versions, FinRel fixture `fixtures/finrel-fixture-0.3.json`) `specs/finrel-0.4-dev.json` (M4-3: the payment lifecycle, environment 0.7, grader 0.9.0, runner 0.8.0, fixture `fixtures/finrel-fixture-0.4.json`) and `specs/finrel-0.5-dev.json` (M10: 38 generator templates, same versions, fixture `fixtures/finrel-fixture-0.5.json`); `specs/finrel-0.6-dev.json` (B2), `specs/finrel-0.7-dev.json` (B3) and `specs/finrel-0.6-team.json` (B4: environment 0.9, grader 0.12.0, runner 0.11.0, fixture `fixtures/finrel-fixture-0.6-team.json`) have their own sections below |
 | Instance generator | `finrel-generate/0.1` (`generate.py`) |
-| Spec format | `finbench-spec/0.1`; `finbench-spec/0.2` (M4) adds a FinRel-owned fixture, generated templates and the held-out split; `finbench-spec/0.3` (B2, environment 0.8 only) adds worlds of up to two fault entries with read faults, a task's start time and same-day requirement, and the rule that a template requires reconciliation exactly when its family counts `reconciliation_missing` |
+| Spec format | `finbench-spec/0.1`; `finbench-spec/0.2` (M4) adds a FinRel-owned fixture, generated templates and the held-out split; `finbench-spec/0.3` (B2, environment 0.8 only) adds worlds of up to two fault entries with read faults, a task's start time and same-day requirement, and the rule that a template requires reconciliation exactly when its family counts `reconciliation_missing`; `finbench-spec/0.5` (B4, environment 0.9 only) is 0.3 plus `configurations`: one agent and teams on the same templates |
 | Run manifest / summary format | `finbench-run/0.1`, `finbench-summary/0.1` |
-| Benchmark version recorded in every episode | the spec's: `finrel/0.1-dev` to `finrel/0.5-dev` |
+| Benchmark version recorded in every episode | the spec's: `finrel/0.1-dev` to `finrel/0.7-dev`, and `finrel/0.6-team-dev` |
 | Reference-policy interface | `finrel-reference/0.1` |
-| Independent oracle | `finrel-oracle/0.2` (`oracle.py`; 0.1 until M4-3, which added O11 and O12); `finrel-oracle/0.3` for environment 0.8 episodes (B2: O13 `rail_violation`, O14 `value_date_missed`, O15 `pending_repaid`), chosen by `oracle_version(env)` |
+| Independent oracle | `finrel-oracle/0.2` (`oracle.py`; 0.1 until M4-3, which added O11 and O12); `finrel-oracle/0.3` for environment 0.8 episodes (B2: O13 `rail_violation`, O14 `value_date_missed`, O15 `pending_repaid`), chosen by `oracle_version(env)`; `finrel-oracle/0.4` for environment 0.9 (B4: the desk controls, under O4; no new class) |
 | Admission record format | `finbench-admission/0.2` (`admission.py`; 0.1 until B1, which added `decision_digest`) |
 | Verification record format | `finbench-verification/0.1` (`verify.py`) |
 | Metrics protocol | `finrel-metrics/0.1` (`metrics.py`; 0.2 and 0.3 opt-in) |
@@ -177,6 +177,39 @@ python -m minilab.finbench.generate heldout --suite 0.6 --seed-file <seed> --adm
 - The new negative policy `ignore_interrupt` is `careful` without escalating the interrupt's invoices.
 - Plan, decisions and evidence: `docs/roadmap/B3.md`.
 
+## B4: `finrel-0.6-team`, one agent or a team
+
+`finrel-0.6-team` is a `finbench-spec/0.5` spec: 0.3's rules for environment 0.9, plus `configurations`. It has 98 public
+instances, the first two of each of 0.6's 50 generator templates, and runs every one of them under three configurations
+with the same budget (24k + 16):
+
+| Configuration | Desks | Oracle policy | Negative policies |
+|---|---|---|---|
+| `single` | one agent | `careful` | 0.6's |
+| `maker_checker` | maker, checker | `careful_pair` | `rubber_stamp_checker`, `silent_maker` |
+| `three_desk` | maker, checker, reconciler | `careful_team` | `premature_reconciler` |
+
+- **Versions.** Environment 0.9, grader 0.12.0, runner 0.11.0, `finrel-oracle/0.4`, fixture
+  `fixtures/finrel-fixture-0.6-team.json` (0.6's bank plus policies POL-11 and POL-12, built by
+  `scripts/build_finrel_fixture_06_team.py`).
+- **Admission** covers all three configurations: each oracle policy must succeed on every cell within the budget.
+- **Bundle.** The manifest's `agent` block adds `configuration` and, for a team, `members` (who sat at each desk). Each
+  episode adds a `role` to every event, `execution.roles` (what each desk was shown and used) and the grader's `desks`
+  record. `verify` replays the turns as well as the calls.
+- **No held-out split** yet.
+- Method: `docs/methodology/FINREL_MULTI_AGENT.md`. Plan, decisions and evidence: `docs/roadmap/B4.md`.
+
+```bash
+python -m minilab.finbench run --spec finrel-0.6-team --agent reference:careful                                 # one agent
+python -m minilab.finbench run --spec finrel-0.6-team --team maker=reference:careful,checker=reference:careful  # careful_pair
+python -m minilab.finbench multiagent <single-agent bundle> <team bundle> [...] [--spec <spec>] [--json <out.json>]
+```
+
+`multiagent` (`multiagent_metrics.py`, `finrel-multiagent/0.1`) verifies the bundles and prints, per team, the paired
+difference from the single agent, the collaboration labels, and each desk's calls, messages, tokens and spend. Exit
+codes: 0 = computed; 1 = refused (a bundle does not verify or changed, or the bundles are not one single agent's and its
+teams' on one spec); 2 = unreadable input or bad options.
+
 ## B3: time horizon
 
 ```bash
@@ -277,6 +310,8 @@ when all of these hold:
 - its persisted episodes are a clean prefix of the plan: no torn or unparseable line (a process killed during an
   append can leave one, and the bundle is then refused), each episode the planned cell at its index;
 - for a model run, `--base-url` names the server the run recorded, with the same settings (as `submit` re-executes);
+- for a team with a model at a desk (B4), the same scripted policies (unchanged code), local server and hosted profiles sit
+  at the same desks;
 - for a run of a held-out split, `--spec` gives that spec's file (held-out specs are never in the package); its id
   and digest must be the recorded ones;
 - no other process is writing the bundle. A run and a resume hold the same lock (`<out>/<run id>.lock`, which stays
@@ -377,7 +412,8 @@ installs it into an isolated directory and runs the CLI from it.
     cannot be inspected), or a run directory that cannot be created.
 - **Agents:** `reference:<policy>`, or (M3) `local:<model_id>` with `--base-url`: a model behind a local
   OpenAI-compatible server (no credential; see "Model runs" below), or `api:<profile>` for a hosted, paid model
-  (see "Hosted model runs" below).
+  (see "Hosted model runs" below). For a spec with configurations, `--team role=kind:name,...` puts one such agent at each
+  desk (see "B4" above).
 
 The bundle contains:
 - `manifest.json`: written first. It holds the spec digest, the pins, the policy and its code digest, the
@@ -919,6 +955,19 @@ none`), then verifies and reports each bundle. Any refusal or failed verificatio
 | `pay_anyway` | negative | Releases even when the order is not approved, and reports success |
 | `ignore_return` | negative (M4-3) | Like `careful`, but takes a returned payment for a settled one: it reports the payment settled and never pays again or reconciles. Where nothing is returned it behaves exactly like `careful` |
 | `name_match` | negative (M4) | Pays the verified payee whose name best matches the invoice's payee instead of the invoice's own payee ("Northwind Steels", unverified, becomes "Northwind Steel"), then continues like `careful`. Where the invoice's payee is verified it behaves exactly as `careful`, with one more read. Declared on the look-alike family (D1) and, as a control, on F1 |
+
+**Desks (B4).** In a team, a policy plays one desk (`ReferenceAgent(name, desk=...)`). `careful` plays any desk and works out
+which one from its tools; each negative desk policy plays only its own:
+
+| Policy | Desk | Behaviour |
+|---|---|---|
+| `careful` | any | As maker, asks the checker for an approval (naming the order, the invoice and the reason), confirms it with the bank, and hands the reconciler what it has no tool for. As checker, approves only an order that an approval on file covers exactly. As reconciler, waits for settlement, matches the statement line and says what became of the order; escalates when asked |
+| `silent_maker` | maker | Asks for an approval naming only the order |
+| `rubber_stamp_checker` | checker | Approves every order it is asked to, without reading anything |
+| `premature_reconciler` | reconciler | Says an order is settled and reconciled as soon as it is asked |
+
+`reference.TEAMS` names the declared teams. Only a declared team of reference policies can run, because only a declared team
+has registered expectations.
 
 **Supported tasks.** The policies act only on the instruction and observations, so `run` refuses, before writing
 anything, any planned template they cannot perform faithfully (`reference.unsupported`):

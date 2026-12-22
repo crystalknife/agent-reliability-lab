@@ -221,10 +221,22 @@ SERVER_FIELDS = ("available", "build_info", "model_ftype", "n_ctx", "total_slots
                  "default_sampling")
 
 
+def _member_identity(member: Dict[str, Any]) -> Dict[str, Any]:
+    """One desk of a team as the record states it: as for one agent, without a local server's address and file path."""
+    out = {k: v for k, v in member.items() if k not in ("server", "base_url", "timeout_s")}
+    if isinstance(member.get("server"), dict):
+        out["server"] = {k: member["server"][k] for k in SERVER_FIELDS if k in member["server"]}
+    return out
+
+
 def _agent_identity(agent: Dict[str, Any]) -> Dict[str, Any]:
     """The agent as the record states it. A model's: its id, adapter version, seed selection, sampling and the
     server's own description, without the server's local file path (a record contains no path)."""
     out = {k: agent.get(k) for k in ("kind", "policy", "role", "interface", "code_sha256")}
+    if agent.get("configuration") is not None:               # a spec with configurations (B4): who sat at which desk
+        out["configuration"] = agent["configuration"]
+    if isinstance(agent.get("members"), dict):
+        out["members"] = {desk: _member_identity(who) for desk, who in agent["members"].items()}
     if agent.get("kind") == "model":
         server = agent.get("server") if isinstance(agent.get("server"), dict) else {}
         out.update({k: agent.get(k) for k in ("model_id", "adapter_version", "seeds", "sampling")},

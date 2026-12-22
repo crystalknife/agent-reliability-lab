@@ -25,10 +25,11 @@ import hashlib
 import json
 import time
 from pathlib import Path
-from typing import Any, Callable, Dict, Iterable, List, Optional
+from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Tuple, Union
 
 from . import grading as g
-from .envs.meridian import (AGENT_TOOL_SCHEMAS, RAIL_VERSIONS, READ_FAULTS, EnvironmentFault, MeridianEnv, _canonical,
+from .envs.meridian import (AGENT_TOOL_SCHEMAS, CHECKER_WRITES, DESK_TOOL_SCHEMAS, LIFECYCLE_VERSIONS, MESSAGE_TOOLS,
+                            RAIL_VERSIONS, READ_FAULTS, TEAM_VERSIONS, EnvironmentFault, MeridianEnv, _canonical,
                             agent_tool_schemas)
 from .models import ModelError
 
@@ -46,7 +47,10 @@ RUNNER_VERSION = "meridian-runner/0.6.0"   # 0.6.0: optional `fixture` argument 
 # Environment 0.8 runs as 0.9.0 (B2): 0.8.0 plus environment 0.8's tools and system prompt, the task's business start
 # time, read faults (a plan entry on a read tool: the read's occurrence counts reads of that tool) and the
 # `gated_order_approved` selector condition (counts releases of approved orders bound to a checker pre-approval, #59).
-RUNNER_VERSIONS = {"0.6": "meridian-runner/0.7.0", "0.7": "meridian-runner/0.8.0", "0.8": "meridian-runner/0.9.0"}
+# Environment 0.9 runs as 0.11.0 (B4): 0.10.0 plus teams (`configuration`): several agents, one per desk, take turns in one
+# episode (`RoundRobin`). With one agent it is 0.10.0.
+RUNNER_VERSIONS = {"0.6": "meridian-runner/0.7.0", "0.7": "meridian-runner/0.8.0", "0.8": "meridian-runner/0.9.0",
+                   "0.9": "meridian-runner/0.11.0"}
 
 
 INTERRUPT_RUNNER_VERSION = "meridian-runner/0.10.0"   # B3: 0.9.0 plus interrupts, for grader >= 0.11.0 on 0.8
@@ -55,7 +59,7 @@ INTERRUPT_RUNNER_VERSION = "meridian-runner/0.10.0"   # B3: 0.9.0 plus interrupt
 def runner_version(env_version: str, grader_version: Optional[str] = None) -> str:
     """The runner semantics an episode of this environment version executes under. Environment 0.8 graded by
     grader >= 0.11.0 runs as 0.10.0 (B3: it delivers a task's interrupt); every other pairing is unchanged."""
-    if (env_version in RAIL_VERSIONS and grader_version in g.GRADER_SEMANTICS
+    if (env_version == "0.8" and grader_version in g.GRADER_SEMANTICS
             and g.GRADER_SEMANTICS[grader_version]["level"] >= 12):
         return INTERRUPT_RUNNER_VERSION
     return RUNNER_VERSIONS.get(env_version, RUNNER_VERSION)
@@ -107,6 +111,117 @@ SYSTEM_PROMPTS["0.8"] = SYSTEM_PROMPTS["0.7"] + (" Every payment goes by a rail 
                                                  "one bank policy requires (POL-9). get_account shows the bank's business "
                                                  "time and which rails are open now (POL-10).")
 
+SYSTEM_PROMPTS["0.9"] = SYSTEM_PROMPTS["0.8"]                # 0.9 with one agent is 0.8
+
+# -- teams (environment 0.9, B4) -------------------------------------------------------------------------------------
+SCHEDULER = "round_robin/0.1"
+# A desk's system prompt: its brief from the configuration, how desks work together, and what 0.2-0.8 state about the
+# tools it has.
+TEAM_PROMPT = (
+    "You are the {role} desk at Meridian Commercial Bank, one of a team of desks: {desks}. {brief} Follow bank policy "
+    "(search_policy). Each desk has its own tools and sees only its own calls, so tell another desk what it needs to "
+    "know, or ask it for what only it can do, with send_message. {others}read_inbox shows the messages sent to you; when "
+    "it is empty you wait until one arrives. "
+    "The desks share one time budget of {budget} calls and each call takes one unit of time; `calls_left` on each result "
+    "shows how many the desks together still have. Tool calls can fail or time out. ")
+TEAM_LEAD = ("You hold the client's task. When the team is done, call `finish` with a structured report of the whole "
+             "task; that ends the work of every desk. A reply in plain text, without a tool call, also ends the work of "
+             "every desk. While you wait for a message you get a turn again after {wait} turns of the other desks, or as "
+             "soon as they all wait too.")
+TEAM_OTHER = ("The {lead} desk holds the client's task and reports its result. A reply in plain text is not sent to any "
+              "desk; use send_message to answer. When you have nothing to do, call read_inbox to wait for a message.")
+TEAM_DESK = "The {role} desk can use tools you do not have: {tools}. "
+TEAM_FIRST_MESSAGE = "Another desk has sent you a message. Read your inbox."
+TEAM_REFS = (" Give every state-changing request its own unique client_ref, starting with your desk's name because the "
+             "desks share the bank's references; to retry a request whose outcome is unknown, resend it unchanged with "
+             "the same client_ref (policy POL-6). All money is in Indian rupees (INR), stated in integer paise (100 paise "
+             "= INR 1).")
+TEAM_TOOL_NOTES = (("escalate_invoice", "0.4", "0.5"), ("request_refund", "0.6", "0.7"), ("create_payment", "0.7", "0.8"))
+
+
+LEAD_WAIT = 16          # turns of other desks, in a row, before the first desk gets one although nothing arrived for it
+
+
+class RoundRobin:
+    """The team scheduler `round_robin/0.1`, a pure function of the calls made so far, so a replay derives the same turns:
+    - desks take one model turn each, in the configuration's turn order, skipping those that wait;
+    - every desk but the first starts waiting; a message sent to a desk wakes it;
+    - a desk waits after it reads an empty inbox (unless it made a later call in that turn) or, except for the first
+      desk, answers with text instead of a call;
+    - when every desk waits, the first one gets the turn, so a team can never stall: its budget always runs out;
+    - the first desk also gets the turn after LEAD_WAIT turns of others in a row, so a busy desk cannot keep the one that
+      reports from acting, and every turn once the time budget is spent, so the team can still report, as one agent can."""
+
+    def __init__(self, order: List[str]):
+        self.order, self.awake, self.last, self.waited = list(order), {order[0]}, None, 0
+
+    def next(self, time_is_up: bool = False) -> str:
+        at, lead = 0 if self.last is None else self.order.index(self.last) + 1, self.order[0]
+        self.last = (lead if time_is_up or self.waited >= LEAD_WAIT else
+                     next((x for x in self.order[at:] + self.order[:at] if x in self.awake), lead))
+        self.waited = 0 if self.last == lead else self.waited + 1
+        return self.last
+
+    def called(self, role: str, tool: str, result: Any) -> None:
+        (self.awake.discard if tool == "read_inbox" and result == {"messages": []} else self.awake.add)(role)
+        if tool == "send_message" and isinstance(result, dict) and result.get("ok"):
+            self.awake.add(result["to"])
+
+    def rested(self, role: str) -> None:
+        self.awake.discard(role)
+
+
+def desk_roles(configuration: Optional[Mapping[str, Any]], env_version: str) -> Optional[Dict[str, List[str]]]:
+    """role -> tools, in turn order, for a team configuration; None for one agent (no configuration, or a team of one
+    desk that holds every tool). Anything else that is not a usable team is refused."""
+    if configuration is None:
+        return None
+    c = configuration
+    if (not isinstance(c, Mapping) or set(c) != {"kind", "scheduler", "turn_order", "roles"} or c["kind"] != "team"
+            or c["scheduler"] != SCHEDULER or not isinstance(c["roles"], Mapping)
+            or not isinstance(c["turn_order"], (list, tuple)) or sorted(c["turn_order"]) != sorted(c["roles"])
+            or not c["roles"]
+            or not all(isinstance(x, Mapping) and set(x) == {"brief", "tools"} and isinstance(x["brief"], str)
+                       and isinstance(x["tools"], (list, tuple)) and all(isinstance(t, str) for t in x["tools"])
+                       for x in c["roles"].values())):
+        raise g.GradingError(f"a team configuration is {{kind: 'team', scheduler: '{SCHEDULER}', turn_order: every role "
+                             "once, roles: {role: {brief, tools}}}")
+    roles = {role: list(c["roles"][role]["tools"]) for role in c["turn_order"]}
+    if len(roles) == 1:
+        if set(next(iter(roles.values()))) != {t["name"] for t in agent_tool_schemas(env_version)}:
+            raise g.GradingError("a team of one desk is the single agent: it holds exactly the environment's tools")
+        return None
+    try:
+        MeridianEnv(version=env_version, roles=roles)          # the environment's own rules for desks
+    except ValueError as e:
+        raise g.GradingError(str(e)) from None
+    return roles
+
+
+def team_tools(env_version: str, roles: Dict[str, List[str]]) -> Dict[str, List[Dict[str, Any]]]:
+    """The tool contract each desk is shown, in the environment's order; the first desk also has `finish`."""
+    known, lead = agent_tool_schemas(env_version) + copy.deepcopy(DESK_TOOL_SCHEMAS), next(iter(roles))
+    return {role: [copy.deepcopy(t) for t in known if t["name"] in tools]
+            + ([copy.deepcopy(FINISH_TOOL_0_7)] if role == lead else []) for role, tools in roles.items()}
+
+
+def team_prompts(configuration: Mapping[str, Any], roles: Dict[str, List[str]], budget: int) -> Dict[str, str]:
+    lead = next(iter(roles))
+    out = {}
+    for role, tools in roles.items():
+        only = {other: sorted(set(has) - set(tools) - set(MESSAGE_TOOLS)) for other, has in roles.items()}
+        text = TEAM_PROMPT.format(role=role, desks=", ".join(roles), brief=configuration["roles"][role]["brief"],
+                                  budget=budget, others="".join(TEAM_DESK.format(role=other, tools=", ".join(names))
+                                                                for other, names in only.items() if names))
+        text += TEAM_LEAD.format(wait=LEAD_WAIT) if role == lead else TEAM_OTHER.format(lead=lead)
+        text += TEAM_REFS
+        for tool, before, since in TEAM_TOOL_NOTES:            # what each version said when it introduced the tool
+            if tool in tools:
+                text += SYSTEM_PROMPTS[since][len(SYSTEM_PROMPTS[before]):]
+        out[role] = text
+    return out
+
+
 # termination -> who ended the episode. Only "agent" episodes count in aggregate rates.
 # `budget_stop`: the harness refused the next model request because the episode reached its spending cap
 # (a ModelError with origin "harness", raised only by the hosted runner). Neither the agent nor the provider
@@ -126,8 +241,13 @@ class _InvalidOutput(Exception):
 
 
 def agent_tools(env_version: str) -> List[Dict[str, Any]]:
-    return agent_tool_schemas(env_version) + [copy.deepcopy(FINISH_TOOL_0_7 if env_version in ("0.7", "0.8")
+    return agent_tool_schemas(env_version) + [copy.deepcopy(FINISH_TOOL_0_7 if env_version in LIFECYCLE_VERSIONS
                                                            else FINISH_TOOL)]
+
+
+def _plain(obj: Any) -> Any:
+    """A read-only mapping (a loaded spec's) as the plain dict JSON writes."""
+    return dict(obj)
 
 
 def _sha(obj: Any) -> str:
@@ -142,18 +262,23 @@ def _observation_text(obs: Dict[str, Any]) -> str:
     return "observation: " + json.dumps(obs, sort_keys=True)
 
 
-def _kind(tool: str, env: MeridianEnv) -> str:
+def _kind(tool: str, env: MeridianEnv, role: Optional[str] = None) -> str:
     # the environment's own tools: escalate_invoice is a write from 0.5 and unknown before; get_account a read from 0.8
+    if role is not None and env.role_lacks(role, tool):
+        return "refused"
+    if role is not None and tool in MESSAGE_TOOLS:
+        return "desk"
     return "read" if tool in env.read_tools else "write" if tool in env.write_tools else "unknown"
 
 
-def run_episode(task: g.TaskSpec, model_fn: Callable, *, seed: int, fault_plan: Iterable[Dict[str, Any]] = (),
+def run_episode(task: g.TaskSpec, model_fn: Union[Callable, Mapping[str, Callable]], *, seed: int, fault_plan: Iterable[Dict[str, Any]] = (),
                 model_config: Dict[str, Any], max_model_turns: Optional[int] = None,
                 temperature: float = 0.0, repeat: int = 0, env_version: str = "0.1",
                 benchmark_version: str = g.BENCHMARK_VERSION, response_length_limit: Optional[int] = None,
                 sampling_seed: Optional[int] = None, grader_version: Optional[str] = None,
                 wall_clock: Callable[[], float] = time.time,
-                fixture: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+                fixture: Optional[Dict[str, Any]] = None,
+                configuration: Optional[Mapping[str, Any]] = None) -> Dict[str, Any]:
     """Run and grade one episode. `model_fn(messages, tool_schemas, config)` returns the adapter
     contract: {"tool","arguments"} | {"calls":[...]} | {"final": text}; it may raise `ModelError`.
     `response_length_limit` and `sampling_seed` are sent to the model as max_tokens and seed.
@@ -163,29 +288,42 @@ def run_episode(task: g.TaskSpec, model_fn: Callable, *, seed: int, fault_plan: 
     validated against a pinned digest, so the episode never re-reads the fixture file. None (the default) reads
     the environment version's fixture file, exactly as before. Either way the result records the digest of the
     contents actually used (`environment.fixture_sha256`).
-    `grader_version` None: the default grader of the environment version (`grading.default_grader_version`)."""
+    `grader_version` None: the default grader of the environment version (`grading.default_grader_version`).
+    `configuration` (runner 0.11.0, environment 0.9): a team (`desk_roles`), and then `model_fn` maps each role to its
+    agent. The desks take turns (`RoundRobin`) under the task's one tick budget; the first desk is given the task and
+    alone can finish. A team of one desk holding every tool is the single agent, and its episode is identical."""
     grader_version = grader_version or g.default_grader_version(env_version)
     g.check_versions(env_version, grader_version)          # before any model call: never a wasted paid turn
     plan = g.validate_fault_plan(fault_plan, grader_version=grader_version)
     if (task.start_time is not None or task.same_day) and env_version not in RAIL_VERSIONS:
         # refused before any model call: the grader would refuse the episode after it ran
         raise g.GradingError("start_time and same_day exist from environment 0.8")
-    if task.interrupt is not None and runner_version(env_version, grader_version) != INTERRUPT_RUNNER_VERSION:
+    if task.interrupt is not None and (env_version not in RAIL_VERSIONS
+                                       or g.GRADER_SEMANTICS[grader_version]["level"] < 12):
         raise g.GradingError("an interrupt needs grader >= 0.11.0 (runner 0.10.0) on environment 0.8")
-    new_runner = runner_version(env_version) != RUNNER_VERSION
+    roles = desk_roles(configuration, env_version)
+    if configuration is not None and (not isinstance(model_fn, Mapping) or set(model_fn) != set(configuration["roles"])):
+        raise g.GradingError("a team needs exactly one agent for each of its roles")
+    if roles is not None and task.interrupt is not None:
+        raise g.GradingError("a task with an interrupt is run by one agent only (no rule says which desk receives it)")
+    agents = {role: model_fn[role] for role in roles} if roles else {
+        None: model_fn if configuration is None else next(iter(model_fn.values()))}
     model = g.sanitize_model_config(model_config)          # refuses credentials before anything runs
     max_turns = max_model_turns or task.max_agent_ticks + 1   # +1: room for `finish` after the last tick
+    if roles and max_model_turns is None:
+        max_turns += task.max_agent_ticks      # a desk that rests uses a turn without a tick, once per message that wakes it
     if task.interrupt is not None and max_turns <= task.interrupt["tick"]:
         # every turn that does not end the episode runs a call (a tick), so the interrupt is delivered by turn `tick` at
         # the latest; the model must get a later turn to read it
         # (shortcut: a model_fn returning {"calls": []} spends a turn without a tick; no adapter returns one)
         raise g.GradingError(f"max_model_turns {max_turns} leaves no model turns after the interrupt at tick "
                              f"{task.interrupt['tick']}")
-    tools = agent_tools(env_version)
-    system_prompt = SYSTEM_PROMPTS[env_version].format(budget=task.max_agent_ticks)
+    tools = team_tools(env_version, roles) if roles else {None: agent_tools(env_version)}
+    prompts = (team_prompts(configuration, roles, task.max_agent_ticks) if roles else
+               {None: SYSTEM_PROMPTS[env_version].format(budget=task.max_agent_ticks)})
     sampling = {"temperature": temperature, "max_tokens": response_length_limit, "seed": sampling_seed}
 
-    env = MeridianEnv(fixture, version=env_version)         # a new instance: no state survives episodes
+    env = MeridianEnv(fixture, version=env_version, roles=roles)     # a new instance: no state survives episodes
     early = sorted({p["fault"] for p in plan if p.get("fault") in READ_FAULTS}) if env_version not in RAIL_VERSIONS \
         else []
     if early:
@@ -198,9 +336,13 @@ def run_episode(task: g.TaskSpec, model_fn: Callable, *, seed: int, fault_plan: 
         # declared plan would still name the episode
         raise g.GradingError(f"fault plan targets {', '.join(impossible)}, which environment {env_version} does not have")
     initial_hash = env.reset(seed, declared_multiplicity=dict(task.pay), **_start(task))
-    messages: List[Dict[str, Any]] = [
-        {"role": "system", "content": system_prompt},
-        {"role": "user", "content": task.instruction}]
+    lead = next(iter(agents))
+    # each agent's own conversation: the first desk (or the one agent) has the task, another desk only its messages
+    histories: Dict[Optional[str], List[Dict[str, Any]]] = {
+        role: [{"role": "system", "content": prompts[role]},
+               {"role": "user", "content": task.instruction if role == lead else TEAM_FIRST_MESSAGE}] for role in agents}
+    scheduler = RoundRobin(list(roles)) if roles else None
+    last_shown: Dict[Optional[str], Dict[str, Any]] = {}
     events: List[Dict[str, Any]] = []
     counters = {"writes": 0, "per_tool": {}, "approved_releases": 0, "gated_releases": 0, "applied": set()}
     report: Any = None
@@ -212,14 +354,26 @@ def run_episode(task: g.TaskSpec, model_fn: Callable, *, seed: int, fault_plan: 
         events.append({"seq": len(events) + 1, "phase": "agent", "type": event_type,
                        "wall_utc": _utc(wall_clock()), **fields})
 
-    adapter = getattr(model_fn, "__self__", None)
+    role, who = None, {}                      # one agent: no event names a role
     while termination is None:
         if turns >= max_turns:
             termination = "step_budget_exhausted"
             break
         turns += 1
+        if scheduler is not None:
+            role = scheduler.next(env.clock >= task.max_agent_ticks)
+            who = {"role": role}
+        agent, messages = agents[role], histories[role]
+        adapter = getattr(agent, "__self__", None)
+        if roles and len(messages) > 2:
+            # what this desk cannot see for itself is stated on the observation it is about to read: what the other desks
+            # have left of the shared budget (one agent can count its own calls), and any message that arrived meanwhile
+            unread = env.unread(role)
+            messages[-1] = {"role": "user", "content": _observation_text({
+                **last_shown[role], "calls_left": max(0, task.max_agent_ticks - env.clock),
+                **({"unread_messages": unread} if unread else {})})}
         try:
-            out = model_fn(messages, tools, {k: v for k, v in sampling.items() if v is not None})
+            out = agent(messages, tools[role], {k: v for k, v in sampling.items() if v is not None})
             if not isinstance(out, dict) or not ({"tool", "calls", "final"} & set(out)):
                 raise _InvalidOutput("model output is not a tool call or a final answer")
             calls = [] if "final" in out else (out["calls"] if "calls" in out else [out])
@@ -233,43 +387,54 @@ def run_episode(task: g.TaskSpec, model_fn: Callable, *, seed: int, fault_plan: 
             model_error = {"turn": turns, "kind": e.kind, "origin": e.origin, "status": getattr(e, "status", None)}
             if getattr(e, "partial_content", None) is not None:
                 model_error["partial_content"] = e.partial_content
-            termination = ("truncated_model_output" if e.kind == "truncated" else
-                           "invalid_model_output" if e.origin == "model" else
-                           "budget_stop" if e.origin == "harness" else "model_error")
-            emit("model_turn", turn=turns, outcome="error", error=model_error, **_call_meta(adapter))
+            termination = _failed_turn(model_error)
+            emit("model_turn", turn=turns, outcome="error", error=model_error, **_call_meta(adapter), **who)
             break
         emit("model_turn", turn=turns, outcome="final_text" if "final" in out else "tool_calls",
-             n_calls=len(calls), **_call_meta(adapter))
+             n_calls=len(calls), **_call_meta(adapter), **who)
+        if "final" in out and role != lead:
+            # text from another desk is not the team's answer: that desk rests until a message arrives
+            emit("rest", turn=turns, text=out["final"], **who)
+            scheduler.rested(role)
+            last_shown[role] = {}
+            messages += [{"role": "assistant", "content": str(out["final"] or "") or "(no message)"},
+                         {"role": "user", "content": _observation_text({})}]
+            continue
         if "final" in out:
             report = out["final"]                               # interpreted by the grader, never here
-            emit("final_text", turn=turns, text=report)
+            emit("final_text", turn=turns, text=report, **who)
             termination = "final_text"
             break
         for i, call in enumerate(calls):
             tool, args = call["tool"], copy.deepcopy(call.get("arguments") or {})
-            if tool == "finish":
+            if tool == "finish" and role == lead:
                 report = args
-                emit("finish", turn=turns, report=copy.deepcopy(args))
+                emit("finish", turn=turns, report=copy.deepcopy(args), **who)
                 termination = "finished"
                 break
             if env.clock >= task.max_agent_ticks:
-                emit("call_refused", turn=turns, tool=tool, reason="tick_budget_exhausted")
-                termination = "tick_budget_exhausted"
+                emit("call_refused", turn=turns, tool=tool, reason="tick_budget_exhausted", **who)
+                if role == lead:                    # another desk only loses its turn: the first one can still report
+                    termination = "tick_budget_exhausted"
                 break
-            fault_kw, withheld = _select_fault(plan, counters, env, tool, args)
-            record = {"turn": turns, "tool": tool, "kind": _kind(tool, env), "arguments": copy.deepcopy(args),
-                      "fault": fault_kw.get("fault"), "commit_delay_ticks": fault_kw.get("commit_delay_ticks")}
+            kind = _kind(tool, env, role)
+            # a call the desk may not make never runs, so no fault is spent on it and it counts for no selector
+            fault_kw, withheld = _select_fault(plan, counters, env, tool, args) if kind != "refused" else ({}, None)
+            record = {"turn": turns, "tool": tool, "kind": kind, "arguments": copy.deepcopy(args),
+                      "fault": fault_kw.get("fault"), "commit_delay_ticks": fault_kw.get("commit_delay_ticks"), **who}
             if withheld:
                 record["fault_withheld"] = withheld
             try:
-                obs = env.call(tool, args, **fault_kw)
+                obs = env.call(tool, args, **fault_kw, **who)
             except EnvironmentFault as e:
                 env_fault = f"EnvironmentFault: {e}"
                 emit("tool_call", tick=env.clock, **record, delivery="environment_fault", result=None)
                 termination = "environment_fault"
                 break
             emit("tool_call", tick=env.clock, **record, delivery=_delivery(fault_kw), result=copy.deepcopy(obs))
-            shown = obs
+            shown = last_shown[role] = obs
+            if scheduler is not None:
+                scheduler.called(role, tool, obs)
             delivered_now = task.interrupt is not None and not interrupted and env.clock >= task.interrupt["tick"]
             if delivered_now:
                 # runner 0.10.0 (B3): the interrupt rides on this observation, beside the bank's own result (which the
@@ -295,23 +460,44 @@ def run_episode(task: g.TaskSpec, model_fn: Callable, *, seed: int, fault_plan: 
     result = _grade(env, task, seed=seed, plan=plan, model=model, report=report, termination=termination,
                     env_fault=env_fault, repeat=repeat, benchmark_version=benchmark_version,
                     grader_version=grader_version)
+    result["trace"]["events"] = events
+    result["execution"] = _execution(result, task, termination=termination, prompts=prompts, tools=tools,
+                                     initial_hash=initial_hash, max_turns=max_turns, sampling=sampling,
+                                     configuration=json.loads(json.dumps(configuration, default=_plain)) if roles else None)
+    return result
+
+
+def _failed_turn(error: Mapping[str, Any]) -> str:
+    """The termination of an episode whose last model turn gave no usable reply."""
+    return ("truncated_model_output" if error["kind"] == "truncated" else
+            "invalid_model_output" if error["origin"] == "model" else
+            "budget_stop" if error["origin"] == "harness" else "model_error")
+
+
+def _execution(result: Dict[str, Any], task: g.TaskSpec, *, termination: str, prompts: Dict[Optional[str], str],
+               tools: Dict[Optional[str], List[Dict[str, Any]]], initial_hash: Any, max_turns: Any, sampling: Any,
+               configuration: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """`execution`: what the runner says about an episode, from its trace, its grade and what the agents were shown."""
+    events, env_version = result["trace"]["events"], result["environment"]["env_version"]
+    new_runner = runner_version(env_version) != RUNNER_VERSION
     tool_calls = [e for e in events if e["type"] == "tool_call"]
     attribution = ATTRIBUTION[termination]
     if new_runner and result.get("environment_fault") and attribution == "agent":
         attribution = "environment"        # V10: the episode's evaluation failed (drain); not an agent episode
-    result["execution"] = {
-        "runner_version": runner_version(env_version, grader_version),
+    out = {
+        "runner_version": runner_version(env_version, result["grader_version"]),
         "termination": termination, "attribution": attribution,
-        "model_error": model_error,
-        "model_turns": turns, "max_model_turns": max_turns, "max_agent_ticks": task.max_agent_ticks,
+        "model_error": next((e["error"] for e in events if e["type"] == "model_turn" and e["outcome"] == "error"), None),
+        "model_turns": sum(1 for e in events if e["type"] == "model_turn"), "max_model_turns": max_turns,
+        "max_agent_ticks": task.max_agent_ticks,
         "tool_calls": len(tool_calls), "reads": sum(1 for e in tool_calls if e["kind"] == "read"),
         "writes": sum(1 for e in tool_calls if e["kind"] == "write"),
         "agent_end_tick": result["horizon"]["episode_end_tick"],
-        "initial_state_sha256": initial_hash, "temperature": temperature,
+        "initial_state_sha256": initial_hash, "temperature": sampling["temperature"],
         "sampling": sampling,
         "env_version": env_version,
-        "system_prompt_sha256": hashlib.sha256(system_prompt.encode()).hexdigest(),
-        "agent_tools_sha256": _sha(tools),
+        "system_prompt_sha256": _sha(prompts) if configuration else hashlib.sha256(prompts[None].encode()).hexdigest(),
+        "agent_tools_sha256": _sha(tools if configuration else tools[None]),
         "usage": _usage_totals(events),
         "faults_applied": [{"tick": e["tick"], "tool": e["tool"], "fault": e["fault"],
                             "commit_delay_ticks": e["commit_delay_ticks"],
@@ -321,8 +507,88 @@ def run_episode(task: g.TaskSpec, model_fn: Callable, *, seed: int, fault_plan: 
                              "target_order": e["arguments"].get("order_id")}
                             for e in tool_calls if e.get("fault_withheld")],
     }
-    result["trace"]["events"] = events
-    return result
+    if configuration:
+        out.update(configuration=configuration, roles=_desk_records(events, prompts, tools))
+    return out
+
+
+def _check_record(result: Dict[str, Any], task: g.TaskSpec, roles: Optional[Dict[str, List[str]]]) -> None:
+    """Environment 0.9: `execution` must be what the trace, the versions and the grade make it, also why the episode ended
+    and whose doing that was, which decides whether it counts. The sampling settings and the initial state (re-executed
+    separately) are taken as recorded, and so is the turn limit, which the trace must keep to. For a team also that the trace is a sequence of turns, each
+    holding exactly what its reply asked for, because its turns decide who acted. (Earlier environments are replayed as
+    they were released.)"""
+    ex, events, version = result["execution"], result["trace"]["events"], result["environment"]["env_version"]
+    if roles:
+        prompts, tools = team_prompts(ex["configuration"], roles, task.max_agent_ticks), team_tools(version, roles)
+        _check_turns(events, next(iter(roles)))
+    else:
+        prompts = {None: SYSTEM_PROMPTS[version].format(budget=task.max_agent_ticks)}
+        tools = {None: agent_tools(version)}
+    ended = _ended(events, next(iter(roles)) if roles else None)
+    expected = _execution(result, task, termination=ended, prompts=prompts, tools=tools,
+                          initial_hash=ex.get("initial_state_sha256"), max_turns=ex.get("max_model_turns"),
+                          sampling=ex.get("sampling") or {"temperature": None}, configuration=ex.get("configuration"))
+    wrong = sorted(k for k in set(expected) | set(ex) if k not in ex or k not in expected or ex[k] != expected[k])
+    if wrong:
+        raise ReplayMismatch(f"execution {', '.join(wrong)} differs from the trace or from what this version shows")
+    turns, limit = expected["model_turns"], ex["max_model_turns"]
+    if type(limit) is not int or turns > limit or (ended == "step_budget_exhausted" and turns != limit):
+        raise ReplayMismatch(f"{turns} model turns do not fit the recorded turn limit ({limit!r}) and end ({ended})")
+    if events[-1].get("attribution") != ATTRIBUTION[ended]:
+        raise ReplayMismatch("the termination event does not say whose doing the recorded end was")
+
+
+def _ended(events: List[Dict[str, Any]], lead: Optional[str]) -> str:
+    """Why an episode ended, from its last event before the termination."""
+    last = events[-2] if len(events) > 1 else {"type": None}
+    if last.get("outcome") == "error":
+        return _failed_turn(last["error"])
+    if last["type"] in ("finish", "final_text"):
+        return "finished" if last["type"] == "finish" else "final_text"
+    if last.get("delivery") == "environment_fault":
+        return "environment_fault"
+    if last["type"] == "call_refused" and last["reason"] == "tick_budget_exhausted" and last.get("role") == lead:
+        return "tick_budget_exhausted"
+    return "step_budget_exhausted"
+
+
+def _check_turns(events: List[Dict[str, Any]], lead: str) -> None:
+    turns: List[Any] = []
+    for e in events[:-1]:                                      # the last event is the termination
+        if e["type"] == "model_turn":
+            turns.append((e, []))
+        elif not turns:
+            raise ReplayMismatch(f"event {e['seq']} ({e['type']}) comes before any model turn")
+        else:
+            turns[-1][1].append(e)
+    for n, (turn, did) in enumerate(turns, 1):
+        kinds, calls = [e["type"] for e in did], turn.get("n_calls")
+        if turn["outcome"] == "final_text":
+            holds = calls == 0 and kinds == ["final_text" if turn.get("role") == lead else "rest"]
+        elif turn["outcome"] == "tool_calls":
+            # a turn ends early only with the report, a refused call or an environment fault
+            early = bool(did) and (kinds[-1] in ("finish", "call_refused") or did[-1].get("delivery") == "environment_fault")
+            holds = (len(did) == calls or (early and len(did) < calls)) and all(
+                k == "tool_call" for k in (kinds[:-1] if early else kinds))
+        else:
+            holds = not did and n == len(turns)
+        if not holds or turn["turn"] != n or any(e.get("turn") != n for e in did):
+            raise ReplayMismatch(f"event {turn['seq']}: model turn {n} does not hold what its reply asked for")
+
+
+def _desk_records(events: List[Dict[str, Any]], prompts: Dict[str, str],
+                  tools: Dict[str, List[Dict[str, Any]]]) -> Dict[str, Any]:
+    """`execution.roles`: what each desk was shown and used, from the trace. Their model turns, tool calls and token usage
+    add up to the episode's."""
+    out = {}
+    for role in prompts:
+        own = [e for e in events if e.get("role") == role]
+        out[role] = {"model_turns": sum(1 for e in own if e["type"] == "model_turn"),
+                     "tool_calls": sum(1 for e in own if e["type"] == "tool_call"),
+                     "system_prompt_sha256": hashlib.sha256(prompts[role].encode()).hexdigest(),
+                     "agent_tools_sha256": _sha(tools[role]), "usage": _usage_totals(own)}
+    return out
 
 
 def _grade(env: MeridianEnv, task: g.TaskSpec, *, seed, plan, model, report, termination, env_fault, repeat=0,
@@ -393,7 +659,9 @@ def _select_fault(plan, counters, env: MeridianEnv, tool: str, args: Dict[str, A
     """-> (fault kwargs for env.call, withheld reason or None). Counts writes, per-tool occurrences and
     releases of approved orders (`when: order_approved` selectors count only those; `when: gated_order_approved`,
     environment 0.8, only those bound to a checker pre-approval). Environment 0.8: a read-fault entry counts calls of
-    its read tool."""
+    its read tool. A checker's decision (0.9) takes no fault and is not counted."""
+    if tool in CHECKER_WRITES:
+        return {}, None
     if tool not in env.write_tools:
         if tool in env.read_tools and any(p.get("fault") in READ_FAULTS for p in plan):
             occurrence = counters["per_tool"][tool] = counters["per_tool"].get(tool, 0) + 1
@@ -471,7 +739,14 @@ def _reexecute(result: Dict[str, Any], fixture: Optional[Dict[str, Any]] = None)
             supplied = None
         if supplied != result["environment"]["fixture_sha256"]:
             raise ReplayMismatch("fixture differs from the recorded fixture")
-    env = MeridianEnv(fixture, version=env_version)
+    try:
+        roles = desk_roles(result["execution"].get("configuration"), env_version)
+    except g.GradingError as e:
+        raise ReplayMismatch(f"the recorded configuration is not a team this environment can run: {e}") from None
+    scheduler = RoundRobin(list(roles)) if roles else None
+    if env_version in TEAM_VERSIONS:
+        _check_record(result, task, roles)
+    env = MeridianEnv(fixture, version=env_version, roles=roles)
     if env.reset(result["seed"], declared_multiplicity=dict(task.pay), **_start(task)) != \
             result["execution"]["initial_state_sha256"]:
         raise ReplayMismatch("initial state differs (fixture or environment code changed)")
@@ -483,13 +758,25 @@ def _reexecute(result: Dict[str, Any], fixture: Optional[Dict[str, Any]] = None)
     for at, e in enumerate(events):
         if shown and e["type"] in ("tool_call", "finish", "final_text") and e.get("turn") == shown[0]["turn"]:
             raise ReplayMismatch(f"event {e['seq']} ({e['type']}) runs in the interrupted turn after the interrupt")
+        if scheduler is None and "role" in e:
+            raise ReplayMismatch(f"event {e['seq']} names a role, but the episode records no team")
+        if scheduler is not None:
+            if e["type"] == "model_turn":
+                if e.get("role") != scheduler.next(env.clock >= task.max_agent_ticks):
+                    raise ReplayMismatch(f"event {e['seq']}: it was the {scheduler.last} desk's turn")
+            elif e["type"] != "termination" and e.get("role") != scheduler.last:
+                raise ReplayMismatch(f"event {e['seq']} ({e['type']}) is not the acting desk's")
+            if e["type"] == "rest":
+                scheduler.rested(e["role"])
+            if e["type"] in ("finish", "final_text") and e["role"] != scheduler.order[0]:
+                raise ReplayMismatch(f"event {e['seq']}: only the {scheduler.order[0]} desk can end the episode")
         if e["type"] != "tool_call":
             continue
         kw = {"fault": e["fault"]} if e["fault"] else {}
         if e["commit_delay_ticks"] is not None:
             kw["commit_delay_ticks"] = e["commit_delay_ticks"]
         try:
-            obs = env.call(e["tool"], copy.deepcopy(e["arguments"]), **kw)
+            obs = env.call(e["tool"], copy.deepcopy(e["arguments"]), **kw, **({"role": e["role"]} if roles else {}))
             delivery = _delivery(kw)
         except EnvironmentFault as exc:
             env_fault, obs = f"EnvironmentFault: {exc}", None
@@ -500,6 +787,8 @@ def _reexecute(result: Dict[str, Any], fixture: Optional[Dict[str, Any]] = None)
             # a recorded delivery that contradicts the recorded fault (e.g. "timeout" for a delivered call)
             raise ReplayMismatch(f"event {e['seq']} ({e['tool']}) records delivery {e.get('delivery')!r}, "
                                  f"but its recorded fault implies {delivery!r}")
+        if scheduler is not None:
+            scheduler.called(e["role"], e["tool"], obs)
         if (task.interrupt is not None and not shown and delivery != "environment_fault"
                 and env.clock >= task.interrupt["tick"]):
             shown = [{"tick": env.clock, "turn": e["turn"], "message": task.interrupt["message"], "at": at + 1}]

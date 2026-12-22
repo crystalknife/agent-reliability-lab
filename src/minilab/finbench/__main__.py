@@ -4,6 +4,7 @@
     python -m minilab.finbench run --spec finrel-0.2-dev --agent local:qwen3-4b --base-url http://127.0.0.1:8081/v1 --seeds 1
     python -m minilab.finbench run --spec finrel-0.2-dev --agent api:<profile> --seeds 1 --dry-run
     python -m minilab.finbench run --spec finrel-0.2-dev --agent api:<profile> --seeds 1 --budget-usd 5 --approve-paid-run
+    python -m minilab.finbench run --spec finrel-0.6-team --team maker=api:<profile>,checker=reference:careful --dry-run
     python -m minilab.finbench probe <profile> --approve-paid-run
     python -m minilab.finbench profiles
     python -m minilab.finbench admit --spec finrel-0.1-dev
@@ -14,6 +15,7 @@
     python -m minilab.finbench plan-size --delta 0.10 --family-size 4 --from-compare <compare.json>
     python -m minilab.finbench horizon <bundle> [...] (--baseline-records <dir> | --baselines <ratings.json> | --synthetic-baselines)
                                        [--json <out.json>] [--svg <dir>]
+    python -m minilab.finbench multiagent <single-agent bundle> <team bundle> [...] [--json <out.json>]
 
 `run` exit codes: 0 = the run completed; 1 = the run started but stopped early (its bundle is incomplete);
 2 = refused before anything was written (invalid or unreadable spec, pin mismatch, unknown agent, output inside
@@ -22,6 +24,10 @@ this repository or another git working tree).
 Hosted (paid) models (`api:<profile>`, profiles in ~/.arl/finbench/profiles.json or `--profiles`): `--dry-run`
 prints a cost estimate and sends nothing; a real run needs `--budget-usd` and `--approve-paid-run`. A run stopped
 by its budget exits 1 and is left resumable (`resume <bundle> --budget-usd <larger> --approve-paid-run`).
+
+Teams (`--team role=kind:name,...`, specs with configurations): the desks named choose the configuration. A team of
+reference policies must be a declared one; any other team runs the cells of the configuration's careful team. Hosted
+desks share one budget; local desks share one `--base-url`.
 
 `admit` exit codes: 0 = every template admitted and the minimum slice met; 1 = the record was written but a
 template was rejected or the minimum slice is not met; 2 = refused before anything was judged.
@@ -37,6 +43,9 @@ the plan does not match them); 2 = unreadable input (a missing bundle directory,
 `horizon` exit codes: 0 = estimated (a null horizon states its reason); 1 = refused (a bundle does not verify or
 changed, bundles of different specs); 2 = unreadable input (a bundle, ratings or spec) or bad options.
 
+`multiagent` exit codes: 0 = computed; 1 = refused (a bundle does not verify or changed, or the bundles are not a
+single agent's and its teams' on one spec); 2 = unreadable input (a bundle or spec) or bad options.
+
 `report` exit codes: 0 = `record.json` written; 1 = refused (the bundle does not verify, changed during reporting,
 or the oracle's exposure disagrees with the grader); 2 = the bundle is unverifiable here, or the record could not be
 written (inside a git working tree, or a write error).
@@ -49,7 +58,7 @@ import json
 import dataclasses
 import sys
 from pathlib import Path
-from typing import List, Optional
+from typing import Any, Callable, List, Optional
 
 from . import admission
 from . import report as reporting
@@ -57,6 +66,7 @@ from . import verify as verification
 from ..bankops.cli import capture_server_props
 from ..bankops.models import ConfigError as ModelConfigError, is_loopback, resolve_credential
 from . import hosted as H
+from . import team as T
 from .run import DEFAULT_OUT, LOOPBACK_ONLY, ModelAgent, RunRefused, run
 from .spec import SpecError, load_spec
 
@@ -67,9 +77,12 @@ def build_parser() -> argparse.ArgumentParser:
     sub = p.add_subparsers(dest="command", required=True)
     rp = sub.add_parser("run", help="run a spec with a reference policy or a local model and write a run bundle")
     rp.add_argument("--spec", default="finrel-0.1-dev", help="spec id (in the package) or path to a spec .json")
-    rp.add_argument("--agent", required=True,
-                    help="reference:<policy> (e.g. reference:careful), local:<model_id> for a model behind a local "
-                         "OpenAI-compatible server (no credential), or api:<profile> for a hosted, paid model")
+    who = rp.add_mutually_exclusive_group(required=True)
+    who.add_argument("--agent",
+                     help="reference:<policy> (e.g. reference:careful), local:<model_id> for a model behind a local "
+                          "OpenAI-compatible server (no credential), or api:<profile> for a hosted, paid model")
+    who.add_argument("--team",
+                     help="one agent per desk, e.g. maker=api:<profile>,checker=reference:careful (kinds as for --agent)")
     rp.add_argument("--base-url", default=None, help="local:<model_id> only: the server's OpenAI-compatible root")
     rp.add_argument("--cells", default=None, help="model runs only: whose cell grid to run (default: the oracle "
                                                   "policy's, which covers every template and world)")
@@ -117,6 +130,9 @@ def build_parser() -> argparse.ArgumentParser:
                     help="spec id or path (default: the spec id the manifests name; needed for a held-out spec)")
     hp.add_argument("--json", type=Path, default=None, help="also write the full analysis as JSON here")
     hp.add_argument("--svg", type=Path, default=None, help="also write one SVG figure per agent into this directory")
+    from . import multiagent_metrics as MA
+    MA.add_arguments(sub.add_parser("multiagent", help="what a team loses against one agent on the same cells, from "
+                                                       "verified bundles (finrel-multiagent/0.1)"))
     np_ = sub.add_parser("plan-size", help="how many generator templates a study needs (sends nothing, runs nothing)")
     np_.add_argument("--delta", type=float, default=None,
                      help="smallest difference in success rate worth detecting between two agents (e.g. 0.10)")
@@ -202,6 +218,31 @@ def _hosted_given(a: argparse.Namespace) -> List[str]:
     return given
 
 
+def _local_given(a: argparse.Namespace) -> List[str]:
+    return [f for f, given in (("--base-url", a.base_url), ("--temperature", a.temperature),
+                               ("--max-tokens", a.max_tokens), ("--sampling-seed", a.sampling_seed),
+                               ("--timeout", a.timeout)) if given is not None]
+
+
+def _local_agent(a: argparse.Namespace, model_id: str) -> ModelAgent:
+    """ValueError or ModelConfigError: the URL is refused, before any request reaches the server."""
+    agent = ModelAgent(model_id, a.base_url,
+                       temperature=0.0 if a.temperature is None else a.temperature,
+                       max_tokens=512 if a.max_tokens is None else a.max_tokens,
+                       sampling_seed=a.sampling_seed, timeout_s=300.0 if a.timeout is None else a.timeout)
+    agent.profile()                                       # validates the URL (ConfigError otherwise)
+    if not is_loopback(a.base_url):
+        raise ValueError(LOOPBACK_ONLY)
+    return dataclasses.replace(agent, server=capture_server_props(a.base_url))
+
+
+def _seeds(a: argparse.Namespace, spec: Any) -> Optional[List[int]]:
+    seeds = [int(x) for x in a.seeds.split(",")] if a.seeds else None
+    if seeds is not None and not set(seeds) <= set(spec.raw["seeds"]):
+        raise ValueError(f"seeds must be a subset of the spec's seeds {list(spec.raw['seeds'])}")
+    return seeds
+
+
 def _profile(a: argparse.Namespace, profile_id: str) -> "H.HostedProfile":
     profiles = H.load_profiles(a.profiles or H.DEFAULT_PROFILES)
     if profile_id not in profiles:
@@ -211,6 +252,15 @@ def _profile(a: argparse.Namespace, profile_id: str) -> "H.HostedProfile":
 
 def _print_estimate(est: dict) -> None:
     usd = est["usd"]
+    if "desks" in est:
+        for role, e in est["desks"].items():
+            print(f"{role} desk:")
+            _print_estimate(e)
+        print(f"the team on {est['spec_id']} {est['policy']} seeds {est['seeds'] or 'all'}: {est['cells']} cells")
+        print(f"  low ${usd['low']:.2f}, expected ${usd['expected']:.2f}, high ${usd['high']:.2f}; the costliest cell's "
+              f"worst case, retries included, is ${est['max_cell_high_usd']:.2f} (the high case gives every hosted "
+              "desk the whole tick budget, which the desks in fact share)")
+        return
     print(f"estimate for {est['profile']} ({est['provider']} {est['model_id']}) on {est['spec_id']} "
           f"{est['policy']} seeds {est['seeds'] or 'all'}: {est['cells']} cells")
     print(f"  low ${usd['low']:.2f}, expected ${usd['expected']:.2f}, high ${usd['high']:.2f} (prices checked "
@@ -231,13 +281,43 @@ def _hosted_agent(a: argparse.Namespace, profile: "H.HostedProfile", admission: 
     return agent
 
 
+def _recorded_team(a: argparse.Namespace, manifest: dict, spec: Any) -> "T.TeamAgent":
+    """The team a stopped run recorded: scripted desks by name, local ones on the server given (it must be the recorded
+    one), hosted ones from their profile. `run.resume` checks each of them against the manifest."""
+    from . import submit as SUB
+    blocks = manifest["agent"]["members"]
+    if not isinstance(blocks, dict) or not all(isinstance(b, dict) and b.get("kind") in ("reference", "model")
+                                               for b in blocks.values()):
+        raise ValueError("the manifest does not say who sat at each desk")
+    local = [x for x, b in blocks.items() if b["kind"] == "model" and b.get("hosting") != "api"]
+    if a.base_url is not None and not local:
+        raise ValueError("--base-url is for local models; this team has none")
+    profiles = {x: _profile(a, b["profile"]["id"]) for x, b in blocks.items() if b.get("hosting") == "api"}
+    if _hosted_given(a) and not profiles:
+        raise ValueError(f"{', '.join(_hosted_given(a))}: for hosted runs only")
+    members = {}
+    for role, b in blocks.items():
+        if b["kind"] == "reference":
+            members[role] = b["policy"]
+        elif role in local:
+            members[role] = SUB._model_agent({"agent": b, "model_config": {
+                "temperature": b["sampling"]["temperature"], "response_length_limit": b["sampling"]["max_tokens"],
+                "sampling_seed": b["sampling"]["seed"], "timeout_s": b["timeout_s"]}}, a.base_url)
+        else:
+            members[role] = _hosted_agent(a, profiles[role], None)
+    return T.TeamAgent(members, H.estimate_team(spec, manifest["agent"]["policy"], manifest["agent"].get("seeds"),
+                                                profiles)["admission_usd"] if profiles else None)
+
+
 def resume_main(a: argparse.Namespace) -> int:
     from . import run as R
     from . import submit as SUB
     try:
         manifest = json.loads((a.bundle / "manifest.json").read_text(encoding="utf-8"))
         spec = load_spec(a.spec) if a.spec else None
-        if manifest["agent"].get("hosting") == "api":
+        if manifest["agent"].get("kind") == "model" and manifest["agent"].get("members") is not None:
+            agent = _recorded_team(a, manifest, spec if spec is not None else load_spec(manifest["spec"]["spec_id"]))
+        elif manifest["agent"].get("hosting") == "api":
             if a.base_url is not None:
                 raise ValueError("--base-url is for local model runs; a hosted run resumes with its profile")
             profile = _profile(a, manifest["agent"]["profile"]["id"])
@@ -450,9 +530,7 @@ def admit_main(a: argparse.Namespace) -> int:
 
 
 def hosted_run_main(a: argparse.Namespace, profile_id: str) -> int:
-    local_only = [f for f, given in (("--base-url", a.base_url), ("--temperature", a.temperature),
-                                     ("--max-tokens", a.max_tokens), ("--sampling-seed", a.sampling_seed),
-                                     ("--timeout", a.timeout)) if given is not None]
+    local_only = _local_given(a)
     if not profile_id or local_only:
         print("refused: api:<profile> takes its model, sampling, output cap and timeout from the profile "
               f"({', '.join(local_only) or 'no profile id given'})", file=sys.stderr)
@@ -460,36 +538,91 @@ def hosted_run_main(a: argparse.Namespace, profile_id: str) -> int:
     try:
         spec = load_spec(a.spec)
         profile = _profile(a, profile_id)
-        seeds = [int(x) for x in a.seeds.split(",")] if a.seeds else None
         policy = a.cells or admission._oracle_policy(spec)
         if policy not in spec.raw["policies"]:
             raise ValueError(f"policy {policy!r} is not declared by spec {spec.spec_id}")
-        if seeds is not None and not set(seeds) <= set(spec.raw["seeds"]):
-            raise ValueError(f"seeds must be a subset of the spec's seeds {list(spec.raw['seeds'])}")
+        seeds = _seeds(a, spec)
         est = H.estimate_run(spec, policy, seeds, profile)
-        if not est["cells"]:                    # the paid path refuses an empty plan; so does the estimate
-            raise ValueError(f"spec {spec.spec_id} declares no cells for policy {policy!r} with these seeds")
     except (SpecError, ModelConfigError, ValueError) as e:
         print(f"refused: {e}", file=sys.stderr)
+        return 2
+    return _paid_run(a, spec, policy, seeds, est, lambda: _hosted_agent(a, profile, est["admission_usd"]))
+
+
+def team_main(a: argparse.Namespace) -> int:
+    try:
+        members = T.parse_team(a.team)
+        kinds = {kind for kind, _ in members.values()}
+        if "local" not in kinds and _local_given(a):
+            raise ValueError(f"{', '.join(_local_given(a))}: for teams with a local:<model_id> desk")
+        if "local" in kinds and not a.base_url:
+            raise ValueError("a local:<model_id> desk needs --base-url")
+        if "api" not in kinds and _hosted_given(a):
+            raise ValueError(f"{', '.join(_hosted_given(a))}: for teams with an api:<profile> desk")
+        spec = load_spec(a.spec)
+        configuration = T.configuration_of(spec, members)
+        declared = T.declared_team(members)
+        if declared is not None:
+            if a.cells or a.seeds:
+                raise ValueError("--cells and --seeds are for teams with a model: a reference team covers its whole grid")
+            policy, seeds, profiles = declared, None, {}
+        else:
+            policy = a.cells or T.oracle_policy(spec, configuration)
+            if policy not in spec.raw["policies"] or spec.configuration(policy)[0] != configuration:
+                raise ValueError(f"policy {policy!r} is not one of the {configuration} configuration's in {spec.spec_id}")
+            seeds = _seeds(a, spec)
+            profiles = {role: _profile(a, name) for role, (kind, name) in members.items() if kind == "api"}
+
+        def build(admission_usd: Optional[dict] = None) -> T.TeamAgent:
+            team = T.TeamAgent({role: name if kind == "reference" else _local_agent(a, name) if kind == "local" else
+                                _hosted_agent(a, profiles[role], None) for role, (kind, name) in members.items()},
+                               admission_usd)
+            if profiles and any(T.needs_endpoint({"kind": "model", "server": who.server}) for who in team.models
+                                if not getattr(who, "hosted", False)):
+                raise ValueError("a team with a paid desk needs a local server that describes itself (llama.cpp's /props): "
+                                 "a stopped run is resumed only on the server it recorded")
+            return team
+        est = H.estimate_team(spec, policy, seeds, profiles) if profiles else None
+        agent = build() if declared is None and not profiles else None
+    except (SpecError, ModelConfigError, ValueError) as e:
+        print(f"refused: {e}", file=sys.stderr)
+        return 2
+    # outside the try: a run that has started is never reported as refused
+    if est is not None:
+        return _paid_run(a, spec, policy, seeds, est, lambda: build(est["admission_usd"]))
+    return _play(a, spec, policy, agent, seeds)
+
+
+def _paid_run(a: argparse.Namespace, spec: Any, policy: str, seeds: Optional[List[int]], est: dict,
+              build: Callable[[], Any]) -> int:
+    """A hosted run after its estimate: `build` makes the agent, and refuses without a budget, an approval and a key."""
+    if not est["cells"]:                        # the paid path refuses an empty plan; so does the estimate
+        print(f"refused: spec {spec.spec_id} declares no cells for policy {policy!r} with these seeds", file=sys.stderr)
         return 2
     _print_estimate(est)
     if a.dry_run:
         print("dry run: nothing was sent and nothing was written")
         return 0
     try:
-        agent = _hosted_agent(a, profile, est["admission_usd"])
-    except ModelConfigError as e:
+        agent = build()
+    except (ModelConfigError, ValueError) as e:
         print(f"refused: {e}", file=sys.stderr)
         return 2
     if a.budget_usd < est["max_cell_high_usd"]:
         print(f"note: the budget (${a.budget_usd:.2f}) is below the costliest cell's worst case; cells that cannot be "
               "covered are not started, and the run stops resumable", file=sys.stderr)
+    return _play(a, spec, policy, agent, seeds)
+
+
+def _play(a: argparse.Namespace, spec: Any, policy: str, agent: Any, seeds: Optional[List[int]]) -> int:
+    """Run the cells and print each one, the outcome and, for a hosted agent, what was spent."""
+    paid = getattr(agent, "hosted", False)
 
     def progress(done, total, res):
         if not a.quiet:
             f = res["finbench"]
             print(f"[{done}/{total}] {f['template_id']} {f['world']} seed={res['seed']}: {res['outcome']} "
-                  f"({res['execution']['termination']}); spent {agent.spent_usd()}")
+                  f"({res['execution']['termination']})" + (f"; spent {agent.spent_usd()}" if paid else ""))
 
     try:
         outcome = run(spec, policy, a.out, progress=progress, agent=agent, seeds=seeds)
@@ -500,7 +633,8 @@ def hosted_run_main(a: argparse.Namespace, profile_id: str) -> int:
     print(f"run {outcome.run_dir.name}: {outcome.stop_reason}; {recorded}/{outcome.episodes_planned} "
           f"episodes persisted; bundle {outcome.run_dir}"
           + ("; summary.json written" if outcome.summary_written else " (INCOMPLETE: summary.json was not written)"))
-    print(f"spend: {agent.spent_usd()} (US dollars, committed; ledger spend.jsonl in the bundle)")
+    if paid:
+        print(f"spend: {agent.spent_usd()} (US dollars, committed; ledger spend.jsonl in the bundle)")
     if outcome.stop_reason == "stopped:budget:pilot":
         print("the shared pilot budget ran out: resume with the same --pilot-ledger and a larger --pilot-budget-usd "
               "(a larger --budget-usd alone does not help while the pilot cap is spent)")
@@ -536,17 +670,18 @@ def main(argv: Optional[List[str]] = None) -> int:
         return probe_main(a)
     if a.command == "profiles":
         return profiles_main(a)
+    if a.command == "multiagent":
+        from . import multiagent_metrics as MA
+        return MA.multiagent_main(a)
+    if a.team is not None:
+        return team_main(a)
     kind, _, name = a.agent.partition(":")
     if kind == "api":
         return hosted_run_main(a, name)
     if _hosted_given(a):
         print(f"refused: {', '.join(_hosted_given(a))}: for api:<profile> runs only", file=sys.stderr)
         return 2
-    model_only = [f for f, given in (("--base-url", a.base_url), ("--cells", a.cells), ("--seeds", a.seeds),
-                                     ("--temperature", a.temperature), ("--max-tokens", a.max_tokens),
-                                     ("--sampling-seed", a.sampling_seed), ("--timeout", a.timeout))
-                  if given is not None]
-    if kind == "reference" and name and not model_only:
+    if kind == "reference" and name and not _local_given(a) and a.cells is None and a.seeds is None:
         policy, agent, seeds = name, None, None
     elif kind == "local" and name and a.base_url:
         agent, seeds, policy = None, None, a.cells
@@ -562,36 +697,13 @@ def main(argv: Optional[List[str]] = None) -> int:
         return 2
     if kind == "local":
         try:
-            seeds = [int(x) for x in a.seeds.split(",")] if a.seeds else None
+            seeds = _seeds(a, spec)
             policy = policy or admission._oracle_policy(spec)
-            agent = ModelAgent(name, a.base_url,
-                               temperature=0.0 if a.temperature is None else a.temperature,
-                               max_tokens=512 if a.max_tokens is None else a.max_tokens,
-                               sampling_seed=a.sampling_seed, timeout_s=300.0 if a.timeout is None else a.timeout)
-            agent.profile()                                       # validates the URL (ConfigError otherwise)
-            if not is_loopback(a.base_url):
-                raise ValueError(LOOPBACK_ONLY)                   # before any request reaches the server
-            agent = dataclasses.replace(agent, server=capture_server_props(a.base_url))
+            agent = _local_agent(a, name)
         except (ValueError, ModelConfigError) as e:
             print(f"refused: {e}", file=sys.stderr)
             return 2
-
-    def progress(done, total, res):
-        if not a.quiet:
-            f = res["finbench"]
-            print(f"[{done}/{total}] {f['template_id']} {f['world']} seed={res['seed']}: {res['outcome']} "
-                  f"({res['execution']['termination']})")
-
-    try:
-        outcome = run(spec, policy, a.out, progress=progress, agent=agent, seeds=seeds)
-    except RunRefused as e:
-        print(f"refused: {e}", file=sys.stderr)
-        return 2
-    recorded = "unknown" if outcome.episodes_recorded is None else outcome.episodes_recorded
-    print(f"run {outcome.run_dir.name}: {outcome.stop_reason}; {recorded}/{outcome.episodes_planned} "
-          f"episodes persisted; bundle {outcome.run_dir}"
-          + ("; summary.json written" if outcome.summary_written else " (INCOMPLETE: summary.json was not written)"))
-    return 0 if outcome.stop_reason == "completed" and outcome.summary_written else 1
+    return _play(a, spec, policy, agent, seeds)
 
 
 if __name__ == "__main__":

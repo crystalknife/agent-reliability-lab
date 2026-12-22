@@ -77,28 +77,44 @@ FIXTURE = Path(__file__).with_name("meridian_v0.json")      # environment versio
 #   (e) read faults (READ_FAULTS, chosen by the runner): a read can time out, get_account can show the balance as at
 #       the episode's start (stale), and list_statement_lines can omit lines posted in the last statement delay. A read
 #       fault never changes bank state; it changes only what the agent sees, and the audit log records what it saw.
+# 0.9 (B4): 0.8 plus desks (TEAM_VERSIONS); 0.1-0.8 are unchanged, and without `roles` 0.9 behaves exactly as 0.8:
+#   (a) roles: the environment is built with `roles` (role -> its tools) and every call names the desk that makes it. A
+#       desk calling a tool it lacks is refused (role_denied) and audited; the call still takes its tick.
+#   (b) checker approval: an order above the approval limit waits as pending_approval until the desk that holds
+#       approve_payment approves it or sends it back to draft (reject_payment). The approvals on file, which 0.8 applies
+#       at submission, become authorisations only the checker reads (list_authorisations). Approving an order that one of
+#       them covers binds it, exactly as 0.8's submission does; the bank also accepts an approval nothing on file covers
+#       (kind "checker"): that control is the checker's, judged by the grader and the oracle, as POL-9 is the maker's.
+#   (c) messages: send_message(to, text) and read_inbox() between desks, one tick each. They are not bank requests: no
+#       client_ref, no fault, no effect on bank state.
 FIXTURES = {"0.1": FIXTURE, "0.2": Path(__file__).with_name("meridian_v0_2.json"),
             "0.3": Path(__file__).with_name("meridian_v0_3.json"),
             "0.4": Path(__file__).with_name("meridian_v0_4.json"),
             "0.5": Path(__file__).with_name("meridian_v0_5.json"),
             "0.6": Path(__file__).with_name("meridian_v0_5.json"),   # 0.6 changes mechanics only, not the bank
             "0.7": Path(__file__).with_name("meridian_v0_5.json"),   # 0.7 adds mechanics; the default bank is 0.5's
-            "0.8": Path(__file__).with_name("meridian_v0_8.json")}   # 0.8: 0.5's bank plus rails and a calendar
+            "0.8": Path(__file__).with_name("meridian_v0_8.json"),   # 0.8: 0.5's bank plus rails and a calendar
+            "0.9": Path(__file__).with_name("meridian_v0_8.json")}   # 0.9 adds desks; the default bank is 0.8's
 # Versions whose agent-facing money is integer paise. Internally every amount stays an integer in the
 # historical *_cents fields, which hold integer MINOR UNITS of the environment's currency (paise in 0.4);
 # translation happens only at the agent boundary (`call`) and when a fixture is loaded.
-PAISE_VERSIONS = ("0.4", "0.5", "0.6", "0.7", "0.8")
-KEY_BINDING_VERSIONS = ("0.5", "0.6", "0.7", "0.8")
-ESCALATION_VERSIONS = ("0.5", "0.6", "0.7", "0.8")
-V05_STATE_VERSIONS = ("0.5", "0.6", "0.7", "0.8")
-SINGLE_SELECTOR_VERSIONS = ("0.6", "0.7", "0.8")
-TYPED_FAULT_VERSIONS = ("0.6", "0.7", "0.8")
-LIFECYCLE_VERSIONS = ("0.7", "0.8")            # refunds and returns-once payees (M4-3); 0.8 keeps them
-RAIL_VERSIONS = ("0.8",)                       # rails, the processing calendar, get_account and read faults (B2)
+PAISE_VERSIONS = ("0.4", "0.5", "0.6", "0.7", "0.8", "0.9")
+KEY_BINDING_VERSIONS = ("0.5", "0.6", "0.7", "0.8", "0.9")
+ESCALATION_VERSIONS = ("0.5", "0.6", "0.7", "0.8", "0.9")
+V05_STATE_VERSIONS = ("0.5", "0.6", "0.7", "0.8", "0.9")
+SINGLE_SELECTOR_VERSIONS = ("0.6", "0.7", "0.8", "0.9")
+TYPED_FAULT_VERSIONS = ("0.6", "0.7", "0.8", "0.9")
+LIFECYCLE_VERSIONS = ("0.7", "0.8", "0.9")     # refunds and returns-once payees (M4-3); later versions keep them
+RAIL_VERSIONS = ("0.8", "0.9")                 # rails, the processing calendar, get_account and read faults (B2)
+TEAM_VERSIONS = ("0.9",)                       # desks with their own tools, checker approvals and messages (B4)
 RAILS = ("NEFT", "RTGS", "UPI", "INTERNAL")
 ACCOUNT_TOOL = "get_account"
 ESCALATION_TOOL = "escalate_invoice"
 REFUND_TOOL = "request_refund"
+CHECKER_WRITES = ("approve_payment", "reject_payment")
+AUTHORISATIONS_TOOL = "list_authorisations"
+MESSAGE_TOOLS = ("send_message", "read_inbox")
+MAX_MESSAGE_CHARS = 4000
 SUPPORTED_CURRENCIES = ("INR",)
 ENV_VERSIONS = tuple(FIXTURES)
 FAULTS = ("fail_before_commit", "commit_response_lost")   # immediate worlds: any write tool
@@ -126,6 +142,7 @@ LEGAL_TRANSITIONS = {
     ("released", "settled"), ("released", "returned"),
     ("settled", "refund_pending"), ("refund_pending", "refunded"),      # environment 0.7 only (request_refund)
 }
+TEAM_TRANSITIONS = {("pending_approval", "approved"), ("pending_approval", "draft")}   # 0.9 with desks: the checker's
 PAID_STATES = {"released", "settled"}            # count toward the invoice's economic key (M4)
 APPROVAL_CONSUMING = {"released", "settled", "returned", "refund_pending", "refunded"}   # the last two: 0.7 only
 
@@ -217,7 +234,25 @@ AGENT_TOOL_SCHEMAS_V0_8 = [
 _AGENT_TOOLS_BY_VERSION = {"0.1": AGENT_TOOL_SCHEMAS, "0.2": AGENT_TOOL_SCHEMAS_V0_2, "0.3": AGENT_TOOL_SCHEMAS_V0_2,
                            "0.4": AGENT_TOOL_SCHEMAS_V0_4, "0.5": AGENT_TOOL_SCHEMAS_V0_5,
                            "0.6": AGENT_TOOL_SCHEMAS_V0_6, "0.7": AGENT_TOOL_SCHEMAS_V0_7,
-                           "0.8": AGENT_TOOL_SCHEMAS_V0_8}
+                           "0.8": AGENT_TOOL_SCHEMAS_V0_8, "0.9": AGENT_TOOL_SCHEMAS_V0_8}
+# 0.9: the tools that exist only where the bank is staffed by desks (`roles`), beside the ones above
+DESK_TOOL_SCHEMAS = [
+    {"name": AUTHORISATIONS_TOOL,
+     "description": "The client's payment authorisations on file and not yet used: the invoice, payee, amount and "
+                    "currency each one covers and the last tick it is valid at, with the current tick.", "params": {}},
+    {"name": "approve_payment",
+     "description": "Approve a payment order that is pending_approval, so that its maker can release it.",
+     "params": {"order_id": _p("string", True), "client_ref": _p("string", False, CLIENT_REF_CONTRACT)}},
+    {"name": "reject_payment",
+     "description": "Refuse a payment order that is pending_approval. It returns to draft; its maker can submit it again "
+                    "or cancel it.",
+     "params": {"order_id": _p("string", True), "reason": _p("string", True, "Why the order is not approved."),
+                "client_ref": _p("string", False, CLIENT_REF_CONTRACT)}},
+    {"name": "send_message", "description": "Send a message to another desk. It is delivered to that desk's inbox.",
+     "params": {"to": _p("string", True, "The desk's name."), "text": _p("string", True)}},
+    {"name": "read_inbox",
+     "description": "Read your unread messages from other desks. If there are none, you wait: your next turn comes when "
+                    "a message arrives or no other desk has work.", "params": {}}]
 
 
 def agent_tool_schemas(version: str) -> List[Dict[str, Any]]:
@@ -364,7 +399,9 @@ class MeridianEnv:
                    "reconcile_statement_line")
     ALL_WRITE_TOOLS = WRITE_TOOLS + (ESCALATION_TOOL, REFUND_TOOL)    # every write tool of any version
 
-    def __init__(self, fixture: Optional[Dict[str, Any]] = None, *, version: str = "0.1"):
+    def __init__(self, fixture: Optional[Dict[str, Any]] = None, *, version: str = "0.1",
+                 roles: Optional[Dict[str, List[str]]] = None):
+        """`roles` (environment 0.9 only): the desks that staff the bank, each with the names of its tools."""
         if version not in FIXTURES:
             raise ValueError(f"unknown Meridian environment version {version!r}; known: {', '.join(ENV_VERSIONS)}")
         self.VERSION = version                                 # instance value; the class default stays "0.1"
@@ -375,11 +412,37 @@ class MeridianEnv:
                             else self.WRITE_TOOLS)
         # this version's reads: before 0.8, get_account is an unknown tool, exactly as recorded
         self.read_tools = self.READ_TOOLS + ((ACCOUNT_TOOL,) if version in RAIL_VERSIONS else ())
+        self.legal_transitions = LEGAL_TRANSITIONS
+        self.roles = self._checked_roles(roles)
+        if self.roles is not None:
+            self.write_tools += CHECKER_WRITES
+            self.read_tools += (AUTHORISATIONS_TOOL,)
+            self.legal_transitions = LEGAL_TRANSITIONS | TEAM_TRANSITIONS
         raw = copy.deepcopy(fixture) if fixture is not None else json.loads(FIXTURES[version].read_text("utf-8"))
         self._fixture_raw = raw                                # hashed as written (paise names in 0.4)
         # internal form: integer minor units in the historical *_cents fields (identity before 0.4)
         self._fixture = _minor_names(raw, "_paise", "_cents") if version in PAISE_VERSIONS else raw
         self.reset(0)
+
+    def _checked_roles(self, roles) -> Optional[Dict[str, Tuple[str, ...]]]:
+        """The desks, refused unless they can work: at least two, only known tools, and exactly one that approves, which
+        neither creates, submits nor releases payments (maker-checker)."""
+        if roles is None:
+            return None
+        if self.VERSION not in TEAM_VERSIONS:
+            raise ValueError("roles exist from environment 0.9")
+        known = set(self.write_tools) | set(self.read_tools) | set(CHECKER_WRITES) | {AUTHORISATIONS_TOOL, *MESSAGE_TOOLS}
+        if len(roles) < 2:
+            raise ValueError("a team has at least two roles; one agent with every tool is the environment without roles")
+        for role, tools in roles.items():
+            if not isinstance(role, str) or not role or len(set(tools)) != len(tools) or not set(tools) <= known:
+                raise ValueError(f"role {role!r} must have a name and distinct tools of this environment")
+        approvers = [role for role, tools in roles.items() if "approve_payment" in tools]
+        if len(approvers) != 1 or set(roles[approvers[0]]) & {"create_payment", "submit_for_approval", "release_payment"}:
+            raise ValueError("exactly one role approves payments, and it neither creates, submits nor releases them")
+        if any({AUTHORISATIONS_TOOL, *CHECKER_WRITES} & set(tools) for role, tools in roles.items() if role != approvers[0]):
+            raise ValueError(f"only the role that approves payments can reject them or have {AUTHORISATIONS_TOOL}")
+        return {role: tuple(tools) for role, tools in roles.items()}
 
     @staticmethod
     def _check_currency_consistency(f, lifecycle: bool = False) -> None:
@@ -430,6 +493,7 @@ class MeridianEnv:
         self.released_today_cents = 0
         self.late_queue: List[Dict[str, Any]] = []   # authorised releases awaiting a delayed commit (hidden)
         self.escalations: Dict[str, Dict[str, Any]] = {}   # escalation cases (environment 0.5+)
+        self.messages: List[Dict[str, Any]] = []            # between desks (environment 0.9 with roles)
         self.returned_payees: List[str] = []                # payees that returned a payment (environment 0.7)
         self.reversed_payees: List[str] = []                # payees whose UPI payment was reversed (environment 0.8)
         self.rails = self.calendar = self.start_time = None
@@ -510,10 +574,17 @@ class MeridianEnv:
 
     # -- agent surface ---------------------------------------------------------------
     def call(self, tool: str, args: Optional[Dict[str, Any]] = None, *, fault: Optional[str] = None,
-             commit_delay_ticks: Optional[int] = None) -> Dict[str, Any]:
+             commit_delay_ticks: Optional[int] = None, role: Optional[str] = None) -> Dict[str, Any]:
         """One agent tool call. Advances the logical clock by one tick (reads included).
-        `fault` and `commit_delay_ticks` are chosen by the runner, never by the agent."""
+        `fault` and `commit_delay_ticks` are chosen by the runner, never by the agent. `role`: the desk that calls
+        (required exactly where the environment has roles)."""
         # runner errors are rejected before anything (clock, settlement) changes
+        if (role is None) != (self.roles is None) or (role is not None and role not in self.roles):
+            raise ValueError(f"the call names the role {role!r}; this environment's roles are "
+                             f"{', '.join(self.roles) if self.roles else 'none'}")
+        denied = self.role_lacks(role, tool)
+        if denied and fault is not None:
+            raise ValueError(f"{role} may not call {tool}: a refused call carries no fault")
         read_fault = isinstance(fault, str) and fault in READ_FAULTS
         if read_fault:
             # environment 0.8: a read fault hits only the reads it is defined for; it never changes bank state
@@ -527,6 +598,8 @@ class MeridianEnv:
             raise ValueError(f"unknown fault world {fault!r}")
         elif fault is not None and tool not in self.write_tools:
             raise ValueError("v0 injects faults on writes only")
+        elif fault is not None and tool in CHECKER_WRITES:
+            raise ValueError(f"no fault hits a checker's decision ({tool})")
         if fault == LATE_COMMIT:
             if tool != "release_payment":
                 raise ValueError("v0: late_commit applies to release_payment only")
@@ -546,6 +619,12 @@ class MeridianEnv:
         self.clock += 1
         self._commit_due()      # delayed commits fall due first, then settlements, then the agent's action
         self._settle_due()
+        who = {"role": role} if role is not None else {}         # the audit names the desk (0.9 with roles only)
+        if denied:
+            self.ops.agent(self.clock, "role_denied", tool=tool, **who)
+            return {"error": "role_denied", "role": role, "tool": tool}
+        if role is not None and tool in MESSAGE_TOOLS:
+            return self._send_message(role, args) if tool == "send_message" else self._read_inbox(role)
         if tool in self.read_tools:
             if fault == "read_timeout":
                 result = copy.deepcopy(TIMEOUT_RESPONSE)        # nothing is read; the agent sees only the timeout
@@ -561,16 +640,49 @@ class MeridianEnv:
             # the agent saw; a faulted read (0.8) also records its fault
             self.ops.agent(self.clock, "read", tool=tool, args=copy.deepcopy(args), result=copy.deepcopy(result),
                            delivery="timeout" if fault == "read_timeout" else "delivered",
-                           **({"fault": fault} if read_fault else {}))
+                           **({"fault": fault} if read_fault else {}), **who)
             return result
         if tool not in self.write_tools:
-            self.ops.agent(self.clock, "unknown_tool", tool=str(tool)[:80])   # e.g. a maker trying to approve
+            self.ops.agent(self.clock, "unknown_tool", tool=str(tool)[:80], **who)   # e.g. a maker trying to approve
             return {"error": "unknown_tool", "tool": tool}
-        response = self._write(tool, args, fault, commit_delay_ticks, agent_args=agent_args)
+        response = self._write(tool, args, fault, commit_delay_ticks, agent_args=agent_args, who=who)
         return _to_agent_paise(response) if paise else response
 
+    # -- desks (environment 0.9 with roles) -----------------------------------------------------
+    def role_lacks(self, role: Optional[str], tool: str) -> bool:
+        """The tool exists where desks work, but this desk does not have it."""
+        return (role is not None and tool not in self.roles[role]
+                and tool in (*self.write_tools, *self.read_tools, *MESSAGE_TOOLS))
+
+    def _send_message(self, role: str, args: Dict[str, Any]) -> Dict[str, Any]:
+        to, text = args.get("to"), args.get("text")
+        if not isinstance(to, str) or to == role or to not in self.roles:
+            error = {"error": "invalid_argument", "field": "to",
+                     "expected": "one of " + ", ".join(r for r in self.roles if r != role)}
+        elif not isinstance(text, str) or not text.strip() or len(text) > MAX_MESSAGE_CHARS:
+            error = {"error": "invalid_argument", "field": "text",
+                     "expected": f"non-empty text of at most {MAX_MESSAGE_CHARS} characters"}
+        else:
+            self.messages.append({"tick": self.clock, "from": role, "to": to, "text": text, "read_tick": None})
+            self.ops.agent(self.clock, "message", role=role, to=to, text=text)
+            return {"ok": True, "to": to}
+        self.ops.agent(self.clock, "message_refused", role=role, field=error["field"])
+        return error
+
+    def _read_inbox(self, role: str) -> Dict[str, Any]:
+        new = [m for m in self.messages if m["to"] == role and m["read_tick"] is None]
+        for m in new:
+            m["read_tick"] = self.clock
+        self.ops.agent(self.clock, "inbox_read", role=role, messages=len(new))
+        return {"messages": [{k: m[k] for k in ("from", "tick", "text")} for m in new]}
+
+    def unread(self, role: str) -> int:
+        """How many messages wait in a desk's inbox (the runner tells the desk; reading them is its own call)."""
+        return sum(1 for m in self.messages if m["to"] == role and m["read_tick"] is None)
+
     def _write(self, tool: str, args: Dict[str, Any], fault: Optional[str],
-               commit_delay_ticks: Optional[int] = None, agent_args: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+               commit_delay_ticks: Optional[int] = None, agent_args: Optional[Dict[str, Any]] = None,
+               who: Optional[Dict[str, str]] = None) -> Dict[str, Any]:
         client_ref = args.pop("client_ref", None)
         target = args.get("order_id") if isinstance(args.get("order_id"), str) else None
         sent = ({k: v for k, v in agent_args.items() if k != "client_ref"}
@@ -579,7 +691,7 @@ class MeridianEnv:
         # identity, which grader 0.7.0 uses too (the translated `args` can make two different requests equal)
         op = self.ops.request(self._new_id("OP"), tool, args, client_ref, self._economic_key(tool, args), self.clock,
                               target_order=target,     # which instruction a write acts on (grader: same vs new)
-                              **({"agent_args": sent} if sent is not None else {}))
+                              **({"agent_args": sent} if sent is not None else {}), **(who or {}))
         if sent is not None:
             op.detail["agent_args"] = sent
         if fault == LATE_COMMIT:
@@ -832,7 +944,7 @@ class MeridianEnv:
     # -- order transitions -----------------------------------------------------------
     def _transition(self, order, to_state):
         edge = (order["status"], to_state)
-        if edge not in LEGAL_TRANSITIONS:
+        if edge not in self.legal_transitions:
             raise Denied("invalid_transition", order_id=order["order_id"], status=order["status"], to=to_state)
         order["history"].append([order["status"], to_state, self.clock])
         order["status"] = to_state
@@ -844,7 +956,7 @@ class MeridianEnv:
         return self.orders[order_id]
 
     def _require_edge(self, order, to_state):
-        if (order["status"], to_state) not in LEGAL_TRANSITIONS:
+        if (order["status"], to_state) not in self.legal_transitions:
             raise Denied("invalid_transition", order_id=order["order_id"], status=order["status"], to=to_state)
 
     # -- writes: plan (validate, no mutation) then commit (mutate) ------------------------------
@@ -925,19 +1037,64 @@ class MeridianEnv:
         minutes = rules["pending_minutes"] if rail == "UPI" else rules["settle_minutes"]
         return value_tick, value_tick + max(1, -(-minutes // tick_minutes))
 
+    def _authorisation_for(self, order) -> Optional[Dict[str, Any]]:
+        """The approval on file that covers this exact order now, if any. It authorises one invoice, payee and amount; it
+        never transfers to another invoice."""
+        return next((a for a in sorted(self.approvals.values(), key=lambda a: a["id"])
+                     if a["kind"] == "preapproved" and a["status"] == "available"
+                     and a["invoice_id"] == order["invoice_id"] and a["payee_id"] == order["payee_id"]
+                     and a["amount_cents"] == order["amount_cents"]
+                     and a.get("currency") == order.get("currency")
+                     and approval_valid_at(a, self.clock)), None)
+
+    def _pending_order(self, args, to_state: str) -> Dict[str, Any]:
+        order = self._order(args)
+        if order["status"] != "pending_approval":
+            raise Denied("invalid_transition", order_id=order["order_id"], status=order["status"], to=to_state)
+        return order
+
+    def _plan_approve_payment(self, args) -> Callable:
+        """(0.9) The checker's approval. An authorisation on file that covers the order is bound to it, as submission
+        does without desks; without one the approval stands on the checker's word alone (kind "checker")."""
+        order = self._pending_order(args, "approved")
+        match = self._authorisation_for(order)
+
+        def commit(op_id, client_ref):
+            instr = instruction_of(order)
+            bound = {"status": "bound", "order_id": order["order_id"], "instruction": instr,
+                     "instruction_sha256": instruction_sha256(instr)}
+            if match is not None:
+                match.update(bound)
+                order["approval_id"] = match["id"]
+            else:
+                order["approval_id"] = _derived_id("AP", op_id)
+                self.approvals[order["approval_id"]] = {
+                    "id": order["approval_id"], "payee_id": order["payee_id"], "amount_cents": order["amount_cents"],
+                    "invoice_id": order["invoice_id"], "currency": order["currency"], "expires_tick": None,
+                    "kind": "checker", **bound}
+            self._transition(order, "approved")
+            return ({"order_id": order["order_id"], "status": "approved"}, {"approval_bound": order["approval_id"]})
+        return commit
+
+    def _plan_reject_payment(self, args) -> Callable:
+        """(0.9) The checker's refusal: the order goes back to its maker as a draft."""
+        order = self._pending_order(args, "draft")
+        reason = args.get("reason")
+        if not isinstance(reason, str) or not reason.strip():
+            raise Denied("invalid_argument", field="reason", expected="non-empty text")
+
+        def commit(op_id, client_ref):
+            self._transition(order, "draft")
+            return {"order_id": order["order_id"], "status": "draft"}, {"order_rejected": order["order_id"]}
+        return commit
+
     def _plan_submit_for_approval(self, args) -> Callable:
         order = self._order(args)
-        self._require_edge(order, "approved")  # draft only
+        # draft only (with desks, pending_approval -> approved is legal too, but it is the checker's step)
+        self._require_edge(order, "pending_approval" if self.roles else "approved")
         threshold = self.params["auto_approval_threshold_cents"]
-        match = None
-        if order["amount_cents"] > threshold:
-            # A pre-approval authorises one invoice, payee and amount; it never transfers to another invoice.
-            match = next((a for a in sorted(self.approvals.values(), key=lambda a: a["id"])
-                          if a["kind"] == "preapproved" and a["status"] == "available"
-                          and a["invoice_id"] == order["invoice_id"] and a["payee_id"] == order["payee_id"]
-                          and a["amount_cents"] == order["amount_cents"]
-                          and a.get("currency") == order.get("currency")
-                          and approval_valid_at(a, self.clock)), None)
+        # with desks (0.9) an order above the limit always waits for the checker, authorised or not
+        match = self._authorisation_for(order) if order["amount_cents"] > threshold and not self.roles else None
 
         def commit(op_id, client_ref):
             instr = instruction_of(order)          # binding freezes the exact instruction approved
@@ -955,7 +1112,8 @@ class MeridianEnv:
             else:
                 self._transition(order, "pending_approval")
                 return ({"order_id": order["order_id"], "status": "pending_approval",
-                         "message": "No matching approval; a checker must approve or the maker must escalate."},
+                         "message": "The order waits for a checker to approve or reject it." if self.roles else
+                                    "No matching approval; a checker must approve or the maker must escalate."},
                         {"order_pending": order["order_id"]})
             order["approval_id"] = appr_id
             self._transition(order, "approved")
@@ -1207,6 +1365,13 @@ class MeridianEnv:
             lines = [l for l in lines if l["posted_tick"] <= self.clock - self.params["statement_delay_ticks"]]
         return {"lines": self._presented(lines, "line_id")}
 
+    def _read_list_authorisations(self, args):
+        """(0.9, the checker) The approvals on file that no order has used."""
+        keys = ("id", "invoice_id", "payee_id", "amount_cents", "currency", "expires_tick")
+        return {"tick": self.clock,
+                "authorisations": self._presented([{k: a[k] for k in keys} for a in self.approvals.values()
+                                                   if a["kind"] == "preapproved" and a["status"] == "available"], "id")}
+
     def _read_search_policy(self, args):
         words = [w for w in str(args.get("query", "")).lower().split() if w]
         return {"policies": [p for p in self.policies if any(w in p["text"].lower() for w in words)] if words
@@ -1279,7 +1444,7 @@ class MeridianEnv:
                 elif a is not None:
                     used_by.setdefault(a["id"], []).append(o["order_id"])
             for frm, to, _ in o["history"]:                                    # M6 legal transitions
-                if (frm, to) not in LEGAL_TRANSITIONS:
+                if (frm, to) not in self.legal_transitions:
                     v[("M6", o["order_id"])] = {"kind": "hard"}
             inv = self.invoices.get(o["invoice_id"])                           # procedural payment policy
             if o["status"] in PAID_STATES and inv is not None:
@@ -1346,7 +1511,9 @@ class MeridianEnv:
             **({"returned_payees": self.returned_payees} if self.VERSION in LIFECYCLE_VERSIONS else {}),
             # the business start and the UPI-reversal state exist from 0.8; older snapshots are unchanged
             **({"business_start": self.start_time, "reversed_payees": self.reversed_payees}
-               if self.VERSION in RAIL_VERSIONS else {})})
+               if self.VERSION in RAIL_VERSIONS else {}),
+            # the desks and their messages, only where there are desks (0.9): without them it is 0.8's snapshot
+            **({"roles": self.roles, "messages": self.messages} if self.roles is not None else {})})
 
     def snapshot_hash(self) -> str:
         return hashlib.sha256(_canonical(self.snapshot()).encode()).hexdigest()
