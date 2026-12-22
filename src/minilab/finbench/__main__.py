@@ -462,7 +462,7 @@ def report_main(a: argparse.Namespace) -> int:
         print("refused: the record is not written inside a git working tree or this source tree", file=sys.stderr)
         return 2
     h6, generic = record["h6"], record["generic_recovery"]
-    print(f"bundle {record['run_id']} ({record['agent']['policy']}): verified; record {path}")
+    print(f"bundle {record['run_id']} ({record['agent'].get('model_id') or record['agent']['policy']}): verified; record {path}")
     print(f"  workflow: grader success {record['workflow']['grader_success']['rate']}, oracle success "
           f"{record['workflow']['oracle_success']['rate']}; H6 exposed {h6['exposed_episodes']} "
           f"(breach {h6['recovery_breach']['rate']}, {h6['distinct_instructions']} distinct instruction(s)); "
