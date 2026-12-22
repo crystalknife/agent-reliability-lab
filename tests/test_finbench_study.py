@@ -3,6 +3,7 @@ the whole study; a confirmatory study runs only under a plan registered before i
 
 import contextlib
 import hashlib
+import itertools
 import io
 import json
 import os
@@ -15,6 +16,7 @@ from minilab.bankops import models as m
 from minilab.finbench import __main__ as CLI
 from minilab.finbench import compare as C
 from minilab.finbench import hosted as H
+from minilab.finbench import parallel as PAR
 from minilab.finbench import results as RES
 from minilab.finbench import study as ST
 from test_finbench_hosted import KEY_ENV, SENTINEL, profile_dict
@@ -139,6 +141,27 @@ class ReferenceStudy(StudyCase):
         with self.assertRaisesRegex(ST.StudyError, "never replaced"):
             ST.publish_study(folder, **kw)
 
+    def test_a_run_that_was_finalised_without_its_episodes_is_not_run_again(self):
+        study, out = self.study(), self.root / "out"
+        folder, _ = ST.run_study(study, out, say=lambda _: None)
+        summary = next(folder.glob("runs/*/*/summary.json"))
+        summary.write_text(json.dumps({**json.loads(summary.read_text(encoding="utf-8")), "stop_reason": "interrupted"}),
+                           encoding="utf-8")
+        self.assertIn("failed", self.cli("status", folder)[1])
+        with self.assertRaisesRegex(ST.StudyError, "finalised without all episodes"):
+            ST.run_study(study, out, say=lambda _: None)
+        self.assertEqual(len(list(folder.glob("runs/*/*/manifest.json"))), 2)
+
+    def test_one_study_has_one_session(self):
+        folder = self.root / "out" / "s1"
+        folder.mkdir(parents=True)
+        lock = ST.R._lock_bundle(folder)
+        try:
+            with self.assertRaisesRegex(ST.StudyError, "another process is running this study"):
+                ST.run_study(self.study(), self.root / "out", say=lambda _: None)
+        finally:
+            ST.R._unlock_bundle(folder, lock)
+
     def test_outputs_stay_out_of_the_repository(self):
         with self.assertRaisesRegex(ST.StudyError, "inside this repository"):
             ST.run_study(self.study(), Path(ST.__file__).parent)
@@ -155,7 +178,7 @@ class PaidStudy(StudyCase):
         patch = mock.patch.object(H, "HostedAgent", LoopbackAgent)
         patch.start()
         self.addCleanup(patch.stop)
-        dicts = [profile_dict("openai", self.srv.tls_url, id=f"p{n}", model_id=f"model-{n}") for n in (1, 2)]
+        dicts = [profile_dict("openai", self.srv.tls_url, id=f"p{n}", model_id=f"model-{n}", max_retries=4) for n in (1, 2)]
         self.profiles = {d["id"]: H.parse_profile(d) for d in dicts}
         self.file = self.root / "profiles.json"
         self.file.write_text(json.dumps({"schema": H.PROFILES_SCHEMA, "profiles": dicts}), encoding="utf-8")
@@ -169,7 +192,10 @@ class PaidStudy(StudyCase):
         path = self.write(**self.paid)
         code, text, _ = self.cli("plan", path, "--profiles", self.file)
         self.assertEqual(code, 0)
-        self.assertIn("total: low $", text)
+        totals = [sum(ST.estimate(self.study(**self.paid), run, self.profiles)["usd"][k] for run in ST.planned_runs(
+            self.study(**self.paid))) for k in ("low", "expected", "high")]
+        self.assertGreater(totals[0], 0)
+        self.assertIn("total: low ${:.2f}, expected ${:.2f}, high ${:.2f}".format(*totals), text)
         code, _, err = self.cli("run", path, "--out", self.out, "--profiles", self.file)
         self.assertEqual(code, 2)
         self.assertIn("--approve-paid-run", err)
@@ -226,8 +252,16 @@ class PaidStudy(StudyCase):
         results.mkdir(parents=True)
         studies.mkdir()
         (studies / ST.REGISTRY).write_text(json.dumps({"schema": RES.PLANS_SCHEMA, "plans": [line]}), encoding="utf-8")
-        folder, missing = self.run_study(self.study(**self.paid), plan_path=plan, plan_sha256=line["sha256"],
-                                         registry=studies / ST.REGISTRY)
+        kw = {"plan_path": plan, "plan_sha256": line["sha256"], "registry": studies / ST.REGISTRY}
+        impatient = {k: H.parse_profile(profile_dict("openai", self.srv.tls_url, id=k, model_id=p.model_id, max_retries=3))
+                     for k, p in self.profiles.items()}
+        with self.assertRaisesRegex(ST.StudyError, "max_retries of at least 4"):
+            self.run_study(self.study(**self.paid), **{**kw, "profiles": impatient})
+        self.assertEqual(self.srv.requests, [])
+        self.srv.steps = [("status", 503)] * 5                      # an outage stops the run and leaves no excluded attempt
+        folder, missing = self.run_study(self.study(**self.paid), **kw)
+        self.assertEqual(missing, [f"{SMALL}.single.api-p1"])
+        folder, missing = self.run_study(self.study(**self.paid), **kw)
         self.assertEqual(missing, [])
         ST.publish_study(folder, results_dir=results, studies_dir=studies, say=lambda _: None)
         built = RES.build(results)
@@ -239,6 +273,66 @@ class PaidStudy(StudyCase):
         self.assertGreater(good["value"], 0)
         self.assertEqual((bad["value"], bool(bad["reason"])), (None, True))                 # it never succeeded
         self.assertNotIn(SENTINEL, json.dumps(built))
+
+    def bundles(self):
+        return sorted(p.parent for p in self.out.glob("s1/runs/*/*/manifest.json"))
+
+    def stopped(self):
+        """The study's one paid run, stopped by its budget -> (the study with enough budget, the run's bundle)."""
+        study = self.study(**{**self.paid, "agents": [{"profile": "p1"}]})
+        worst = max(ST.estimate(study, ST.planned_runs(study)[0], self.profiles)["admission_usd"].values())
+        self.run_study({**study, "budget_usd": worst * 1.5})
+        return study, *self.bundles()
+
+    def test_a_run_that_another_process_has_open_is_not_started_a_second_time(self):
+        study, bundle = self.stopped()
+        sent, lock = len(self.srv.requests), ST.R._lock_bundle(bundle)             # `resume` in another window
+        try:
+            with self.assertRaisesRegex(ST.StudyError, "another process is using its bundle"):
+                self.run_study(study)
+        finally:
+            ST.R._unlock_bundle(bundle, lock)
+        self.assertEqual((self.bundles(), len(self.srv.requests)), ([bundle], sent))
+        self.assertEqual(self.run_study(study)[1], [])
+        self.assertEqual(self.bundles(), [bundle])
+
+    def test_a_study_that_another_process_finished_in_the_meantime_is_not_paid_for_again(self):
+        study, lock, nested = self.study(**{**self.paid, "agents": [{"profile": "p1"}]}), ST.R._lock_bundle, []
+
+        def slow(folder):                                           # the other session ends just before this one has the lock
+            if folder.name == "s1" and not nested:
+                nested.append(True)
+                self.run_study(study)
+            return lock(folder)
+        (self.out / "s1").mkdir(parents=True)
+        for begun in (False, True):                                 # new to both sessions; known to both, one run left
+            with self.subTest(begun=begun), mock.patch.object(ST.R, "_lock_bundle", slow):
+                nested.clear()
+                if begun:
+                    ST.shutil.rmtree(self.out / "s1" / "runs")
+                    self.assertEqual(self.run_study(study)[1], [])
+                else:
+                    with self.assertRaisesRegex(ST.StudyError, "has just started this study"):
+                        self.run_study(study)
+                self.assertEqual(len(self.bundles()), 1)
+
+    def test_a_lost_ledger_does_not_give_the_study_its_budget_again(self):
+        study, bundle = self.stopped()
+        (self.out / "s1" / "spend.jsonl").unlink()
+        sent = len(self.srv.requests)
+        with self.assertRaisesRegex(ST.StudyError, "spend.jsonl is missing"):
+            self.run_study(study)
+        self.assertEqual(len(self.srv.requests), sent)
+
+    def test_ctrl_c_ends_the_study_and_not_only_its_run(self):
+        played = []
+
+        def interrupted(run_dir, *a, **kw):
+            played.append(run_dir)
+            return "stopped:interrupted"
+        with mock.patch.object(PAR, "play", interrupted):
+            self.run_study(self.study(**self.paid))
+        self.assertEqual(len(played), 1)
 
     def test_a_provider_that_is_down_does_not_hold_up_the_other_agents(self):
         self.srv.steps = [("status", 503)] * H.MAX_CONSECUTIVE_PROVIDER_ERRORS
@@ -271,8 +365,11 @@ class Plan(StudyCase):
         plan = {**ST.make_plan(self.pilot, TEAM, 0.1, 1, 0.8, 0.05, None), **changes}
         self.path.write_text(json.dumps(plan), encoding="utf-8")
         sha = hashlib.sha256(self.path.read_bytes()).hexdigest()
-        self.registry.write_text(json.dumps({"plans": [{"plan_id": "x", "sha256": sha, "registered": date}]}), encoding="utf-8")
+        self.registered({"plan_id": plan["plan_id"], "sha256": sha, "registered": date})
         return sha
+
+    def registered(self, *plans):
+        self.registry.write_text(json.dumps({"schema": RES.PLANS_SCHEMA, "plans": plans}), encoding="utf-8")
 
     def test_the_plan_states_its_size_and_is_one_compare_accepts(self):
         code, text, err = self.cli("register-plan", self.pilot, "--spec", TEAM, "--delta", "0.1", "--out", self.path)
@@ -285,6 +382,44 @@ class Plan(StudyCase):
         code, _, err = self.cli("register-plan", self.pilot, "--spec", TEAM, "--delta", "0.1", "--out", self.path)
         self.assertEqual(code, 2)                                                        # never overwritten
         self.assertEqual(C.load_plan(self.path)[1], sha)
+
+    def models(self, **agents):
+        """The pilot had these agents (label: model id; None: a scripted policy)."""
+        self.result["agents"] = {x: {"agent": {"kind": "reference", "policy": x} if m is None else
+                                     {"kind": "model", "model_id": m}} for x, m in agents.items()}
+        self.result["comparisons"] = [{"a": a, "b": b, "metric": "success", "test_diff_sd": 0.2}
+                                      for a, b in itertools.combinations(sorted(agents), 2)]
+        self.save()
+
+    def test_a_plan_ranks_the_models_without_the_scripted_policies(self):
+        self.models(careful=None, x="model-x", y="model-y")
+        plan = ST.make_plan(self.pilot, TEAM, 0.1, 1, 0.8, 0.05, None)
+        self.assertEqual([a["match"] for a in plan["agents"]], [{"model_id": "model-x"}, {"model_id": "model-y"}])
+        self.assertEqual(len(plan["comparisons"]), 1)
+        with self.assertRaisesRegex(ST.StudyError, "models or scripted policies, not both"):
+            ST.make_plan(self.pilot, TEAM, 0.1, 1, 0.8, 0.05, ["careful", "x"])
+        mixed = {**plan, "agents": [plan["agents"][0], {"label": "careful", "match": {"policy": "careful"}}]}
+        with self.assertRaisesRegex(ST.StudyError, "models or scripted policies, not both"):   # one written by hand
+            study = self.study(specs=[TEAM], agents=[{"profile": "p"}, {"reference": "careful"}], budget_usd=1.0, seeds=[1])
+            self.registered({"plan_id": plan["plan_id"], "sha256": "0" * 64, "registered": "2026-12-01"})
+            ST.check_plan({**mixed, "design": {**plan["design"], "seeds": [1]}}, "0" * 64, study, ST.planned_runs(study),
+                          {"p": mock.Mock(model_id="model-x")}, self.registry, "2026-12-02")
+
+    def test_one_model_in_two_settings_is_refused_before_it_is_paid_for(self):
+        self.models(**{"m#1": "m", "m#2": "m"})
+        code, _, err = self.cli("register-plan", self.pilot, "--spec", TEAM, "--delta", "0.1", "--out", self.path)
+        self.assertEqual(code, 2)
+        self.assertIn("name the same agent", err)
+        self.assertFalse(self.path.exists())
+
+    def test_a_plan_too_large_for_one_bundle_is_not_written(self):
+        with self.assertRaisesRegex(ST.StudyError, "too many for one bundle"):
+            ST.make_plan(self.pilot, TEAM, 0.1, 50, 0.8, 0.05, None)
+
+    def test_two_plans_of_one_pilot_have_two_names(self):
+        names = {ST.make_plan(self.pilot, TEAM, delta, repeats, 0.8, 0.05, None)["plan_id"]
+                 for delta in (0.1, 0.2) for repeats in (1, 8)}
+        self.assertEqual(len(names), 4)
 
     def test_a_study_the_suite_is_too_small_for_is_not_planned(self):
         with self.assertRaisesRegex(ST.StudyError, "generator templates are needed"):
@@ -307,8 +442,20 @@ class Plan(StudyCase):
         refused("seeds", sha, self.study(specs=[TEAM], seeds=[1]))
         refused("repeats", sha, self.study(specs=[TEAM], repeats=2))
         refused("one suite", sha, self.study(specs=[SMALL]))
+        entry = json.loads(self.registry.read_text(encoding="utf-8"))["plans"][0]
+        self.registered({**entry, "plan_id": "another"})                                 # what the results file would refuse
+        refused("another plan_id", sha)
+        self.registered({**entry, "registered": "2026-12-1"})
+        refused("ValueError", sha)
+        self.registry.write_text(json.dumps({"schema": "x", "plans": [entry]}), encoding="utf-8")
+        refused("schema must be", sha)
         self.registry.unlink()
         refused("not in registered-plans.json", sha)
+        refused("minimum_shared_generator_templates", self.register(design={"seeds": None, "repeats": 1}))
+        sha = self.register()
+        (self.root / "published").mkdir()
+        (self.root / "published" / "plan.json").write_bytes(self.path.read_bytes())
+        refused("the published study published used this plan", sha)
 
     def test_the_study_keeps_its_plan_and_one_started_without_it_cannot_take_it(self):
         (self.pilot / "study.json").write_text(json.dumps(manifest(id="pilot")), encoding="utf-8")
@@ -322,6 +469,15 @@ class Plan(StudyCase):
         result = json.loads((folder / f"compare-{SMALL}.json").read_text(encoding="utf-8"))
         self.assertEqual((result["evidence"], result["plan"]["sha256"]), ("as_planned", sha))
         self.assertTrue(result["comparisons"][0]["below_plan_minimum"])                  # so the results file refuses to rank it
+        result["comparisons"][0].update(p_value=None, censored_cells=1)                  # a provider failed in one cell
+        said = []
+        with mock.patch.object(C, "compare", return_value=result):
+            ST.compare_study(folder, say=said.append)
+        self.assertRegex(said[-1], "no rank bands .*careful vs naive_retry")
+        kept = {"results_dir": self.root / "results" / "finrel", "studies_dir": self.root / "results" / "finrel-studies"}
+        with self.assertRaisesRegex(ST.StudyError, "not in registered-plans.json"):      # before an entry is written
+            ST.publish_study(folder, **kept, say=lambda _: None)
+        self.assertFalse((self.root / "results").exists())
         free = self.study(id="s2")
         ST.run_study(free, self.root / "out", **kw)
         with self.assertRaisesRegex(ST.StudyError, "started without this plan"):

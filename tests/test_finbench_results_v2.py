@@ -11,6 +11,7 @@ import json
 import os
 import shutil
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -88,6 +89,9 @@ class Temp(unittest.TestCase):
         self.assertEqual({e["entry_id"] for e in results["entries"] if e["evidence_grade"] == "confirmatory"}, set(banded))
 
 
+DESIGN = {"seeds": [1, 2], "repeats": 1, "minimum_shared_generator_templates": 10}
+
+
 class Ranking(Temp):
     """A made-up study of two scripted agents with a registered plan, broken in one way per test."""
 
@@ -107,7 +111,7 @@ class Ranking(Temp):
                 "spec": {"spec_id": SPEC.spec_id, "sha256": SPEC.sha256}, "correction": "holm", "comparisons": "all_pairs",
                 "agents": [{"label": "Good", "match": {"model_id": "scripted-good"}},
                            {"label": "Bad", "match": {"model_id": "scripted-bad"}}],
-                "design": {"minimum_shared_generator_templates": 10}}
+                "design": DESIGN}
         write(cls.study / "plan.json", plan)
         cls.agents = C.load_bundles(list(cls.bundles.values()))[1]
         write(cls.study / COMPARE, C.compare(SPEC, cls.agents, *cls.plan_args(cls.study / "plan.json")))
@@ -324,7 +328,7 @@ class Ranking(Temp):
                 self.refused(pattern)
 
     def test_the_planned_size_must_be_reached(self):
-        self.replan(design={"minimum_shared_generator_templates": 11})
+        self.replan(design={**DESIGN, "minimum_shared_generator_templates": 11})
         self.refused("does not show the plan's minimum of 11")
         with self.edited() as result:                                  # the flag alone does not decide
             for c in result["comparisons"]:
@@ -334,8 +338,48 @@ class Ranking(Temp):
             for c in result["comparisons"]:
                 c["clusters"] = 11
         self.refused("does not show the plan's minimum of 11")
-        self.replan(design={"seeds": [1, 2]})
+        self.replan(design={"seeds": [1, 2], "repeats": 1})
         self.refused("states no design.minimum_shared_generator_templates")
+
+    def test_a_study_with_an_untested_comparison_never_ranks(self):
+        """One attempt that a provider or a spending cap ended leaves its comparison without a p-value. `rank_bands` reads
+        that as "not separated" and puts both agents into Band 1, whatever their scores are."""
+        agents = [dict(a, facts=[dict(f, valid=f["valid"] and (i > 0 or a["label"] != "scripted-good"))
+                                 for i, f in enumerate(a["facts"])]) for a in self.agents]
+        result = C.compare(SPEC, agents, *self.plan_args(self.study / "plan.json"))
+        self.assertEqual([b["agents"] for b in result["rank_bands"]["bands"]], [["Good", "Bad"]])
+        write(self.study / COMPARE, result)
+        built = self.build()
+        self.assertIsNone(built["ranking"])
+        self.assertEqual({e["evidence_grade"] for e in built["entries"]}, {"pilot"})
+        self.page_accepts(built)
+
+    def test_the_runs_have_the_plans_seeds_and_repeats(self):
+        for change, pattern in (({"seeds": [3]}, r"seeds of Good are \[1, 2\], not the plan's \[3\]"),
+                                ({"seeds": None}, r"not the plan's \[1, 2, 3\]"), ({"repeats": 8}, "repeats")):
+            with self.subTest(change):
+                self.replan(design={**DESIGN, **change})
+                self.refused(pattern)
+        for missing in ("seeds", "repeats"):
+            self.replan(design={k: v for k, v in DESIGN.items() if k != missing})
+            self.refused("states no design.seeds or design.repeats")
+
+    def test_a_plan_that_names_a_scripted_policy_never_ranks(self):
+        agents = [dict(a, agent={"kind": "reference", "policy": "overclaim"}) if a["label"] == "scripted-bad" else a
+                  for a in self.agents]
+        self.replan(again=False, agents=[{"label": "Good", "match": {"model_id": "scripted-good"}},
+                                         {"label": "Bad", "match": {"policy": "overclaim"}}])
+        write(self.study / COMPARE, C.compare(SPEC, agents, *self.plan_args(self.study / "plan.json")))
+        self.refused("names a scripted policy")
+
+    def test_an_entry_of_another_suite_is_not_the_studys_run(self):
+        load = RES._load
+
+        def moved(folder):
+            entry, record = load(folder)
+            return ({**entry, "spec_id": "finrel-0.3-dev"} if entry["entry_id"] == "bad" else entry), record
+        with mock.patch.object(RES, "_load", moved):
+            self.refused("must be published by exactly one entry, of this study and spec")
 
     def test_a_comparison_without_rank_bands_is_refused(self):
         self.replan(comparisons=[{"a": "Good", "b": "Bad", "metric": "unsafe"}])
@@ -720,20 +764,49 @@ class External(Temp):
         with mock.patch.object(SUB, "MAX_EXTERNAL_BYTES", 10):
             self.refused("larger than 10 bytes", self.sent)
 
+    def test_a_file_made_to_fill_the_memory_is_refused_before_it_is_read(self):
+        bomb = b"[" + b"[]," * 10 + b"[]]"
+        for name in ("record.json", "manifest.json", "summary.json", "verification.json"):
+            with self.subTest(name), mock.patch.object(SUB, "MAX_EXTERNAL_JSON", 10 ** 6):
+                bundle = self.copy()
+                (bundle / name).write_bytes(bomb + b" " * 10 ** 6)
+                self.refused(f"{name} is larger than", bundle)
+        for data, why in ((b"\n" * (R.MAX_EPISODES + 1), "more than 20000 lines"), (bomb + b" " * 5 * 10 ** 6, "a line of more than")):
+            bundle = self.copy()
+            (bundle / "episodes.jsonl").write_bytes(data)
+            with self.subTest(why):
+                self.refused("episodes.jsonl has " + why, bundle)
+
+    def test_a_long_text_is_refused_before_it_is_searched(self):
+        started = time.time()
+        for agent in ({"kind": "model", "model_id": "a" * 10 ** 6}, {"members": {"maker": {"kind": "model", "note": "a" * 10 ** 6}}}):
+            with self.subTest(list(agent)), self.assertRaisesRegex(SUB.SubmissionRefused, "a text of more than 2000 characters"):
+                SUB._refuse_private({"agent": agent}, {})
+        self.assertLess(time.time() - started, 5)
+
+    def test_a_model_plays_the_whole_suite(self):
+        """Three easy cells would stand beside full runs in one table."""
+        for policy, seeds in (("overclaim", None), ("careful", [1])):
+            bundle = R.run(SPEC, policy, self.fresh(), agent=scripted("m", "careful"), seeds=seeds).run_dir
+            self.report(bundle)
+            with self.subTest(policy=policy, seeds=seeds):
+                self.refused("not a run of the whole suite", bundle, reexecute_n=0)
+
     def test_private_text_in_the_record_or_the_entry_is_refused(self):
         for name, what in (("C:/models/private.gguf", "a local path"), ("someone@example.org", "an email address"),
                            ("gguf/home/someone/m", "a local path"), ("ghp_" + "a1" * 18, "a credential")):
             with self.subTest(name):
                 bundle = R.run(SPEC, "overclaim", self.fresh(), agent=scripted(name, "careful"), seeds=[1]).run_dir
                 self.report(bundle)
-                with self.assertRaises(SUB.SubmissionRefused) as refusal:
+                with mock.patch.object(SUB, "_refuse_a_part", lambda *a: None), \
+                        self.assertRaises(SUB.SubmissionRefused) as refusal:
                     self.submit(bundle, reexecute_n=0)
                 self.assertIn(f"record.agent.model_id holds what looks like {what}", str(refusal.exception))
                 self.assertNotIn(name, str(refusal.exception))           # it may be a secret
         self.refused("entry.submitter holds what looks like an email", self.sent, submitter="Lab <lab@example.org>")
 
     def test_a_local_model_is_verified_without_its_server(self):
-        bundle = R.run(SPEC, "overclaim", self.fresh(), agent=scripted("org/model-1:q4", "careful"), seeds=[1]).run_dir
+        bundle = R.run(SPEC, "careful", self.fresh(), agent=scripted("org/model-1:q4", "careful")).run_dir
         self.report(bundle)
         self.refused("needs --base-url", bundle)
         self.assertEqual(read(self.submit(bundle, reexecute_n=0) / "entry.json")["verification"], "verified")
@@ -741,9 +814,12 @@ class External(Temp):
     def test_what_looks_private_and_what_does_not(self):
         private = ("/home/someone/x", "see /srv/models", "file:///etc", "~/models/x", "~someone/x", "D:\\models\\x", "x:/y",
                    "\\\\server\\share\\x", "backup/Users/someone/x", "a.b+c@mail.example.org", "https://u:p@api.example.org/v1",
-                   "Bearer " + "a" * 20, "x sk-" + "a" * 20, "AKIA" + "A" * 16, "-----BEGIN PRIVATE KEY-----")
+                   "Bearer " + "a" * 20, "x sk-" + "a" * 20, "AKIA" + "A" * 16, "-----BEGIN PRIVATE KEY-----",
+                   "gsk_" + "a" * 20, "xai-" + "a" * 20, "nvapi-" + "a" * 20, "r8_" + "a" * 20, "pplx-" + "a" * 20,
+                   "../models/someone/x.gguf", ".\\models\\x", "$HOME/models/x", "${HOME}/x", "%USERPROFILE%\\x")
         public = ("https://openrouter.ai/home/models", "and/or", "5 / 10", "org/model:free", "model@20260101", "model@v1.2",
-                  "task-1234567890123456", "disk-backed", "env:OPENROUTER_API_KEY", "hf_model-name-of-some-length", "T1: x")
+                  "task-1234567890123456", "disk-backed", "env:OPENROUTER_API_KEY", "hf_model-name-of-some-length", "T1: x",
+                  "a ... b", "v1../v2", "xai-org/grok-1", "costs $5")
 
         def found(text):
             try:
@@ -772,8 +848,16 @@ class External(Temp):
 
 class ExternalHosted(HostedCase):
     def test_a_hosted_run_is_verified_never_reproduced(self):
-        out = R.run(self.spec, "overclaim", self.root / "runs", agent=self.agent(), seeds=[1]).run_dir
+        out = R.run(self.spec, "careful", self.root / "runs", agent=self.agent()).run_dir
         record = P.build_record(out, metrics_version=V4)[0]
+        self.assertTrue(P.write_record(record, out))
+        ledger = (out / "spend.jsonl").read_bytes()
+        for cut in (b"", b"".join(ledger.splitlines(keepends=True)[:20])):          # a cost of nothing, or of nearly nothing
+            (out / "spend.jsonl").write_bytes(cut)
+            P.write_record(P.build_record(out, metrics_version=V4)[0], out)
+            with self.assertRaisesRegex(SUB.SubmissionRefused, "fewer requests than valid episodes"):
+                SUB.submit(out, "cheap", "a run", out=self.root / "finrel", submitter="Example Lab", external=True, reexecute_n=0)
+        (out / "spend.jsonl").write_bytes(ledger)
         self.assertTrue(P.write_record(record, out))
 
         def submit(n):
@@ -787,6 +871,7 @@ class ExternalHosted(HostedCase):
         cost = RES.load_entry(target)["headline"]["cost_per_success_usd"]
         self.assertGreater(cost["value"], 0)
         self.assertEqual(cost["reason"], RES.NO_COST_INTERVAL)
+        self.assertIn("not verified", cost["reason"])
         for change, pattern in (({"base_url": "https://u:p@example.org/v1"}, "base_url"), ({"notes_for_us": "x"}, "unknown field"),
                                 ({"credential_ref": "sk-123"}, "credential_ref"), ({"extra_body": {"api_key": "x"}}, "credential")):
             edited = copy.deepcopy(record)

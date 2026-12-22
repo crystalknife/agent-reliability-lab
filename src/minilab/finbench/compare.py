@@ -435,6 +435,8 @@ def validate_plan(plan: Any) -> None:
              and isinstance(next(iter(match.values())), str), f"{a['label']}: match must be {{model_id}} or {{policy}}")
         labels.append(a["label"])
     need(len(set(labels)) == len(labels), "agent labels must be distinct")
+    need(len({json.dumps(a["match"]) for a in agents}) == len(agents), "two of its agents name the same agent (one model in two "
+         "settings has one model_id), so no bundle could be told to be either")
     design = plan.get("design")
     need(design is None or isinstance(design, dict), "design must be an object")
     minimum = (design or {}).get("minimum_shared_generator_templates")
@@ -555,6 +557,12 @@ def compare(spec: Spec, agents: List[Dict[str, Any]], plan: Optional[Dict[str, A
         "agents": per_agent, "comparisons": comparisons,
         "rank_bands": rank_bands(agents, comparisons, cells),
     }
+
+
+def untested(result: Dict[str, Any]) -> List[str]:
+    """The pairs whose comparison on success has no p-value. `rank_bands` reads that as "not separated", so bands with such
+    a pair say nothing."""
+    return [f"{c['a']} vs {c['b']}" for c in result["comparisons"] if c["metric"] == "success" and c["p_value"] is None]
 
 
 def rank_bands(agents: List[Dict[str, Any]], comparisons: List[Dict[str, Any]], cells) -> Dict[str, Any]:

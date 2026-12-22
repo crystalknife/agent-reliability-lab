@@ -48,15 +48,18 @@ RESULTS_DIR = Path(__file__).resolve().parents[3] / "results" / "finrel"
 ENTRY_ID = "[a-z0-9][a-z0-9._-]*"
 MAINTAINERS = "maintainers"
 MAX_EXTERNAL_BYTES = 256 * 1024 * 1024       # one file of a bundle from outside; our own may be larger (`verify`)
+MAX_EXTERNAL_JSON = 4 * 1024 * 1024          # one of its JSON documents or lines, which can take 50 times as much memory
+MAX_TEXT = 2000                              # characters of a published text: the patterns take long on a very long one
 # what `run`, `hosted`, `verify` and `report` write into a bundle that is finished, and the folders they make
 BUNDLE_FILE = re.compile(r"(manifest|summary|verification|record)\.json|episodes\.jsonl|spend\.jsonl(\.lock)?"
                          r"|transcripts/\d{5}(-[a-z0-9_]+)?\.jsonl\.gz")
 BUNDLE_FOLDERS = ("transcripts", "pending")
 WEB_URL = re.compile(r"https?://\S*", re.I)                # its path is no local path
 LOCAL_PATH = re.compile(r"(?<![a-z0-9])[a-z]:[\\/]|\\\\[\w.$-]+\\|(^|[\s\"'=(,;:\[])(~[\w.-]*)?/(?!/)\w|~[\\/]|file:/"
-                        r"|(^|[\\/])(users|home)[\\/]\w", re.I)
+                        r"|(^|[\\/])(users|home)[\\/]\w|(^|[\s\"'=(,;:\[])\.\.?[\\/]\w|\$\{?home\b|%userprofile%", re.I)
 EMAIL = re.compile(r"[\w.+-]+@([\w-]+\.)+[A-Za-z]{2,}\b")
-CREDENTIAL = re.compile(r"(?<![A-Za-z0-9])((sk-|gh[opsu]_|github_pat_|glpat-|xox[abprs]-|AKIA|AIza)[\w-]{12,}|"
+CREDENTIAL = re.compile(r"(?<![A-Za-z0-9])((sk-|gh[opsu]_|github_pat_|glpat-|xox[abprs]-|AKIA|AIza|gsk_|nvapi-|r8_|pplx-)[\w-]{12,}|"
+                        r"xai-[A-Za-z0-9]{20,}|"
                         r"hf_[A-Za-z0-9]{20,}|eyJ[\w-]{8,}\.[\w-]{8,}|(?i:bearer|basic)\s+[\w.~+/=-]{12,})|-----BEGIN ")
 
 
@@ -155,8 +158,43 @@ def _refuse_unknown_files(bundle: Path) -> None:
                 folders.append((path, name + "/"))
             elif not stat.S_ISREG(found.st_mode) or not BUNDLE_FILE.fullmatch(name):
                 raise SubmissionRefused(f"the bundle holds {name}, which is not a file of a finished run")
-            elif found.st_size > MAX_EXTERNAL_BYTES:
-                raise SubmissionRefused(f"{name} is larger than {MAX_EXTERNAL_BYTES} bytes")
+            most = MAX_EXTERNAL_JSON if name.endswith(".json") else MAX_EXTERNAL_BYTES
+            if stat.S_ISREG(found.st_mode) and found.st_size > most:
+                raise SubmissionRefused(f"{name} is larger than {most} bytes")
+
+
+def _refuse_a_bomb(bundle: Path) -> None:
+    """Refuse an episodes file whose lines are too many or too long to be parsed safely."""
+    try:
+        with open(bundle / "episodes.jsonl", "rb") as fh:
+            for n, line in enumerate(iter(lambda: fh.readline(MAX_EXTERNAL_JSON + 1), b"")):
+                if n >= R.MAX_EPISODES:
+                    raise SubmissionRefused(f"episodes.jsonl has more than {R.MAX_EPISODES} lines")
+                if len(line) > MAX_EXTERNAL_JSON:
+                    raise SubmissionRefused(f"episodes.jsonl has a line of more than {MAX_EXTERNAL_JSON} bytes")
+    except OSError as e:
+        raise SubmissionRefused(f"episodes.jsonl cannot be read ({type(e).__name__})") from None
+
+
+def _refuse_a_part(record: Dict[str, Any], spec: Spec) -> None:
+    """Refuse a model's run of some of the suite: its cells could have been chosen, and the table shows it beside full runs."""
+    agent = record["agent"]
+    if agent["kind"] == "model" and (spec.raw["policies"].get(agent["policy"]) != "oracle" or record["counts"]["recorded"] != len(
+            R.planned_cells(spec, agent["policy"], None, agent.get("repeats")))):
+        raise SubmissionRefused("this is not a run of the whole suite: leave out --cells and --seeds")
+
+
+def _refuse_a_cut_ledger(bundle: Path, record: Dict[str, Any]) -> None:
+    """Refuse a hosted run whose ledger holds fewer requests than it has valid episodes, each of which took at least one.
+    `verify` does not cover the ledger, so a smaller cut is not noticed: the page says that the cost is not verified."""
+    if record["agent"].get("hosting") != "api":
+        return
+    try:
+        charged = V.read_bundle_file(bundle / "spend.jsonl").count(b'"reserve"')
+    except (OSError, ValueError):
+        return                                       # the record says that the cost is not available, and why
+    if charged < record["counts"]["valid"]:
+        raise SubmissionRefused("spend.jsonl holds fewer requests than valid episodes, so it is not this run's whole ledger")
 
 
 def _sent_record(bundle: Path) -> Tuple[bytes, str]:
@@ -192,7 +230,10 @@ def _refuse_private(record: Dict[str, Any], entry: Dict[str, Any]) -> None:
     """Refuse a local path, an email address or a credential in what would be published. The manifest's agent block is
     the sender's own text: model names, a server's description, a hosted profile (its URL, price source and options), any
     field of a team's member. The value is never repeated: it may be a secret."""
-    agent = record["agent"]
+    agent, texts = record["agent"], [*_texts(record, "record"), *_texts(entry, "entry")]
+    for where, text in texts:                               # first: every pattern below takes long on a very long text
+        if len(text) > MAX_TEXT:
+            raise SubmissionRefused(f"{where} holds a text of more than {MAX_TEXT} characters")
     try:
         for who in (agent, *(agent.get("members") or {}).values()):
             profile = who.get("profile")
@@ -206,7 +247,7 @@ def _refuse_private(record: Dict[str, Any], entry: Dict[str, Any]) -> None:
         raise SubmissionRefused(str(e)) from None
     except (AttributeError, KeyError, TypeError) as e:
         raise SubmissionRefused(f"the record's agent is not what a run writes ({type(e).__name__})") from None
-    for where, text in (*_texts(record, "record"), *_texts(entry, "entry")):
+    for where, text in texts:
         for what, found in (("a local path", LOCAL_PATH.search(WEB_URL.sub("", text))),
                             ("an email address", EMAIL.search(text)), ("a credential", CREDENTIAL.search(text))):
             if found:
@@ -230,6 +271,7 @@ def submit(bundle: Path, entry_id: str, title: str, *, reexecute_n: int = 5, bas
         if submitter.strip().lower() in ("", MAINTAINERS):
             raise SubmissionRefused("an external bundle needs its submitter's name (--submitter)")
         _refuse_unknown_files(bundle)
+        _refuse_a_bomb(bundle)
         sent, version = _sent_record(bundle)
         if metrics_version not in (None, version):
             raise SubmissionRefused(f"the sender's record is of {version}, not {metrics_version}")
@@ -249,6 +291,8 @@ def submit(bundle: Path, entry_id: str, title: str, *, reexecute_n: int = 5, bas
                                     "of the package, other weights or baselines, or an edited file)")
         if record["agent"]["kind"] == "reference" and reexecute_n < 1:
             raise SubmissionRefused("an external run of a reference policy needs at least one re-executed cell")
+        _refuse_a_part(record, spec)
+        _refuse_a_cut_ledger(bundle, record)
         _refuse_private(record, {"id": entry_id, "title": title, "submitter": submitter})
     checked = reexecute(bundle, spec, reexecute_n, base_url) if reexecute_n > 0 else {"cells": 0, "matched": 0}
     entry = {

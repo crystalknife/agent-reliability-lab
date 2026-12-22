@@ -3,7 +3,10 @@ was paid for is lost when a run stops. The paid runs use the fake provider of `t
 
 import contextlib
 import io
+import itertools
 import json
+import mmap
+import multiprocessing as mp
 import os
 import signal
 import subprocess
@@ -48,7 +51,7 @@ class Scripted:
 
     def __call__(self):
         folder = Path(self.folder)
-        (folder / f"{os.getpid()}.pid").touch()
+        (folder / f"{os.getpid()}.pid").write_text(repr(signal.getsignal(signal.SIGINT)))
         started = len(list(folder.glob("*.start")))
         (folder / f"{started:04d}-{os.getpid()}.start").touch()
         if self.dies_at is not None and started >= self.dies_at and not (folder / "died").exists():
@@ -67,6 +70,7 @@ class LoopbackAgent(H.HostedAgent):
 
     def open_run(self, run_dir):
         m._opener_for = lambda url: _TlsTerminatedLoopback()
+        self._sleep = lambda seconds: None                   # between two attempts of a request
         super().open_run(run_dir)
 
 
@@ -183,23 +187,24 @@ class Stops(Case):
         self.verified(out.run_dir)
         self.assertFalse((out.run_dir / "pending").exists())
 
-    def test_what_other_workers_finished_before_one_died_is_kept(self):
-        """Every future that holds a result counts, also those that are seen together with, or after, the broken one."""
-        line = R.episode_line(R.run_cell(SPEC, "careful", R.planned_cells(SPEC, "careful")[0]))
-
+    def play(self, answers, **kw):
+        """The parent's part alone: the pool answers cell n with answers[n], a (line, reason), an exception or a Future; one
+        that is not there never comes. -> (the stop reason, the files that wait, the number of episodes written)."""
         class Pool:
             def __init__(self, *a, **k):
-                self.n = 0
+                pass
 
             def submit(self, fn, index):
-                self.n += 1
-                future = Future()
-                if self.n == 1:
-                    future.set_exception(BrokenProcessPool("gone"))
-                elif self.n == 4:
+                answer = answers.get(index)
+                if answer == "refused":
                     raise BrokenProcessPool("gone")
-                else:
-                    future.set_result((line, ""))
+                if isinstance(answer, Future):
+                    return answer
+                future = Future()
+                if isinstance(answer, Exception):
+                    future.set_exception(answer)
+                elif answer is not None:
+                    future.set_result(answer)
                 return future
 
             def shutdown(self, **k):
@@ -207,9 +212,78 @@ class Stops(Case):
         run_dir = self.root / "run"
         run_dir.mkdir()
         with mock.patch.object(PAR, "ProcessPoolExecutor", Pool):
-            stop = PAR.play(run_dir, [{}] * 9, 0, [], job=b"", workers=4, agent=object(), source=None, progress=None)
-        self.assertEqual(stop, "stopped:worker_died")
-        self.assertEqual(sorted(p.name for p in run_dir.glob("pending/*")), ["00001.json", "00002.json"])
+            stop = PAR.play(run_dir, [{}] * 9, 0, [], job=b"", workers=4, agent=object(), source=None,
+                            **{"progress": None, **kw})
+        return stop, sorted(x.name for x in run_dir.glob("pending/*")), len(self.episodes(run_dir))
+
+    def good(self):
+        return R.episode_line(R.run_cell(SPEC, "careful", R.planned_cells(SPEC, "careful")[0])), ""
+
+    def test_what_other_workers_finished_before_one_died_is_kept(self):
+        """Every future that holds a result counts, also those that are seen together with, or after, the broken one."""
+        good = self.good()
+        self.assertEqual(self.play({0: BrokenProcessPool("gone"), 1: good, 2: good, 3: "refused"}),
+                         ("stopped:worker_died", ["00001.json", "00002.json"], 0))
+
+    def test_ctrl_c_counts_also_after_a_provider_stopped_the_run(self):
+        """A study goes on with its next run after a provider stop, and must not after Ctrl-C."""
+        first = Future()
+
+        def press(*a):
+            signal.raise_signal(signal.SIGINT)
+            first.done() or first.set_result((b"", "stopped:provider_errors"))
+        good = self.good()
+        self.assertEqual(self.play({0: first, 1: (b"", "stopped:provider_errors"), 2: good, 3: good}, progress=press),
+                         ("stopped:interrupted", ["00002.json", "00003.json"], 0))
+
+    def test_a_second_ctrl_c_does_not_wait_for_the_episodes_in_flight(self):
+        def twice(*a):
+            signal.raise_signal(signal.SIGINT)
+            signal.raise_signal(signal.SIGINT)
+        self.assertEqual(self.play({0: self.good()}, progress=twice), ("stopped:interrupted", [], 1))
+
+    def blocked(self, times):
+        """`publish` fails so often (a virus scanner holds the file), and cell 0 is the last one to finish."""
+        first, good, publish, left = Future(), self.good(), V.publish, [times]
+
+        def busy(path, data):
+            if left[0]:
+                left[0] -= 1
+                raise PermissionError("in use")
+            first.done() or first.set_result(good)
+            publish(path, data)
+        with mock.patch.object(V, "publish", busy), mock.patch.object(PAR.time, "sleep", lambda s: None):
+            return self.play({0: first, **{i: good for i in range(1, 9)}})
+
+    def test_a_file_that_is_in_use_for_a_moment_does_not_stop_the_run(self):
+        self.assertEqual(self.blocked(1), ("completed", [], 9))
+
+    def test_an_episode_that_cannot_be_written_stops_the_run_and_is_not_lost(self):
+        """Neither are those that the other workers still finish."""
+        self.assertEqual(self.blocked(PAR.WRITE_TRIES), ("error:PermissionError", [], 4))
+
+    def test_a_worker_with_other_code_plays_nothing(self):
+        play = PAR.play
+        with mock.patch.object(PAR, "play", lambda *a, **kw: play(*a, **{**kw, "source": {"src": "other"}})):
+            out = R.run(SPEC, "careful", self.root / "runs", workers=2)
+        self.assertEqual((out.stop_reason, out.episodes_recorded, out.summary_written),
+                         ("error:worker_code_or_spec_changed", 0, False))
+
+    def test_a_finished_run_leaves_no_folder_of_waiting_episodes(self):
+        """What a second Ctrl-C, or a kill during a write, leaves of a scripted run."""
+        out = R.run(SPEC, "careful", self.root / "runs", workers=2, progress=lambda n, *a: n == 8 and signal.raise_signal(
+            signal.SIGINT))
+        lines = (out.run_dir / "episodes.jsonl").read_bytes().splitlines(keepends=True)
+        (out.run_dir / "episodes.jsonl").write_bytes(b"".join(lines[:3]))
+        (out.run_dir / "pending").mkdir(exist_ok=True)
+        for i in (4, 5):
+            (out.run_dir / "pending" / f"{i:05d}.json").write_bytes(lines[i])
+        (out.run_dir / "pending" / ".00006.json.x.tmp").write_bytes(b"cut")
+        played = []
+        done = R.resume(out.run_dir, workers=2, progress=lambda n, total, e: played.append(e["finbench"]["index"]))
+        self.assertEqual(done.stop_reason, "completed")
+        self.assertEqual(sorted(played), [3, *range(6, out.episodes_planned)])
+        self.whole(out.run_dir)
 
     def test_killing_the_run_ends_its_workers_and_it_resumes(self):
         code = ("import sys; from pathlib import Path; import test_finbench_parallel as T; from minilab.finbench import run as R\n"
@@ -229,6 +303,8 @@ class Stops(Case):
             parent.wait(10)
         pids = [int(p.stem) for p in self.marks.glob("*.pid")]
         self.assertEqual(len(pids), 3)
+        for mark in self.marks.glob("*.pid"):                   # Ctrl-C is the parent's to handle
+            self.assertIn("SIG_IGN", mark.read_text())
         deadline = time.time() + 20
         while time.time() < deadline and any(map(alive, pids)):
             time.sleep(0.2)
@@ -289,6 +365,36 @@ class Paid(Case):
         self.assertEqual((manifest["workers"], manifest["resumed"][0]["workers"]), (4, 4))
         self.assertNotIn(SENTINEL, json.dumps(manifest))
 
+    def test_a_cell_starts_only_if_the_budget_covers_the_cells_in_flight_too(self):
+        agent = self.agent(max(self.worst.values()) * 2.5)
+        agent.admission_usd = dict.fromkeys(self.worst, max(self.worst.values()))
+        (self.root / "run").mkdir()
+        agent.open_run(self.root / "run")
+        agent.begin_cell(0, beside=[])
+        agent.begin_cell(1, beside=[0])
+        with self.assertRaises(H.BudgetExhausted):
+            agent.begin_cell(2, beside=[0, 1])
+
+    def test_an_outage_leaves_no_excluded_attempt_if_requests_are_tried_often_enough(self):
+        """What a confirmatory study rests on: with max_retries 4 the fifth failure in a row, which ends the run, comes before
+        the attempt is given up. With fewer, attempts are recorded as excluded and never played again."""
+        for retries, excluded in ((4, False), (0, True)):
+            self.profile = H.parse_profile(profile_dict("openai", self.srv.tls_url, max_retries=retries))
+            self.worst = H.estimate_run(SPEC, "careful", [1], self.profile)["admission_usd"]
+            asked = len(self.srv.requests)
+
+            def down(n, *a):
+                if n == 6:
+                    self.srv.steps = [("status", 503)] * 1000
+            out = R.run(SPEC, "careful", self.root / "runs", agent=self.agent(1000.0), seeds=[1], workers=3, progress=down)
+            self.srv.steps = []
+            with self.subTest(retries=retries):
+                self.assertEqual(out.stop_reason, "stopped:provider_errors")
+                self.assertGreater(len(self.srv.requests), asked)
+                self.assertEqual(R.resume(out.run_dir, self.agent(1000.0), workers=3).stop_reason, "completed")
+                self.assertEqual(any(x["execution"]["termination"] == "model_error" for x in self.episodes(out.run_dir)),
+                                 excluded)
+
     def test_two_runs_share_one_ledger(self):
         shared, budget = self.root / "study.jsonl", max(self.worst.values()) * 2.5
         for _ in range(2):
@@ -320,6 +426,20 @@ class Large(Case):
         self.assertEqual((len(records), integrity), (400, {"torn_final_line": 1, "unparseable_lines": 1}))
         self.assertEqual(records[-1], json.loads(line))
         self.assertEqual(g.aggregate(small), g.aggregate(list(records)))
+
+    def test_a_file_larger_than_the_memory_is_mapped_and_reads_the_same(self):
+        """A model that lists many invoices writes several times as much as a scripted policy: 8 repeats can be 4 GB."""
+        out = R.run(SPEC, "careful", self.root / "runs", agent=local(self.marks), seeds=[1], workers=2,
+                    progress=lambda n, *a: n == 8 and signal.raise_signal(signal.SIGINT))
+        with open(out.run_dir / "episodes.jsonl", "ab") as fh:
+            fh.write(b'{"cut": ')
+        with mock.patch.object(R, "MAPPED_FROM", 0):
+            self.assertIsInstance(V.read_bundle_file(out.run_dir / "episodes.jsonl"), mmap.mmap)
+            self.assertIsInstance(V.read_bundle_file(out.run_dir / "manifest.json"), bytes)
+            self.assertEqual(R.resume(out.run_dir, local(self.marks), workers=2).stop_reason, "completed")
+            mapped = V.verify(out.run_dir), P.build_record(out.run_dir, metrics_version="finrel-metrics/0.4")[0]
+        self.assertEqual(mapped, (V.verify(out.run_dir), P.build_record(out.run_dir, metrics_version="finrel-metrics/0.4")[0]))
+        self.assertEqual(mapped[0]["verdict"], "verified")
 
     def test_the_digest_of_the_episodes_is_the_one_of_the_whole_list(self):
         for items in ([], [{"b": 1, "a": "\u00e9"}], [{"a": 1}, {"a": [2.5, None]}]):
@@ -365,7 +485,25 @@ class CommandLine(Case):
         self.assertEqual(self.cli(*base, "--repeats", 10 ** 9)[0], 2)
 
 
+def reserve_until_full(path):
+    ledger = H.SpendLedger(path, 2.0, "run")
+    with contextlib.suppress(H.BudgetExhausted):
+        for n in itertools.count():
+            ledger.reserve(0.01, f"{os.getpid()}-{n}", {})
+
+
 class Ledger(Case):
+    def test_processes_that_reserve_at_the_same_time_never_pass_the_budget(self):
+        """Without the ledger's lock two of them count the same money as free."""
+        context = mp.get_context("spawn")
+        crowd = [context.Process(target=reserve_until_full, args=(self.root / "l.jsonl",)) for _ in range(5)]
+        for one in crowd:
+            one.start()
+        for one in crowd:
+            one.join(60)
+        self.assertEqual([one.exitcode for one in crowd], [0] * 5)
+        self.assertAlmostEqual(H.SpendLedger(self.root / "l.jsonl", 1e9, "run").committed_usd(), 2.0, 6)
+
     def test_a_ledger_reads_only_what_is_new_and_still_sees_every_writer(self):
         a, b = (H.SpendLedger(self.root / "l.jsonl", 10, "run") for _ in range(2))
         a.reserve(1.0, "x", {})

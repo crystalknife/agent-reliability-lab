@@ -50,13 +50,14 @@ from .spec import Spec, SpecError, canonical_json, canonical_sha256, load_spec
 VERIFICATION_SCHEMA = "finbench-verification/0.1"
 BUNDLE_FILES = ("manifest.json", "episodes.jsonl", "summary.json")
 _SPEC_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")      # an id in this package, never a path
-MAX_FILE_BYTES = 2 * 1024 ** 3     # `run.MAX_EPISODES` episodes of 100 kB; a full finrel-0.6-dev run is 95 MB, 8 repeats 760
+MAX_FILE_BYTES = 16 * 1024 ** 3    # `run.MAX_EPISODES` episodes of 800 kB; scripted ones are 50 kB, a model's several times that
 _OPEN_FLAGS = (os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
                | getattr(os, "O_NONBLOCK", 0))             # never follow a link or block on a pipe
 
 
 def read_bundle_file(path: Path) -> bytes:
-    """The bytes of one bundle file: a regular file (never a link, pipe or device) of at most MAX_FILE_BYTES.
+    """The bytes of one bundle file: a regular file (never a link, pipe or device) of at most MAX_FILE_BYTES. A large
+    episodes file comes back mapped (`run.episodes_bytes`), with the methods of bytes that its readers use.
     Raises FileNotFoundError, OSError, or ValueError naming what the file is instead."""
     before = os.lstat(path)
     if not stat.S_ISREG(before.st_mode):
@@ -66,6 +67,8 @@ def read_bundle_file(path: Path) -> bytes:
         # the same file the lstat saw: catches a swap for a link where O_NOFOLLOW does not exist (Windows)
         if not stat.S_ISREG(opened.st_mode) or (opened.st_dev, opened.st_ino) != (before.st_dev, before.st_ino):
             raise ValueError("not a regular file")
+        if path.name == "episodes.jsonl" and opened.st_size <= MAX_FILE_BYTES:
+            return R.episodes_bytes(fh)
         data = fh.read(min(opened.st_size, MAX_FILE_BYTES) + 1)       # not the maximum: read() allocates what it is asked for
     if len(data) > MAX_FILE_BYTES:
         raise ValueError(f"larger than {MAX_FILE_BYTES} bytes")

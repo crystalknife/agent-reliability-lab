@@ -17,15 +17,16 @@ entry id.
 **Studies** (`results/finrel-studies/<study id>/`: `study.json`, `plan.json`, `compare-<spec id>.json`, and one
 `multiagent-<spec id>--<agent>.json` per agent) give a team's multi-agent loss and the only possible ranking.
 `ranking` is null unless a comparison `as_planned` earns rank bands. Comparisons that are exploratory, or of reference
-policies only, never rank. Any other `as_planned` comparison must meet every condition below, or nothing is built:
+policies only, never rank. Nor does one in which a pair could not be tested, because attempts were excluded. Any other
+`as_planned` comparison must meet every condition below, or nothing is built:
 - `plan.json` is the plan the comparison names, it is in `registered-plans.json`, no other study used it, and it is for
   this shipped spec;
-- the agents, comparisons and alpha are the plan's, every comparison reaches the minimum number of generator templates
+- the agents (models only), comparisons and alpha are the plan's, every comparison reaches the minimum number of generator templates
   the plan states (a plan without one cannot show that its size was reached), and the adjusted p-values, verdicts and
   rank bands follow from the comparison's own p-values;
 - every bundle of every agent is published by exactly one entry of this study, whose record is of that agent, gives the
-  same number of successes, and started on a day after the plan was registered. The study publishes no other run of a
-  compared agent on this spec.
+  same number of successes, and started on a day after the plan was registered. Together an agent's runs have the seeds
+  and repeats the plan states. The study publishes no other run of a compared agent on this spec.
 The entries of an accepted ranking are published with the evidence grade `confirmatory` and a claims notice that fits it;
 their records keep the grade they were written with.
 
@@ -69,7 +70,8 @@ GRADES = (" Entries carry their evidence grade: harness_validation (scripted ref
 NOTICE = ("Agents are put in rank bands only by a confirmatory study whose plan was registered before its first run, "
           "and no published study has done that yet." + GRADES)
 NOTICE_RANKED = ("The bands come only from the confirmatory studies listed with them, each with a plan registered before "
-                 "its first run. Agents in one band are not separated by their study. All other entries are not ordered."
+                 "its first run. Agents in one band are not separated by their study's band rule. All other entries are not "
+                 "ordered."
                  + GRADES)
 # instead of the record's claims notice, which calls the run a pilot, "not a model ranking" and "no statistical claim"
 CONFIRMATORY = ("Part of a confirmatory study whose plan was registered before its first run. It supports that study's "
@@ -113,7 +115,8 @@ UNDER_8 = "Needs at least 8 counted attempts of the same task instance; no insta
 NO_BASELINES = "Needs the times of skilled people on these tasks, and this entry has none."
 NO_HORIZON = "These attempts do not show a task length at which the agent succeeds 80% of the time."
 FREE = "A reference or local run pays no provider, so it has no cost."
-NO_COST_INTERVAL = "The run's spend divided by its successes, so there is no interval."
+NO_COST_INTERVAL = ("The spend in the run's own ledger, which is not verified, divided by its successes, so there is no "
+                    "interval.")
 ALONE = "One agent did the whole task, so nothing was split between desks."
 UNPAIRED = "No published study compares this team with one agent working alone on the same tasks."
 LOSS = "Team minus the agent working alone: below zero, the team solved fewer of the same tasks."
@@ -358,6 +361,8 @@ def _rank(root: Path, study_id: str, study: Dict[str, Any], spec_id: str, regist
     need(result["reference_policies_only"] is scripted, "reference_policies_only is not what its agents say")
     if result["evidence"] == "exploratory" or scripted:
         return None
+    need(not any(a["agent"]["kind"] == "reference" for a in agents.values()),
+         "its plan names a scripted policy: a ranking is of models only")
 
     need("plan" in study, "it is as_planned, but the study has no plan.json")
     path, digest = root / study_id / "plan.json", result["plan"]["sha256"]
@@ -383,6 +388,10 @@ def _rank(root: Path, study_id: str, study: Dict[str, Any], spec_id: str, regist
     minimum = (plan.get("design") or {}).get("minimum_shared_generator_templates")
     need(minimum, "its plan states no design.minimum_shared_generator_templates, so nothing shows that the planned size "
                   "was reached")
+    design = plan["design"]
+    need("seeds" in design and type(design.get("repeats")) is int, "its plan states no design.seeds or design.repeats")
+    if C.untested(result):
+        return None
     for c in comparisons:
         need(c["below_plan_minimum"] is False and minimum <= c["clusters"] == len(c["cluster_mean_differences"]),
              f"{c['a']} vs {c['b']} ({c['metric']}) does not show the plan's minimum of {minimum} generator templates")
@@ -403,10 +412,12 @@ def _rank(root: Path, study_id: str, study: Dict[str, Any], spec_id: str, regist
 
     day = datetime.date.fromisoformat(registered[digest]["registered"])
     runs, entry_ids = [run for a in agents.values() for run in a["bundles"]], {}
+    raw = load_spec(spec_id).raw                              # its own seeds and repeats are recorded as None
+    planned_seeds = sorted(design["seeds"] or raw["seeds"])
     need(len(set(runs)) == len(runs), "it lists a run twice")
     for label, agent in agents.items():
         need(agent["bundles"], f"{label} has no run")
-        found = []
+        found, seeds = [], set()
         for run in agent["bundles"]:
             of_run = [(e, r) for e, r in loaded if r["run_id"] == run]
             need(len(of_run) == 1 and (of_run[0][0]["study_id"], of_run[0][0]["spec_id"]) == (study_id, spec_id),
@@ -417,7 +428,11 @@ def _rank(root: Path, study_id: str, study: Dict[str, Any], spec_id: str, regist
                  f"the entry {entry['entry_id']} is of another agent than {label}")
             need(day < datetime.datetime.strptime(run[:16], "%Y%m%dT%H%M%SZ").date(),
                  f"its plan was registered on {day}, not before the day run {run} started")
+            need((record["agent"].get("repeats") or raw["repeats"]) == design["repeats"],
+                 f"the repeats of run {run} are not the plan's {design['repeats']}")
+            seeds |= set(record["agent"]["seeds"] or raw["seeds"])
             found.append((entry["entry_id"], record["workflow"]["oracle_success"]))
+        need(sorted(seeds) == planned_seeds, f"the seeds of {label} are {sorted(seeds)}, not the plan's {planned_seeds}")
         need(all(agent["success"][k] == sum(block[k] for _, block in found) for k in ("numerator", "denominator")),
              f"the successes of {label} are not those of its entries")
         entry_ids[label] = sorted(e for e, _ in found)

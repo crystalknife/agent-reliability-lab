@@ -24,6 +24,7 @@ from __future__ import annotations
 import argparse
 import datetime
 import hashlib
+import io
 import itertools
 import json
 import re
@@ -38,6 +39,7 @@ from . import hosted as H
 from . import metrics as M
 from . import multiagent_metrics as MA
 from . import reference
+from . import results as RES
 from . import run as R
 from . import submit as SUB
 from . import team as T
@@ -176,7 +178,8 @@ def state(study_dir: Path, run: StudyRun) -> Dict[str, Any]:
     try:
         manifest = json.loads((bundle / "manifest.json").read_text(encoding="utf-8"))
         episodes = bundle / "episodes.jsonl"
-        done = episodes.read_bytes().count(b"\n") if episodes.exists() else 0
+        with open(episodes, "rb") if episodes.exists() else io.BytesIO() as fh:       # it can be larger than the memory
+            done = sum(part.count(b"\n") for part in iter(lambda: fh.read(1 << 20), b""))
         out.update(bundle=bundle, episodes=done + len(list(bundle.glob(f"{PENDING}/*.json"))),
                    planned=manifest["episodes_planned"])
         if (bundle / "spend.jsonl").exists():
@@ -206,24 +209,35 @@ def _complete(study_dir: Path, runs: List[StudyRun]) -> Dict[str, Path]:
 
 
 # -- the plan of a confirmatory study ----------------------------------------------------------------------------------
-def registered(sha256: str, registry: Path) -> Optional[str]:
-    """The date on which the digest was registered, or None."""
+def registered(plan: Dict[str, Any], sha256: str, study_id: str, registry: Path) -> str:
+    """The date on which the plan's digest was registered. StudyError unless the results file could rank a study with it."""
     try:
-        plans = json.loads(registry.read_text(encoding="utf-8"))["plans"]
-        return next((p["registered"] for p in plans if p["sha256"] == sha256), None)
-    except FileNotFoundError:
-        return None
-    except (OSError, ValueError, KeyError, TypeError) as e:
-        raise StudyError(f"{registry} cannot be read ({type(e).__name__})") from None
+        known = RES._registered_plans(registry).get(sha256)
+    except (RES.ResultsError, OSError) as e:
+        raise StudyError(str(e)) from None
+    if known is None:
+        raise StudyError(f"the plan's digest is not in {REGISTRY}: register it (commit its digest) before the first run")
+    if known["plan_id"] != plan["plan_id"]:
+        raise StudyError(f"the plan's digest is registered under another plan_id ({known['plan_id']})")
+    if (plan.get("design") or {}).get("minimum_shared_generator_templates") is None:
+        raise StudyError("the plan states no design.minimum_shared_generator_templates: nothing could show that its size was "
+                         "reached")
+    for other in registry.parent.glob("*/plan.json"):
+        if other.parent.name != study_id and hashlib.sha256(other.read_bytes()).hexdigest() == sha256:
+            raise StudyError(f"the published study {other.parent.name} used this plan: a plan is for one study")
+    return known["registered"]
+
+
+def _one_kind(agents: List[Dict[str, Any]]) -> None:
+    if len({key for a in agents for key in a["match"]}) > 1:
+        raise StudyError("a plan compares models or scripted policies, not both: a script has no place in a ranking of models")
 
 
 def check_plan(plan: Dict[str, Any], sha256: str, study: Dict[str, Any], runs: List[StudyRun],
                profiles: Dict[str, H.HostedProfile], registry: Path, today: str) -> None:
     """StudyError unless the plan is registered on an earlier day and this study is exactly the one it describes. Checked before
     any money is spent, because a run that started too early can never be ranked."""
-    date = registered(sha256, registry)
-    if date is None:
-        raise StudyError(f"the plan's digest is not in {REGISTRY}: register it (commit its digest) before the first run")
+    date = registered(plan, sha256, study["id"], registry)
     if not date < today:
         raise StudyError(f"the plan was registered on {date}; its runs may start from the next day on (UTC), so that nobody "
                          "has to trust the order of two events of one day")
@@ -234,10 +248,17 @@ def check_plan(plan: Dict[str, Any], sha256: str, study: Dict[str, Any], runs: L
     for key in ("seeds", "repeats"):
         if design.get(key) != study[key]:
             raise StudyError(f"the plan's {key} ({design.get(key)}) are not the study's ({study[key]})")
+    _one_kind(plan["agents"])
     want = sorted(json.dumps(a["match"], sort_keys=True) for a in plan["agents"])
     have = sorted(json.dumps(_match(run, profiles), sort_keys=True) for run in runs)
     if want != have:
         raise StudyError(f"the plan's agents ({', '.join(want)}) are not the study's ({', '.join(have)})")
+    patience = H.MAX_CONSECUTIVE_PROVIDER_ERRORS - 1
+    for name in sorted({run.profile for run in runs if run.profile is not None}):
+        if profiles[name].max_retries < patience:
+            raise StudyError(f"profile {name}: a confirmatory study needs max_retries of at least {patience}. Then a provider "
+                             "that is down stops the run before an attempt is given up. With fewer, the attempt is excluded, "
+                             "and a study with an excluded attempt is not ranked")
 
 
 def _match(run: StudyRun, profiles: Dict[str, H.HostedProfile]) -> Dict[str, str]:
@@ -258,7 +279,8 @@ def make_plan(study_dir: Path, spec_id: str, delta: float, repeats: int, power: 
         result = json.loads((Path(study_dir) / f"compare-{spec_id}.json").read_text(encoding="utf-8"))
     except (OSError, ValueError) as e:
         raise StudyError(f"the pilot has no readable compare-{spec_id}.json ({type(e).__name__}): run study compare") from None
-    labels = labels or sorted(result["agents"])
+    models = sorted(x for x, a in result["agents"].items() if a["agent"].get("kind") == "model")
+    labels = labels or models or sorted(result["agents"])
     missing = [x for x in labels if x not in result["agents"]]
     if missing or len(set(labels)) < 2:
         raise StudyError(f"a plan needs at least two of the pilot's agents ({', '.join(sorted(result['agents']))})"
@@ -266,6 +288,14 @@ def make_plan(study_dir: Path, spec_id: str, delta: float, repeats: int, power: 
     study = load_study(Path(study_dir) / "study.json")
     if not (delta > 0 and 0 < power < 1 and 0 < alpha < 1) or R.repeats_problem(repeats):
         raise StudyError("delta must be positive, power and alpha between 0 and 1; " + R.repeats_problem(0))
+    agent = lambda x: result["agents"][x]["agent"]  # noqa: E731
+    agents = [{"label": x, "match": {"model_id": agent(x)["model_id"]} if agent(x).get("kind") == "model" else
+               {"policy": agent(x)["policy"]}} for x in sorted(set(labels))]
+    _one_kind(agents)
+    spec = load_spec(spec_id)
+    cells = len(R.planned_cells(spec, _oracle_policy(spec), study["seeds"], repeats))
+    if cells > R.MAX_EPISODES:
+        raise StudyError(R.TOO_LARGE.format(cells))
     pairs = list(itertools.combinations(sorted(set(labels)), 2))
     rows = {(c["a"], c["b"]): c for c in result["comparisons"] if c["metric"] == "success"}
     spreads = {pair: rows[pair]["test_diff_sd"] if not rows[pair].get("censored_cells") else None for pair in pairs}
@@ -279,12 +309,10 @@ def make_plan(study_dir: Path, spec_id: str, delta: float, repeats: int, power: 
     if has is None or need > has:
         raise StudyError(f"to detect a difference of {delta}, {need} generator templates are needed and {spec_id} has {has}: "
                          "plan for a larger difference, or add generator templates")
-    agent = lambda x: result["agents"][x]["agent"]  # noqa: E731
-    return {"schema": C.PLAN_SCHEMA, "plan_id": f"{study['id']}-confirmatory", "registered":
+    return {"schema": C.PLAN_SCHEMA, "plan_id": f"{study['id']}-{spec_id}-delta{delta}-repeats{repeats}", "registered":
             f"the date this file's SHA-256 is added to results/finrel-studies/{REGISTRY}, before any run starts",
             "spec": result["spec"], "metrics_version": M.METRICS_V2, "alpha": alpha, "correction": "holm",
-            "agents": [{"label": x, "match": {"model_id": agent(x)["model_id"]} if agent(x).get("kind") == "model" else
-                        {"policy": agent(x)["policy"]}} for x in sorted(set(labels))],
+            "agents": agents,
             "comparisons": [{"a": a, "b": b, "metric": "success"} for a, b in pairs],
             "design": {"seeds": study["seeds"], "repeats": repeats, "cells": "every admitted template and world",
                        "minimum_shared_generator_templates": need,
@@ -341,12 +369,7 @@ def run_study(study: Dict[str, Any], out: Path, *, approve_paid: bool = False,
             raise StudyError("this study was started without this plan, so it cannot be confirmatory")
         check_plan(plan, sha256, study, runs, profiles, registry,
                    today or datetime.datetime.now(datetime.timezone.utc).date().isoformat())
-    states = {run.name: state(study_dir, run) for run in runs}
-    failed = [name for name, s in states.items() if s["state"] == "failed"]
-    if failed:
-        raise StudyError(f"{', '.join(failed)}: finalised without all episodes; look at the bundle and move it away to run it "
-                         "again")
-    todo = [run for run in runs if states[run.name]["state"] != "complete"]
+    todo = [run for run in runs if _to_run(study_dir, run)["state"] != "complete"]
     for name in {run.profile for run in todo if run.profile is not None}:
         if name not in profiles:
             raise StudyError(f"no profile {name!r} in the profiles file")
@@ -357,17 +380,35 @@ def run_study(study: Dict[str, Any], out: Path, *, approve_paid: bool = False,
     except OSError:
         raise StudyError("another process is running this study") from None
     try:
+        if (study_dir / "study.json").exists() != (before is not None):
+            raise StudyError("another process has just started this study: run the command again")
+        ledger = study_dir / "spend.jsonl"
+        if not ledger.exists() and any(p.stat().st_size for p in study_dir.glob("runs/*/*/spend.jsonl")):
+            raise StudyError(f"{ledger} is missing, but runs of this study have spent money: put it back, because the budget "
+                             "holds only for what it records")
         if plan_path is not None and not kept.exists():
             V.publish(kept, Path(plan_path).read_bytes())
         V.publish(study_dir / "study.json", (json.dumps(study, indent=1, sort_keys=True) + "\n").encode("utf-8"))
         for n, run in enumerate(todo, start=1):
             say(f"[{n}/{len(todo)}] {run.name}")
-            if not _run_one(study, study_dir, run, states[run.name], profiles, approve_paid, say):
+            now = _to_run(study_dir, run)               # read again under the lock: another command may have finished it since
+            if now["state"] != "complete" and not _run_one(study, study_dir, run, now, profiles, approve_paid, say):
                 break
     finally:
         R._unlock_bundle(study_dir, lock)
     done = _complete(study_dir, runs)
     return study_dir, [run.name for run in runs if run.name not in done]
+
+
+def _to_run(study_dir: Path, run: StudyRun) -> Dict[str, Any]:
+    """The run's state. StudyError for a bundle that this study must not go on with, and never beside it: the same episodes
+    would be paid for twice."""
+    now = state(study_dir, run)
+    if now["state"] == "failed":
+        raise StudyError(f"{run.name}: finalised without all episodes; look at the bundle and move it away to run it again")
+    if now["state"] == "running":
+        raise StudyError(f"{run.name}: another process is using its bundle; run the command again when it has ended")
+    return now
 
 
 def _run_one(study: Dict[str, Any], study_dir: Path, run: StudyRun, now: Dict[str, Any],
@@ -409,6 +450,9 @@ def compare_study(study_dir: Path, say: Callable[[str], None] = print) -> List[P
         if len(here) >= 2:
             result = C.compare(*C.load_bundles([done[run.name] for run in here], spec), plan=plan, plan_sha256=plan_sha)
             write(f"compare-{spec.spec_id}.json", result, C.render_text(result))
+            if plan is not None and C.untested(result):
+                say("no rank bands will be published: attempts were excluded, so there is no test of "
+                    + ", ".join(C.untested(result)))
         for who in dict.fromkeys(run.profile for run in here):
             alone = [run for run in here if run.profile == who and run.configuration == "single"
                      and run.policy == _oracle_policy(spec)]
@@ -434,6 +478,8 @@ def publish_study(study_dir: Path, results_dir: Path = SUB.RESULTS_DIR, studies_
     target = studies_dir / study["id"]
     if target.exists():
         raise StudyError(f"{target} exists: a published study is never replaced")
+    if (study_dir / "plan.json").exists():
+        registered(*C.load_plan(study_dir / "plan.json"), study["id"], studies_dir / REGISTRY)
     files = [study_dir / "study.json", *compare_study(study_dir, say),
              *([study_dir / "plan.json"] if (study_dir / "plan.json").exists() else [])]
     entries = []
@@ -487,7 +533,8 @@ def add_arguments(p: argparse.ArgumentParser) -> None:
         if name == "register-plan":
             q.add_argument("--spec", required=True, help="the suite of the confirmatory study")
             q.add_argument("--repeats", type=int, default=8, help="attempts per cell (default 8, which pass^8 needs)")
-            q.add_argument("--agents", default=None, help="comma-separated labels of the pilot's agents (default: all)")
+            q.add_argument("--agents", default=None, help="comma-separated labels of the pilot's agents (default: "
+                           "every model)")
             q.add_argument("--out", type=Path, required=True, help="the plan file to write (never overwritten)")
         if name == "publish":
             q.add_argument("--submitter", default="maintainers")

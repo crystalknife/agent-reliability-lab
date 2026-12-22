@@ -9,7 +9,8 @@ parent process alone decides which cell starts and writes the bundle:
   holds for any number of workers. The parent also starts a cell only if the budget covers its worst case beside the worst
   cases of the cells in flight; if it does not, the parent waits for them first.
 - **Stops.** After a budget stop, repeated provider failures, an error or Ctrl-C, no new cell starts, the episodes in flight
-  finish and are kept, and the bundle stays resumable (no `summary.json`). A second Ctrl-C ends the workers at once. So does
+  finish and are kept, and the bundle stays resumable (no `summary.json`). Each worker counts the provider's failures in a
+  row by itself. A second Ctrl-C ends the workers at once. So does
   the death of the parent, and a worker that dies ends the others: the episodes in flight are then lost, and what they
   reserved stays charged.
 
@@ -23,8 +24,10 @@ import json
 import multiprocessing as mp
 import os
 import pickle
+import shutil
 import signal
 import threading
+import time
 from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, wait
 from concurrent.futures.process import BrokenProcessPool
 from pathlib import Path
@@ -37,6 +40,7 @@ from .spec import Spec, load_spec
 
 MAX_WORKERS = 60                     # a process pool on Windows takes at most 61
 PENDING = "pending"
+WRITE_TRIES = 4
 
 _worker: Dict[str, Any] = {}         # in a worker: its job, or the reason it cannot play
 
@@ -114,6 +118,17 @@ def read_pending(run_dir: Path, plan: List[Dict[str, Any]], recorded: int, polic
     return found
 
 
+def _publish(path: Path, line: bytes) -> None:
+    """On Windows another program, such as a virus scanner, can hold a file for a moment."""
+    for n in range(1, WRITE_TRIES + 1):
+        try:
+            return V.publish(path, line)
+        except OSError:
+            if n == WRITE_TRIES:
+                raise
+            time.sleep(0.2 * n)
+
+
 def play(run_dir: Path, plan: List[Dict[str, Any]], recorded: int, waiting: List[int], *, job: bytes, workers: int,
          agent: Any, source: Any, progress: Optional[Callable[[int, int, Dict[str, Any]], None]]) -> str:
     """Play the plan from its episode `recorded` on, except those `waiting` in `pending/`. -> the stop reason
@@ -132,17 +147,18 @@ def play(run_dir: Path, plan: List[Dict[str, Any]], recorded: int, waiting: List
 
     def keep(index: int, line: bytes) -> None:
         nonlocal recorded
-        early[index] = line if agent is None else b""
+        early[index] = line                              # in memory until it is on disk
         if index != recorded:
             if agent is not None:
-                V.publish(pending / f"{index:05d}.json", line)
+                _publish(pending / f"{index:05d}.json", line)
+                early[index] = b""
             return
         while recorded in early:
             path = pending / f"{recorded:05d}.json"
+            line = early[recorded] or path.read_bytes()
             with open(episodes, "ab") as fh:
-                fh.write(line if recorded == index else early[recorded] or path.read_bytes())
-            if agent is not None:
-                path.unlink(missing_ok=True)
+                fh.write(line)
+            path.unlink(missing_ok=True)
             del early[recorded]
             recorded += 1
 
@@ -184,15 +200,19 @@ def play(run_dir: Path, plan: List[Dict[str, Any]], recorded: int, waiting: List
                 if reason:
                     stop = stop or reason
                     continue
-                keep(index, line)
+                try:
+                    keep(index, line)
+                except OSError as e:                     # tried again at the end, after the episodes in flight
+                    stop = stop or f"error:{type(e).__name__}"
+                    continue
                 finished += 1
                 if progress is not None:
                     try:
                         progress(finished, len(plan), json.loads(line))
                     except Exception as e:  # noqa: BLE001 - the caller's code: stop, but keep the episodes in flight
                         stop = stop or f"error:{type(e).__name__}"
-            if presses:
-                stop = stop or "stopped:interrupted"
+            if presses and not stop.startswith("error"):
+                stop = "stopped:interrupted"             # also after a provider stop, which a study would go on from
             if presses > 1:
                 break
     except Exception as e:  # noqa: BLE001 - recorded by class only, as a serial run does
@@ -206,8 +226,8 @@ def play(run_dir: Path, plan: List[Dict[str, Any]], recorded: int, waiting: List
         if main:
             signal.signal(signal.SIGINT, previous)
     for index, line in early.items():
-        if line:                                         # a scripted episode, after a stop that is not a kill
-            V.publish(pending / f"{index:05d}.json", line)
-    if not any(pending.iterdir()):
-        pending.rmdir()
+        if line:                                         # a scripted episode, or one that could not be written before
+            _publish(pending / f"{index:05d}.json", line)
+    if not stop or not any(pending.iterdir()):
+        shutil.rmtree(pending, ignore_errors=True)       # after a finished run at most what a kill during a write left
     return stop or "completed"

@@ -66,6 +66,7 @@ from __future__ import annotations
 import collections.abc
 import copy
 import json
+import mmap
 import os
 import secrets
 import tempfile
@@ -137,6 +138,7 @@ MAX_EPISODES = 20_000        # a bundle `verify` can still read (`verify.MAX_FIL
 TOO_LARGE = ("{} episodes are too many for one bundle, which could not be verified afterwards (the most is " + f"{MAX_EPISODES}"
              "): use fewer seeds or repeats, or one run for each seed")
 MAX_REPEATS = 100
+MAPPED_FROM = 256 * 1024 * 1024     # bytes: a larger episodes file is not read into memory
 
 
 def repeats_problem(repeats: Any) -> Optional[str]:
@@ -335,12 +337,21 @@ def _append_episode(path: Path, res: Dict[str, Any]) -> None:
         fh.write(episode_line(res))
 
 
+def episodes_bytes(fh: Any) -> Any:
+    """The bytes of an open episodes file. A large one can be larger than the memory, so it is mapped. Windows does not let
+    a mapped file be shortened or replaced until nobody holds the result."""
+    if os.fstat(fh.fileno()).st_size > MAPPED_FROM:
+        return mmap.mmap(fh.fileno(), 0, access=mmap.ACCESS_READ)
+    return fh.read()
+
+
 def read_persisted(path: Path) -> Tuple[Sequence[Dict[str, Any]], Dict[str, int]]:
     """The episodes actually persisted: the complete (newline-terminated) lines that decode as UTF-8 and parse as
     JSON objects. A final fragment without a newline is a torn append; a complete line that does not decode or
     parse is counted as unparseable, never used. Raises OSError only if the file cannot be read."""
     try:
-        data = path.read_bytes()
+        with open(path, "rb") as fh:
+            data = episodes_bytes(fh)
     except FileNotFoundError:
         return [], {"torn_final_line": 0, "unparseable_lines": 0}
     return parse_persisted(data)
@@ -348,7 +359,7 @@ def read_persisted(path: Path) -> Tuple[Sequence[Dict[str, Any]], Dict[str, int]
 
 class Episodes(collections.abc.Sequence):
     """The objects of an episodes file, each parsed again whenever it is asked for: a run with repeats writes hundreds of
-    megabytes, and parsed objects take about four times as much memory again."""
+    megabytes or more, and parsed objects take about four times as much memory again."""
 
     def __init__(self, data: bytes, spans: List[Tuple[int, int]]):
         self._data, self._spans = data, spans
@@ -752,26 +763,27 @@ def _resume_locked(run_dir: Path, agent: Optional["ModelAgent"], spec: Optional[
         workers = 1
     if workers is not None:
         job = parallel.pack(spec, policy, agent, cfg, seeds, repeats, wall_clock, workers)
+    recorded, records = len(records), None               # lets go of the file (`episodes_bytes`)
     if torn:
         with open(run_dir / "episodes.jsonl", "r+b") as fh:
-            fh.truncate(fh.read().rfind(b"\n") + 1)
+            fh.truncate(episodes_bytes(fh).rfind(b"\n") + 1)
     manifest.setdefault("resumed", []).append({
-        "utc": time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()), "from_index": len(records),
+        "utc": time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()), "from_index": recorded,
         "code_sha256": g.code_digests(), "minilab_source": run_manifest.source_manifest(),
         "git": run_manifest.git_state(), **({} if agent is None or workers is None else {"workers": workers}),
         **({"budget": agent.manifest_fields()["budget"], "prices_usd_per_mtok": (
             agent.profile.prices.to_dict() if team is None else
             {role: who.profile.prices.to_dict() for role, who in agent.paid.items()})} if _is_hosted(agent) else {})})
     _write_json(run_dir / "manifest.json", manifest)
-    episodes_file, done, stop = run_dir / "episodes.jsonl", len(records), "completed"
+    episodes_file, done, stop = run_dir / "episodes.jsonl", recorded, "completed"
     shown, configuration = spec.pins_of(policy), spec.configuration(policy)[1]
     try:
         if _is_hosted(agent):
             agent.open_run(run_dir)                     # continues the bundle's own spend ledger
         if workers is not None:
-            stop = parallel.play(run_dir, plan, len(records), waiting, job=job, workers=workers, agent=agent,
+            stop = parallel.play(run_dir, plan, recorded, waiting, job=job, workers=workers, agent=agent,
                                  source=manifest["resumed"][-1]["minilab_source"], progress=progress)
-        for item, cell in [] if workers is not None else list(zip(plan, cells))[len(records):]:
+        for item, cell in [] if workers is not None else list(zip(plan, cells))[recorded:]:
             if _is_hosted(agent):
                 agent.begin_cell(item["index"])
             res = run_cell(spec, policy, cell, agent=agent, cfg=cfg, wall_clock=wall_clock)
