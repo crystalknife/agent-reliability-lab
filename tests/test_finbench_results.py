@@ -164,7 +164,7 @@ class Builder(unittest.TestCase):
         self.assertEqual(RES.render(RES.build()), RES.OUTPUT.read_bytes().replace(b"\r\n", b"\n"))
         built = RES.build()
         self.assertIsNone(built["ranking"])
-        self.assertIn("No ranking", built["notice"])
+        self.assertIn("no published study has done that yet", built["notice"])
         self.assertTrue(built["entries"])
         for e in built["entries"]:
             self.assertEqual(e["spec_sha256"], S.load_spec(e["spec_id"]).sha256)

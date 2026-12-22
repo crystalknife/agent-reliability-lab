@@ -1,6 +1,7 @@
 """FinRel submissions (`finrel-entry/0.1`, M6): turn a verified run bundle into a published results entry.
 
     python -m minilab.finbench submit <bundle> --entry-id ID --title TEXT [--reexecute N] [--base-url URL]
+        [--metrics-version 0.1|0.2|0.3|0.4] [--study-id ID] [--external --submitter NAME]
 
 1. The bundle is verified and its record built afresh (`report.build_record`); an unverified bundle is refused.
 2. **Re-execution (spot check):** N planned cells, chosen deterministically from the bundle's digest, are run again
@@ -13,6 +14,13 @@
    otherwise). An existing entry is never replaced.
 
 Raw episodes (and a model's text) stay in the bundle, outside the repository: only the record is published (R8).
+
+**A bundle from outside** (`external=True`, docs/operations/SUBMISSIONS.md) is untrusted input. It is refused unless the
+submitter is named, the folder holds only the files a run and its reports write (no link), its spec is a shipped public
+one, the sender's `record.json` is byte for byte the record built here with the metrics version it names, at least one
+cell of a reference policy is re-executed, and the record and the entry show no local path, email address or credential
+(`_refuse_private`). What this cannot show: that the named model produced the episodes, or that a free-text field holds
+nothing else that is private. A person reads the entry before it is committed.
 """
 
 from __future__ import annotations
@@ -21,18 +29,34 @@ import datetime
 import hashlib
 import json
 import os
+import re
 import shutil
+import stat
 import tempfile
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Iterator, List, Optional, Tuple
 
+from . import hosted as H
+from . import metrics as M
 from . import report as P
 from . import run as R
+from . import verify as V
 from .spec import Spec, load_spec
 
 ENTRY_SCHEMA = "finrel-entry/0.1"
 RESULTS_DIR = Path(__file__).resolve().parents[3] / "results" / "finrel"
 ENTRY_ID = "[a-z0-9][a-z0-9._-]*"
+MAINTAINERS = "maintainers"
+# what `run`, `hosted`, `verify` and `report` write into a bundle that is finished, and the folders they make
+BUNDLE_FILE = re.compile(r"(manifest|summary|verification|record)\.json|episodes\.jsonl|spend\.jsonl(\.lock)?"
+                         r"|transcripts/\d{5}(-[a-z0-9_]+)?\.jsonl\.gz")
+BUNDLE_FOLDERS = ("transcripts", "pending")
+WEB_URL = re.compile(r"https?://\S*", re.I)                # its path is no local path
+LOCAL_PATH = re.compile(r"(?<![a-z0-9])[a-z]:[\\/]|\\\\[\w.$-]+\\|(^|[\s\"'=(,;:\[])(~[\w.-]*)?/(?!/)\w|~[\\/]|file:/"
+                        r"|(^|[\\/])(users|home)[\\/]\w", re.I)
+EMAIL = re.compile(r"[\w.+-]+@([\w-]+\.)+[A-Za-z]{2,}\b")
+CREDENTIAL = re.compile(r"(?<![A-Za-z0-9])((sk-|gh[opsu]_|github_pat_|glpat-|xox[abprs]-|AKIA|AIza)[\w-]{12,}|"
+                        r"hf_[A-Za-z0-9]{20,}|eyJ[\w-]{8,}\.[\w-]{8,}|(?i:bearer|basic)\s+[\w.~+/=-]{12,})|-----BEGIN ")
 
 
 class SubmissionRefused(Exception):
@@ -87,8 +111,9 @@ def comparable(episode: Dict[str, Any]) -> Dict[str, Any]:
 
 def reexecute(bundle: Path, spec: Spec, n: int, base_url: Optional[str] = None) -> Dict[str, Any]:
     """Re-run `n` sampled cells and compare them with the recorded episodes. Raises SubmissionRefused on a mismatch."""
-    manifest = json.loads((bundle / "manifest.json").read_text(encoding="utf-8"))
-    records, _ = R.parse_persisted((bundle / "episodes.jsonl").read_bytes())
+    manifest = json.loads(V.read_bundle_file(bundle / "manifest.json").decode("utf-8"))
+    episodes = V.read_bundle_file(bundle / "episodes.jsonl")
+    records, _ = R.parse_persisted(episodes)
     agent_info = manifest["agent"]
     policy = agent_info["policy"]
     if agent_info.get("hosting") == "api":
@@ -101,7 +126,7 @@ def reexecute(bundle: Path, spec: Spec, n: int, base_url: Optional[str] = None) 
     cells = R.planned_cells(spec, policy, agent_info.get("seeds")) if agent is not None else spec.cells(policy)
     if len(cells) != len(records):
         raise SubmissionRefused("the bundle's episodes do not match its plan")
-    chosen = _sample(cells, min(n, len(cells)), hashlib.sha256((bundle / "episodes.jsonl").read_bytes()).hexdigest())
+    chosen = _sample(cells, min(n, len(cells)), hashlib.sha256(episodes).hexdigest())
     mismatched = []
     for i in chosen:
         res = R.run_cell(spec, policy, cells[i], agent=agent)
@@ -114,28 +139,123 @@ def reexecute(bundle: Path, spec: Spec, n: int, base_url: Optional[str] = None) 
     return {"cells": len(chosen), "matched": len(chosen), "indices": chosen}
 
 
+def _refuse_unknown_files(bundle: Path) -> None:
+    """Refuse a folder from outside that holds a link, or a file or folder no finished run has. Nothing is opened."""
+    folders = [(bundle, "")]
+    while folders:
+        folder, inside = folders.pop()
+        for path in folder.iterdir():
+            name, found = inside + path.name, os.lstat(path)
+            if stat.S_ISLNK(found.st_mode) or (getattr(found, "st_file_attributes", 0)
+                                               & stat.FILE_ATTRIBUTE_REPARSE_POINT):      # a Windows junction too
+                raise SubmissionRefused(f"the bundle holds a link: {name}")
+            if stat.S_ISDIR(found.st_mode) and name in BUNDLE_FOLDERS:
+                folders.append((path, name + "/"))
+            elif not stat.S_ISREG(found.st_mode) or not BUNDLE_FILE.fullmatch(name):
+                raise SubmissionRefused(f"the bundle holds {name}, which is not a file of a finished run")
+            elif found.st_size > V.MAX_FILE_BYTES:
+                raise SubmissionRefused(f"{name} is larger than {V.MAX_FILE_BYTES} bytes")
+
+
+def _sent_record(bundle: Path) -> Tuple[bytes, str]:
+    """-> (the bytes of the sender's record, the metrics version it names)."""
+    try:
+        data = V.read_bundle_file(bundle / "record.json")
+        version = json.loads(data.decode("utf-8"))["metrics_version"]
+    except FileNotFoundError:
+        raise SubmissionRefused("the bundle has no record.json: the sender runs `report` and sends it too") from None
+    except (OSError, ValueError, RecursionError, KeyError, TypeError) as e:
+        raise SubmissionRefused(f"the sender's record.json cannot be read ({type(e).__name__})") from None
+    if version not in P.REPORT_VERSIONS:
+        raise SubmissionRefused(f"the sender's record.json names no metrics version of {', '.join(P.REPORT_VERSIONS)}")
+    return data, version
+
+
+def _texts(node: Any, where: str) -> Iterator[Tuple[str, str]]:
+    """Every text in `node`, the names of its fields included, with the field it is in."""
+    stack = [(where, node)]
+    while stack:
+        at, v = stack.pop()
+        if isinstance(v, dict):
+            for k, child in v.items():
+                yield at, k
+                stack.append((f"{at}.{k}", child))
+        elif isinstance(v, list):
+            stack.extend((at, child) for child in v)
+        elif isinstance(v, str):
+            yield at, v
+
+
+def _refuse_private(record: Dict[str, Any], entry: Dict[str, Any]) -> None:
+    """Refuse a local path, an email address or a credential in what would be published. The manifest's agent block is
+    the sender's own text: model names, a server's description, a hosted profile (its URL, price source and options), any
+    field of a team's member. The value is never repeated: it may be a secret."""
+    agent = record["agent"]
+    try:
+        for who in (agent, *(agent.get("members") or {}).values()):
+            profile = who.get("profile")
+            if profile is not None:                         # only what a valid profile records, checked as it was then
+                raw = {k: v for k, v in profile.items() if k not in ("wire", "anthropic_version", "prices_usd_per_mtok")}
+                prices = {k: v for k, v in profile["prices_usd_per_mtok"].items() if k != "cache_write_charged"}
+                H.parse_profile({**raw, "prices": prices, "typical_output_tokens": 1})
+                who = {**who, "profile": {k: v for k, v in profile.items() if k != "token_limit_field"}}
+            H._check_no_credentials({k: v for k, v in who.items() if k != "members"}, "the record's agent")
+    except H.HostedConfigError as e:
+        raise SubmissionRefused(str(e)) from None
+    except (AttributeError, KeyError, TypeError) as e:
+        raise SubmissionRefused(f"the record's agent is not what a run writes ({type(e).__name__})") from None
+    for where, text in (*_texts(record, "record"), *_texts(entry, "entry")):
+        for what, found in (("a local path", LOCAL_PATH.search(WEB_URL.sub("", text))),
+                            ("an email address", EMAIL.search(text)), ("a credential", CREDENTIAL.search(text))):
+            if found:
+                raise SubmissionRefused(f"{where} holds what looks like {what}: it would be published")
+
+
 def submit(bundle: Path, entry_id: str, title: str, *, reexecute_n: int = 5, base_url: Optional[str] = None,
-           submitter: str = "maintainers", date: Optional[str] = None, out: Path = RESULTS_DIR) -> Path:
-    import re
+           submitter: str = MAINTAINERS, date: Optional[str] = None, out: Path = RESULTS_DIR,
+           metrics_version: Optional[str] = None, study_id: Optional[str] = None, external: bool = False) -> Path:
+    """`metrics_version`: the record's (None: finrel-metrics/0.1, or for an external bundle the one its record names).
+    `study_id`: the study the run belongs to. `external`: the bundle was sent in by someone outside (module text)."""
     if not re.fullmatch(ENTRY_ID, entry_id):
         raise SubmissionRefused(f"entry id must match {ENTRY_ID}")
+    if study_id is not None and not re.fullmatch(ENTRY_ID, study_id):
+        raise SubmissionRefused(f"study id must match {ENTRY_ID}")
     target = out / entry_id
     if target.exists():
         raise SubmissionRefused(f"{target} exists: an entry is never replaced")
-    record, reasons, verification = P.build_record(bundle)
+    sent = None
+    if external:
+        if submitter.strip().lower() in ("", MAINTAINERS):
+            raise SubmissionRefused("an external bundle needs its submitter's name (--submitter)")
+        _refuse_unknown_files(bundle)
+        sent, version = _sent_record(bundle)
+        if metrics_version not in (None, version):
+            raise SubmissionRefused(f"the sender's record is of {version}, not {metrics_version}")
+        metrics_version = version
+    record, reasons, verification = P.build_record(bundle, metrics_version=metrics_version or M.METRICS_VERSION)
     if record is None:
         raise SubmissionRefused("; ".join(reasons))
     spec = load_spec(record["spec"]["spec_id"])
     if spec.sha256 != record["spec"]["sha256"]:
         raise SubmissionRefused("the record's spec is not the spec shipped in this package")
-    checked = reexecute(bundle, spec, reexecute_n, base_url) if reexecute_n > 0 else {"cells": 0, "matched": 0}
     data = P.record_bytes(record)
+    if external:
+        if spec.raw["split"] != "public":
+            raise SubmissionRefused(f"{spec.spec_id} is not a public split: only runs of a public suite are taken")
+        if data != sent:
+            raise SubmissionRefused("the sender's record.json is not the record this bundle gives here (another version "
+                                    "of the package, other weights or baselines, or an edited file)")
+        if record["agent"]["kind"] == "reference" and reexecute_n < 1:
+            raise SubmissionRefused("an external run of a reference policy needs at least one re-executed cell")
+        _refuse_private(record, {"id": entry_id, "title": title, "submitter": submitter})
+    checked = reexecute(bundle, spec, reexecute_n, base_url) if reexecute_n > 0 else {"cells": 0, "matched": 0}
     entry = {
         "schema": ENTRY_SCHEMA, "entry_id": entry_id, "title": title, "submitter": submitter,
         "submitted": date or datetime.datetime.now(datetime.timezone.utc).date().isoformat(),
         "record_sha256": hashlib.sha256(data).hexdigest(),
         "verification": "reproduced" if checked["cells"] else "verified",
         "reexecuted": {"cells": checked["cells"], "matched": checked["matched"]},
+        **({"study_id": study_id} if study_id is not None else {}),
     }
     # staged beside the results directory (never inside it, where the builder reads), then renamed into place: a
     # failed write leaves no entry behind, and a published entry is never replaced
