@@ -143,15 +143,15 @@ def repeats_problem(repeats: Any) -> Optional[str]:
     return None
 
 
-def _checked(res: Dict[str, Any], item: Dict[str, Any], pins: Dict[str, Any], configuration: Optional[Dict[str, Any]],
-             policy: str, run_id: str) -> Optional[str]:
+def _checked(res: Dict[str, Any], index: int, cell: Any, pins: Dict[str, Any], configuration: Optional[Dict[str, Any]],
+             run_id: str) -> Optional[str]:
     """Complete an episode's record with its place in the run, or return why the run must stop: an episode that did not
     run on the pinned components is never written."""
     off_pin = executed_off_pin(res, pins, configuration)
     if off_pin:
         return "error:executed_off_pin:" + ",".join(off_pin)
-    res["finbench"] = {"run_id": run_id, "index": item["index"], "template_id": item["template_id"],
-                       "world": item["world"], "policy": policy}
+    res["finbench"] = {"run_id": run_id, "index": index, "template_id": cell.template_id, "world": cell.world,
+                       "policy": cell.policy}
     return None
 
 
@@ -321,10 +321,14 @@ def _unlock_bundle(run_dir: Path, fd: Optional[int]) -> None:
     os.close(fd)
 
 
+def episode_line(res: Dict[str, Any]) -> bytes:
+    return (json.dumps(res, sort_keys=True) + "\n").encode("utf-8")
+
+
 def _append_episode(path: Path, res: Dict[str, Any]) -> None:
     """One JSONL line. Returns only after the line was written and the file closed."""
-    with open(path, "a", encoding="utf-8", newline="\n") as fh:
-        fh.write(json.dumps(res, sort_keys=True) + "\n")
+    with open(path, "ab") as fh:
+        fh.write(episode_line(res))
 
 
 def read_persisted(path: Path) -> Tuple[List[Dict[str, Any]], Dict[str, int]]:
@@ -557,13 +561,12 @@ def run(spec: Spec, policy: str, out: Optional[Path] = None, *,
         stage = "episodes"
         if workers is not None:
             stop = parallel.play(run_dir, plan, 0, [], job=job, workers=workers, agent=agent,
-                                 source=manifest["provenance"]["minilab_source"], progress=progress,
-                                 checked=lambda res, item: _checked(res, item, shown, configuration, policy, run_id))
+                                 source=manifest["provenance"]["minilab_source"], progress=progress)
         for item, cell in [] if workers is not None else zip(plan, cells):
             if _is_hosted(agent):
                 agent.begin_cell(item["index"])         # BudgetExhausted here: nothing of this cell was sent
             res = run_cell(spec, policy, cell, agent=agent, cfg=cfg, wall_clock=wall_clock)
-            off_pin = _checked(res, item, shown, configuration, policy, run_id)
+            off_pin = _checked(res, item["index"], cell, shown, configuration, run_id)
             if off_pin:
                 stop = off_pin
                 break
@@ -738,13 +741,12 @@ def _resume_locked(run_dir: Path, agent: Optional["ModelAgent"], spec: Optional[
             agent.open_run(run_dir)                     # continues the bundle's own spend ledger
         if workers is not None:
             stop = parallel.play(run_dir, plan, len(records), waiting, job=job, workers=workers, agent=agent,
-                                 source=manifest["resumed"][-1]["minilab_source"], progress=progress,
-                                 checked=lambda res, item: _checked(res, item, shown, configuration, policy, run_id))
+                                 source=manifest["resumed"][-1]["minilab_source"], progress=progress)
         for item, cell in [] if workers is not None else list(zip(plan, cells))[len(records):]:
             if _is_hosted(agent):
                 agent.begin_cell(item["index"])
             res = run_cell(spec, policy, cell, agent=agent, cfg=cfg, wall_clock=wall_clock)
-            off_pin = _checked(res, item, shown, configuration, policy, run_id)
+            off_pin = _checked(res, item["index"], cell, shown, configuration, run_id)
             if off_pin:
                 stop = off_pin
                 break

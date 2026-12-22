@@ -9,11 +9,15 @@ import sys
 import tempfile
 import time
 import unittest
+from concurrent.futures import Future
+from concurrent.futures.process import BrokenProcessPool
 from pathlib import Path
+from unittest import mock
 
 from minilab.bankops import models as m
 from minilab.finbench import analysis as AN
 from minilab.finbench import hosted as H
+from minilab.finbench import parallel as PAR
 from minilab.finbench import reference
 from minilab.finbench import report as P
 from minilab.finbench import run as R
@@ -173,6 +177,34 @@ class Stops(Case):
         self.verified(out.run_dir)
         self.assertFalse((out.run_dir / "pending").exists())
 
+    def test_what_other_workers_finished_before_one_died_is_kept(self):
+        """Every future that holds a result counts, also those that are seen together with, or after, the broken one."""
+        line = R.episode_line(R.run_cell(SPEC, "careful", R.planned_cells(SPEC, "careful")[0]))
+
+        class Pool:
+            def __init__(self, *a, **k):
+                self.n = 0
+
+            def submit(self, fn, index):
+                self.n += 1
+                future = Future()
+                if self.n == 1:
+                    future.set_exception(BrokenProcessPool("gone"))
+                elif self.n == 4:
+                    raise BrokenProcessPool("gone")
+                else:
+                    future.set_result((line, ""))
+                return future
+
+            def shutdown(self, **k):
+                pass
+        run_dir = self.root / "run"
+        run_dir.mkdir()
+        with mock.patch.object(PAR, "ProcessPoolExecutor", Pool):
+            stop = PAR.play(run_dir, [{}] * 9, 0, [], job=b"", workers=4, agent=object(), source=None, progress=None)
+        self.assertEqual(stop, "stopped:worker_died")
+        self.assertEqual(sorted(p.name for p in run_dir.glob("pending/*")), ["00001.json", "00002.json"])
+
     def test_killing_the_run_ends_its_workers_and_it_resumes(self):
         code = ("import sys; from pathlib import Path; import test_finbench_parallel as T; from minilab.finbench import run as R\n"
                 "if __name__ == '__main__':\n"
@@ -183,8 +215,8 @@ class Stops(Case):
         parent = subprocess.Popen([sys.executable, str(script), str(self.root / "runs"), str(self.marks)], env=env)
         try:
             deadline = time.time() + 60
-            while time.time() < deadline and not any(
-                    f.stat().st_size for f in self.root.glob("runs/*/episodes.jsonl")):
+            while time.time() < deadline and not (len(list(self.marks.glob("*.pid"))) == 3 and any(
+                    f.stat().st_size for f in self.root.glob("runs/*/episodes.jsonl"))):
                 time.sleep(0.05)
         finally:
             parent.kill()

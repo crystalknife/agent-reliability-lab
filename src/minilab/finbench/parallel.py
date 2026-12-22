@@ -1,9 +1,10 @@
 """The cells of one run on several worker processes (B5): `run --workers N`, `resume --workers N`, `study run`.
 
-Each worker plays one episode at a time, exactly as a serial run does (`run.run_cell`). The parent process alone decides
-which cell starts and writes the bundle:
+Each worker plays one episode at a time, exactly as a serial run does (`run.run_cell`), and hands back its finished line. The
+parent process alone decides which cell starts and writes the bundle:
 - **Order.** `episodes.jsonl` always holds the plan's first episodes in plan order, as in a serial run. An episode that
-  finishes before an earlier one waits in `pending/<plan index>.json`, on disk, and is moved when its turn comes.
+  finishes before an earlier one waits in `pending/<plan index>.json`, on disk, and is moved when its turn comes. A scripted
+  policy's waits in memory: after a kill it is simply played again.
 - **Money.** A worker reserves every request in the run's ledger, under the ledger's lock, before it sends it, so the budget
   holds for any number of workers. The parent also starts a cell only if the budget covers its worst case beside the worst
   cases of the cells in flight; if it does not, the parent waits for them first.
@@ -18,7 +19,6 @@ play if either is not what the run's manifest records.
 
 from __future__ import annotations
 
-import copy
 import json
 import multiprocessing as mp
 import os
@@ -32,6 +32,7 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from .. import run_manifest
 from . import run as R
+from . import verify as V
 from .spec import Spec, load_spec
 
 MAX_WORKERS = 60                     # a process pool on Windows takes at most 61
@@ -70,24 +71,29 @@ def _start(job: bytes, run_dir: str, source: Any, leash: Any) -> None:
         if spec.sha256 != _worker["spec_sha256"] or run_manifest.source_manifest() != source:
             _worker["problem"] = "error:worker_code_or_spec_changed"
             return
-        _worker.update(spec=spec, cells=R.planned_cells(spec, _worker["policy"], _worker["seeds"], _worker["repeats"]))
+        _worker.update(spec=spec, cells=R.planned_cells(spec, _worker["policy"], _worker["seeds"], _worker["repeats"]),
+                       run_id=Path(run_dir).name, pins=spec.pins_of(_worker["policy"]),
+                       configuration=spec.configuration(_worker["policy"])[1])
         if R._is_hosted(_worker["agent"]):
             _worker["agent"].open_run(Path(run_dir))
     except Exception as e:  # noqa: BLE001 - reported by the first episode: an initializer cannot return a reason
         _worker["problem"] = f"error:{type(e).__name__}"
 
 
-def _play(index: int) -> Tuple[Optional[Dict[str, Any]], str]:
-    """One planned episode -> (its result, "") or (None, the reason the run must stop)."""
+def _play(index: int) -> Tuple[bytes, str]:
+    """One planned episode -> (its line of episodes.jsonl, "") or (b"", the reason the run must stop)."""
     if "problem" in _worker:
-        return None, _worker["problem"]
+        return b"", _worker["problem"]
+    cell = _worker["cells"][index]
     try:
         if R._is_hosted(_worker["agent"]):
             _worker["agent"].begin_cell(index)
-        return R.run_cell(_worker["spec"], _worker["policy"], _worker["cells"][index], agent=_worker["agent"],
-                          cfg=_worker["cfg"], wall_clock=_worker["wall_clock"]), ""
+        res = R.run_cell(_worker["spec"], _worker["policy"], cell, agent=_worker["agent"], cfg=_worker["cfg"],
+                         wall_clock=_worker["wall_clock"])
+        off_pin = R._checked(res, index, cell, _worker["pins"], _worker["configuration"], _worker["run_id"])
+        return (b"", off_pin) if off_pin else (R.episode_line(res), "")
     except Exception as e:  # noqa: BLE001 - recorded by class only, as a serial run does
-        return None, R._budget_stop(e) if R._is_budget(e) else f"error:{type(e).__name__}"
+        return b"", R._budget_stop(e) if R._is_budget(e) else f"error:{type(e).__name__}"
 
 
 # -- in the parent -----------------------------------------------------------------------------------------------------
@@ -109,11 +115,9 @@ def read_pending(run_dir: Path, plan: List[Dict[str, Any]], recorded: int, polic
 
 
 def play(run_dir: Path, plan: List[Dict[str, Any]], recorded: int, waiting: List[int], *, job: bytes, workers: int,
-         agent: Any, source: Any, checked: Callable[[Dict[str, Any], Dict[str, Any]], Optional[str]],
-         progress: Optional[Callable[[int, int, Dict[str, Any]], None]]) -> str:
+         agent: Any, source: Any, progress: Optional[Callable[[int, int, Dict[str, Any]], None]]) -> str:
     """Play the plan from its episode `recorded` on, except those `waiting` in `pending/`. -> the stop reason
-    ("completed" when every planned episode is in episodes.jsonl). `checked(episode, plan item)` completes the episode's
-    record, or returns the reason to stop."""
+    ("completed" when every planned episode is in episodes.jsonl)."""
     episodes, pending = run_dir / "episodes.jsonl", run_dir / PENDING
     pending.mkdir(exist_ok=True)
     todo = [i for i in range(recorded, len(plan)) if i not in set(waiting)][::-1]
@@ -126,11 +130,20 @@ def play(run_dir: Path, plan: List[Dict[str, Any]], recorded: int, waiting: List
         nonlocal presses
         presses += 1
 
-    def move() -> None:
+    def keep(index: int, line: bytes) -> None:
         nonlocal recorded
-        while (path := pending / f"{recorded:05d}.json").exists():
-            R._append_episode(episodes, json.loads(path.read_text(encoding="utf-8")))
-            path.unlink()
+        early[index] = line if agent is None else b""
+        if index != recorded:
+            if agent is not None:
+                V.publish(pending / f"{index:05d}.json", line)
+            return
+        while recorded in early:
+            path = pending / f"{recorded:05d}.json"
+            with open(episodes, "ab") as fh:
+                fh.write(line if recorded == index else early[recorded] or path.read_bytes())
+            if agent is not None:
+                path.unlink(missing_ok=True)
+            del early[recorded]
             recorded += 1
 
     # a handler, not KeyboardInterrupt: an interrupt in the middle of a write would tear the bundle
@@ -139,13 +152,17 @@ def play(run_dir: Path, plan: List[Dict[str, Any]], recorded: int, waiting: List
     pool = ProcessPoolExecutor(workers, mp_context=context, initializer=_start,
                                initargs=(job, str(run_dir), source, leash))
     flying: Dict[Any, int] = {}
+    early: Dict[int, bytes] = dict.fromkeys(waiting, b"")        # finished before their turn; empty: the line is on disk
+    # a scripted episode takes milliseconds: one more per worker is queued, so that none waits for the parent
+    room = workers * 2 if agent is None else workers
     try:
         for path in pending.glob("*.json"):
             if int(path.stem) < recorded:
-                path.unlink()
-        move()
+                path.unlink()                            # written to episodes.jsonl just before the stop
+        if recorded in early:
+            keep(recorded, (pending / f"{recorded:05d}.json").read_bytes())
         while flying or (todo and not stop):
-            while todo and not stop and len(flying) < workers:
+            while todo and not stop and len(flying) < room:
                 if R._is_hosted(agent):
                     try:
                         agent.begin_cell(todo[-1], beside=list(flying.values()))
@@ -153,39 +170,44 @@ def play(run_dir: Path, plan: List[Dict[str, Any]], recorded: int, waiting: List
                         if not (R._is_budget(e) and flying):
                             stop = R._budget_stop(e) if R._is_budget(e) else f"error:{type(e).__name__}"
                         break
-                index = todo.pop()
-                flying[pool.submit(_play, index)] = index
+                try:
+                    flying[pool.submit(_play, todo[-1])] = todo[-1]
+                    todo.pop()
+                except BrokenProcessPool:
+                    stop = "stopped:worker_died"
             for future in wait(flying, timeout=0.5, return_when=FIRST_COMPLETED).done:
                 index = flying.pop(future)
-                result, reason = future.result()
-                reason = reason or checked(result, plan[index])
+                try:
+                    line, reason = future.result()
+                except BrokenProcessPool:                # the others may still hold finished episodes: look at them all
+                    line, reason = b"", "stopped:worker_died"
                 if reason:
                     stop = stop or reason
                     continue
-                R._write_json(pending / f"{index:05d}.json", result)
+                keep(index, line)
                 finished += 1
-                move()
                 if progress is not None:
                     try:
-                        progress(finished, len(plan), copy.deepcopy(result))
+                        progress(finished, len(plan), json.loads(line))
                     except Exception as e:  # noqa: BLE001 - the caller's code: stop, but keep the episodes in flight
                         stop = stop or f"error:{type(e).__name__}"
             if presses:
                 stop = stop or "stopped:interrupted"
             if presses > 1:
                 break
-    except BrokenProcessPool:
-        stop = stop or "stopped:worker_died"
     except Exception as e:  # noqa: BLE001 - recorded by class only, as a serial run does
         stop = stop or f"error:{type(e).__name__}"
     finally:
         if flying:
-            held.close()                                 # a second Ctrl-C, or a pool that broke: do not wait for them
+            held.close()                                 # a second Ctrl-C: do not wait for them
         pool.shutdown(wait=True, cancel_futures=True)
         held.close()
         leash.close()
         if main:
             signal.signal(signal.SIGINT, previous)
+    for index, line in early.items():
+        if line:                                         # a scripted episode, after a stop that is not a kill
+            V.publish(pending / f"{index:05d}.json", line)
     if not any(pending.iterdir()):
         pending.rmdir()
     return stop or "completed"
