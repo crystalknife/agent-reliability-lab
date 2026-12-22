@@ -17,7 +17,8 @@
   - **`verify`** accepts a model's run in which the grader and the oracle judge some episodes differently, and lists them
     (`finbench-verification/0.2`). The record and the results show their number, and the oracle's verdict counts (decision R12). A
     scripted policy's run still fails.
-  - **Guide** for running gpt-oss-20b on Google Colab's free GPU: `docs/experiments/FINREL-COLAB-RUNBOOK.md`.
+  - **Pilot:** gpt-oss-20b on Google Colab's free GPU, 32 episodes of `finrel-0.2-dev`: `docs/experiments/FINREL-PILOT-GPT-OSS-20B.md`,
+    with the notebook's steps in `FINREL-COLAB-RUNBOOK.md`.
   - **Fixed:** a resumed run no longer refuses a bundle whose last line was cut by a kill.
   - **Model adapter 0.4.0:** the reasoning a server returns with a tool call (`reasoning_content`) goes back to it on that turn, for
     local models too. Without it, gpt-oss lost its output format after about ten tool calls and the server answered 500. The

@@ -1,8 +1,8 @@
 # FinRel on Google Colab's free GPU: gpt-oss-20b
 
-**Status (2026-12-22): set up, not run.** There are no model results yet. The setup cell worked. The first server cell put the model on
-the CPU; the cell below has the fix, which has not been run yet. A finished run is pilot evidence about one model on one setup, not a
-ranking (`docs/methodology/FINREL.md`, section 9).
+**Status (2026-12-22): done.** The reported run used cell 2 without `--no-cache-prompt`; a later run with it could be repeated
+exactly. Results: `FINREL-PILOT-GPT-OSS-20B.md`. A run is pilot evidence about one
+model on one setup, not a ranking (`docs/methodology/FINREL.md`, section 9).
 
 ## Choices
 | Choice | Why |
@@ -15,7 +15,7 @@ ranking (`docs/methodology/FINREL.md`, section 9).
 
 ## Steps
 1. Open a new notebook on colab.research.google.com. Beside **Connect**, choose **Change runtime type**, **T4 GPU**, **Save**.
-2. Put the four cells below into it and run them in order. Go on only when a cell ends as described.
+2. Put the five cells below into it and run them in order. Go on only when a cell ends as described.
 3. Download the bundle before the runtime ends: Colab deletes its files. A free runtime lasts 12 hours at most, and a GPU is not
    guaranteed.
 
@@ -44,7 +44,7 @@ exe = glob.glob('/content/llama/**/llama-server', recursive=True)[0]
 libs = ':'.join(sorted({os.path.dirname(p) for p in glob.glob('/content/llama/**/*.so*', recursive=True)}))
 libs += ':' + os.environ.get('LD_LIBRARY_PATH', '')   # Colab's own path holds the NVIDIA driver
 server = subprocess.Popen([exe, '-m', '/content/gpt-oss-20b-MXFP4.gguf', '--host', '127.0.0.1', '--port', '8081', '-c', '32768',
-                           '-np', '1', '-ngl', '999', '--jinja', '-n', '2048', '--cache-ram', '0'],
+                           '-np', '1', '-ngl', '999', '--jinja', '-n', '2048', '--cache-ram', '0', '--no-cache-prompt'],   # so that an episode can be repeated
                           env={**os.environ, 'LD_LIBRARY_PATH': libs}, stdout=open('/content/server.log', 'w'), stderr=subprocess.STDOUT,
                           start_new_session=True)   # an interrupted cell must not stop the server
 up = False
@@ -78,15 +78,26 @@ cd /content/arl && export PYTHONPATH=src
 python3 -m minilab.finbench run --spec finrel-0.2-dev --seeds 1 --agent local:gpt-oss-20b-mxfp4 \
   --base-url http://127.0.0.1:8081/v1 --temperature 0 --sampling-seed 7 --max-tokens 2048 --timeout 300 --out /content/runs 2>&1 | tail -40
 for b in /content/runs/*/; do python3 -m minilab.finbench verify $b | head -40; done
-tar czf /content/gpt-oss-20b-finrel-0.2-dev-seed1.tar.gz -C /content runs
 ```
-Download the archive from the file panel on the left. If the run stops halfway, `python3 -m minilab.finbench resume <bundle>` finishes
+It takes about 27 minutes (13 with the prompt cache). If the run stops halfway, `python3 -m minilab.finbench resume <bundle>` finishes
 it while the runtime still exists.
 
+### Cell 5: the published entry and the archive
+```bash
+%%bash
+cd /content/arl && export PYTHONPATH=src
+python3 -m minilab.finbench submit /content/runs/2*/ --entry-id pilot-gpt-oss-20b-mxfp4-finrel-0.2-dev-seed1 --reexecute 4 --base-url http://127.0.0.1:8081/v1 \
+  --title "gpt-oss-20b (MXFP4, llama.cpp on a Colab T4) on finrel-0.2-dev, seed 1" --metrics-version 0.3 --out /content/entry
+tar czf /content/gpt-oss-20b-finrel-0.2-dev-seed1.tar.gz -C /content runs entry && sha256sum /content/*.tar.gz
+```
+`submit` plays four episodes again and refuses the run if one differs. The reported run was submitted with `--reexecute 0`, because its
+server had the prompt cache on.
+In the file panel on the left, right-click the archive and choose **Download**.
+
 ## After the download
-Unpack it outside the repository, then run `verify` and `report` on the bundle. The code at the pinned commit rejects a run in which the
-grader and the oracle judge an episode differently. From decision B5-21 on, `verify` lists those episodes instead, so check the bundle
-with the newer code. Raw bundles are never committed (R8), only the record and a written report.
+Compare its sha256 with the one the cell printed. Unpack it outside the repository, keep the bundle's folder name (`verify` checks it),
+and run `verify` and `report` again. `record.json` must be the same file, byte for byte. Raw bundles are never committed (R8), only
+`record.json`, `entry.json` and a written report.
 
 ## What happened on 2026-12-22
 | Step | Result |
@@ -98,6 +109,10 @@ with the newer code. Raw bundles are never committed (R8), only the record and a
 | Smoke test, code `4f52a80` (adapter 0.3.0), run twice | Ten correct tool calls, then HTTP 500 from the server on turn 11, both times. The server's log: "The model produced output that does not match the expected peg-native format", and the reply began `<\|start\|>assistant to=...??` |
 | Cause | gpt-oss needs its own reasoning of earlier tool calls in the prompt (llama.cpp issue 32964). The program did not send it back |
 | Smoke test, code `0da4a11` (adapter 0.4.0, B5-22) | The same episode succeeds in 17 seconds: 7 model calls, 16,336 prompt and 553 completion tokens, about 55 tokens per second |
+| Cell 4 | 13 minutes: 32 of 32 episodes, 30 valid, 2 excluded because the server refused the format of the model's last reply. `verify` passes |
+| Two single episodes played again | Both differed from the run, so the entry is `verified`, not `reproduced` |
+| Cell 4 again, into another folder | The same outcome, ending and labels in 32 of 32 episodes |
+| Cell 4 on a server with `--no-cache-prompt` | Six single episodes played again: all identical (`reproduced`). 13 of 32 episodes ended otherwise than in the first run, the rates hardly changed (oracle 12 of 30 instead of 11) |
 
 If another model does not fit in the GPU's memory, use a smaller `-c`, but at least 16,384: in Stage 0, four batch tasks did not fit into
 8,192.

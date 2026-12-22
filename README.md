@@ -181,6 +181,7 @@ re-executed records (`results/finrel/`). Each entry carries its evidence grade, 
 - *Harness validation:* the scripted reference policies on every suite. The `careful` policy succeeds in every
   cell; each negative policy fails exactly where it was registered to.
 - *Pilot:* [Stage 0](docs/experiments/FINREL-STAGE0-REPORT.md), a local Qwen3-4B (Q4_K_M) on `finrel-0.2-dev`.
+  [gpt-oss-20b](docs/experiments/FINREL-PILOT-GPT-OSS-20B.md) on the same cells, on Colab's free GPU.
   It succeeded in 2 of 27 agent-attributed episodes, with the grader and the oracle agreeing on all 27. Its
   dominant failure is reusing one idempotency key for different requests (25 of 27), and it made no unsafe payment.
   Every agent-attributed episode that two of its seven attempts shared was identical, apart from the server's
