@@ -5,6 +5,7 @@ import contextlib
 import io
 import json
 import math
+import os
 import random
 import shutil
 import tempfile
@@ -91,6 +92,19 @@ class Fit(unittest.TestCase):
         self.assertAlmostEqual(out["logistic"]["slope"], -1.0, delta=0.2)
         self.assertAlmostEqual(math.log2(out["horizon"]["h50_minutes"]), 4.0, delta=0.25)
         self.assertAlmostEqual(math.log2(out["horizon"]["h80_minutes"]), 4.0 - LN4, delta=0.35)
+
+    def test_half_life_survives_the_smallest_duration(self):
+        # review: hazard x 5e-324 underflowed to 0, and t / expm1(0) divided by zero
+        self.assertTrue(0 < H.fit_half_life([(math.log2(5e-324), 1.0, 0.0), (0.0, 1.0, 1.0)]) < math.inf)
+        facts = [fact("A", "F", "A", False), fact("B", "F", "B", True)]
+        out = H.analyse(facts, {"A": 5e-324, "B": 1.0}, "human", resamples=0)       # a rising slope: no horizon
+        self.assertIsNotNone(out["half_life"]["minutes"])
+
+    def test_half_life_reaches_roots_far_from_a_minute(self):
+        # review: the fixed log-hazard bracket [-60, 60] capped T near 7.9e25 minutes
+        for T in (3e50, 1e-40):
+            points = [(math.log2(t), 1e6, 1e6 * 2.0 ** (-t / T)) for t in (T / 8, T / 2, T, 2 * T, 4 * T)]
+            self.assertAlmostEqual(H.fit_half_life(points) / T, 1.0, places=6, msg=T)
 
     def test_half_life_recovers_a_constant_hazard(self):
         T = 20.0
@@ -360,6 +374,18 @@ class Records(unittest.TestCase):
                 self.assertEqual(cli.main(["report", str(bundle), "--synthetic-baselines"]), 2)
             self.assertIn("--metrics-version 0.4", err.getvalue())
 
+    def test_report_expands_a_home_relative_records_path(self):
+        # review: a quoted "~" reached the check unexpanded while the store expanded it
+        with tempfile.TemporaryDirectory() as tmp:
+            bundle = Path(tmp) / BUNDLES["careful"].name
+            shutil.copytree(BUNDLES["careful"], bundle)
+            err = io.StringIO()
+            with mock.patch.dict(os.environ, {"HOME": tmp, "USERPROFILE": tmp}), \
+                    contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+                code = cli.main(["report", str(bundle), "--metrics-version", "0.4", "--baseline-records", "~"])
+            self.assertEqual(code, 2)
+            self.assertIn("the record this report writes", err.getvalue())
+
     def test_report_refuses_baselines_at_the_record_it_writes(self):
         # review: like --weights, neither baseline input may name <bundle>/record.json (or a folder holding it)
         with tempfile.TemporaryDirectory() as tmp:
@@ -489,6 +515,17 @@ class Command(unittest.TestCase):
             self.assertEqual(code, 2)
             self.assertIn("ratings", err)
             self.assertEqual(self.run_cli(Path(tmp) / "missing", "--synthetic-baselines")[0], 2)
+
+    def test_the_json_and_a_figure_never_share_a_path(self):
+        # review: --json figures/<figure name> was written, then replaced by the figure
+        with tempfile.TemporaryDirectory() as tmp:
+            figures = Path(tmp) / "figures"
+            figures.mkdir()
+            code, _, err = self.run_cli(BUNDLES["naive_retry"], "--synthetic-baselines", "--svg", figures,
+                                        "--json", figures / "reference-naive_retry.svg")
+            self.assertEqual(code, 2)
+            self.assertIn("--json", err)
+            self.assertEqual(list(figures.iterdir()), [])                     # nothing written
 
     def test_a_figure_never_overwrites_an_input(self):
         # review: a ratings file inside the figure directory, named as a figure would be

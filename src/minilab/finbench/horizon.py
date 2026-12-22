@@ -199,7 +199,7 @@ def fit_half_life(points: List[Tuple]) -> float:
     """T (minutes) of the constant-hazard model P(success) = 2^(-t / T), t = 2^x, by weighted maximum likelihood:
     inf when no run fails, 0 when none succeeds. The score in the hazard l = ln 2 / T,
     sum (w - s) t / (e^(l t) - 1) - sum s t, falls from +inf to a negative value; its root is found by bisection on
-    log l."""
+    log l, from [-60, 60] widened in steps of 60 until it holds the root."""
     rows = [(2.0 ** x, w, s) for x, w, s, *_ in points]
     if math.fsum(w - s for _, w, s in rows) <= 0:
         return math.inf
@@ -208,9 +208,19 @@ def fit_half_life(points: List[Tuple]) -> float:
     target = math.fsum(s * t for t, _, s in rows)
 
     def score(lam: float) -> float:
-        return math.fsum((w - s) * t / math.expm1(lam * t) for t, w, s in rows if w > s and lam * t < 700) - target
+        terms = []
+        for t, w, s in rows:
+            u = lam * t
+            if w > s and u < 700:
+                # t / (e^u - 1) tends to 1 / l as u -> 0: used once u is subnormal or underflows to 0
+                terms.append((w - s) * (t / math.expm1(u) if u >= sys.float_info.min else 1.0 / lam))
+        return math.fsum(terms) - target
 
-    lo, hi = -60.0, 60.0
+    lo, hi = -60.0, 60.0                           # e^-60 to e^60 per minute: every ordinary root
+    while lo > -700 and score(math.exp(lo)) <= 0:  # very long tasks: a smaller hazard
+        lo -= 60
+    while hi < 600 and score(math.exp(hi)) > 0:    # very short tasks: a larger one
+        hi += 60
     for _ in range(200):
         mid = (lo + hi) / 2
         if score(math.exp(mid)) > 0:
@@ -523,7 +533,8 @@ def horizon_main(a: argparse.Namespace) -> int:
     try:
         try:                                       # the inputs are bound once: these exact paths are read below
             inputs = [Path(b).resolve() for b in a.bundles]
-            baselines = None if synthetic else Path(records if records is not None else a.baselines).resolve()
+            baselines = (None if synthetic                # "~" expanded, as the baseline store does
+                         else Path(records if records is not None else a.baselines).expanduser().resolve())
             outs = [Path(p).resolve() for p in (a.json, a.svg) if p is not None]
         except (OSError, RuntimeError) as e:      # e.g. a symlink loop
             raise CMP.InputError(f"cannot resolve the output or input paths: {type(e).__name__}") from None
@@ -544,6 +555,8 @@ def horizon_main(a: argparse.Namespace) -> int:
             raise CMP.InputError(f"the spec {a.spec} cannot be loaded ({e})")
         spec, agents = CMP.load_bundles(inputs, spec, min_agents=1)
         figures = _figure_files(Path(a.svg).resolve(), [g["label"] for g in agents]) if a.svg else {}
+        if a.json and Path(a.json).resolve() in figures.values():
+            raise CMP.InputError(f"--json {a.json} is also the path of a figure: choose another")
         protected = inputs + [p for p in (baselines, Path(spec.path).resolve()) if p is not None]
         for target in outs + list(figures.values()):
             if any(target == p or p in target.parents for p in protected):
