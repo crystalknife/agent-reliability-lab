@@ -3,6 +3,7 @@ import { SectionTitle } from "./display";
 import { Pill } from "./anim/primitives";
 import {
   agentName, HEADLINE_COLUMNS, REPO, type FinrelEntry, type FinrelResults, type HeadlineCell, type RankedStudy,
+  type UnrankedStudy,
 } from "../lib/finrel";
 
 const pct = HEADLINE_COLUMNS[0].format;
@@ -57,9 +58,13 @@ function Row({ entry, band }: { entry: FinrelEntry; band?: ReactNode }) {
   return (
     <tr className="border-t border-[var(--color-line)] align-top">
       {band}
-      <th scope="row" className={`${CELL} ${PINNED} min-w-44 font-normal`}>
+      <th scope="row" className={`${CELL} ${PINNED} min-w-44 max-w-56 font-normal wrap-anywhere`}>
         <a className="font-bold underline" href={`#${entryAnchor(entry)}`}>{entry.title}</a>
         <span className={NOTE}>{agentName(entry)}</span>
+        <span className={NOTE}>
+          {entry.episodes.valid === entry.episodes.recorded ? `${entry.episodes.valid} valid episodes`
+            : `${entry.episodes.valid} of ${entry.episodes.recorded} episodes valid`}
+        </span>
         <a className={`${NOTE} underline`} href={`${REPO}/results/finrel/${entry.entry_id}/record.json`}
           target="_blank" rel="noreferrer" aria-label={`record.json of ${entry.title}, on GitHub`}>record.json</a>
       </th>
@@ -70,7 +75,9 @@ function Row({ entry, band }: { entry: FinrelEntry; band?: ReactNode }) {
   );
 }
 
-function SuiteTable({ specId, entries, studies }: { specId: string; entries: FinrelEntry[]; studies: RankedStudy[] }) {
+function SuiteTable({ specId, entries, studies, unranked }: {
+  specId: string; entries: FinrelEntry[]; studies: RankedStudy[]; unranked: UnrankedStudy[];
+}) {
   const byTitle = [...entries].sort((a, b) => a.title.localeCompare(b.title, "en"));
   const ranked = studies.flatMap((study) => study.bands.flatMap(({ band, agents }) =>
     byTitle.flatMap((entry) => {
@@ -92,6 +99,9 @@ function SuiteTable({ specId, entries, studies }: { specId: string; entries: Fin
               target="_blank" rel="noreferrer">Every comparison of the study</a>
           </p>
         </div>
+      ))}
+      {unranked.map((s) => (
+        <p key={s.study_id} className="mt-2 text-sm wrap-anywhere"><strong>No rank bands from study {s.study_id}.</strong> {s.reason}</p>
       ))}
       <p className="mt-2 text-sm text-[var(--color-ink-soft)]">
         {studies.length
@@ -136,7 +146,8 @@ export function Leaderboard({ results }: { results: FinrelResults }) {
       </p>
       {specIds.map((id) => (
         <SuiteTable key={id} specId={id} entries={results.entries.filter((e) => e.spec_id === id)}
-          studies={studies.filter((s) => s.spec_id === id)} />
+          studies={studies.filter((s) => s.spec_id === id)}
+          unranked={(results.unranked ?? []).filter((s) => s.spec_id === id)} />
       ))}
       {[...(studies.length ? [BAND] : []), ...LEAD, ...HEADLINE_COLUMNS].map((c) => (
         <div key={c.key} id={`col-${c.key}`} popover="auto"

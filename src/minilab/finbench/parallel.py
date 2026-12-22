@@ -8,11 +8,13 @@ parent process alone decides which cell starts and writes the bundle:
 - **Money.** A worker reserves every request in the run's ledger, under the ledger's lock, before it sends it, so the budget
   holds for any number of workers. The parent also starts a cell only if the budget covers its worst case beside the worst
   cases of the cells in flight; if it does not, the parent waits for them first.
-- **Stops.** After a budget stop, repeated provider failures, an error or Ctrl-C, no new cell starts, the episodes in flight
-  finish and are kept, and the bundle stays resumable (no `summary.json`). Each worker counts the provider's failures in a
-  row by itself. A second Ctrl-C ends the workers at once. So does
-  the death of the parent, and a worker that dies ends the others: the episodes in flight are then lost, and what they
-  reserved stays charged.
+- **Start.** The first cell starts when every worker has loaded its modules. Ctrl-C ends a worker that is still loading,
+  and a worker's end ends the others too, so an episode that already played beside it would be lost.
+- **Stops.** After a budget stop, repeated provider failures, a refused key or account, an error or Ctrl-C, no new cell
+  starts, the episodes in flight finish and are kept, and the bundle stays resumable (no `summary.json`). Each worker
+  counts the provider's failures in a row by itself. A second Ctrl-C ends the workers at once. So does the death of the
+  parent, and a worker that dies ends the others: the episodes in flight are then lost, and what they reserved stays
+  charged.
 
 Workers are fresh interpreters ("spawn", the same on every system). Each loads the spec and the code itself and refuses to
 play if either is not what the run's manifest records.
@@ -66,9 +68,10 @@ def _leave_with_the_parent(leash: Any) -> None:
     os._exit(1)
 
 
-def _start(job: bytes, run_dir: str, source: Any, leash: Any) -> None:
+def _start(job: bytes, run_dir: str, source: Any, leash: Any, crew: Any) -> None:
     signal.signal(signal.SIGINT, signal.SIG_IGN)         # Ctrl-C reaches every process of the console: the parent decides
     threading.Thread(target=_leave_with_the_parent, args=(leash,), daemon=True).start()
+    _worker["crew"] = crew
     try:
         _worker.update(pickle.loads(job))
         spec = load_spec(_worker["spec_path"])
@@ -82,6 +85,11 @@ def _start(job: bytes, run_dir: str, source: Any, leash: Any) -> None:
             _worker["agent"].open_run(Path(run_dir))
     except Exception as e:  # noqa: BLE001 - reported by the first episode: an initializer cannot return a reason
         _worker["problem"] = f"error:{type(e).__name__}"
+
+
+def _ready() -> None:
+    """Ends when every worker is in it, so each takes one, and the pool must start them all."""
+    _worker["crew"].wait()
 
 
 def _play(index: int) -> Tuple[bytes, str]:
@@ -137,13 +145,14 @@ def play(run_dir: Path, plan: List[Dict[str, Any]], recorded: int, waiting: List
     pending.mkdir(exist_ok=True)
     todo = [i for i in range(recorded, len(plan)) if i not in set(waiting)][::-1]
     finished, stop, presses = recorded + len(waiting), "", 0
-    context = mp.get_context("spawn")
+    context, crew = mp.get_context("spawn"), min(workers, len(todo)) or 1
     # a pipe, not an Event: a worker that dies while it holds an Event's lock would hang the parent
     leash, held = context.Pipe(duplex=False)
 
     def pressed(signum: int, frame: Any) -> None:
-        nonlocal presses
+        nonlocal presses, stop
         presses += 1
+        stop = stop or "stopped:interrupted"
 
     def keep(index: int, line: bytes) -> None:
         nonlocal recorded
@@ -165,8 +174,9 @@ def play(run_dir: Path, plan: List[Dict[str, Any]], recorded: int, waiting: List
     # a handler, not KeyboardInterrupt: an interrupt in the middle of a write would tear the bundle
     main = threading.current_thread() is threading.main_thread()
     previous = signal.signal(signal.SIGINT, pressed) if main else None
-    pool = ProcessPoolExecutor(workers, mp_context=context, initializer=_start,
-                               initargs=(job, str(run_dir), source, leash))
+    pool = ProcessPoolExecutor(crew, mp_context=context, initializer=_start,
+                               initargs=(job, str(run_dir), source, leash, context.Barrier(crew)))
+    starting: Any = []
     flying: Dict[Any, int] = {}
     early: Dict[int, bytes] = dict.fromkeys(waiting, b"")        # finished before their turn; empty: the line is on disk
     # a scripted episode takes milliseconds: one more per worker is queued, so that none waits for the parent
@@ -177,6 +187,15 @@ def play(run_dir: Path, plan: List[Dict[str, Any]], recorded: int, waiting: List
                 path.unlink()                            # written to episodes.jsonl just before the stop
         if recorded in early:
             keep(recorded, (pending / f"{recorded:05d}.json").read_bytes())
+        try:
+            for _ in range(crew if todo else 0):
+                starting.append(pool.submit(_ready))
+            while starting and not stop:
+                done, starting = wait(starting, timeout=0.5)
+                for future in done:
+                    future.result()
+        except BrokenProcessPool:
+            stop = stop or "stopped:worker_died"
         while flying or (todo and not stop):
             while todo and not stop and len(flying) < room:
                 if R._is_hosted(agent):
@@ -211,23 +230,29 @@ def play(run_dir: Path, plan: List[Dict[str, Any]], recorded: int, waiting: List
                         progress(finished, len(plan), json.loads(line))
                     except Exception as e:  # noqa: BLE001 - the caller's code: stop, but keep the episodes in flight
                         stop = stop or f"error:{type(e).__name__}"
-            if presses and not stop.startswith("error"):
-                stop = "stopped:interrupted"             # also after a provider stop, which a study would go on from
             if presses > 1:
                 break
     except Exception as e:  # noqa: BLE001 - recorded by class only, as a serial run does
         stop = stop or f"error:{type(e).__name__}"
     finally:
-        if flying:
-            held.close()                                 # a second Ctrl-C: do not wait for them
-        pool.shutdown(wait=True, cancel_futures=True)
+        closing = threading.Thread(target=pool.shutdown, kwargs={"cancel_futures": True})
+        closing.start()
+        while closing.is_alive():
+            if starting or flying or presses > 1:        # nothing was paid for yet, or a second Ctrl-C: do not wait
+                held.close()
+            closing.join(0.5)                            # in steps: Windows shows a Ctrl-C only between them
         held.close()
         leash.close()
         if main:
             signal.signal(signal.SIGINT, previous)
+    if presses and not stop.startswith("error"):
+        stop = "stopped:interrupted"                     # also after a provider stop, which a study would go on from
     for index, line in early.items():
         if line:                                         # a scripted episode, or one that could not be written before
-            _publish(pending / f"{index:05d}.json", line)
+            try:
+                _publish(pending / f"{index:05d}.json", line)
+            except OSError as e:                         # this one is played again; the others are still kept
+                stop = f"error:{type(e).__name__}"
     if not stop or not any(pending.iterdir()):
         shutil.rmtree(pending, ignore_errors=True)       # after a finished run at most what a kill during a write left
     return stop or "completed"

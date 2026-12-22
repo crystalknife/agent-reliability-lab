@@ -49,7 +49,7 @@ plan was registered before the runs; the published digest and its date are the e
 | `correction` | yes | `holm` |
 | `agents` | yes | at least two `{label, match}`; `match` is `{model_id}` for a model or `{policy}` for a reference policy; every bundle's agent must match exactly one, and every plan agent must be present |
 | `comparisons` | yes | `"all_pairs"` (every pair on success and unsafe) or a list of `{a, b, metric}` with metric `success` or `unsafe`; no duplicates, no self-comparison |
-| `design` | no | an object; `design.minimum_shared_generator_templates` (a whole number, at least 2) flags comparisons on fewer shared clusters as `below_plan_minimum`; its other fields are free text for readers (seeds, repeats, cells, the sample-size justification) |
+| `design` | no | an object; `design.minimum_shared_generator_templates` (a whole number, at least 2) flags comparisons on fewer shared clusters as `below_plan_minimum`; its other fields are free text for readers (cells, the sample-size justification). A plan that is to give rank bands on the results page also states `design.seeds` (a list, or null for the suite's) and `design.repeats`, and this minimum: the published runs must match them |
 | `registered`, `notes` | no | free text |
 
 A key may not appear twice in one object (the file would be ambiguous).
@@ -84,7 +84,7 @@ A key may not appear twice in one object (the file would be ambiguous).
     method's own direction of effect (not `compare`'s `favours`); an unaffected one keeps `compare`'s `favours`.
     Bands follow the leader rule with those directions and the recomputed significance.
   Different numbers of repeats are fine: the test balances repeats per cell.
-- Rank bands appear only when every pair was compared on success. A band is built by the leader rule: an agent joins
+- Rank bands appear only when every pair was tested on success. A band is built by the leader rule: an agent joins
   the current band unless its Holm-adjusted comparison with that band's leader is significant in the leader's
   favour. Only the leader comparisons decide bands, so two agents in one band can still be separated by their own
   comparison; read pairwise conclusions from the comparisons, not from the bands.

@@ -29,7 +29,7 @@ The family is every testable comparison of the run (both metrics); p-values are 
 method, which controls the family-wise error rate at `alpha`. A comparison with fewer than two shared clusters is
 reported as untestable and is not part of the family.
 
-Rank bands (success only, and only when every pair was compared): agents ordered by their success on the cells all
+Rank bands (success only, and only when every pair has a test): agents ordered by their success on the cells all
 agents share; the first agent leads band 1; each next agent joins the current band unless its comparison with that
 band's leader is significant after correction (in the leader's favour), in which case it leads a new band. Agents
 in one band are not separated by this study. A band is not a rank.
@@ -277,7 +277,7 @@ def _agent_key(manifest: Dict[str, Any]) -> str:
     if isinstance(agent.get("profile"), dict):
         agent["profile"] = {k: v for k, v in agent["profile"].items() if k not in NON_BEHAVIOURAL_PROFILE}
     key: Dict[str, Any] = {"agent": agent, "server": full["server"]}
-    if needs_endpoint(manifest.get("agent") or {}):
+    if needs_endpoint(manifest.get("agent") or {}, path_identifies=True):
         key["endpoint"] = (manifest.get("model_config") or {}).get("base_url")
     return json.dumps(key, sort_keys=True)
 
@@ -560,17 +560,17 @@ def compare(spec: Spec, agents: List[Dict[str, Any]], plan: Optional[Dict[str, A
 
 
 def untested(result: Dict[str, Any]) -> List[str]:
-    """The pairs whose comparison on success has no p-value. `rank_bands` reads that as "not separated", so bands with such
-    a pair say nothing."""
+    """The pairs whose comparison on success has no p-value, so that there are no rank bands."""
     return [f"{c['a']} vs {c['b']}" for c in result["comparisons"] if c["metric"] == "success" and c["p_value"] is None]
 
 
 def rank_bands(agents: List[Dict[str, Any]], comparisons: List[Dict[str, Any]], cells) -> Dict[str, Any]:
     labels = sorted(a["label"] for a in agents)
-    tested = {frozenset((c["a"], c["b"])): c for c in comparisons if c["metric"] == "success"}
+    # a pair without a p-value is not "not separated": it would put 100% and 0% into one band
+    tested = {frozenset((c["a"], c["b"])): c for c in comparisons if c["metric"] == "success" and c["p_value"] is not None}
     missing = [p for p in itertools.combinations(labels, 2) if frozenset(p) not in tested]
     if missing:
-        return {"bands": None, "reason": "rank bands need every pair compared on success; not compared: "
+        return {"bands": None, "reason": "rank bands need every pair tested on success; not tested: "
                                          + ", ".join(f"{x} vs {y}" for x, y in missing)}
     common = set.intersection(*(set(cells[(l, "success")][0]) for l in labels))
     if not common:

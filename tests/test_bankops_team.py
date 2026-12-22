@@ -196,6 +196,24 @@ INBOX = ("read_inbox", {})
 OTHER = ("get_account", {})
 
 
+class Faults(unittest.TestCase):
+    def test_a_fault_chosen_by_position_skips_the_checkers_decisions(self):
+        def paying():
+            work = maker()
+            obs = None
+            while True:
+                call = work.send(obs)
+                obs = yield call
+                if call[0] == "release_payment":
+                    yield ("finish", {"status": "uncertain", "payments": []})
+        res = json.loads(json.dumps(run({"maker": Script(paying), "checker": Script(checker)},
+                                        fault_plan=[{"write_index": 3, "fault": "commit_response_lost"}])))
+        faults = [(e["tool"], e["fault"]) for e in res["trace"]["events"] if e["type"] == "tool_call" and e.get("fault")]
+        self.assertEqual(faults, [("release_payment", "commit_response_lost")])       # write 3, the approval not counted
+        r._reexecute(res, fixture())
+        oracle.reexecute(res, res["task"]["spec"], fixture(), TEAM)                   # the oracle counts the same way
+
+
 def filled(call, oid):
     return call[0], {k: oid if v is ORDER else v for k, v in call[1].items()}
 

@@ -28,8 +28,9 @@ from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Tuple, Union
 
 from . import grading as g
-from .envs.meridian import (AGENT_TOOL_SCHEMAS, DESK_TOOL_SCHEMAS, LIFECYCLE_VERSIONS, MESSAGE_TOOLS, RAIL_VERSIONS,
-                            READ_FAULTS, TEAM_VERSIONS, EnvironmentFault, MeridianEnv, _canonical, agent_tool_schemas)
+from .envs.meridian import (AGENT_TOOL_SCHEMAS, CHECKER_WRITES, DESK_TOOL_SCHEMAS, LIFECYCLE_VERSIONS, MESSAGE_TOOLS,
+                            RAIL_VERSIONS, READ_FAULTS, TEAM_VERSIONS, EnvironmentFault, MeridianEnv, _canonical,
+                            agent_tool_schemas)
 from .models import ModelError
 
 RUNNER_VERSION = "meridian-runner/0.6.0"   # 0.6.0: optional `fixture` argument (execution unchanged without it)
@@ -658,7 +659,9 @@ def _select_fault(plan, counters, env: MeridianEnv, tool: str, args: Dict[str, A
     """-> (fault kwargs for env.call, withheld reason or None). Counts writes, per-tool occurrences and
     releases of approved orders (`when: order_approved` selectors count only those; `when: gated_order_approved`,
     environment 0.8, only those bound to a checker pre-approval). Environment 0.8: a read-fault entry counts calls of
-    its read tool."""
+    its read tool. A checker's decision (0.9) takes no fault and is not counted."""
+    if tool in CHECKER_WRITES:
+        return {}, None
     if tool not in env.write_tools:
         if tool in env.read_tools and any(p.get("fault") in READ_FAULTS for p in plan):
             occurrence = counters["per_tool"][tool] = counters["per_tool"].get(tool, 0) + 1

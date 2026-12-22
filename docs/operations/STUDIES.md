@@ -18,7 +18,6 @@ the first estimate to a published confirmatory result. The runner itself, its bu
   "seeds": [1],
   "repeats": 1,
   "budget_usd": 50,
-  "max_usd_per_episode": 1,
   "workers": 4
 }
 ```
@@ -64,17 +63,21 @@ budget left covers its worst case and those of the episodes in flight.
 | The budget ran out | Stops. The run is resumable | Raise `budget_usd` in the manifest and run the command again |
 | Ctrl-C | Lets the episodes in flight finish, then stops. A second Ctrl-C ends them at once | Run the command again |
 | The process was killed, or the PC restarted | Finished episodes are on disk | Run the command again |
-| A provider failed five times in a row | Goes on with the next run | Run the command again when the provider is back |
+| A provider failed five times in a row, or refused the key or the account (HTTP 401, 402; 403 except from OpenRouter) | Goes on with the next run | Repair the cause (the key, the credit), or wait for the provider. Then run the command again |
+| An attempt was excluded in a study with a registered plan | Stops before the next run, because the study can no longer give rank bands | See "Attempts that do not count" in section 4 |
+| `spend.jsonl` is missing | Refuses, because it no longer knows what was spent | Put the file back, or start a study with a new `id` |
 | `status` says `failed` | The run was finalised without all its episodes. It is never run again by itself | Look at the bundle. Move its folder away to run it again |
 
 Between two sessions only `budget_usd` and `workers` may change. Any other change is another study and needs its own `id`.
 
-**Size and time.** A full `finrel-0.6-dev` run is about 100 MB on disk, and 8 repeats about 800 MB. A run of more than 20,000
-episodes is refused at the start, because its bundle would be too large to verify. Verifying replays every episode, on one
-processor core: about 2 minutes for a full run and 15 to 20 for 8 repeats. `compare` verifies each bundle once (twice in a team
-suite), and `publish` does so again and once more for each entry.
+**Size and time.** An episode of a scripted policy takes about 50 kB. A model's can take several times that, so 8 repeats of
+`finrel-0.6-dev` (15,240 episodes) need 1 to 4 GB on disk. A run of more than 20,000 episodes is refused at the start, because its
+bundle would be too large to verify. Verifying replays every episode, on one processor core: for 8 repeats, from a quarter of an hour
+on an idle PC to more than an hour on a busy one. `compare` verifies each bundle once (twice in a team suite), and `publish` does so
+again and once more for each entry.
 
-**Workers.** For a hosted model, choose what the provider's rate limit allows. For scripted policies, about the number of
+**Workers.** For a hosted model, choose what the provider's rate limit allows. Each worker counts the provider's failures in a row by
+itself, so with N workers an outage can cost up to about 5 x N failed requests before the run stops. For scripted policies, about the number of
 processor cores. A local model server usually answers one request at a time, so workers do not help there.
 
 ## 3. Compare
@@ -111,6 +114,37 @@ ranks anybody.
 
 The pilot's episodes are never part of the confirmatory result.
 
+**Two judges.** The grader and the oracle can judge an episode of a model differently. `verify` and the record say how many there are, and
+the oracle's verdict counts. Read those episodes of the pilot before you write the plan: many of one kind can mean that one of the
+two is wrong.
+
+**Who is in the plan.** Models only. `register-plan` leaves the pilot's scripted policies out, because they are not candidates. A plan
+that names both models and scripted policies is refused. One that names scripted policies only is accepted, as a test of the pipeline, and
+never gives rank bands. Each model is there in one setup: two profiles of one model cannot be told apart in a plan.
+
+**Attempts that do not count.** An attempt that ends because of the provider or a spending cap, and not because of the agent, is
+*excluded*. One excluded attempt in a cell that two agents share means that this pair is not tested, and the study then publishes
+**no rank bands**. Running the cell again does not repair that
+([why](../methodology/FINREL_CONFIRMATORY_PLAN.md#what-the-result-means)). So, before a paid confirmatory run:
+
+- set `max_retries` to 4 or 5 in every profile. A confirmatory study is refused with less. The fifth failure in a row stops the run
+  before the attempt is given up, and the attempt is played again when you continue;
+- leave `max_usd_per_episode` out. The study's budget is still a hard limit;
+- make sure that the provider account has credit for the whole study. A refused key or account (HTTP 401, 402; 403 except from
+  OpenRouter) stops the run before an attempt is lost. Any other refused request (4xx, except 429) excludes the attempt. So does an
+  OpenRouter 403, which can mean a spent key limit: give the key no limit below the study's budget;
+- expect that a provider's own content filter can exclude an attempt. Nothing here can prevent that, so look for it in the pilot.
+
+`study run` counts the excluded attempts after each run and stops before it pays for the next one. It names the run and the number.
+Read those episodes first. Then you have two choices:
+
+- **Finish without a ranking.** Give the same command with `--without-bands`, each time you run it. The study keeps its plan and is
+  published without rank bands.
+- **Rank later.** Leave this study unfinished, repair the cause, and register a new plan for a new study. If exclusions cannot be
+  avoided, the new plan must first state how they count ([R13](../roadmap/DECISIONS.md)). Nothing here applies such a method yet.
+
+`study compare` says so too when a study can no longer be ranked.
+
 ## 5. Publish
 
 ```bash
@@ -124,12 +158,14 @@ are re-executed in part. Hosted runs cannot be, so their entries say `verified`,
 it again.
 
 Commit both folders and `frontend/public/data/finrel-results.json` together. The results file shows rank bands only when a study meets
-every condition listed at the top of `src/minilab/finbench/results.py`. If a study claims a plan and misses a condition, the
-build stops and names it.
+every condition listed at the top of `src/minilab/finbench/results.py`. If a study claims a plan that is not registered, or its runs are
+not the planned ones, the build stops and names the reason. It also stops when a comparison reached fewer generator templates than
+the plan's minimum. A confirmatory study with excluded attempts is still published, without rank bands.
 
 ## 6. What a study can and cannot show
 
 - A study of reference policies checks the pipeline. It is never evidence about a language model.
-- Rank bands: agents of one band were not separated by this study. That does not show that they are equal.
+- Rank bands: a band holds the agents that were not separated from the band's first agent. That does not show that they are equal, and
+  two agents of one band can still differ in their own comparison.
 - The registration date is only as good as the commit that holds it, and nobody can prove that a run was not left out. Reviewers check the
   git history and the study's folder.

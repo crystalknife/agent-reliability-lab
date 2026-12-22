@@ -187,6 +187,48 @@ class TestTranslationAndParsing(AdapterCase):  # A2, A3
         self.assertTrue(any(msg.get("role") == "tool" for msg in second))  # to_api_messages translation
 
 
+class TestReasoningReplay(AdapterCase):
+    """0.4.0: a model that reasons between tool calls (gpt-oss) gets its own reasoning back, or it loses its output format."""
+
+    def ask(self, history, step):
+        self.srv.steps = [("json", step)]
+        out = self.adapter.complete([{"role": "user", "content": "pay"}] + history, TOOL_SCHEMAS, {})
+        sent = self.srv.requests[-1]["json"]["messages"]
+        return out, [x.get("reasoning_content") for x in sent if x.get("tool_calls")]
+
+    @staticmethod
+    def reply(reasoning, name="get_balance", **args):
+        step = _tool_reply((name, args))
+        if reasoning:
+            step["choices"][0]["message"]["reasoning_content"] = reasoning
+        return step
+
+    @staticmethod
+    def turn(call):
+        return [{"role": "assistant", "content": call}, {"role": "user", "content": "observation: {}"}]
+
+    def test_reasoning_goes_back_on_the_turn_it_came_with(self):
+        first, sent = self.ask([], self.reply("think-1", account_id="A"))
+        self.assertEqual(sent, [])
+        self.assertNotIn("think-1", json.dumps(self.adapter.last_call))                 # flagged, never recorded
+        history = self.turn(first)
+        second, sent = self.ask(history, self.reply(None, account_id="B"))              # a reply without reasoning
+        self.assertEqual(sent, ["think-1"])
+        history += self.turn(second)
+        third, sent = self.ask(history, self.reply("think-3", account_id="C"))
+        self.assertEqual(sent, ["think-1", None])
+        _, sent = self.ask(history + self.turn(third), _final_reply("done"))
+        self.assertEqual(sent, ["think-1", None, "think-3"])
+
+    def test_a_new_conversation_or_another_history_gets_none(self):
+        first, _ = self.ask([], self.reply("think-1", account_id="A"))
+        _, sent = self.ask(self.turn({"tool": "get_balance", "arguments": {"account_id": "Z"}}), _final_reply("x"))
+        self.assertEqual(sent, [None])                                                  # not the call it reasoned about
+        self.ask([], self.reply("think-of-2", account_id="A"))                          # the next episode, the same call
+        _, sent = self.ask(self.turn(first), _final_reply("x"))
+        self.assertEqual(sent, ["think-of-2"])
+
+
 class TestMalformedResponses(AdapterCase):  # A4
     def test_malformed_variants(self):
         bad_args = {"choices": [{"message": {"tool_calls": [{"function": {"name": "x", "arguments": "{oops"}}]}}]}

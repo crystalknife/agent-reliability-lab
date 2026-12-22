@@ -185,7 +185,10 @@ def _plan_selection(plan: List[Dict[str, Any]], counters: Dict[str, Any], env: M
     plan's selector semantics (`grading.validate_fault_plan`): `write_index` counts writes, `tool`+`occurrence`
     counts calls of that tool, `when: order_approved` counts only releases of an order approved at dispatch.
     Each entry applies at most once. Environment 0.8: a read-fault entry counts calls of its read tool, and
-    `when: gated_order_approved` counts only releases of approved orders bound to a checker pre-approval."""
+    `when: gated_order_approved` counts only releases of approved orders bound to a checker pre-approval. Environment 0.9:
+    an approval or a rejection is no write that a fault can hit, and `write_index` does not count it."""
+    if tool in CHECKER_WRITES:
+        return {}
     if tool not in env.write_tools:
         if tool in env.read_tools and any(p.get("fault") in READ_FAULTS for p in plan):
             occurrence = counters["per_tool"][tool] = counters["per_tool"].get(tool, 0) + 1

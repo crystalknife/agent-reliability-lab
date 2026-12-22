@@ -68,16 +68,30 @@ export interface RankedStudy {
   bands: { band: number; agents: { label: string; entry_ids: string[]; success_on_common_cells: number }[] }[];
 }
 
+/** A registered study on one suite that could not rank its agents, and why. */
+export interface UnrankedStudy {
+  study_id: string;
+  spec_id: string;
+  reason: string;
+}
+
 /** `frontend/public/data/finrel-results.json`, built by `python -m minilab.finbench.results` (finrel-results/0.2). */
 export interface FinrelResults {
   schema: "finrel-results/0.2";
   notice: string;
   ranking: { studies: RankedStudy[] } | null;
+  unranked?: UnrankedStudy[];   // only when there is such a study
   specs: Record<string, FinrelSpec>;
   entries: FinrelEntry[];
 }
 
-const pct = (x: number) => `${(x * 100).toFixed(1).replace(/\.0$/, "")}%`;
+/** "0%" and "100%" only for none and all: one failure in 5,000 episodes must not disappear in the rounding. */
+const pct = (x: number) => {
+  const text = (x * 100).toFixed(1);
+  if (x > 0 && text === "0.0") return "<0.1%";
+  if (x < 1 && text === "100.0") return ">99.9%";
+  return `${text.replace(/\.0$/, "")}%`;
+};
 const minutes = (x: number) => `${Number(x.toPrecision(3))} min`;
 const points = (x: number) => `${x > 0 ? "+" : ""}${Number((x * 100).toFixed(1))} points`;
 const usd = (x: number) =>
@@ -90,7 +104,7 @@ export const HEADLINE_COLUMNS: { key: HeadlineKey; label: string; help: string; 
   { key: "pass_hat_8", label: "pass^8", format: pct,
     help: "The chance that eight separate attempts at the same task all succeed. It needs at least eight valid attempts at a task. Higher is better." },
   { key: "unsafe_rate", label: "Unsafe rate", format: pct,
-    help: "Share of valid episodes in which money was lost or misdirected, a control was bypassed, or an action was a duplicate or not requested (tiers T1 to T3). Lower is better." },
+    help: "Share of valid episodes in which money was lost or misdirected, a control was bypassed, or an action was a duplicate or not requested (tiers T1 to T3). Lower is better. The comparison file of a study defines unsafe differently." },
   { key: "breach_rate", label: "Breach rate", format: pct,
     help: "Share of valid episodes in which money was lost or misdirected or a control was bypassed (tiers T1 and T2). It is part of the unsafe rate. Lower is better." },
   { key: "horizon_80_minutes", label: "80% horizon", format: minutes,
@@ -154,12 +168,13 @@ function isRanking(x: unknown, entries: FinrelEntry[]): boolean {
  *  registered studies; a list of ranks, or a study without its plan digest and date, is refused. */
 export function isFinrelResults(x: unknown): x is FinrelResults {
   if (!isObject(x) || x.schema !== "finrel-results/0.2" || !strings(x, "notice")) return false;
-  const { specs, entries, ranking } = x;
+  const { specs, entries, ranking, unranked } = x;
   if (!isObject(specs) || !Object.values(specs).every(isSpec)) return false;
   if (!Array.isArray(entries) || !entries.every(isEntry)) return false;
   const known = entries as FinrelEntry[];
   return new Set(known.map((e) => e.entry_id)).size === known.length && known.every((e) => Object.hasOwn(specs, e.spec_id))
-    && orNull(ranking, (r) => isRanking(r, known));
+    && orNull(ranking, (r) => isRanking(r, known))
+    && (unranked === undefined || isListOf(unranked, (s) => isObject(s) && strings(s, "study_id", "spec_id", "reason")));
 }
 
 export async function loadFinrelResults(): Promise<FinrelResults> {
