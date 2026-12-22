@@ -277,7 +277,7 @@ def _agent_key(manifest: Dict[str, Any]) -> str:
     if isinstance(agent.get("profile"), dict):
         agent["profile"] = {k: v for k, v in agent["profile"].items() if k not in NON_BEHAVIOURAL_PROFILE}
     key: Dict[str, Any] = {"agent": agent, "server": full["server"]}
-    if needs_endpoint(manifest.get("agent") or {}):
+    if needs_endpoint(manifest.get("agent") or {}, path_identifies=True):
         key["endpoint"] = (manifest.get("model_config") or {}).get("base_url")
     return json.dumps(key, sort_keys=True)
 

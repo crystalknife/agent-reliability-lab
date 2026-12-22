@@ -103,11 +103,14 @@ def desk_behaviour(block: Dict[str, Any]) -> Dict[str, Any]:
     return out
 
 
-def needs_endpoint(model: Dict[str, Any]) -> bool:
+def needs_endpoint(model: Dict[str, Any], path_identifies: bool = False) -> bool:
     """A local model (a run's own, or a desk's) whose server description identifies nothing: the request failed, or the
-    server described nothing. Then the recorded local endpoint tells two servers apart (never shown in labels)."""
+    server described nothing. Then the recorded local endpoint tells two servers apart (never shown in labels).
+    `path_identifies`: a model file path alone is enough, as `finrel-compare/0.1` was released for one agent."""
     def identifies(k: str, v: Any) -> bool:
-        if k in ("available", "endpoint", "note", "error", "model_path"):   # set by every capture, or left out of the key
+        if k in ("available", "endpoint", "note", "error"):     # set by every capture: never identity
+            return False
+        if k == "model_path" and not path_identifies:           # left out of the key
             return False
         if isinstance(v, dict):                                 # default_sampling: identity only if a value is set
             return any(x not in (None, "", [], {}) for x in v.values())

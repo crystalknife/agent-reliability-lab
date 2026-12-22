@@ -242,7 +242,9 @@ settings and hosted profile), so `verify` refuses a manifest in which those were
 does not change behaviour: a profile's name, credential reference, prices, timeout and number of retries. **A local
 server's description is recorded, not verified:** no episode of a team or of one agent holds evidence of it. `resume` on the
 command line compares it with the server it is given, and so does `submit` when it re-executes a single local model's run; a
-caller of `run.resume` in Python has to do that itself.
+caller of `run.resume` in Python has to do that itself. `analysis` and `compare` do not compare a model file's path, for a desk
+as for one agent, because the same file has other paths on other machines: give different model files different `--model`
+names.
 
 ### Hosted teams and spend per desk
 - **One budget.** All hosted desks charge the run's `spend.jsonl`, and every entry names its desk (`role`). `--budget-usd`,
@@ -250,6 +252,8 @@ caller of `run.resume` in Python has to do that itself.
 - **Admission.** Before each cell, the team's worst case is checked once against what is left.
 - **Estimate.** `--dry-run` prices each hosted desk as if the scripted team sat at the others, then adds them up. The high
   case gives every hosted desk the whole tick budget, which the desks in fact share.
+- **Outage stop.** The run stops after 5 failed requests in a row of one desk. Each desk counts its own, because the
+  successes of the others would hide a desk whose provider is down.
 - **Transcripts** are written per desk: `transcripts/<cell>-<desk>.jsonl.gz`.
 
 The rest is as for one hosted model: `docs/operations/HOSTED_RUNNER.md`.

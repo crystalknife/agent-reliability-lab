@@ -455,6 +455,8 @@ class Compare(unittest.TestCase):
         self.assertNotEqual(C._agent_key(empty[0]), C._agent_key(empty[1]))
         named = [dict(m, agent=dict(m["agent"], server=dict(capture, build_info="b11435"))) for m in (a, b)]
         self.assertEqual(C._agent_key(named[0]), C._agent_key(named[1]))       # identified: one server
+        path = [dict(m, agent=dict(m["agent"], server=dict(capture, model_path="/a.gguf"))) for m in (a, b)]
+        self.assertEqual(C._agent_key(path[0]), C._agent_key(path[1]))         # as released in finrel-compare/0.1
 
     def test_a_non_string_metric_is_a_plan_refusal(self):
         plan, _ = C.load_plan(EXAMPLE_PLAN)

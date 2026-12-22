@@ -248,7 +248,7 @@ as a provider's problem.
 | 4xx refusal (bad request, auth, content filter) | Settled at zero; episode ends as `model_error`, attribution `provider` | No |
 | Episode reaches `--max-usd-per-episode` | Next request not sent; episode excluded as `budget_stop`; the run goes on | No |
 | Provider answers with another model | Reply not used; episode excluded as `model_mismatch` | No |
-| 5 failed requests in a row (any episodes; HTTP errors, refusals, malformed replies and model mismatches, not the agent's own invalid tool calls) | Run stops as `stopped:provider_errors`, unfinished and resumable | No |
+| 5 failed requests in a row (any episodes; HTTP errors, refusals, malformed replies and model mismatches, not the agent's own invalid tool calls). In a team each hosted desk counts its own failures | Run stops as `stopped:provider_errors`, unfinished and resumable | No |
 | Run budget or pilot budget cannot cover the next request or cell | Run stops as `stopped:budget:<scope>`, unfinished and resumable | No |
 
 Every typed error carries a kind and an origin. Only errors whose origin is the model count against the agent; the
