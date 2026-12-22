@@ -84,7 +84,7 @@ A key may not appear twice in one object (the file would be ambiguous).
     method's own direction of effect (not `compare`'s `favours`); an unaffected one keeps `compare`'s `favours`.
     Bands follow the leader rule with those directions and the recomputed significance.
   Different numbers of repeats are fine: the test balances repeats per cell.
-- Rank bands appear only when every pair was compared on success. A band is built by the leader rule: an agent joins
+- Rank bands appear only when every pair was tested on success. A band is built by the leader rule: an agent joins
   the current band unless its Holm-adjusted comparison with that band's leader is significant in the leader's
   favour. Only the leader comparisons decide bands, so two agents in one band can still be separated by their own
   comparison; read pairwise conclusions from the comparisons, not from the bands.

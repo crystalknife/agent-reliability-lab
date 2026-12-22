@@ -11,7 +11,8 @@
     `compare`, `plan-size`, `register-plan` and `publish`. A confirmatory study runs only under a plan registered on an earlier day,
     and stops before it pays for more once it can no longer be ranked (`--without-bands` finishes it all the same).
   - **`finrel-results/0.2`:** seven headline columns per entry, each empty one with its reason, and rank bands only from a registered
-    confirmatory study. **`submit`** takes `--metrics-version`, `--study-id` and `--external` (runs sent in from outside).
+    confirmatory study. **`submit`** takes `--metrics-version`, `--study-id` and
+    `--external` (runs sent in from outside: the whole suite, at least 95% of its attempts valid, and a complete ledger).
   - **Website:** the FinRel page is a leaderboard with those columns; it shows no ranking until a study earns one.
   - **`verify`** accepts a model's run in which the grader and the oracle judge some episodes differently, and lists them
     (`finbench-verification/0.2`). The record and the results show their number, and the oracle's verdict counts (decision R12). A
