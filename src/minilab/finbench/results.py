@@ -17,16 +17,18 @@ entry id.
 **Studies** (`results/finrel-studies/<study id>/`: `study.json`, `plan.json`, `compare-<spec id>.json`, and one
 `multiagent-<spec id>--<agent>.json` per agent) give a team's multi-agent loss and the only possible ranking.
 `ranking` is null unless a comparison `as_planned` earns rank bands. Comparisons that are exploratory, or of reference
-policies only, never rank. Nor does one in which a pair could not be tested, because attempts were excluded. Any other
-`as_planned` comparison must meet every condition below, or nothing is built:
+policies only, never rank. Nor does one in which a pair could not be tested, because attempts were excluded: `unranked`
+(present only when there is such a study) gives its study, spec and reason. Any other `as_planned` comparison must meet
+every condition below, or nothing is built:
 - `plan.json` is the plan the comparison names, it is in `registered-plans.json`, no other study used it, and it is for
   this shipped spec;
 - the agents (models only), comparisons and alpha are the plan's, every comparison reaches the minimum number of generator templates
   the plan states (a plan without one cannot show that its size was reached), and the adjusted p-values, verdicts and
   rank bands follow from the comparison's own p-values;
 - every bundle of every agent is published by exactly one entry of this study, whose record is of that agent, gives the
-  same number of successes, and started on a day after the plan was registered. Together an agent's runs have the seeds
-  and repeats the plan states. The study publishes no other run of a compared agent on this spec.
+  same number of successes, covers the whole suite, and started on a day after the plan was registered. Together an
+  agent's runs have the seeds and repeats the plan states. The study publishes no other run of a compared agent on this
+  spec.
 The entries of an accepted ranking are published with the evidence grade `confirmatory` and a claims notice that fits it;
 their records keep the grade they were written with.
 
@@ -352,8 +354,9 @@ def _is_agent(agent: Dict[str, Any], match: Dict[str, str]) -> bool:
 
 def _rank(root: Path, study_id: str, study: Dict[str, Any], spec_id: str, registered: Dict[str, Dict[str, Any]],
           used: set, loaded: List[Tuple[Dict[str, Any], Dict[str, Any]]]) -> Optional[Dict[str, Any]]:
-    """What a study's comparison on one spec publishes as a ranking (None: it is not one that could). Raises ResultsError
-    naming the first condition an `as_planned` comparison breaks. `used`: the plans other comparisons ranked with."""
+    """What a study's comparison on one spec publishes as a ranking (None: it is not one that could; with a `reason` and no
+    `bands`: excluded attempts cost it its bands). Raises ResultsError naming the first condition an `as_planned` comparison
+    breaks. `used`: the plans other comparisons ranked with."""
     result = study[f"compare-{spec_id}"]
 
     def need(ok: Any, problem: str) -> None:
@@ -394,8 +397,10 @@ def _rank(root: Path, study_id: str, study: Dict[str, Any], spec_id: str, regist
                   "was reached")
     design = plan["design"]
     need("seeds" in design and type(design.get("repeats")) is int, "its plan states no design.seeds or design.repeats")
-    if C.untested(result):
-        return None
+    if C.untested(result) and any(c["censored_cells"] for c in comparisons):
+        return {"study_id": study_id, "spec_id": spec_id, "reason":
+                f"There is no test of {', '.join(C.untested(result))}, because attempts were excluded: a provider, the "
+                "environment or a spending limit stopped them."}
     for c in comparisons:
         need(c["below_plan_minimum"] is False and minimum <= c["clusters"] == len(c["cluster_mean_differences"]),
              f"{c['a']} vs {c['b']} ({c['metric']}) does not show the plan's minimum of {minimum} generator templates")
@@ -416,7 +421,8 @@ def _rank(root: Path, study_id: str, study: Dict[str, Any], spec_id: str, regist
 
     day = datetime.date.fromisoformat(registered[digest]["registered"])
     runs, entry_ids = [run for a in agents.values() for run in a["bundles"]], {}
-    raw = load_spec(spec_id).raw                              # its own seeds and repeats are recorded as None
+    spec = load_spec(spec_id)
+    raw = spec.raw                                            # its own seeds and repeats are recorded as None
     planned_seeds = sorted(design["seeds"] or raw["seeds"])
     need(len(set(runs)) == len(runs), "it lists a run twice")
     for label, agent in agents.items():
@@ -439,6 +445,7 @@ def _rank(root: Path, study_id: str, study: Dict[str, Any], spec_id: str, regist
                  f"its plan was registered on {day}, not before the day run {run} started")
             need((record["agent"].get("repeats") or raw["repeats"]) == design["repeats"],
                  f"the repeats of run {run} are not the plan's {design['repeats']}")
+            need(SUB.whole_suite(record, spec, record["agent"]["seeds"]), f"run {run} of {label} is not a run of the whole suite")
             seeds |= set(record["agent"]["seeds"] or raw["seeds"])
             found.append((entry["entry_id"], record["workflow"]["oracle_success"]))
         need(sorted(seeds) == planned_seeds, f"the seeds of {label} are {sorted(seeds)}, not the plan's {planned_seeds}")
@@ -455,7 +462,7 @@ def _rank(root: Path, study_id: str, study: Dict[str, Any], spec_id: str, regist
 
 def _add_studies(root: Path, loaded: List[Tuple[Dict[str, Any], Dict[str, Any]]], specs: Dict[str, Any]
                  ) -> List[Dict[str, Any]]:
-    """Give the entries their multi-agent loss -> the ranking of every study that earned one."""
+    """Give the entries their multi-agent loss -> what `_rank` says of every study that has or could have a ranking."""
     registered, studies = _registered_plans(root / PLANS_FILE), _load_studies(root, specs)
     for entry, _ in loaded:
         if entry["study_id"] not in (None, *studies):
@@ -490,7 +497,8 @@ def build(results_dir: Path = SUB.RESULTS_DIR) -> Dict[str, Any]:
             "admitted": sum(1 for t in spec.templates if t.state == "admitted"),
             "heldout_registered": (spec.raw.get("heldout") or {}).get("templates"),
         }
-    ranked = _add_studies(results_dir.with_name(STUDIES), loaded, specs)
+    studies = _add_studies(results_dir.with_name(STUDIES), loaded, specs)
+    ranked, unranked = [s for s in studies if "bands" in s], [s for s in studies if "bands" not in s]
     banded = {e for study in ranked for band in study["bands"] for agent in band["agents"] for e in agent["entry_ids"]}
     for entry, record in loaded:
         if entry["entry_id"] in banded:
@@ -500,7 +508,8 @@ def build(results_dir: Path = SUB.RESULTS_DIR) -> Dict[str, Any]:
                 CONFIRMATORY_SCRIPTED if agent["kind"] == "reference" else ""))
     entries = sorted((e for e, _ in loaded), key=lambda e: (e["spec_id"], e["evidence_grade"], e["entry_id"]))
     return {"schema": RESULTS_SCHEMA, "notice": NOTICE_RANKED if ranked else NOTICE,
-            "ranking": {"studies": ranked} if ranked else None, "specs": specs, "entries": entries}
+            "ranking": {"studies": ranked} if ranked else None, **({"unranked": unranked} if unranked else {}),
+            "specs": specs, "entries": entries}
 
 
 def render(results: Dict[str, Any]) -> bytes:

@@ -13,8 +13,17 @@ What a run records cannot be changed afterwards: `verify` refuses an edited bund
   (`base_url`, `prices.source` and `extra_body` are published);
 - put API keys in environment variables only, as [HOSTED_RUNNER.md](HOSTED_RUNNER.md) says.
 
-Use a clean checkout of a released version, and run the whole suite: no `--seeds`, no `--cells`, and for a model its ordinary
-configuration. Only public suites are taken.
+Use a clean checkout of a released version, and run the whole suite: no `--seeds`, no `--cells`, no `--max-usd-per-episode`, and
+for a model its ordinary configuration. A cap per episode ends the long episodes, so a run in which it ended even one is refused.
+The run's budget (`--budget-usd`) is still a hard limit. `--repeats 8` is allowed, and pass^8 needs it. Only public suites are
+taken.
+
+At least 95% of a model's attempts must count. An attempt that a provider or the environment stopped does not count, and neither
+does a local server's timeout: give a slow model a large `--timeout`. The table shows how many counted ("92 of 96 episodes
+valid").
+
+The whole of `finrel-0.6-dev` is 1,905 episodes. That is about 100 MB for a scripted policy, and several times as much for a model
+that lists many records.
 
 ## 2. Run, verify, report
 
@@ -73,10 +82,12 @@ text, and the checks below know only common forms of private data.
 
 - a bundle that does not verify, or a suite that is not a public one of this version;
 - no `record.json`, or one that is not byte for byte the record we build from the bundle;
-- a model's run of a part of the suite;
-- any other file or folder in the bundle, any link, any file over 256 MiB, any JSON file or line of one over 4 MiB, more than 20,000
-  episodes;
-- a hosted run whose spend ledger holds fewer requests than valid episodes;
+- a model's run of a part of the suite, one in which a cap per episode ended an attempt, or one in which fewer than 95% of the
+  attempts count;
+- any other file or folder in the bundle, any link, an `episodes.jsonl` over 4 GiB, any other file over 256 MiB, any JSON file or
+  line of one over 4 MiB, more than 20,000 episodes;
+- a hosted run whose spend ledger lacks a request that the episodes show: each reply of a paid model needs at least one, in its
+  episode and at its desk;
 - a submitter who is not named;
 - a reference run of which no cell was run again, or whose cells differ;
 - a record or entry that shows a local path, an email address or something like a credential, or a text of more than 2,000 characters;
@@ -91,5 +102,6 @@ Never published: episodes, model text, transcripts, the spend ledger, a local se
 
 `verified` means that the bundle is complete, that every episode replays, and that the scores follow from the episodes. It
 does not prove that the named model produced them: someone who writes a whole bundle by hand, with matching digests, is not
-found out by it. `verify` does not cover `spend.jsonl` either, so the published cost is what the sender's own ledger says. A run
-that nobody here can repeat rests on the sender's word.
+found out by it. `verify` does not cover `spend.jsonl` either, so the published cost is what the sender's own ledger says. A ledger
+that was cut off is refused (section 5). Not noticed: an amount that was changed, and a missing request that was sent again after a
+failure. A run that nobody here can repeat rests on the sender's word.

@@ -90,6 +90,22 @@ describe("leaderboard without a ranking", () => {
     expect(within(row).getByRole("rowheader").textContent).toContain("400 valid episodes");
   });
 
+  it("says so in the row when some attempts do not count", async () => {
+    const data = testResults(false);
+    data.entries[0].episodes = { recorded: 96, valid: 15 };
+    show(data);
+    const row = within(await table("finrel-0.6-dev")).getByRole("row", { name: /TEST DATA zulu/ });
+    expect(within(row).getByRole("rowheader").textContent).toContain("15 of 96 episodes valid");
+  });
+
+  it("says why a registered study has no rank bands, at its own suite only", async () => {
+    show({ ...testResults(false), unranked: [{ study_id: "lost", spec_id: "finrel-0.6-dev", reason: "TEST DATA reason." }] });
+    await table("finrel-0.6-dev");
+    expect(screen.getAllByText(/No rank bands from study/).map((x) => x.parentElement?.textContent))
+      .toEqual(["No rank bands from study lost. TEST DATA reason."]);
+    expect(screen.getByRole("heading", { name: "finrel-0.6-dev", level: 3 }).parentElement?.textContent).toContain("study lost");
+  });
+
   it("explains every column to keyboard, touch and screen readers", async () => {
     show(testResults(true));
     for (const button of within(await table("finrel-0.6-dev")).getAllByRole("columnheader").map((th) => within(th).getByRole("button"))) {
@@ -137,6 +153,7 @@ describe("isFinrelResults", () => {
   it("accepts both states", () => {
     expect(isFinrelResults(testResults(false))).toBe(true);
     expect(isFinrelResults(testResults(true))).toBe(true);
+    expect(isFinrelResults({ ...testResults(false), unranked: [{ study_id: "s", spec_id: "x", reason: "y" }] })).toBe(true);
   });
 
   // each case breaks the type on purpose
@@ -160,6 +177,7 @@ describe("isFinrelResults", () => {
     ["an interval with one end", (d) => { d.entries[0].headline.pass_hat_8.ci95 = [0.9]; }],
     ["an open interval of a rate", (d) => { d.entries[0].headline.pass_hat_8.ci95 = [0.9, null]; }],
     ["an empty cell without a reason", (d) => { d.entries[0].headline.horizon_80_minutes.reason = null; }],
+    ["an unranked study without a reason", (d) => { d.unranked = [{ study_id: "s", spec_id: "x" }]; }],
     ["no ranking key", (d) => { delete d.ranking; }],
     ["a ranking that is a list of entries", (d) => { d.ranking = ["zulu", "mike"]; }],
     ["a ranking without studies", (d) => { d.ranking = { studies: [] }; }],
