@@ -1,0 +1,99 @@
+# FinRel on Google Colab's free GPU: gpt-oss-20b
+
+**Status (2026-12-22): set up, not run.** There are no model results yet. The setup cell worked. The first server cell put the model on
+the CPU; the cell below has the fix, which has not been run yet. A finished run is pilot evidence about one model on one setup, not a
+ranking (`docs/methodology/FINREL.md`, section 9).
+
+## Choices
+| Choice | Why |
+|---|---|
+| Model: gpt-oss-20b, `ggml-org/gpt-oss-20b-GGUF`, file `gpt-oss-20b-MXFP4.gguf` (12,109,566,624 bytes) | It should fit a T4 (15,360 MiB) in the precision it was released in, supports tool calls, and is Apache 2.0. Qwen4-35B-A3B needs at least 22 GB |
+| The benchmark runs inside the notebook, beside the model | Colab's free tier forbids web services, proxies and remote access, so there is no tunnel. The runner accepts only a server on the same machine |
+| Everything is pinned: repository commit, llama.cpp `b13604`, model revision and sha256 | The run can be repeated, and a changed file is noticed |
+| 2,048 tokens per reply (Stage 0 had 512) | The model reasons before it answers, and the reasoning counts |
+| `finrel-0.2-dev`, seed 1, 32 episodes, temperature 0, sampling seed 7 | The same cells as Stage 0 with Qwen3-4B. Token limit and context differ, so it is not a controlled comparison |
+
+## Steps
+1. Open a new notebook on colab.research.google.com. Beside **Connect**, choose **Change runtime type**, **T4 GPU**, **Save**.
+2. Put the four cells below into it and run them in order. Go on only when a cell ends as described.
+3. Download the bundle before the runtime ends: Colab deletes its files. A free runtime lasts 12 hours at most, and a GPU is not
+   guaranteed.
+
+### Cell 1: setup (about 2 minutes, ends with `SETUP DONE`)
+```bash
+%%bash
+set -e
+cd /content
+nvidia-smi --query-gpu=name,memory.total,driver_version --format=csv,noheader; python3 --version; free -g | sed -n 2p; df -h /content | tail -1
+[ -d arl ] || git clone -q https://github.com/crystalknife/agent-reliability-lab.git arl
+git -C arl checkout -q 4f52a80568535ffe07ad8f64ebbbda9c4d92ba62 && git -C arl log --oneline -1
+B=b13604; mkdir -p llama
+for f in llama-$B-bin-ubuntu-cuda-12.8-x64 cudart-llama-$B-bin-ubuntu-cuda-12.8-x64; do
+  curl -fsSL https://github.com/ggml-org/llama.cpp/releases/download/$B/$f.tar.gz | tar xz -C llama; done
+M=gpt-oss-20b-MXFP4.gguf
+[ -f $M ] || curl -fsSL -o $M https://huggingface.co/ggml-org/gpt-oss-20b-GGUF/resolve/41e8a94d15d62070b36cf4553a0250717ecf46b8/$M
+echo "27cd6c432c7672cb812a92f611cf3ba7bbc35928262bb1e1253ff4ee6ae35901  $M" | sha256sum -c
+echo SETUP DONE
+```
+
+### Cell 2: the model server (must print `UP` and more than 10,000 MiB on the GPU)
+```python
+import glob, os, subprocess, time, urllib.request
+if 'server' in globals(): server.terminate(); server.wait()
+exe = glob.glob('/content/llama/**/llama-server', recursive=True)[0]
+libs = ':'.join(sorted({os.path.dirname(p) for p in glob.glob('/content/llama/**/*.so*', recursive=True)}))
+libs += ':' + os.environ.get('LD_LIBRARY_PATH', '')   # Colab's own path holds the NVIDIA driver
+server = subprocess.Popen([exe, '-m', '/content/gpt-oss-20b-MXFP4.gguf', '--host', '127.0.0.1', '--port', '8081', '-c', '32768',
+                           '-np', '1', '-ngl', '999', '--jinja', '-n', '2048', '--cache-ram', '0'],
+                          env={**os.environ, 'LD_LIBRARY_PATH': libs}, stdout=open('/content/server.log', 'w'), stderr=subprocess.STDOUT)
+up = False
+for _ in range(150):
+    try:
+        up = urllib.request.urlopen('http://127.0.0.1:8081/health', timeout=2).status == 200
+    except Exception:
+        time.sleep(2)
+    if up or server.poll() is not None:
+        break
+used = int(subprocess.check_output(['nvidia-smi', '--query-gpu=memory.used', '--format=csv,noheader,nounits']))
+print('UP' if up else 'NOT UP', used, 'MiB on the GPU')
+print(open('/content/server.log').read()[-1500:])
+assert up and used > 10000, 'the model is not on the GPU'
+```
+
+### Cell 3: smoke test, one episode
+```bash
+%%bash
+cd /content/arl && export PYTHONPATH=src
+time python3 -m minilab.finbench run --spec finrel-0.2-dev --cells overclaim --seeds 1 --agent local:gpt-oss-20b-mxfp4 \
+  --base-url http://127.0.0.1:8081/v1 --temperature 0 --sampling-seed 7 --max-tokens 2048 --timeout 300 --out /content/smoke 2>&1 | tail -5
+```
+Read the episode in `/content/smoke/<run>/episodes.jsonl`: the model must have called tools, and `execution.termination` must not be a
+provider error. The time of this episode shows how long 32 will take.
+
+### Cell 4: the pilot, 32 episodes, checked and packed
+```bash
+%%bash
+cd /content/arl && export PYTHONPATH=src
+python3 -m minilab.finbench run --spec finrel-0.2-dev --seeds 1 --agent local:gpt-oss-20b-mxfp4 \
+  --base-url http://127.0.0.1:8081/v1 --temperature 0 --sampling-seed 7 --max-tokens 2048 --timeout 300 --out /content/runs 2>&1 | tail -40
+for b in /content/runs/*/; do python3 -m minilab.finbench verify $b | head -40; done
+tar czf /content/gpt-oss-20b-finrel-0.2-dev-seed1.tar.gz -C /content runs
+```
+Download the archive from the file panel on the left. If the run stops halfway, `python3 -m minilab.finbench resume <bundle>` finishes
+it while the runtime still exists.
+
+## After the download
+Unpack it outside the repository, then run `verify` and `report` on the bundle. The code at the pinned commit rejects a run in which the
+grader and the oracle judge an episode differently. From decision B5-21 on, `verify` lists those episodes instead, so check the bundle
+with the newer code. Raw bundles are never committed (R8), only the record and a written report.
+
+## What happened on 2026-12-22
+| Step | Result |
+|---|---|
+| Cell 1 | Tesla T4, 15,360 MiB, driver 580.82.07, Python 3.13.18, 12 GB of memory, 113 GB of disk; checksum correct |
+| First version of cell 2 | The server answered, but the GPU showed 0 MiB in use. `ldd libggml-cuda.so` said `libcuda.so.1 => not found`: the cell had replaced `LD_LIBRARY_PATH`, and Colab keeps the driver in `/usr/lib64-nvidia` |
+| Smoke test | Stopped after about a minute on the CPU. No result |
+| Corrected cell 2 | Written, not run |
+
+Not known yet: whether the model with a context of 32,768 tokens fits in the T4's memory, and how fast it is. If it does not fit, use a
+smaller `-c`, but at least 16,384: in Stage 0, four batch tasks did not fit into 8,192.

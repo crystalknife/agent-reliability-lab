@@ -21,6 +21,7 @@ Start with the [project README](../README.md). This index lists every document, 
 |---|---|
 | [FinRel Stage 0 report](experiments/FINREL-STAGE0-REPORT.md) | The local Qwen3-4B pilot on `finrel-0.2-dev` (v1.0.1) |
 | [FinRel Stage 0 status](experiments/FINREL-STAGE0-STATUS.md) | How the Stage 0 run was completed: attempts, repeatability, the server's memory |
+| [FinRel on Google Colab](experiments/FINREL-COLAB-RUNBOOK.md) | Running gpt-oss-20b on Colab's free GPU: the cells, the choices, what happened. No results yet |
 | [EXP-001](experiments/EXP-001-local-qwen3-baseline.md) | MiniLab baseline, local Qwen3-4B |
 | [EXP-002](experiments/EXP-002-langchain-framework-pilot.md) | LangChain framework pilot and confound controls |
 | [EXP-003 protocol](experiments/EXP-003-protocol.md) · [results](experiments/EXP-003-controlled-replication.md) | Controlled framework replication |
