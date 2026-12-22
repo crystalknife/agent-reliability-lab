@@ -112,6 +112,10 @@ ranks anybody.
 
 The pilot's episodes are never part of the confirmatory result.
 
+**Two judges.** The grader and the oracle can judge an episode of a model differently. `verify` and the record say how many there are, and
+the oracle's verdict counts. Read those episodes of the pilot before you write the plan: many of one kind can mean that one of the
+two is wrong.
+
 **Who is in the plan.** Models only. `register-plan` leaves the pilot's scripted policies out, because they are not candidates, and a
 plan that names one is refused. Each model is there in one setup: two profiles of one model cannot be told apart in a plan.
 

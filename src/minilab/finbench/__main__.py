@@ -513,6 +513,9 @@ def verify_main(a: argparse.Namespace) -> int:
           f"bundle sha256 {record['bundle_sha256']})")
     for line in verification.problem_lines(record):
         print(line)
+    if "disagreements" in record:
+        print(f"  the grader and the oracle judge {len(record['disagreements'])} episode(s) differently (named in the "
+              "record); the oracle's verdict counts")
     for reason in record["unverifiable"]:
         print(f"  unverifiable: {reason}")
     print(written)

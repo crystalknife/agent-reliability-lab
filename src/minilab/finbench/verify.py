@@ -22,6 +22,9 @@ check:
   admission gate judges a cell (`admission.judge_policy`): identity, structure, fault-plan binding, pins,
   `validate_result`, the default replay, the oracle's strict re-execution, the pre-registered oracle and grader
   expectations, and the crosswalk.
+- **Two judges (B5-21).** An episode of a MODEL's run that only the crosswalk objects to (the grader and the oracle judge it
+  differently) does not fail the bundle. It is listed in `disagreements`, a field that only such a record has
+  (`finbench-verification/0.2`), and the oracle's verdict counts. In a reference policy's run it is a problem.
 
 Verdict: `verified` (no problem), `failed` (a named problem), or `unverifiable` (no problem found, but the
 installed code or the spec needed to check the bundle is not available).
@@ -48,6 +51,8 @@ from . import run as R
 from .spec import Spec, SpecError, canonical_json, canonical_sha256, load_spec
 
 VERIFICATION_SCHEMA = "finbench-verification/0.1"
+VERIFICATION_SCHEMA_V2 = "finbench-verification/0.2"      # 0.1 plus `disagreements`; written only when there are some
+DISAGREEMENTS = {"crosswalk_disagreement", "grader_false_pass", "grader_false_failure"}
 BUNDLE_FILES = ("manifest.json", "episodes.jsonl", "summary.json")
 _SPEC_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")      # an id in this package, never a path
 MAX_FILE_BYTES = 16 * 1024 ** 3    # `run.MAX_EPISODES` episodes of 800 kB; scripted ones are 50 kB, a model's several times that
@@ -205,9 +210,13 @@ def _verify(bundle: Path, spec: Optional[Spec], out: Dict[str, Any]) -> None:
                                  expectations=kind != "model")
     out["cells_checked"] = len(verdicts)
     for v in verdicts:
-        if v.failures:
-            _problem(out, "cell", sorted({f["reason"] for f in v.failures}), cell=v.cell, seed=v.seed,
-                     repeat=v.repeat, failures=v.failures)
+        reasons = {f["reason"] for f in v.failures}
+        if reasons and reasons <= DISAGREEMENTS and kind == "model":
+            out["schema"] = VERIFICATION_SCHEMA_V2
+            out.setdefault("disagreements", []).append({"detail": sorted(reasons), "cell": v.cell, "seed": v.seed,
+                                                        "repeat": v.repeat, "failures": v.failures})
+        elif reasons:
+            _problem(out, "cell", sorted(reasons), cell=v.cell, seed=v.seed, repeat=v.repeat, failures=v.failures)
 
     records = R.for_aggregate(records)
     try:

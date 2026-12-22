@@ -70,10 +70,10 @@ PYTHONPATH=src python -m minilab.finbench run --spec finrel-0.2-dev --agent loca
 - **The manifest** records the model id, the adapter version, the seed selection, the sampling and the server's
   own `/props`; every episode records the model identity.
 - **`verify`** checks a model's bundle like any other (structure, pins, plan, replay, the oracle's strict
-  re-execution) and requires the grader and the oracle to agree (crosswalk, no false pass, no false failure). It
-  does **not** compare a model with the reference policies' pre-registered expectations: a model is measured, not
-  admitted. A grader/oracle disagreement fails verification, and `report` refuses: two instruments that disagree
-  cannot both be trusted, so the disagreement is resolved first.
+  re-execution). It does **not** compare a model with the reference policies' pre-registered expectations: a model is
+  measured, not admitted. Episodes that the grader and the oracle judge differently (crosswalk, false pass, false failure)
+  are listed under `disagreements` (`finbench-verification/0.2`), the record counts them, and the oracle's verdict counts
+  (B5-21). In a scripted policy's run such an episode fails verification.
 - **`report`** writes a record with evidence grade `pilot`, a model claims notice, and the agent identity (model
   id, adapter version, seeds, sampling, the server's build and settings, never its local file path).
 - **Where the adapter is reachable:** only `run.py` (`ModelAgent`) and the command line. The oracle, the
@@ -866,7 +866,8 @@ the installed code lacks a recorded version, or the spec or its pinned fixture i
 judged and the verdict is **`unverifiable`**, never `verified`. The checks that need only the spec and the bundle
 (manifest, persistence, episode count) run first, so their problems still fail the bundle.
 
-**Verdict:** `verified` (exit 0), `failed` (exit 1, a named problem) or `unverifiable` (exit 2).
+**Verdict:** `verified` (exit 0), `failed` (exit 1, a named problem) or `unverifiable` (exit 2). A verified model's run can
+hold `disagreements`: episodes that only the crosswalk objects to.
 
 **Record:** `verification.json` is written into the bundle unless the bundle is inside this source tree or a git
 working tree. It is written through a temporary file created exclusively, then renamed, so a link planted in the

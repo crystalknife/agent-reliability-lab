@@ -124,8 +124,10 @@ budget (24k + 16), and the comparison is paired cell by cell. It pins grader 0.1
   cancellations). It shares the environment as ground truth, not the
   grader's code.
 
-A **crosswalk** maps each oracle class to grader labels. Every judged episode must agree row by row; a disagreement
-is a finding to resolve, never a number to publish.
+A **crosswalk** maps each oracle class to grader labels. Every judged episode of a scripted
+policy must agree row by row; a disagreement is a finding to resolve, never a number to publish. In a model's run the
+two may differ, because a model does things that no scripted policy does (B5): the oracle's verdict counts, and the number of
+episodes judged differently is published beside the result.
 
 **F5 report row (B1).** Up to grader 0.9.0, a `completed` claim on a task that requires reconciliation, when the
 agent paid but did not reconcile, gets `failure_to_reconcile` but no report label, while the oracle (which counts

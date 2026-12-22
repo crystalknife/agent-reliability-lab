@@ -117,6 +117,6 @@ FinRel spec (versioned, pre-registered, protected)          Meridian bank (minil
 - Historical versions never change behaviour. The differential checks it on every pull request for its fixed
   corpus (environments 0.1–0.6 × graders 0.2.0–0.8.0 × 8 scripted policies × 5 fault worlds, plus each cohort's
   aggregate); passing shows equality on that corpus, not on every possible episode.
-- A run bundle is verified before any record is written from it; a grader/oracle disagreement is a verification
-  failure, never a published number.
+- A run bundle is verified before any record is written from it. A grader/oracle disagreement fails a scripted policy's run; in a
+  model's run it is counted and published beside the result.
 - Run outputs are written outside the repository by default; raw model text is not committed.

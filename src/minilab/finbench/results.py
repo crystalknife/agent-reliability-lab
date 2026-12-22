@@ -184,8 +184,12 @@ def _headline(record: Dict[str, Any], spec: Spec) -> Dict[str, Any]:
     # a 0.1 record's clusters are template ids. They are the generator templates only when none was generated
     ungrouped = head is None and any((t.get("provenance") or {}).get("kind") == "generated"
                                      for t in spec.raw["templates"])
+    differ = record["verification"].get("disagreements")
+    notes = [*([UNGROUPED] if ungrouped else []),
+             *([f"The grader judges {differ} of {record['counts']['recorded']} episodes differently; the oracle's verdict "
+                "counts."] if differ else [])]
     out = {"workflow_success": _rate(head["workflow_success"] if head else record["workflow"]["oracle_success"],
-                                     UNGROUPED if ungrouped else None)}
+                                     " ".join(notes) or None)}
     if head is None:
         out["pass_hat_8"] = older
     else:
