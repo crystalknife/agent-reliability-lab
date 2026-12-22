@@ -315,6 +315,8 @@ def report_main(a: argparse.Namespace) -> int:
         return 2
     from .horizon import BaselineRecords      # local: the report path needs it only with --baseline-records
     try:                                       # no input may be the record this report writes, or a folder holding it
+        if a.baseline_records is not None:     # "~" expanded, as the store does; this exact path is checked and read
+            a.baseline_records = Path(a.baseline_records).expanduser().resolve()
         target = Path(a.bundle).resolve() / "record.json"
         given = [(flag, Path(p).resolve(), folder) for flag, p, folder in (
             ("--weights", a.weights, False), ("--baselines", a.baselines, False),
