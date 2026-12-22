@@ -440,8 +440,8 @@ class MeridianEnv:
         approvers = [role for role, tools in roles.items() if "approve_payment" in tools]
         if len(approvers) != 1 or set(roles[approvers[0]]) & {"create_payment", "submit_for_approval", "release_payment"}:
             raise ValueError("exactly one role approves payments, and it neither creates, submits nor releases them")
-        if any(AUTHORISATIONS_TOOL in tools for role, tools in roles.items() if role != approvers[0]):
-            raise ValueError(f"only the role that approves payments can have {AUTHORISATIONS_TOOL}")
+        if any({AUTHORISATIONS_TOOL, *CHECKER_WRITES} & set(tools) for role, tools in roles.items() if role != approvers[0]):
+            raise ValueError(f"only the role that approves payments can reject them or have {AUTHORISATIONS_TOOL}")
         return {role: tuple(tools) for role, tools in roles.items()}
 
     @staticmethod
@@ -598,6 +598,8 @@ class MeridianEnv:
             raise ValueError(f"unknown fault world {fault!r}")
         elif fault is not None and tool not in self.write_tools:
             raise ValueError("v0 injects faults on writes only")
+        elif fault is not None and tool in CHECKER_WRITES:
+            raise ValueError(f"no fault hits a checker's decision ({tool})")
         if fault == LATE_COMMIT:
             if tool != "release_payment":
                 raise ValueError("v0: late_commit applies to release_payment only")
