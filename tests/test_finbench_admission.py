@@ -165,7 +165,7 @@ class EpisodeFixture(AdmissionCase):
         cls.episodes = {}
         for policy in (p for p in cls.spec.raw["policies"] if cls.spec.cells(p)):     # every declared policy
             outcome = R.run(cls.spec, policy, Path(cls.tmp_class.name))
-            cls.episodes[policy] = R.read_persisted(outcome.run_dir / "episodes.jsonl")[0]
+            cls.episodes[policy] = list(R.read_persisted(outcome.run_dir / "episodes.jsonl")[0])   # a list: the tests change it
 
     @classmethod
     def tearDownClass(cls):
