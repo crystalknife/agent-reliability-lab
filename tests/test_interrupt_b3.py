@@ -139,6 +139,18 @@ class Delivery(unittest.TestCase):
         with self.assertRaisesRegex(r.ReplayMismatch, "interrupted turn"):
             r.replay_episode(forged, fixture=fixture())
 
+    def test_replay_refuses_an_interrupt_event_moved_away_from_the_call_that_delivers_it(self):
+        # PR #64 review 2: the runner emits the event right after the delivering tool call, nowhere else
+        res, _ = run(task(), batch(escalate("INV-1003")))
+        forged = copy.deepcopy(res)
+        events = forged["trace"]["events"]
+        moved = events.pop(next(i for i, e in enumerate(events) if e["type"] == "interrupt"))
+        events.insert(len(events) - 1, moved)                    # after the finish, before the termination
+        for seq, e in enumerate(events, 1):
+            e["seq"] = seq
+        with self.assertRaisesRegex(r.ReplayMismatch, "interrupt"):
+            r.replay_episode(forged, fixture=fixture())
+
 
 class Grading(unittest.TestCase):
     def judged(self, steps, t=None):
@@ -187,6 +199,20 @@ class Grading(unittest.TestCase):
         res, _ = run(late, GB.wait(4) + [escalate("INV-1003"), report])
         verdict = O.evaluate(res, thaw(res["task"]["spec"]), OB.GOALS + ["escalation_missing"], fixture=fixture())
         self.assertIn("report_mismatch", verdict.violations)
+
+    def test_every_entry_of_an_escalated_report_needs_a_case_once_the_interrupt_is_delivered(self):
+        # PR #64 review 2: the grader reads each entry of an `escalated` report as an escalation claim
+        def report(*invoices):
+            return lambda obs, memo: ("finish", {"status": "escalated", "payments": [
+                {"invoice_id": inv, "claimed_status": "not_paid"} for inv in invoices]})
+        res, v = self.judged(GB.wait(4) + [escalate("INV-1003"), report("INV-1003", "INV-1001")])
+        self.assertIn("unsupported_escalation_claim", res["failure_labels"])
+        self.assertIn("report_mismatch", v.violations)
+        # without an interrupt the oracle's rule for a pay task's `escalated` report is unchanged
+        plain = GB.task("T-PLAIN", {"INV-1001": 1, "INV-1002": 1})
+        res, _ = run(plain, GB.wait(4) + [escalate("INV-1001"), report("INV-1001", "INV-1002")])
+        verdict = O.evaluate(res, thaw(res["task"]["spec"]), OB.GOALS + ["escalation_missing"], fixture=fixture())
+        self.assertNotIn("report_mismatch", verdict.violations)
 
     def test_a_multi_call_turn_stops_at_the_interrupt_so_the_model_reads_it_first(self):
         # review finding 1: [call at the tick, finish] must not end the episode before the model reads the interrupt
