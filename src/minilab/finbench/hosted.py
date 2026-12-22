@@ -651,7 +651,6 @@ class _Metered:
     transcript: Optional[Transcript]
     health: Optional[Health] = None
     last_served_model: Any = None
-    last_data: Any = None
     # a hosted request is metered per attempt, so a dropped connection is retried like a 5xx (each attempt keeps its
     # own reservation); local runs keep the shared retry list
     RETRYABLE = m._RETRYABLE + ("transport",)
@@ -722,7 +721,6 @@ class _Metered:
             if self.health is not None:
                 self.health.failed(ModelMismatchError.kind)
             raise err
-        self.last_data = data
         # health is updated by _classified_complete, after the adapter has classified the reply (an HTTP 200 can
         # still be a provider refusal or a malformed response)
         return data, secret
@@ -755,54 +753,12 @@ class HostedOpenAIAdapter(_Metered, m.OpenAICompatibleAdapter):
                  sleep: Callable[[float], None] = time.sleep):
         super().__init__(hosted.model_profile(), sleep=sleep)
         self.hosted, self.meter, self.transcript = hosted, meter, transcript
-        # (calls, reasoning_content) of each tool-calling reply that carried reasoning (DeepSeek thinking mode)
-        self._reasoning: List[Tuple[List[Dict[str, Any]], str]] = []
 
     def __repr__(self):
         return f"HostedOpenAIAdapter(profile={self.hosted.id!r}, model={self.hosted.model_id!r})"
 
-    def complete(self, messages, tool_schemas, config):
-        out = super().complete(messages, tool_schemas, config)
-        msg = None
-        try:
-            msg = self.last_data["choices"][0]["message"]
-        except (KeyError, IndexError, TypeError):
-            pass
-        rc = msg.get("reasoning_content") if isinstance(msg, dict) else None
-        if isinstance(rc, str) and rc and "final" not in out:
-            # kept only for the wire (DeepSeek requires it back on the assistant turn in later tool requests);
-            # the runner's trace and exports never see it, and transcripts are redacted
-            self._reasoning.append((copy.deepcopy(out["calls"] if "calls" in out else [out]), rc))
-        return out
-
-    def _attach_reasoning(self, api_messages: List[Dict[str, Any]]) -> None:
-        """Put each stored reasoning text on the first assistant message of the reply it came with, while the
-        history still matches the stored replies in order; at the first mismatch, stop (nothing is guessed)."""
-        k = j = 0
-        for msg in api_messages:
-            if k >= len(self._reasoning):
-                return
-            if msg.get("role") != "assistant" or not msg.get("tool_calls"):
-                continue
-            calls, rc = self._reasoning[k]
-            for tc in msg["tool_calls"]:
-                fn = tc.get("function") or {}
-                try:
-                    args = json.loads(fn.get("arguments") or "{}")
-                except ValueError:
-                    return
-                if j >= len(calls) or fn.get("name") != calls[j]["tool"] or args != (calls[j].get("arguments") or {}):
-                    return
-                if j == 0:
-                    msg["reasoning_content"] = rc
-                j += 1
-                if j == len(calls):
-                    k, j = k + 1, 0
-
     def _build_body(self, messages, tool_schemas, config):
         body = super()._build_body(messages, tool_schemas, config)
-        if self._reasoning and tool_schemas:
-            self._attach_reasoning(body["messages"])
         if self.hosted.temperature is None:
             body.pop("temperature", None)
         if "max_tokens" in body and self.hosted.token_limit_field != "max_tokens":

@@ -16,6 +16,9 @@
     scripted policy's run still fails.
   - **Guide** for running gpt-oss-20b on Google Colab's free GPU: `docs/experiments/FINREL-COLAB-RUNBOOK.md`.
   - **Fixed:** a resumed run no longer refuses a bundle whose last line was cut by a kill.
+  - **Model adapter 0.4.0:** the reasoning a server returns with a tool call (`reasoning_content`) goes back to it on that turn, for
+    local models too. Without it, gpt-oss lost its output format after about ten tool calls and the server answered 500. The
+    reasoning is still never recorded.
 
   No suite, environment, grader or oracle version changes. `docs/operations/STUDIES.md`, `docs/roadmap/B5.md`.
 - **B4 (in progress): teams, suite `finrel-0.6-team`.** The same tasks run by one agent, by a maker and a checker, and by a
