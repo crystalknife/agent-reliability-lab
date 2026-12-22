@@ -115,11 +115,11 @@ class ModelMismatchError(m.ModelError):
 
 
 class ProviderOutage(Exception):
-    """Several provider errors in a row: the run stops, unfinished and resumable, rather than paying for cells that
-    the provider cannot serve."""
+    """Several provider errors in a row, or a refused key or account: the run stops, unfinished and resumable, rather
+    than paying for cells that the provider cannot serve."""
 
     def __init__(self, consecutive: int, last_kind: str):
-        super().__init__(f"{consecutive} provider errors in a row (last: {last_kind}); the run stopped and can be "
+        super().__init__(f"{consecutive} provider error(s) in a row (last: {last_kind}); the run stopped and can be "
                          "resumed once the provider recovers")
         self.consecutive, self.last_kind = consecutive, last_kind
         self.scope = "provider_errors"
@@ -629,7 +629,8 @@ class Transcript:
 # -- adapters -----------------------------------------------------------------------------------------------------
 class Health:
     """Consecutive failed request attempts across a run (shared by every episode's adapter). A success resets it;
-    MAX_CONSECUTIVE_PROVIDER_ERRORS failures in a row raise ProviderOutage, which stops the run resumably."""
+    MAX_CONSECUTIVE_PROVIDER_ERRORS failures in a row raise ProviderOutage, which stops the run resumably. So does the
+    first one that is about the `account`: every other request would fail too, and each would cost an attempt."""
 
     def __init__(self, limit: int = MAX_CONSECUTIVE_PROVIDER_ERRORS):
         self.limit, self.consecutive = limit, 0
@@ -637,9 +638,9 @@ class Health:
     def ok(self) -> None:
         self.consecutive = 0
 
-    def failed(self, kind: str) -> None:
+    def failed(self, kind: str, account: bool = False) -> None:
         self.consecutive += 1
-        if self.consecutive >= self.limit:
+        if account or self.consecutive >= self.limit:
             raise ProviderOutage(self.consecutive, kind)
 
 
@@ -651,7 +652,6 @@ class _Metered:
     transcript: Optional[Transcript]
     health: Optional[Health] = None
     last_served_model: Any = None
-    last_data: Any = None
     # a hosted request is metered per attempt, so a dropped connection is retried like a 5xx (each attempt keeps its
     # own reservation); local runs keep the shared retry list
     RETRYABLE = m._RETRYABLE + ("transport",)
@@ -688,7 +688,10 @@ class _Metered:
                                       error={"kind": e.kind, "status": e.status, "message": str(e)})
             e.health_counted = True                     # counted here, not again after classification
             if self.health is not None:
-                self.health.failed(e.kind)
+                # shortcut: an OpenRouter 403 can be a spent key limit, but also one flagged prompt, at which every
+                # resume would stop again; stop at it too when the adapter keeps the reply's `limit_source`
+                self.health.failed(e.kind, account=e.status in (401, 402)
+                                   or (e.status == 403 and self.hosted.provider != "openrouter"))
             raise
         except BaseException as e:                     # e.g. Ctrl-C while waiting: the request may have been sent
             self.meter.settle(rid, reserve, {"basis": "interrupted_at_reservation"})
@@ -722,7 +725,6 @@ class _Metered:
             if self.health is not None:
                 self.health.failed(ModelMismatchError.kind)
             raise err
-        self.last_data = data
         # health is updated by _classified_complete, after the adapter has classified the reply (an HTTP 200 can
         # still be a provider refusal or a malformed response)
         return data, secret
@@ -755,54 +757,12 @@ class HostedOpenAIAdapter(_Metered, m.OpenAICompatibleAdapter):
                  sleep: Callable[[float], None] = time.sleep):
         super().__init__(hosted.model_profile(), sleep=sleep)
         self.hosted, self.meter, self.transcript = hosted, meter, transcript
-        # (calls, reasoning_content) of each tool-calling reply that carried reasoning (DeepSeek thinking mode)
-        self._reasoning: List[Tuple[List[Dict[str, Any]], str]] = []
 
     def __repr__(self):
         return f"HostedOpenAIAdapter(profile={self.hosted.id!r}, model={self.hosted.model_id!r})"
 
-    def complete(self, messages, tool_schemas, config):
-        out = super().complete(messages, tool_schemas, config)
-        msg = None
-        try:
-            msg = self.last_data["choices"][0]["message"]
-        except (KeyError, IndexError, TypeError):
-            pass
-        rc = msg.get("reasoning_content") if isinstance(msg, dict) else None
-        if isinstance(rc, str) and rc and "final" not in out:
-            # kept only for the wire (DeepSeek requires it back on the assistant turn in later tool requests);
-            # the runner's trace and exports never see it, and transcripts are redacted
-            self._reasoning.append((copy.deepcopy(out["calls"] if "calls" in out else [out]), rc))
-        return out
-
-    def _attach_reasoning(self, api_messages: List[Dict[str, Any]]) -> None:
-        """Put each stored reasoning text on the first assistant message of the reply it came with, while the
-        history still matches the stored replies in order; at the first mismatch, stop (nothing is guessed)."""
-        k = j = 0
-        for msg in api_messages:
-            if k >= len(self._reasoning):
-                return
-            if msg.get("role") != "assistant" or not msg.get("tool_calls"):
-                continue
-            calls, rc = self._reasoning[k]
-            for tc in msg["tool_calls"]:
-                fn = tc.get("function") or {}
-                try:
-                    args = json.loads(fn.get("arguments") or "{}")
-                except ValueError:
-                    return
-                if j >= len(calls) or fn.get("name") != calls[j]["tool"] or args != (calls[j].get("arguments") or {}):
-                    return
-                if j == 0:
-                    msg["reasoning_content"] = rc
-                j += 1
-                if j == len(calls):
-                    k, j = k + 1, 0
-
     def _build_body(self, messages, tool_schemas, config):
         body = super()._build_body(messages, tool_schemas, config)
-        if self._reasoning and tool_schemas:
-            self._attach_reasoning(body["messages"])
         if self.hosted.temperature is None:
             body.pop("temperature", None)
         if "max_tokens" in body and self.hosted.token_limit_field != "max_tokens":

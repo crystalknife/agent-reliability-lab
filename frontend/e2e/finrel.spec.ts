@@ -12,6 +12,20 @@ async function open(page: Page, ranked: boolean) {
 
 const table = (page: Page, spec: string) => page.getByRole("table", { name: `Leaderboard of ${spec}` });
 
+test("a long name without a place to break stays inside its cell and its card on a phone", async ({ page }) => {
+  const data = testResults(false);
+  const name = "org/" + "a_very_long_model_name_".repeat(8);
+  data.entries[0] = { ...data.entries[0], title: name, submitter: name, agent: { ...data.entries[0].agent, model_id: name } };
+  await page.setViewportSize({ width: 375, height: 740 });
+  await page.route("**/data/finrel-results.json", (r) => r.fulfill({ json: data }));
+  await page.goto("/finrel");
+  const agent = table(page, "finrel-0.6-dev").getByRole("rowheader").filter({ hasText: name });
+  await expect(agent).toBeVisible();
+  expect((await agent.boundingBox())?.width).toBeLessThan(260);      // pinned: a wider one would cover the numbers
+  const width = await page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.clientWidth]);
+  expect(width[0]).toBeLessThanOrEqual(width[1] + 1);
+});
+
 /** On a phone the table scrolls inside its own box and the page does not scroll sideways. */
 async function expectPhoneLayout(page: Page) {
   await page.setViewportSize({ width: 375, height: 740 });

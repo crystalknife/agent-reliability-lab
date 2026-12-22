@@ -21,6 +21,7 @@ from minilab.finbench import analysis as AN
 from minilab.finbench import generate as G
 from minilab.finbench import hosted as H
 from minilab.finbench import reference
+from minilab.finbench import report as P
 from minilab.finbench import run as R
 from minilab.finbench import spec as S
 from minilab.finbench import submit as SUB
@@ -417,6 +418,15 @@ class Hosted(HostedCase):
         self.assertEqual(names, {f"{e['finbench']['index']:05d}-{x}.jsonl.gz" for e in episodes(out.run_dir)
                                  for x, desk in e["execution"]["roles"].items() if desk["model_turns"]})
 
+    def test_an_outside_teams_ledger_holds_the_requests_of_its_paid_desks(self):
+        """A desk that nobody wakes sends nothing, so a whole ledger can hold fewer requests than there are episodes."""
+        bundle = self.play(self.team(hosted=("reconciler",))).run_dir
+        record, ledger = P.build_record(bundle, self.spec)[0], (bundle / "spend.jsonl").read_bytes()
+        SUB._refuse_a_cut_ledger(bundle, {**record, "counts": {"valid": 10 ** 6}})       # their number does not matter
+        (bundle / "spend.jsonl").write_bytes(b"".join(ledger.splitlines(keepends=True)[2:]))
+        with self.assertRaisesRegex(SUB.SubmissionRefused, "fewer requests than the episodes hold replies"):
+            SUB._refuse_a_cut_ledger(bundle, record)
+
     def test_the_cap_per_episode_is_the_teams(self):
         free = self.play(self.team())
         # the most each desk, and the team ("all"), had committed in an episode when a request was reserved
@@ -438,6 +448,16 @@ class Hosted(HostedCase):
         ended = {e["finbench"]["index"]: e["execution"]["termination"] for e in episodes(capped.run_dir)}
         self.assertEqual(ended[cell], "budget_stop")
         self.verified(capped.run_dir)
+
+    def test_a_dead_desk_stops_the_run_while_the_others_answer(self):
+        """Each desk counts its own failures: the maker's successes must not hide a checker whose provider is down."""
+        answer = self.srv.answer
+        self.srv.answer = lambda body: {"error": {"message": "down"}} if body["model"] == "fake-checker" else answer(body)
+        out = R.run(self.spec, "careful_team", self.root / "runs", agent=self.team(), seeds=[1, 2])      # 8 cells
+        self.assertEqual((out.stop_reason, out.summary_written), ("stopped:provider_errors", False))
+        asked = [r["json"]["model"] for r in self.srv.requests]
+        self.assertEqual(asked.count("fake-checker"), H.MAX_CONSECUTIVE_PROVIDER_ERRORS)
+        self.assertIn("fake-maker", asked[asked.index("fake-checker") + 1:])      # it answered between the failures
 
     def test_a_budget_stop_resumes_only_as_the_same_team(self):
         self.team()

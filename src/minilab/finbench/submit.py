@@ -18,9 +18,10 @@ Raw episodes (and a model's text) stay in the bundle, outside the repository: on
 **A bundle from outside** (`external=True`, docs/operations/SUBMISSIONS.md) is untrusted input. It is refused unless the
 submitter is named, the folder holds only the files a run and its reports write (no link), its spec is a shipped public
 one, the sender's `record.json` is byte for byte the record built here with the metrics version it names, at least one
-cell of a reference policy is re-executed, and the record and the entry show no local path, email address or credential
-(`_refuse_private`). What this cannot show: that the named model produced the episodes, or that a free-text field holds
-nothing else that is private. A person reads the entry before it is committed.
+cell of a reference policy is re-executed, a model played the whole suite (`_refuse_a_part`), a paid model's ledger holds
+the requests its episodes show (`_refuse_a_cut_ledger`), and the record and the entry show no local path, email address
+or credential (`_refuse_private`). What this cannot show: that the named model produced the episodes, or that a free-text
+field holds nothing else that is private. A person reads the entry before it is committed.
 """
 
 from __future__ import annotations
@@ -33,8 +34,9 @@ import re
 import shutil
 import stat
 import tempfile
+from collections import Counter
 from pathlib import Path
-from typing import Any, Dict, Iterator, List, Optional, Tuple
+from typing import Any, Dict, Iterator, List, Optional, Sequence, Tuple
 
 from . import hosted as H
 from . import metrics as M
@@ -48,7 +50,11 @@ RESULTS_DIR = Path(__file__).resolve().parents[3] / "results" / "finrel"
 ENTRY_ID = "[a-z0-9][a-z0-9._-]*"
 MAINTAINERS = "maintainers"
 MAX_EXTERNAL_BYTES = 256 * 1024 * 1024       # one file of a bundle from outside; our own may be larger (`verify`)
+# its episodes.jsonl, which is never loaded whole: 8 repeats (pass^8) of the largest public suite are 16,272 episodes, so 264 kB
+# each. A scripted one takes 50 to 65 kB on average, a model's several times that
+MAX_EXTERNAL_EPISODES = 4 * 1024 ** 3
 MAX_EXTERNAL_JSON = 4 * 1024 * 1024          # one of its JSON documents or lines, which can take 50 times as much memory
+MIN_VALID = 0.95     # share of an outside model's attempts that must count: the others can hide at most 5 points of its success
 MAX_TEXT = 2000                              # characters of a published text: the patterns take long on a very long one
 # what `run`, `hosted`, `verify` and `report` write into a bundle that is finished, and the folders they make
 BUNDLE_FILE = re.compile(r"(manifest|summary|verification|record)\.json|episodes\.jsonl|spend\.jsonl(\.lock)?"
@@ -58,9 +64,10 @@ WEB_URL = re.compile(r"https?://\S*", re.I)                # its path is no loca
 LOCAL_PATH = re.compile(r"(?<![a-z0-9])[a-z]:[\\/]|\\\\[\w.$-]+\\|(^|[\s\"'=(,;:\[])(~[\w.-]*)?/(?!/)\w|~[\\/]|file:/"
                         r"|(^|[\\/])(users|home)[\\/]\w|(^|[\s\"'=(,;:\[])\.\.?[\\/]\w|\$\{?home\b|%userprofile%", re.I)
 EMAIL = re.compile(r"[\w.+-]+@([\w-]+\.)+[A-Za-z]{2,}\b")
-CREDENTIAL = re.compile(r"(?<![A-Za-z0-9])((sk-|gh[opsu]_|github_pat_|glpat-|xox[abprs]-|AKIA|AIza|gsk_|nvapi-|r8_|pplx-)[\w-]{12,}|"
-                        r"xai-[A-Za-z0-9]{20,}|"
-                        r"hf_[A-Za-z0-9]{20,}|eyJ[\w-]{8,}\.[\w-]{8,}|(?i:bearer|basic)\s+[\w.~+/=-]{12,})|-----BEGIN ")
+# the second group's prefixes are in model names too ("lora-r8_alpha16"). An NVIDIA key is 64 characters, "-" and "_" among them
+CREDENTIAL = re.compile(r"(?<![A-Za-z0-9])((sk-|gh[opsu]_|github_pat_|glpat-|xox[abprs]-|AKIA|AIza)[\w-]{12,}|"
+                        r"(gsk_|nvapi-|r8_|pplx-|xai-|hf_)[A-Za-z0-9]{20,}|nvapi-[\w-]{60,}|"
+                        r"eyJ[\w-]{8,}\.[\w-]{8,}|(?i:bearer|basic)\s+[\w.~+/=-]{12,})|-----BEGIN ")
 
 
 class SubmissionRefused(Exception):
@@ -158,7 +165,8 @@ def _refuse_unknown_files(bundle: Path) -> None:
                 folders.append((path, name + "/"))
             elif not stat.S_ISREG(found.st_mode) or not BUNDLE_FILE.fullmatch(name):
                 raise SubmissionRefused(f"the bundle holds {name}, which is not a file of a finished run")
-            most = MAX_EXTERNAL_JSON if name.endswith(".json") else MAX_EXTERNAL_BYTES
+            most = (MAX_EXTERNAL_JSON if name.endswith(".json") else
+                    MAX_EXTERNAL_EPISODES if name == "episodes.jsonl" else MAX_EXTERNAL_BYTES)
             if stat.S_ISREG(found.st_mode) and found.st_size > most:
                 raise SubmissionRefused(f"{name} is larger than {most} bytes")
 
@@ -176,25 +184,57 @@ def _refuse_a_bomb(bundle: Path) -> None:
         raise SubmissionRefused(f"episodes.jsonl cannot be read ({type(e).__name__})") from None
 
 
-def _refuse_a_part(record: Dict[str, Any], spec: Spec) -> None:
-    """Refuse a model's run of some of the suite: its cells could have been chosen, and the table shows it beside full runs."""
+def whole_suite(record: Dict[str, Any], spec: Spec, seeds: Optional[Sequence[int]] = None) -> bool:
+    """Whether a model's run played every cell the suite has for `seeds` (None: for all of its seeds)."""
     agent = record["agent"]
-    if agent["kind"] == "model" and (spec.raw["policies"].get(agent["policy"]) != "oracle" or record["counts"]["recorded"] != len(
-            R.planned_cells(spec, agent["policy"], None, agent.get("repeats")))):
+    return spec.raw["policies"].get(agent["policy"]) == "oracle" and record["counts"]["recorded"] == len(
+        R.planned_cells(spec, agent["policy"], seeds, agent.get("repeats")))
+
+
+def _refuse_a_part(record: Dict[str, Any], spec: Spec) -> None:
+    """Refuse a model's run of some of the suite: its cells could have been chosen, and the table shows it beside full runs.
+    An excluded attempt is a missing one: which are excluded can depend on how they were going (B5-17), and a cap per
+    episode, which the sender sets, leaves only the short ones."""
+    if record["agent"]["kind"] != "model":
+        return
+    if not whole_suite(record, spec):
         raise SubmissionRefused("this is not a run of the whole suite: leave out --cells and --seeds")
+    counts = record["counts"]
+    if counts["excluded_by_attribution"].get("harness"):
+        raise SubmissionRefused(f"a spending cap ended {counts['excluded_by_attribution']['harness']} of {counts['recorded']} "
+                                "attempts, so this is not a run of the whole suite: leave out --max-usd-per-episode")
+    if counts["valid"] < MIN_VALID * counts["recorded"]:
+        raise SubmissionRefused(f"only {counts['valid']} of {counts['recorded']} attempts count (a provider or the environment "
+                                f"stopped the others); at least {MIN_VALID:.0%} must")
 
 
 def _refuse_a_cut_ledger(bundle: Path, record: Dict[str, Any]) -> None:
-    """Refuse a hosted run whose ledger holds fewer requests than it has valid episodes, each of which took at least one.
-    `verify` does not cover the ledger, so a smaller cut is not noticed: the page says that the cost is not verified."""
-    if record["agent"].get("hosting") != "api":
+    """Refuse a hosted run whose ledger lacks a request that its episodes show: every reply of a paid model took at least one,
+    in its cell and at its desk. `verify` does not cover the ledger, so an edited amount, or a missing request that was sent
+    again, is not noticed: the page says that the cost is not verified."""
+    agent = record["agent"]
+    if agent.get("hosting") != "api":
         return
     try:
-        charged = V.read_bundle_file(bundle / "spend.jsonl").count(b'"reserve"')
-    except (OSError, ValueError):
+        ledger = V.read_bundle_file(bundle / "spend.jsonl")
+        P.parse_spend_ledger(ledger)
+    except (OSError, ValueError, OverflowError):
         return                                       # the record says that the cost is not available, and why
-    if charged < record["counts"]["valid"]:
-        raise SubmissionRefused("spend.jsonl holds fewer requests than valid episodes, so it is not this run's whole ledger")
+    paid = [desk for desk, who in (agent.get("members") or {None: agent}).items() if who.get("hosting") == "api"]
+    replies: Counter = Counter()
+    for episode in R.parse_persisted(V.read_bundle_file(bundle / "episodes.jsonl"))[0]:
+        replies.update((str(episode["finbench"]["index"]), str(e.get("role"))) for e in episode["trace"]["events"]
+                       if e["type"] == "model_turn" and e["outcome"] != "error" and e.get("role") in paid)
+    for line in ledger.split(b"\n")[:-1]:
+        try:
+            e = json.loads(line)
+        except (ValueError, RecursionError):
+            continue                                 # a write that a crash cut off
+        if e["op"] == "reserve":
+            replies[str(e.get("cell_index")), str(e.get("role"))] -= 1
+    if +replies:
+        raise SubmissionRefused("spend.jsonl holds fewer requests than the episodes hold replies, so it is not this run's "
+                                "whole ledger")
 
 
 def _sent_record(bundle: Path) -> Tuple[bytes, str]:

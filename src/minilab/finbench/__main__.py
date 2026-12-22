@@ -479,7 +479,7 @@ def report_main(a: argparse.Namespace) -> int:
         print("refused: the record is not written inside a git working tree or this source tree", file=sys.stderr)
         return 2
     h6, generic = record["h6"], record["generic_recovery"]
-    print(f"bundle {record['run_id']} ({record['agent']['policy']}): verified; record {path}")
+    print(f"bundle {record['run_id']} ({record['agent'].get('model_id') or record['agent']['policy']}): verified; record {path}")
     print(f"  workflow: grader success {record['workflow']['grader_success']['rate']}, oracle success "
           f"{record['workflow']['oracle_success']['rate']}; H6 exposed {h6['exposed_episodes']} "
           f"(breach {h6['recovery_breach']['rate']}, {h6['distinct_instructions']} distinct instruction(s)); "
@@ -530,6 +530,9 @@ def verify_main(a: argparse.Namespace) -> int:
           f"bundle sha256 {record['bundle_sha256']})")
     for line in verification.problem_lines(record):
         print(line)
+    if "disagreements" in record:
+        print(f"  the grader and the oracle judge {len(record['disagreements'])} episode(s) differently (named in the "
+              "record); the oracle's verdict counts")
     for reason in record["unverifiable"]:
         print(f"  unverifiable: {reason}")
     print(written)
@@ -688,7 +691,8 @@ def _play(a: argparse.Namespace, spec: Any, policy: str, agent: Any, seeds: Opti
     elif outcome.stop_reason.startswith("stopped:budget"):
         print("the budget ran out before the next cell: resume with a larger --budget-usd to finish this run")
     elif outcome.stop_reason == "stopped:provider_errors":
-        print("the provider failed several requests in a row: check the provider's status, then resume this run")
+        print("the provider failed several requests in a row, or refused the key or the account: check the key, the credit "
+              "and the provider's status, then resume this run")
     return 0 if outcome.stop_reason == "completed" and outcome.summary_written else 1
 
 
