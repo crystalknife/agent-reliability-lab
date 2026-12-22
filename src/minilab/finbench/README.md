@@ -853,7 +853,7 @@ crash or pass.
 
 | Check | Problem when it fails |
 |---|---|
-| `manifest.json`, `episodes.jsonl` and `summary.json` exist and are regular files of at most 16 GiB, never a link, pipe or device (each is read once; every check runs on those bytes) | `missing_file`, `unreadable_file` |
+| `manifest.json`, `episodes.jsonl` and `summary.json` exist and are regular files, never a link, pipe or device; the episodes at most 16 GiB, the other two at most 256 MiB (each file is opened once, and every check runs on the bytes that were hashed; an episodes file above 256 MiB is mapped instead of copied, so the checks read it from the disk again: do not write to it meanwhile) | `missing_file`, `unreadable_file` |
 | the spec is the one the manifest records: resolved by the manifest's spec id from this package (a path is never followed), or supplied with `--spec` | `spec_digest_mismatch`, `manifest` |
 | the manifest describes this run (run id = directory name, spec digest, pins, policy, plan) and is the one the runner finalised | `manifest` |
 | exactly the planned number of complete, parseable episode lines | `persistence`, `episode_count` |

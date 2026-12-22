@@ -62,7 +62,8 @@ budget left covers its worst case and those of the episodes in flight.
 | The budget ran out | Stops. The run is resumable | Raise `budget_usd` in the manifest and run the command again |
 | Ctrl-C | Lets the episodes in flight finish, then stops. A second Ctrl-C ends them at once | Run the command again |
 | The process was killed, or the PC restarted | Finished episodes are on disk | Run the command again |
-| A provider failed five times in a row | Goes on with the next run | Run the command again when the provider is back |
+| A provider failed five times in a row, or refused the key or the account (HTTP 401, 402; 403 except from OpenRouter) | Goes on with the next run | Repair the cause (the key, the credit), or wait for the provider. Then run the command again |
+| An attempt was excluded in a study with a registered plan | Stops before the next run, because the study can no longer give rank bands | See "Attempts that do not count" in section 4 |
 | `spend.jsonl` is missing | Refuses, because it no longer knows what was spent | Put the file back, or start a study with a new `id` |
 | `status` says `failed` | The run was finalised without all its episodes. It is never run again by itself | Look at the bundle. Move its folder away to run it again |
 
@@ -116,8 +117,9 @@ The pilot's episodes are never part of the confirmatory result.
 the oracle's verdict counts. Read those episodes of the pilot before you write the plan: many of one kind can mean that one of the
 two is wrong.
 
-**Who is in the plan.** Models only. `register-plan` leaves the pilot's scripted policies out, because they are not candidates, and a
-plan that names one is refused. Each model is there in one setup: two profiles of one model cannot be told apart in a plan.
+**Who is in the plan.** Models only. `register-plan` leaves the pilot's scripted policies out, because they are not candidates. A plan
+that names both models and scripted policies is refused. One that names scripted policies only is accepted, as a test of the pipeline, and
+never gives rank bands. Each model is there in one setup: two profiles of one model cannot be told apart in a plan.
 
 **Attempts that do not count.** An attempt that ends because of the provider or a spending cap, and not because of the agent, is
 *excluded*. One excluded attempt in a cell that two agents share means that this pair is not tested, and the study then publishes
@@ -127,10 +129,20 @@ plan that names one is refused. Each model is there in one setup: two profiles o
 - set `max_retries` to 4 or 5 in every profile. A confirmatory study is refused with less. The fifth failure in a row stops the run
   before the attempt is given up, and the attempt is played again when you continue;
 - leave `max_usd_per_episode` out. The study's budget is still a hard limit;
-- make sure that the provider account has credit for the whole study. A refused request (HTTP 4xx, for example 402) excludes the attempt;
+- make sure that the provider account has credit for the whole study. A refused key or account (HTTP 401, 402; 403 except from
+  OpenRouter) stops the run before an attempt is lost. Any other refused request (4xx, except 429) excludes the attempt. So does an
+  OpenRouter 403, which can mean a spent key limit: give the key no limit below the study's budget;
 - expect that a provider's own content filter can exclude an attempt. Nothing here can prevent that, so look for it in the pilot.
 
-`study compare` says so when a study can no longer be ranked.
+`study run` counts the excluded attempts after each run and stops before it pays for the next one. It names the run and the number.
+Read those episodes first. Then you have two choices:
+
+- **Finish without a ranking.** Give the same command with `--without-bands`, each time you run it. The study keeps its plan and is
+  published without rank bands.
+- **Rank later.** Leave this study unfinished, repair the cause, and register a new plan for a new study. If exclusions cannot be
+  avoided, the new plan must first state how they count ([R13](../roadmap/DECISIONS.md)). Nothing here applies such a method yet.
+
+`study compare` says so too when a study can no longer be ranked.
 
 ## 5. Publish
 
@@ -146,8 +158,8 @@ it again.
 
 Commit both folders and `frontend/public/data/finrel-results.json` together. The results file shows rank bands only when a study meets
 every condition listed at the top of `src/minilab/finbench/results.py`. If a study claims a plan that is not registered, or its runs are
-not the planned ones, the build stops and names the reason. If its attempts were excluded or its comparisons reached too few
-generator templates, the study is published without rank bands.
+not the planned ones, the build stops and names the reason. It also stops when a comparison reached fewer generator templates than
+the plan's minimum. A confirmatory study with excluded attempts is still published, without rank bands.
 
 ## 6. What a study can and cannot show
 

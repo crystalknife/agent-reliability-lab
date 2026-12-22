@@ -263,7 +263,12 @@ class PaidStudy(StudyCase):
         self.assertEqual(missing, [f"{SMALL}.single.api-p1"])
         folder, missing = self.run_study(self.study(**self.paid), **kw)
         self.assertEqual(missing, [])
-        ST.publish_study(folder, results_dir=results, studies_dir=studies, say=lambda _: None)
+        publish = {"results_dir": results, "studies_dir": studies, "say": lambda _: None}
+        busy = mock.patch.object(Path, "rename", side_effect=PermissionError("in use"))
+        with busy, self.assertRaises(PermissionError):
+            ST.publish_study(folder, **publish)                     # stopped after plan.json was copied
+        self.assertTrue((studies / ".s1" / "plan.json").exists())
+        ST.publish_study(folder, **publish)
         built = RES.build(results)
         study, = built["ranking"]["studies"]
         self.assertEqual([[a["label"] for a in b["agents"]] for b in study["bands"]], [["model-1"], ["model-2"]])
@@ -273,6 +278,41 @@ class PaidStudy(StudyCase):
         self.assertGreater(good["value"], 0)
         self.assertEqual((bad["value"], bool(bad["reason"])), (None, True))                 # it never succeeded
         self.assertNotIn(SENTINEL, json.dumps(built))
+
+    def test_a_confirmatory_study_that_can_no_longer_be_ranked_stops_before_it_pays_for_more(self):
+        study, plan = self.study(**self.paid), self.root / "plan.json"
+        spec = ST.planned_runs(study)[0].spec
+        plan.write_text(json.dumps({
+            "schema": C.PLAN_SCHEMA, "plan_id": "p", "spec": {"spec_id": spec.spec_id, "sha256": spec.sha256},
+            "metrics_version": "finrel-metrics/0.2", "alpha": 0.05, "correction": "holm",
+            "agents": [{"label": x, "match": {"model_id": x}} for x in ("model-1", "model-2")],
+            "comparisons": [{"a": "model-1", "b": "model-2", "metric": "success"}],
+            "design": {"seeds": [1], "repeats": 1, "minimum_shared_generator_templates": 2}}), encoding="utf-8")
+        sha, registry = hashlib.sha256(plan.read_bytes()).hexdigest(), self.root / "registered.json"
+        registry.write_text(json.dumps({"schema": RES.PLANS_SCHEMA, "plans": [
+            {"plan_id": "p", "sha256": sha, "registered": "2026-12-01"}]}), encoding="utf-8")
+        kw = {"registry": registry, "today": "2026-12-02"}
+        self.srv.steps = [("status", 400)]                          # refused by the provider: one attempt is excluded
+        first, second = (f"{SMALL}.single.api-p{n}" for n in (1, 2))
+        for given in ({"plan_path": plan, "plan_sha256": sha}, {}):
+            with self.assertRaisesRegex(ST.StudyError, f"{first} has 1 excluded attempt.*--without-bands"):
+                self.run_study(study, **kw, **given)
+            self.assertEqual([p.parent.name for p in self.bundles()], [first])
+            sent = len(self.srv.requests) if given else sent
+            self.assertEqual(len(self.srv.requests), sent)          # the same command again sends nothing
+        folder, missing = self.run_study(study, **kw, without_bands=True)
+        self.assertEqual((missing, [p.parent.name for p in self.bundles()]), ([], [first, second]))
+        self.assertEqual((folder / "plan.json").read_bytes(), plan.read_bytes())
+        self.assertEqual(self.run_study(study, **kw)[1], [])        # nothing left to pay for, nothing to refuse
+
+    def test_an_excluded_attempt_that_still_waits_for_its_turn_counts(self):
+        bundle = self.root / "bundle"
+        (bundle / "pending").mkdir(parents=True)
+        for name, who in (("episodes.jsonl", ("agent", "provider")), ("pending/00005.json", ("harness",))):
+            (bundle / name).write_text("".join(json.dumps({"execution": {"attribution": x}}) + "\n" for x in who),
+                                       encoding="utf-8")
+        self.assertEqual(ST._excluded(bundle), 2)
+        self.assertEqual(ST._excluded(None), 0)
 
     def bundles(self):
         return sorted(p.parent for p in self.out.glob("s1/runs/*/*/manifest.json"))
