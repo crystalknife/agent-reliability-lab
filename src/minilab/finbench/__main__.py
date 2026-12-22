@@ -674,7 +674,8 @@ def _play(a: argparse.Namespace, spec: Any, policy: str, agent: Any, seeds: Opti
     elif outcome.stop_reason.startswith("stopped:budget"):
         print("the budget ran out before the next cell: resume with a larger --budget-usd to finish this run")
     elif outcome.stop_reason == "stopped:provider_errors":
-        print("the provider failed several requests in a row: check the provider's status, then resume this run")
+        print("the provider failed several requests in a row, or refused the key or the account: check the key, the credit "
+              "and the provider's status, then resume this run")
     return 0 if outcome.stop_reason == "completed" and outcome.summary_written else 1
 
 

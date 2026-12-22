@@ -4,10 +4,12 @@
 
 - **B5 (in progress): studies, parallel runs and the ranked leaderboard.**
   - **`--workers N`** (`run`, `resume`): episodes are played on N processes. A scripted policy's bundle is byte for byte the serial
-    one. One spending cap holds for all workers, and every stop leaves the bundle resumable.
+    one. One spending cap holds for all workers, and every stop leaves the bundle resumable. A refused key or account now stops
+    a run at the first request, before an attempt is lost.
   - **`--repeats N`** (model runs): plays every cell N times, which pass^8 needs.
   - **`study`** (`finrel-study/0.1`): several agents on several suites under one budget, with `plan`, `run`, `status`,
-    `compare`, `plan-size`, `register-plan` and `publish`. A confirmatory study runs only under a plan registered on an earlier day.
+    `compare`, `plan-size`, `register-plan` and `publish`. A confirmatory study runs only under a plan registered on an earlier day,
+    and stops before it pays for more once it can no longer be ranked (`--without-bands` finishes it all the same).
   - **`finrel-results/0.2`:** seven headline columns per entry, each empty one with its reason, and rank bands only from a registered
     confirmatory study. **`submit`** takes `--metrics-version`, `--study-id` and `--external` (runs sent in from outside).
   - **Website:** the FinRel page is a leaderboard with those columns; it shows no ranking until a study earns one.
