@@ -11,6 +11,10 @@
   - **`finrel-results/0.2`:** seven headline columns per entry, each empty one with its reason, and rank bands only from a registered
     confirmatory study. **`submit`** takes `--metrics-version`, `--study-id` and `--external` (runs sent in from outside).
   - **Website:** the FinRel page is a leaderboard with those columns; it shows no ranking until a study earns one.
+  - **`verify`** accepts a model's run in which the grader and the oracle judge some episodes differently, and lists them
+    (`finbench-verification/0.2`). The record and the results show their number, and the oracle's verdict counts (decision R12). A
+    scripted policy's run still fails.
+  - **Guide** for running gpt-oss-20b on Google Colab's free GPU: `docs/experiments/FINREL-COLAB-RUNBOOK.md`.
   - **Fixed:** a resumed run no longer refuses a bundle whose last line was cut by a kill.
 
   No suite, environment, grader or oracle version changes. `docs/operations/STUDIES.md`, `docs/roadmap/B5.md`.
