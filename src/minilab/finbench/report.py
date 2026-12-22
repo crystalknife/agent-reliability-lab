@@ -32,6 +32,7 @@ import re
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
+from . import horizon as H
 from . import metrics as M
 from . import oracle as O
 from . import taxonomy as TX
@@ -40,6 +41,10 @@ from . import verify as V
 from .spec import Spec, SpecError, canonical_sha256, load_spec, thaw
 
 RECORD_SCHEMA = "finbench-record/0.1"
+# finrel-metrics/0.3 plus the horizon block (B3). Assembled here, not in metrics.compute, so the released versions'
+# code path is untouched; the block needs baseline times from outside the bundle
+HORIZON_METRICS = "finrel-metrics/0.4"
+REPORT_VERSIONS = M.METRICS_VERSIONS + (HORIZON_METRICS,)
 
 
 def normalised_episode(episode: Dict[str, Any]) -> Dict[str, Any]:
@@ -136,15 +141,22 @@ def run_spend(bundle: Path, agent: Dict[str, Any]) -> Optional[Dict[str, Any]]:
 
 
 def build_record(bundle: Path, spec: Optional[Spec] = None, metrics_version: str = M.METRICS_VERSION,
-                 weights_path: Optional[Path] = None) -> Tuple[Optional[Dict[str, Any]], List[str], Dict[str, Any]]:
+                 weights_path: Optional[Path] = None, baselines: Any = None
+                 ) -> Tuple[Optional[Dict[str, Any]], List[str], Dict[str, Any]]:
     """-> (record or None, refusal reasons, verification). Never raises for anything the bundle contains.
     `metrics_version`: `finrel-metrics/0.1` (the default, what every published record holds),
     `finrel-metrics/0.2` (generator-template clusters and the headline block) or `finrel-metrics/0.3` (0.2 plus the
-    severity block, family-clustered intervals and cost; `weights_path` overrides the shipped placeholder weights)."""
-    if metrics_version not in M.METRICS_VERSIONS:            # a caller's error, not something in the bundle
-        raise ValueError(f"unknown metrics version {metrics_version!r} (known: {', '.join(M.METRICS_VERSIONS)})")
+    severity block, family-clustered intervals and cost; `weights_path` overrides the shipped placeholder weights) or
+    `finrel-metrics/0.4` (0.3 plus the `horizon` block; `baselines`: None for a null block with source none,
+    "synthetic" for timings from depth, never published, `horizon.BaselineRecords(dir)` for the console's records
+    (source `human`), or the Path of a plain ratings file (source `ratings-file`, never published))."""
+    if metrics_version not in REPORT_VERSIONS:              # a caller's error, not something in the bundle
+        raise ValueError(f"unknown metrics version {metrics_version!r} (known: {', '.join(REPORT_VERSIONS)})")
+    if baselines is not None and metrics_version != HORIZON_METRICS:
+        raise ValueError(f"baselines are for {HORIZON_METRICS} (the horizon block)")
+    base = M.METRICS_V3 if metrics_version == HORIZON_METRICS else metrics_version
     taxonomy = weights = None
-    if metrics_version == M.METRICS_V3 and weights_path is not None and not Path(weights_path).is_file():
+    if base == M.METRICS_V3 and weights_path is not None and not Path(weights_path).is_file():
         raise ValueError(f"cannot read the weights file {weights_path}")       # a caller's error, before anything runs
     bundle = Path(bundle)
     verification = V.verify(bundle, spec)
@@ -164,16 +176,20 @@ def build_record(bundle: Path, spec: Optional[Spec] = None, metrics_version: str
             return None, [f"the spec is no longer available ({e})"], verification
     if spec.sha256 != verification["spec"]["sha256"]:        # the spec file changed since verification read it
         return None, ["the spec changed between verification and reporting"], verification
-    if metrics_version == M.METRICS_V3:
+    if base == M.METRICS_V3:
         # the taxonomy of the oracle that judges this spec's episodes (finrel-taxonomy/0.2 for environment 0.8), and
         # the caller's weights, which must be for that taxonomy: a bad file is the caller's error (ValueError)
         taxonomy = TX.load_taxonomy(oracle_version=O.oracle_version(spec.pins["env_version"]))
         weights = TX.load_weights(taxonomy, weights_path)
+    ratings, source = H.ratings_and_source(baselines, spec)         # a bad file or records: ValueError
     records, _ = R.parse_persisted(files["episodes.jsonl"])
     try:
         facts = [M.episode_facts(r, spec) for r in records]
-        spend = run_spend(bundle, manifest["agent"]) if metrics_version == M.METRICS_V3 else None
-        metrics = M.compute(facts, spec, metrics_version, taxonomy=taxonomy, weights=weights, spend=spend)
+        spend = run_spend(bundle, manifest["agent"]) if base == M.METRICS_V3 else None
+        metrics = M.compute(facts, spec, base, taxonomy=taxonomy, weights=weights, spend=spend)
+        if metrics_version == HORIZON_METRICS:
+            metrics = {**metrics, "metrics_version": HORIZON_METRICS,
+                       "horizon": H.analyse(facts, ratings, source)["horizon"]}
     except Exception as e:  # noqa: BLE001 - verified episodes should never fail here; if one does, no record
         return None, [f"metrics could not be computed ({type(e).__name__}: {e})"], verification
     if metrics["exposure_agreement"]["disagree"]:

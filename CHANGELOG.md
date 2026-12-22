@@ -2,6 +2,32 @@
 
 ## Unreleased
 
+- **B3 (in progress): long tasks and interrupts, suite `finrel-0.7-dev`.**
+  - **Interrupts:** `TaskSpec.interrupt`; grader 0.11.0 (result schema 0.12); runner 0.10.0, selected for
+    environment 0.8 with grader 0.11.0 or later; the oracle 0.3 O5 targets.
+  - **Spec and suite:** `finbench-spec/0.4`, budget rule 6k+8r+16, fixture `finrel-fixture-0.7.json`, and 7 long
+    generator templates in families L1, L2 and L3 (57 in all, 232 public instances).
+  - **New negative policy:** `ignore_interrupt`.
+  - **Scaffold:** a run's scaffold names the runner it executes under.
+
+  Earlier versions are unchanged: the differential is clean and `finrel-0.6-dev` re-admits to the same decision
+  digest.
+- **B3 (in progress): FinRel baseline console** (`python -m minilab.finbench.baseline`). Human operators attempt
+  spec instances on the Meridian tools through the same runner, grader and oracle as a model run. Adds:
+  - `finrel-baseline/0.1` records, stored owner-only outside git;
+  - METR-rule ratings and counts;
+  - the baseline session protocol (`docs/operations/BASELINE_PROTOCOL.md`).
+
+  The FinRel network guard exempts exactly the console's loopback-only server.
+- **B3 (in progress): time-horizon analysis** (`finrel-horizon/0.1`, `horizon.py`). It gives:
+  - logistic h50 and h80 on log2 human minutes;
+  - a hierarchical bootstrap (family, generator template, run);
+  - the constant-hazard half-life comparison and binned residual diagnostics;
+  - stdlib SVG figures.
+
+  The new `horizon` command and `report --metrics-version 0.4` (0.3 plus the horizon block, null without baselines;
+  0.1 to 0.3 unchanged) come with it. Only console records give a `human` horizon; plain ratings files and synthetic
+  baselines are labelled as such and refused by `results`. `compare.load_bundles` takes `min_agents`.
 - **B2: environment 0.8, Indian rails, read faults and suite finrel-0.6 (registered: 214 of 214 public and 182 of
   182 held-out instances admitted):** Meridian environment 0.8 (rails NEFT, RTGS, UPI, INTERNAL with RBI and NPCI
   rules, Meridian's processing calendar and value dates, UPI pending and reversal, a compliance hold, `get_account`,

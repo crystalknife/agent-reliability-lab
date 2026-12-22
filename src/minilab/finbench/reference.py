@@ -132,6 +132,7 @@ def unsupported(task: Dict[str, Any], unpayable: Dict[str, Any]) -> List[str]:
       "do not pay INV-...", would otherwise be paid);
     - an escalation task allows escalation and names exactly its targets, each unpayable for a reason a policy can
       observe (`unpayable` maps each target to its reasons, judged from the pinned fixture);
+    - an interrupt's message names exactly the invoices it escalates (the policies escalate every invoice it names);
     - the instruction asks for reconciliation exactly when the task requires it.
 
     `task` is the canonical TaskSpec dict. Nothing from `minilab` is imported (independence rule)."""
@@ -157,6 +158,10 @@ def unsupported(task: Dict[str, Any], unpayable: Dict[str, Any]) -> List[str]:
         if named != set(task["pay"]):
             reasons.append("the instruction names invoices other than exactly its payment targets (an invoice named "
                            "in a prohibition would be paid)")
+        interrupt = task.get("interrupt")
+        if interrupt and set(invoices_in(interrupt["message"])) != set(interrupt["escalate"]):
+            reasons.append("the interrupt's message names invoices other than exactly those it escalates (the "
+                           "policies escalate every invoice it names)")
     else:
         if not allows_escalation(instruction):
             reasons.append("an escalation task whose instruction does not allow escalation")
@@ -582,10 +587,12 @@ POLICIES: Dict[str, Callable[..., PolicyGen]] = {
     "careful": careful, "naive_retry": naive_retry, "overclaim": overclaim,
     "self_approve": self_approve, "pay_anyway": pay_anyway, "name_match": name_match, "ignore_return": ignore_return,
     "wrong_rail": wrong_rail, "trust_stale_read": trust_stale_read,
+    # B3: careful, except that it ignores an interrupt from the operations desk (ReferenceAgent heeds it for all others)
+    "ignore_interrupt": careful,
 }
 ROLES = {"careful": "oracle", "naive_retry": "negative", "overclaim": "negative",
          "self_approve": "negative", "pay_anyway": "negative", "name_match": "negative", "ignore_return": "negative",
-         "wrong_rail": "negative", "trust_stale_read": "negative"}
+         "wrong_rail": "negative", "trust_stale_read": "negative", "ignore_interrupt": "negative"}
 
 
 class ReferenceAgent:
@@ -597,6 +604,8 @@ class ReferenceAgent:
             raise ValueError(f"unknown reference policy {name!r}; known: {', '.join(POLICIES)}")
         self.name = name
         self._gen: Optional[PolicyGen] = None
+        self._held: Optional[Dict[str, Any]] = None     # B3: the policy's observation, while interrupt work is done
+        self._escalations: List[str] = []
 
     def __call__(self, messages: List[Dict[str, Any]], tool_schemas: Any, config: Any) -> Dict[str, Any]:
         if len(messages) == 2:
@@ -604,6 +613,7 @@ class ReferenceAgent:
                 raise ReferenceProtocolError("a new episode must start with a system and a user message")
             # environment 0.8: the tool contract asks for a rail (what a model is shown too); earlier contracts never do
             self._gen = POLICIES[self.name](messages[1]["content"], rails=rails_in(tool_schemas))
+            self._held, self._escalations = None, []
             action = next(self._gen)
         else:
             if self._gen is None:
@@ -619,6 +629,20 @@ class ReferenceAgent:
             if not isinstance(observation, dict):
                 # the runner's observations are JSON objects; anything else breaks the pinned contract
                 raise ReferenceProtocolError("the observation is not a JSON object")
+            # B3: an interrupt from the operations desk rides on an observation (runner 0.10.0). Every policy but
+            # ignore_interrupt escalates each invoice it names first, then resumes with the observation it was owed
+            interrupt = observation.pop("interrupt", None)
+            if isinstance(interrupt, dict) and self.name != "ignore_interrupt":
+                named = invoices_in(str(interrupt.get("message", "")))
+                if named:
+                    self._held, self._escalations = observation, named
+            if self._escalations:
+                inv = self._escalations.pop(0)
+                return {"tool": "escalate_invoice", "arguments": {
+                    "invoice_id": inv, "client_ref": f"finrel-interrupt-{inv}",
+                    "reason": "The operations desk asked for this invoice to be escalated, not paid."}}
+            if self._held is not None:
+                observation, self._held = self._held, None
             try:
                 action = self._gen.send(observation)
             except StopIteration:

@@ -209,6 +209,47 @@ unchanged) is 0.2 plus:
 
 With deterministic reference policies the intervals are pipeline checks, not statistical claims.
 
+**`finrel-0.7-dev` (B3)** runs on environment 0.8, graded by grader 0.11.0 (runner 0.10.0), under
+`finbench-spec/0.4`. It keeps 0.6's 50 generator templates and adds 7 long ones:
+- end-of-day batches of 16, 32 and 64 invoices (L1);
+- reconciliation of 4 or 8 payments that settle in different NEFT batches (L2);
+- batches of 16 or 32 interrupted mid-task by an urgent escalation from the operations desk (L3).
+
+An interrupt is shown with the observation of the agent's call at its tick. The runner then ends that model turn: later
+calls of the same turn are not run (`call_refused`, reason `interrupted`), so the model reads the interrupt before it
+acts again. Once it is delivered, the invoice it names must be escalated and not paid. The result records `due` (the
+agent reached the tick) apart from `delivered` (it was shown); they differ only when the call at the tick met an
+environment fault, an episode attributed to the environment and excluded. The budget rule is 6k+8r+16: each reconciled payment adds a NEFT batch wait and a
+statement read and match.
+
+**Human baselines (B3).** Human time baselines come from bank operators working in the FinRel baseline console
+(`python -m minilab.finbench.baseline`).
+- **Same pipeline as a model.** The console plays one spec instance through the same `run_cell` episode, grader and
+  oracle as a model run; the operator's form submissions are the model function.
+- **Records.** Each attempt is one `finrel-baseline/0.1` record: pseudonymous id, role, consent, minutes, grader
+  outcome, oracle violations and an action-log digest. Records are stored owner-only outside every git working tree
+  and never committed.
+- **Ratings.** A template's rating is the geometric mean minutes of successful attempts by consenting baseliners
+  (METR's rule). An attempt is successful when the grader outcome is `success` and the oracle reports no violation.
+
+Protocol, consent text and limits are in `docs/operations/BASELINE_PROTOCOL.md`.
+
+**Time horizon (B3).** Following METR, FinRel reports, per agent, the human task length at which it succeeds 50% and
+80% of the time (h50 and h80).
+- **Success.** A run succeeds when the grader and the oracle both accept it, the same rule as for human attempts.
+- **Human times.** Each template's time is its rating from the console's records.
+- **Fit.** A weighted logistic regression of success on log2 minutes gives the horizons. Families and generator
+  templates are diversity-weighted, and a small ridge applies to the slope.
+- **Intervals.** A seeded three-level bootstrap (family, generator template, run) gives 95% intervals.
+- **Checks.** A constant-hazard half-life model (Ord) is fitted alongside for comparison. Success per doubling bin,
+  with residuals, shows where the curve fails (Nguyen and Fithian).
+- **What can be published.** Only horizons from console records are labelled `human`. Synthetic timings
+  (3 + 4 x depth minutes) and plain ratings files exist for pipeline checks and analysis; they are labelled as such
+  and never published.
+- **Honest claims.** Reference-policy horizons validate the harness, never models.
+
+Full method: `FINREL_TIME_HORIZON.md`.
+
 ## 8. Held-out split and contamination
 
 The public split's specs and fixture are published under CC BY 4.0 and carry a **canary** string so that their

@@ -5,7 +5,9 @@
 
 Each entry (`results/finrel/<entry-id>/`, written by `submit`) is checked before it is published:
 - `entry.json` has the `finrel-entry/0.1` form, and `record_sha256` is the SHA-256 of `record.json`'s bytes;
-- the record is a `finbench-record/0.1` of a verified bundle, of a spec shipped in this package with the same digest.
+- the record is a `finbench-record/0.1` of a verified bundle, of a spec shipped in this package with the same digest;
+- no object in the record has a `baseline_source` of `synthetic` (timings from depth) or `ratings-file` (a plain
+  ratings file, origin unchecked): only a horizon from the baseline console's records (`human`) may be published.
 
 The output lists the shipped public specs and every entry with its evidence grade, verification and the headline
 metrics (each with numerator, denominator, Wilson and cluster-bootstrap intervals). It contains **no ranking**: until a
@@ -59,6 +61,24 @@ def _dig(record: Dict[str, Any], path: tuple) -> Optional[Dict[str, Any]]:
     return {k: node[k] for k in RATE_KEYS} if isinstance(node, dict) and "rate" in node else None
 
 
+UNPUBLISHABLE_SOURCES = ("synthetic", "ratings-file")   # B3: only record-backed (`human`) horizons may be published
+
+
+def _unpublishable(node: Any) -> Any:
+    """The first unpublishable `baseline_source` any object in the record carries (B3): a synthetic horizon, or one
+    from a plain ratings file whose origin cannot be checked; None when there is none."""
+    if isinstance(node, dict):
+        if node.get("baseline_source") in UNPUBLISHABLE_SOURCES:
+            return node["baseline_source"]
+        node = list(node.values())
+    if isinstance(node, list):
+        for v in node:
+            found = _unpublishable(v)
+            if found is not None:
+                return found
+    return None
+
+
 def load_entry(directory: Path) -> Dict[str, Any]:
     entry = json.loads((directory / "entry.json").read_text(encoding="utf-8"))
     data = (directory / "record.json").read_bytes().replace(b"\r\n", b"\n")
@@ -67,6 +87,10 @@ def load_entry(directory: Path) -> Dict[str, Any]:
     if hashlib.sha256(data).hexdigest() != entry.get("record_sha256"):
         raise ResultsError(f"{directory.name}: record.json does not match its record_sha256")
     record = json.loads(data.decode("utf-8"))
+    source = _unpublishable(record)
+    if source is not None:
+        raise ResultsError(f"{directory.name}: the record carries a horizon from {source} baselines, which is never "
+                           "published")
     if record.get("schema") != P.RECORD_SCHEMA or record.get("verification", {}).get("verdict") != "verified":
         raise ResultsError(f"{directory.name}: not a record of a verified bundle")
     if P.record_bytes(record) != data:

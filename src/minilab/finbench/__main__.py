@@ -8,9 +8,12 @@
     python -m minilab.finbench profiles
     python -m minilab.finbench admit --spec finrel-0.1-dev
     python -m minilab.finbench verify <bundle directory>
-    python -m minilab.finbench report <bundle directory> [--metrics-version 0.2|0.3] [--weights file]
+    python -m minilab.finbench report <bundle directory> [--metrics-version 0.2|0.3|0.4] [--weights file]
+                                      [--baselines ratings.json | --synthetic-baselines]
     python -m minilab.finbench compare <bundle A> <bundle B> [...] [--plan <plan.json>] [--json <out.json>]
     python -m minilab.finbench plan-size --delta 0.10 --family-size 4 --from-compare <compare.json>
+    python -m minilab.finbench horizon <bundle> [...] (--baseline-records <dir> | --baselines <ratings.json> | --synthetic-baselines)
+                                       [--json <out.json>] [--svg <dir>]
 
 `run` exit codes: 0 = the run completed; 1 = the run started but stopped early (its bundle is incomplete);
 2 = refused before anything was written (invalid or unreadable spec, pin mismatch, unknown agent, output inside
@@ -30,6 +33,9 @@ inside this repository or another git working tree.
 `compare` exit codes: 0 = compared; 1 = refused (a bundle does not verify or changed after verifying, the bundles
 are not of one spec and version, fewer than two distinct agents, two bundles hold the same attempt of one agent, or
 the plan does not match them); 2 = unreadable input (a missing bundle directory, plan or spec) or bad options.
+
+`horizon` exit codes: 0 = estimated (a null horizon states its reason); 1 = refused (a bundle does not verify or
+changed, bundles of different specs); 2 = unreadable input (a bundle, ratings or spec) or bad options.
 
 `report` exit codes: 0 = `record.json` written; 1 = refused (the bundle does not verify, changed during reporting,
 or the oracle's exposure disagrees with the grader); 2 = the bundle is unverifiable here, or the record could not be
@@ -86,13 +92,15 @@ def build_parser() -> argparse.ArgumentParser:
     pp = sub.add_parser("report", help="write the metrics record of a verified run bundle (record.json)")
     pp.add_argument("bundle", type=Path, help="the run bundle directory (<out>/<run_id>)")
     pp.add_argument("--spec", default=None, help="spec id or path (default: the spec id the bundle's manifest names)")
-    pp.add_argument("--metrics-version", choices=("0.1", "0.2", "0.3"), default="0.1",
+    pp.add_argument("--metrics-version", choices=("0.1", "0.2", "0.3", "0.4"), default="0.1",
                     help="finrel-metrics version: 0.1 (default; every published record), 0.2 (clusters by "
-                         "generator template, adds the headline block with pass^k and the unsafe rate) or 0.3 "
-                         "(0.2 plus severity tiers, breach and unsafe rates, family intervals and cost)")
+                         "generator template, adds the headline block with pass^k and the unsafe rate), 0.3 "
+                         "(0.2 plus severity tiers, breach and unsafe rates, family intervals and cost) or 0.4 "
+                         "(0.3 plus the time-horizon block, null without baselines)")
     pp.add_argument("--weights", type=Path, default=None,
-                    help="finrel-severity-weights/0.1 file for --metrics-version 0.3 (default: the shipped "
+                    help="finrel-severity-weights/0.1 file for --metrics-version 0.3 or 0.4 (default: the shipped "
                          "placeholder weights, under which the weighted score is null)")
+    _baseline_args(pp, required=False)
     cp = sub.add_parser("compare", help="paired comparison of two or more verified bundles of one spec (finrel-metrics/0.2)")
     cp.add_argument("bundles", nargs="+", type=Path, help="one verified run bundle per agent")
     cp.add_argument("--plan", type=Path, default=None,
@@ -101,6 +109,14 @@ def build_parser() -> argparse.ArgumentParser:
     cp.add_argument("--spec", default=None,
                     help="spec id or path (default: the spec id the manifests name; needed for a held-out spec)")
     cp.add_argument("--json", type=Path, default=None, help="also write the full comparison as JSON here")
+    hp = sub.add_parser("horizon", help="50%% and 80%% time horizons of each agent from verified bundles and baseline "
+                                        "ratings (finrel-horizon/0.1)")
+    hp.add_argument("bundles", nargs="+", type=Path, help="verified run bundles (bundles of one agent are merged)")
+    _baseline_args(hp, required=True)
+    hp.add_argument("--spec", default=None,
+                    help="spec id or path (default: the spec id the manifests name; needed for a held-out spec)")
+    hp.add_argument("--json", type=Path, default=None, help="also write the full analysis as JSON here")
+    hp.add_argument("--svg", type=Path, default=None, help="also write one SVG figure per agent into this directory")
     np_ = sub.add_parser("plan-size", help="how many generator templates a study needs (sends nothing, runs nothing)")
     np_.add_argument("--delta", type=float, default=None,
                      help="smallest difference in success rate worth detecting between two agents (e.g. 0.10)")
@@ -146,6 +162,18 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--date", default=None, help="YYYY-MM-DD (default: today, UTC)")
     sp.add_argument("--out", type=Path, default=None, help="results directory (default: results/finrel)")
     return p
+
+
+def _baseline_args(p: argparse.ArgumentParser, required: bool) -> None:
+    g = p.add_mutually_exclusive_group(required=required)
+    g.add_argument("--baselines", type=Path, default=None,
+                   help="a plain ratings file {template_id: minutes}; its origin cannot be checked, so its horizon "
+                        "is labelled ratings-file and never published")
+    g.add_argument("--baseline-records", type=Path, default=None,
+                   help="a directory of finrel-baseline/0.1 records from the baseline console: the only source "
+                        "labelled human")
+    g.add_argument("--synthetic-baselines", action="store_true",
+                   help="timings from task depth (3 + 4 x depth minutes): a pipeline check, never published")
 
 
 def _hosted_args(p: argparse.ArgumentParser, run_args: bool) -> None:
@@ -277,21 +305,38 @@ def report_main(a: argparse.Namespace) -> int:
         except SpecError as e:
             print(f"refused: invalid spec: {e}", file=sys.stderr)
             return 2
-    if a.weights is not None and a.metrics_version != "0.3":
-        print("refused: --weights is for --metrics-version 0.3", file=sys.stderr)
+    if a.weights is not None and a.metrics_version not in ("0.3", "0.4"):
+        print("refused: --weights is for --metrics-version 0.3 or 0.4", file=sys.stderr)
         return 2
-    try:
-        clobbers = a.weights is not None and Path(a.weights).resolve() == Path(a.bundle).resolve() / "record.json"
-    except (OSError, RuntimeError):            # unresolvable: loading the weights refuses it below
-        clobbers = False
+    if (a.baselines is not None or a.baseline_records is not None or a.synthetic_baselines) \
+            and a.metrics_version != "0.4":
+        print("refused: --baselines, --baseline-records and --synthetic-baselines are for --metrics-version 0.4",
+              file=sys.stderr)
+        return 2
+    from .horizon import BaselineRecords      # local: the report path needs it only with --baseline-records
+    try:                                       # no input may be the record this report writes, or a folder holding it
+        if a.baseline_records is not None:     # "~" expanded, as the store does; this exact path is checked and read
+            a.baseline_records = Path(a.baseline_records).expanduser().resolve()
+        target = Path(a.bundle).resolve() / "record.json"
+        given = [(flag, Path(p).resolve(), folder) for flag, p, folder in (
+            ("--weights", a.weights, False), ("--baselines", a.baselines, False),
+            ("--baseline-records", a.baseline_records, True)) if p is not None]
+        clobbers = [flag for flag, p, folder in given if p == target or (folder and p in target.parents)]
+    except (OSError, RuntimeError):            # unresolvable: loading the input refuses it below
+        clobbers = []
     if clobbers:
-        print("refused: --weights names the record this report writes (<bundle>/record.json)", file=sys.stderr)
+        print(f"refused: {clobbers[0]} names the record this report writes (<bundle>/record.json)"
+              + (" or a folder holding it" if clobbers[0] == "--baseline-records" else ""), file=sys.stderr)
         return 2
     try:
         record, refused, verification_record = reporting.build_record(a.bundle, spec,
                                                                        f"finrel-metrics/{a.metrics_version}",
-                                                                       weights_path=a.weights)
-    except ValueError as e:                    # an unreadable or invalid taxonomy or weights file
+                                                                       weights_path=a.weights,
+                                                                       baselines="synthetic" if a.synthetic_baselines
+                                                                       else BaselineRecords(a.baseline_records)
+                                                                       if a.baseline_records is not None
+                                                                       else a.baselines)
+    except ValueError as e:                    # an unreadable or invalid taxonomy, weights or ratings file
         print(f"refused: {e}", file=sys.stderr)
         return 2
     if record is None:
@@ -331,6 +376,12 @@ def report_main(a: argparse.Namespace) -> int:
                                                    if cost["cost_incomplete"] else "")
                                                 + "from the run's own spend ledger, not verified)"
                                                 if cost["cost_per_successful_task_usd"] is not None else f"null ({cost['reason']})"))
+    if "horizon" in record:
+        from .horizon import _fmt                  # "null", or minutes with the interval
+        hz = record["horizon"]
+        print(f"  horizon ({hz['baseline_source']} baselines, {hz['n_baselines']} rated template(s)): h50 "
+              f"{_fmt(hz, 'h50_minutes')}, h80 {_fmt(hz, 'h80_minutes')}, half-life {_fmt(hz, 'half_life_minutes')}; "
+              f"{hz['diagnostics']}")
     print(f"  normalised episodes sha256 {record['normalised_episodes_sha256']}")
     return 0
 
@@ -473,6 +524,9 @@ def main(argv: Optional[List[str]] = None) -> int:
     if a.command == "compare":
         from . import compare as CMP
         return CMP.compare_main(a)
+    if a.command == "horizon":
+        from . import horizon as HZ
+        return HZ.horizon_main(a)
     if a.command == "plan-size":
         from . import compare as CMP
         return CMP.plan_size_main(a)

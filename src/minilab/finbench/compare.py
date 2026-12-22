@@ -303,9 +303,10 @@ def _label(agent: Dict[str, Any]) -> str:
     return f"reference:{agent.get('policy')}"
 
 
-def load_bundles(paths: Sequence[Path], spec: Optional[Spec] = None) -> Tuple[Spec, List[Dict[str, Any]]]:
+def load_bundles(paths: Sequence[Path], spec: Optional[Spec] = None,
+                 min_agents: int = 2) -> Tuple[Spec, List[Dict[str, Any]]]:
     """Verify every bundle and group them by agent. -> (spec, agents), each agent {label, agent, bundles, facts,
-    evidence_grade}. Raises CompareError on any refusal."""
+    evidence_grade}. Raises CompareError on any refusal. `min_agents`: 2 for a comparison; 1 for `horizon`."""
     groups: Dict[str, Dict[str, Any]] = {}
     identity = None
     seen = set()
@@ -385,7 +386,7 @@ def load_bundles(paths: Sequence[Path], spec: Optional[Spec] = None) -> Tuple[Sp
     _distinct_labels(agents)
     for a in agents:
         a["evidence_grade"] = "pilot" if a["agent"].get("kind") == "model" else "harness_validation"
-    if len(agents) < 2:
+    if len(agents) < min_agents:
         raise CompareError("at least two different agents are needed (bundles of one agent are merged)")
     return spec, sorted(agents, key=lambda a: a["label"])
 

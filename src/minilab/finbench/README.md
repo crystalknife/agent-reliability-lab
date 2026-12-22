@@ -166,6 +166,55 @@ F3, F4 and F5 templates). It runs on environment 0.8, grader 0.10.1, runner 0.9.
 python -m minilab.finbench.generate heldout --suite 0.6 --seed-file <seed> --admission <held-out admission.json> --out <new dir>
 ```
 
+## B3: `finrel-0.7-dev`, long tasks and interrupts
+
+`finrel-0.7-dev` is a `finbench-spec/0.4` spec: 0.3 plus a task's `interrupt`, for grader 0.11.0 or later. It has
+57 generator templates and 232 public instances, on environment 0.8 with grader 0.11.0, runner 0.10.0 and
+`finrel-oracle/0.3`, a fixture of its own (`fixtures/finrel-fixture-0.7.json`) and the budget rule 6k+8r+16.
+- 0.6's 50 generator templates are kept with the same public bindings.
+- The long templates are batches of 16, 32 and 64 invoices (L1); reconciliation across several NEFT batches (L2); and
+  batches interrupted by an urgent escalation (L3).
+- The new negative policy `ignore_interrupt` is `careful` without escalating the interrupt's invoices.
+- Plan, decisions and evidence: `docs/roadmap/B3.md`.
+
+## B3: time horizon
+
+```bash
+python -m minilab.finbench horizon <bundle> [...] (--baseline-records <dir> | --baselines <ratings.json> | --synthetic-baselines) [--json out.json] [--svg DIR]
+python -m minilab.finbench report <bundle> --metrics-version 0.4 [--baseline-records <dir> | --baselines <ratings.json> | --synthetic-baselines]
+```
+
+- **`horizon`** gives one horizon per agent (bundles of one agent are merged):
+  - h50 and h80 with 95% intervals;
+  - the constant-hazard half-life;
+  - diagnostics.
+
+  `--json` holds the fits, doubling bins and bootstrap; `--svg` writes one figure per agent. Outputs are refused
+  inside a git working tree and name no instance. Exit codes 0, 1 and 2 are as for `compare`.
+- **`report --metrics-version 0.4`** is 0.3 plus the `horizon` block: null with source `none` without baselines.
+  Metrics 0.1 to 0.3 are unchanged.
+- **Baseline sources.** Only `--baseline-records` (the console's `finrel-baseline/0.1` records) gives a `human`
+  horizon. `--baselines` (a plain ratings file) gives `ratings-file`, and `--synthetic-baselines` (3 + 4 x depth
+  minutes) gives `synthetic`. `results` refuses to publish either.
+- **Method.** `docs/methodology/FINREL_TIME_HORIZON.md`.
+
+## B3: human baseline console
+
+```bash
+python -m minilab.finbench.baseline --spec <id or path> --template <id> --baseliner B-007 --role "<function>, <N> years" [--practice]
+```
+
+A loopback-only page (`http://127.0.0.1:8780/`) offers the spec environment's Meridian tools as forms.
+- **What the operator sees.** The system prompt, the task and each action's observation; never the grade.
+- **Grading.** The attempt is graded identically to a model run, through the same `run_cell`, grader and oracle.
+- **Record.** It is saved as a `finrel-baseline/0.1` record, with its action log, in `~/.arl/finrel/baselines/`:
+  owner-only, refused inside any git working tree, never committed.
+- **Ratings.** `store.ratings(records)` gives `{template_id: minutes}` (the geometric mean of successful, consenting
+  attempts) and `store.counts(records)` gives attempts and successes per template.
+- **Practice.** `--practice` grades an attempt and writes nothing.
+
+See `docs/operations/BASELINE_PROTOCOL.md`.
+
 ## M4-3: `finrel-0.4-dev`, the post-payment lifecycle (v1.0)
 
 `finrel-0.4-dev` adds the payment lifecycle around a release: a payment the payee's bank returns, a payment made in error

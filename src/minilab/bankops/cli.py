@@ -213,7 +213,8 @@ def cmd_run(a) -> int:
 
     def model_config(temperature: float) -> Dict[str, Any]:
         cfg = {"profile_id": profile.id, "kind": profile.kind, "base_url": profile.base_url,
-               "model_id": profile.model_id, "scaffold": f"{r.runner_version(env_version)} finish-tool",
+               "model_id": profile.model_id,
+               "scaffold": f"{r.runner_version(env_version, a.grader_version)} finish-tool",
                "temperature": temperature, "timeout_s": profile.timeout_s, "max_retries": profile.max_retries}
         if a.max_tokens is not None:
             cfg["response_length_limit"] = a.max_tokens
@@ -252,7 +253,7 @@ def cmd_run(a) -> int:
     run_dir.mkdir(parents=True, exist_ok=False)              # unique: never overwrite an earlier run
     manifest = {
         "run_id": run_id, "cli_version": CLI_VERSION, "adapter_version": m.ADAPTER_VERSION,
-        "runner_version": r.runner_version(env_version),
+        "runner_version": r.runner_version(env_version, a.grader_version),   # what the episodes run under (B3)
         "benchmark_version": benchmark_version,
         "contract_version": g.GRADER_SEMANTICS[a.grader_version]["contract"],
         "grader_version": a.grader_version, "result_schema": g.GRADER_SEMANTICS[a.grader_version]["schema"],

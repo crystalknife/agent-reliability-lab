@@ -311,7 +311,7 @@ def judge_policy(spec: Spec, policy: str, persisted: List[Dict[str, Any]], *, ru
     and whether an interrupt stopped judging (later cells are then `run_incomplete`, "not judged").
     A model's run (M3) passes its recorded model identity, its planned cells and `expectations=False`."""
     if model is None:
-        model = g.sanitize_model_config(R.model_config(policy, spec.pins["env_version"]))   # what a run records
+        model = g.sanitize_model_config(R.reference_model(policy, spec))   # what a run records
     verdicts = []
     for i, c in enumerate(spec.cells(policy) if cells is None else cells):
         v = CellVerdict(c.template_id, policy, c.world, c.seed, c.repeat)

@@ -1018,10 +1018,11 @@ class HostedAgent:
     def interface(self) -> str:
         return INTERFACES[self.profile.wire]
 
-    def config(self, env_version: str) -> Dict[str, Any]:
+    def config(self, env_version: str, grader_version: Optional[str] = None) -> Dict[str, Any]:
         mp = self.profile.model_profile()
         cfg = {"profile_id": mp.id, "kind": mp.kind, "base_url": mp.base_url, "model_id": mp.model_id,
-               "scaffold": f"{r.runner_version(env_version)} finish-tool", "temperature": self.temperature,
+               "scaffold": f"{r.runner_version(env_version, grader_version)} finish-tool",
+               "temperature": self.temperature,
                "timeout_s": mp.timeout_s, "max_retries": mp.max_retries,
                "response_length_limit": self.profile.max_output_tokens}
         if self.sampling_seed is not None:
