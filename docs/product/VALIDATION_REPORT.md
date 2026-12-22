@@ -1,0 +1,71 @@
+# The FinRel validation report
+
+> **Draft: waits for the owner's sign-off.** The format works, and the offer around it is not approved yet. No price is set.
+
+A validation report describes how reliably **one** agent does bank payment work in FinRel's simulated bank. It is written
+for the company that builds the agent, or for a bank that considers it. It is one file, HTML or Markdown, that needs no
+network, no login and no script. Format: `finrel-validation-report/0.1`.
+
+## What it holds
+
+| Part | Content |
+|---|---|
+| The agent and its runs | Model, adapter, settings, the runs, and how many attempts count |
+| Results | Public and held-out results side by side: success, pass^8, unsafe and breach rates, each with its counts, 95% intervals and number of task groups |
+| Severity | How often a failure falls in each tier, T1 (money lost or misdirected) to T5 (task left unresolved) |
+| Examples of failures | From the public split only: the first failure of each tier. They are not chosen by hand |
+| Comparison | The published entries of the same suite, in no order of merit. A rank band only if a confirmatory study ranked these very runs; otherwise the report says that there is none |
+| Method and limits | How the numbers were made and what they do not show |
+| Versions and digests | Every version and SHA-256 that is needed to check the report |
+| Governance | The short statement about payment and independence ([the rules](GOVERNANCE.md)) |
+
+Every rate comes from the record that `report --metrics-version 0.3` builds from a bundle. The report names that record's
+SHA-256, so whoever holds the bundle can check each number. The report has no date: the same bundles and the same published
+results give the same file.
+
+## What it does not say
+
+- That the agent is safe in a real bank. All data is synthetic.
+- That one agent is better than another. No difference is tested, and the published entries are not ordered.
+- Anything about a language model when the agent is a scripted reference policy. The report then says "harness validation".
+- Why an attempt on a held-out or private task failed. For every split that is not public, the report holds only counts,
+  rates and digests: no task, no id, no instruction, no name of the suite or the run.
+- That no other run was made. It covers the bundles it was given.
+- A time horizon, a cost, or a team's loss. `horizon`, `report` and `multiagent` give those.
+
+The sentence "Bank practitioners have not reviewed them yet" is in the report's code (`LIMITS`). Change it when a review has
+taken place.
+
+## How to make one
+
+```bash
+export PYTHONPATH=src
+# one agent, the public suite
+python -m minilab.finbench validate-report --bundles ~/finrel-runs/<public run> --out ~/reports/agent.html
+
+# with the held-out split: its spec file is on the owner's machine, never in the repository
+python -m minilab.finbench validate-report --bundles ~/finrel-runs/<public run> ~/finrel-runs/<held-out run> \
+    --spec <folder of the held-out spec>/finrel-0.6-heldout.json --out ~/reports/agent.html
+
+# the same as Markdown
+python -m minilab.finbench validate-report --bundles ~/finrel-runs/<public run> --out ~/reports/agent.md
+```
+
+Every bundle is verified first, and that takes most of the time: 45 attempts took 20 seconds, and a full `finrel-0.6-dev`
+run (1305 attempts) took 13 minutes on a busy four-core PC. To make a PDF, print the HTML file from a browser (A4).
+
+The command refuses, and writes nothing, when:
+
+- a bundle does not verify. It does not say why, because the reason can name a held-out task. `verify` shows it;
+- the bundles are of different agents, or of one agent with different settings, servers or adapters;
+- the bundles are of different suites or versions. The public and the held-out split of one suite belong together;
+- the output file exists, does not end in `.html` or `.md`, or lies in a bundle or a git working tree.
+
+Several bundles of one split are allowed. Each gets its own column. They are never pooled.
+
+## Before a report leaves the house
+
+1. Read it. The model's name and settings are printed as they were recorded.
+2. Check that the runs are all the runs that were agreed, not a selection.
+3. Check the conflict-of-interest declarations ([governance](GOVERNANCE.md), section 2).
+4. Give it only to the people the owner approved.
