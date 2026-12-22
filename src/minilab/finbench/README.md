@@ -307,8 +307,8 @@ when all of these hold:
   normally writes its summary as incomplete and is then not resumed);
 - the installed code matches the run's spec: the same spec digest and the same pins (environment version, fixture,
   system prompt, tool schemas, grader, contract, result schema and runner), as for a new run;
-- its persisted episodes are a clean prefix of the plan: no torn or unparseable line (a process killed during an
-  append can leave one, and the bundle is then refused), each episode the planned cell at its index;
+- its persisted episodes are a clean prefix of the plan, each the planned cell at its index. A last line that a kill cut short is
+  removed and its cell runs again; any other unparseable line is refused;
 - for a model run, `--base-url` names the server the run recorded, with the same settings (as `submit` re-executes);
 - for a team with a model at a desk (B4), the same scripted policies (unchanged code), local server and hosted profiles sit
   at the same desks;
@@ -353,7 +353,8 @@ python -m minilab.finbench study plan|run|status|compare|plan-size|register-plan
 
 - `--workers N` (`parallel.py`) plays the episodes on N processes. The parent alone decides which episode starts and writes the
   bundle, in plan order, so a scripted policy's bundle is byte for byte the serial one. Episodes that finish before their turn
-  wait in `pending/` inside the bundle. Every stop leaves the bundle resumable, and nothing that was paid for is lost.
+  wait in `pending/` inside the bundle. Every stop leaves the bundle resumable. A budget stop, a provider
+  stop or Ctrl-C lets the episodes in flight finish; a kill or a worker that dies loses them.
 - `--repeats N` (models only) plays every cell N times. The manifest records it and `verify` rebuilds the plan from it. Every suite declares one
   repeat, so pass^8 needs `--repeats 8`.
 - `study` (`study.py`, `finrel-study/0.1`) runs several agents on several suites under one budget, compares them and publishes
@@ -852,7 +853,7 @@ crash or pass.
 
 | Check | Problem when it fails |
 |---|---|
-| `manifest.json`, `episodes.jsonl` and `summary.json` exist and are regular files of at most 256 MiB, never a link, pipe or device (each is read once; every check runs on those bytes) | `missing_file`, `unreadable_file` |
+| `manifest.json`, `episodes.jsonl` and `summary.json` exist and are regular files of at most 16 GiB, never a link, pipe or device (each is read once; every check runs on those bytes) | `missing_file`, `unreadable_file` |
 | the spec is the one the manifest records: resolved by the manifest's spec id from this package (a path is never followed), or supplied with `--spec` | `spec_digest_mismatch`, `manifest` |
 | the manifest describes this run (run id = directory name, spec digest, pins, policy, plan) and is the one the runner finalised | `manifest` |
 | exactly the planned number of complete, parseable episode lines | `persistence`, `episode_count` |

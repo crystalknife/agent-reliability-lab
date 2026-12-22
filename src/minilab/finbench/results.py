@@ -417,6 +417,11 @@ def _rank(root: Path, study_id: str, study: Dict[str, Any], spec_id: str, regist
     need(len(set(runs)) == len(runs), "it lists a run twice")
     for label, agent in agents.items():
         need(agent["bundles"], f"{label} has no run")
+    for entry, record in loaded:
+        need((entry["study_id"], entry["spec_id"]) != (study_id, spec_id) or record["run_id"] in runs
+             or not any(_is_agent(record["agent"], m) for m in matches.values()),
+             f"the study publishes run {record['run_id']} of a compared agent, but the comparison leaves it out")
+    for label, agent in agents.items():
         found, seeds = [], set()
         for run in agent["bundles"]:
             of_run = [(e, r) for e, r in loaded if r["run_id"] == run]
@@ -436,10 +441,6 @@ def _rank(root: Path, study_id: str, study: Dict[str, Any], spec_id: str, regist
         need(all(agent["success"][k] == sum(block[k] for _, block in found) for k in ("numerator", "denominator")),
              f"the successes of {label} are not those of its entries")
         entry_ids[label] = sorted(e for e, _ in found)
-    for entry, record in loaded:
-        need((entry["study_id"], entry["spec_id"]) != (study_id, spec_id) or record["run_id"] in runs
-             or not any(_is_agent(record["agent"], m) for m in matches.values()),
-             f"the study publishes run {record['run_id']} of a compared agent, but the comparison leaves it out")
     return {"study_id": study_id, "spec_id": spec_id, "plan_id": plan["plan_id"], "plan_sha256": digest,
             "registered": registered[digest]["registered"], "alpha": plan["alpha"],
             "common_cells": bands["common_cells"], "rule": again["rule"],

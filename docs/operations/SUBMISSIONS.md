@@ -13,7 +13,8 @@ What a run records cannot be changed afterwards: `verify` refuses an edited bund
   (`base_url`, `prices.source` and `extra_body` are published);
 - put API keys in environment variables only, as [HOSTED_RUNNER.md](HOSTED_RUNNER.md) says.
 
-Use a clean checkout of a released version, and run the whole suite. Only public suites are taken.
+Use a clean checkout of a released version, and run the whole suite: no `--seeds`, no `--cells`, and for a model its ordinary
+configuration. Only public suites are taken.
 
 ## 2. Run, verify, report
 
@@ -72,10 +73,13 @@ text, and the checks below know only common forms of private data.
 
 - a bundle that does not verify, or a suite that is not a public one of this version;
 - no `record.json`, or one that is not byte for byte the record we build from the bundle;
-- any other file or folder in the bundle, any link, any file over 256 MiB;
+- a model's run of a part of the suite;
+- any other file or folder in the bundle, any link, any file over 256 MiB, any JSON file or line of one over 4 MiB, more than 20,000
+  episodes;
+- a hosted run whose spend ledger holds fewer requests than valid episodes;
 - a submitter who is not named;
 - a reference run of which no cell was run again, or whose cells differ;
-- a record or entry that shows a local path, an email address or something like a credential;
+- a record or entry that shows a local path, an email address or something like a credential, or a text of more than 2,000 characters;
 - a time horizon from synthetic or unchecked baseline times.
 
 ## 6. What is published, and what never is
@@ -86,4 +90,6 @@ it was checked). A published entry is never replaced.
 Never published: episodes, model text, transcripts, the spend ledger, a local server's address or model file path.
 
 `verified` means that the bundle is complete, that every episode replays, and that the scores follow from the episodes. It
-does not prove that the named model produced them. A run that nobody here can repeat rests on the sender's word.
+does not prove that the named model produced them: someone who writes a whole bundle by hand, with matching digests, is not
+found out by it. `verify` does not cover `spend.jsonl` either, so the published cost is what the sender's own ledger says. A run
+that nobody here can repeat rests on the sender's word.

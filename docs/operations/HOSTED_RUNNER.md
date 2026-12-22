@@ -99,7 +99,7 @@ check them again on the provider's page before a paid run.
 | `token_limit_field` | no | `max_tokens` (default) or `max_completion_tokens` (OpenAI reasoning models) |
 | `extra_body` | no | Extra request fields for OpenAI-compatible providers (for example OpenRouter `provider` options or `reasoning.max_tokens`). It may not set fields the harness owns or turn on fallbacks |
 | `typical_output_tokens` | no | Used by the estimate only (default 400; set it higher for thinking models) |
-| `timeout_s`, `max_retries` | no | Per-request timeout (default 300 s) and retries (default 2) |
+| `timeout_s`, `max_retries` | no | Per-request timeout (default 300 s) and retries (default 2; a confirmatory study needs 4, see [STUDIES.md](STUDIES.md)) |
 | `base_url` | no | Override the provider's API root (must be https) |
 | `credential_ref` | no | Override the environment variable the key is read from, as `env:NAME` |
 | `accepted_served_models` | no | Up to 20 other names the provider may report for the same model (see section 8) |
@@ -150,8 +150,10 @@ request when a provider bills beyond its own output cap.
   sent. Like every estimate here, it cannot know future prompt sizes; the per-request reservation is the hard cap.
 - **Workers (B5).** With `--workers N`, N processes play episodes at the same time and charge the same ledger. A cell starts only
   if the budget left covers its worst case beside those of the cells in flight, so the run may play fewer at once near the
-  end of its budget. Any stop (budget, provider failures, Ctrl-C, a worker that died) lets the cells in flight finish and
-  leaves the bundle resumable. A second Ctrl-C ends them at once; what they had sent stays charged.
+  end of its budget. A stop for the budget, provider failures or Ctrl-C lets the cells in flight finish and leaves the bundle
+  resumable. A second Ctrl-C ends them at once; what they had sent stays charged. If a worker dies, the other workers end with it:
+  what they had finished is kept, the bundle is resumable, and the cells in flight are lost and stay charged. Each worker counts the
+  provider's failures in a row by itself, so an outage stops the run after up to five failed requests per worker.
 - **Teams (B4).** All hosted desks of a team charge the same budgets: `--budget-usd`, the pilot ledger and
   `--max-usd-per-episode` each cover the whole team. The team's worst case is checked once before each cell. Every
   ledger entry names its desk (`role`), and `multiagent` reports the spend per desk.

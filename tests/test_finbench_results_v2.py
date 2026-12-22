@@ -355,7 +355,7 @@ class Ranking(Temp):
         self.page_accepts(built)
 
     def test_the_runs_have_the_plans_seeds_and_repeats(self):
-        for change, pattern in (({"seeds": [3]}, r"seeds of Good are \[1, 2\], not the plan's \[3\]"),
+        for change, pattern in (({"seeds": [3]}, r"seeds of \w+ are \[1, 2\], not the plan's \[3\]"),
                                 ({"seeds": None}, r"not the plan's \[1, 2, 3\]"), ({"repeats": 8}, "repeats")):
             with self.subTest(change):
                 self.replan(design={**DESIGN, **change})
