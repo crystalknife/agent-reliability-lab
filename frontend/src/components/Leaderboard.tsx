@@ -57,9 +57,10 @@ function Row({ entry, band }: { entry: FinrelEntry; band?: ReactNode }) {
   return (
     <tr className="border-t border-[var(--color-line)] align-top">
       {band}
-      <th scope="row" className={`${CELL} ${PINNED} min-w-44 font-normal`}>
+      <th scope="row" className={`${CELL} ${PINNED} min-w-44 max-w-56 font-normal wrap-anywhere`}>
         <a className="font-bold underline" href={`#${entryAnchor(entry)}`}>{entry.title}</a>
         <span className={NOTE}>{agentName(entry)}</span>
+        <span className={NOTE}>{entry.episodes.valid} valid episodes</span>
         <a className={`${NOTE} underline`} href={`${REPO}/results/finrel/${entry.entry_id}/record.json`}
           target="_blank" rel="noreferrer" aria-label={`record.json of ${entry.title}, on GitHub`}>record.json</a>
       </th>

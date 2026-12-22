@@ -16,7 +16,7 @@ function useFinrelResults() {
 
 function EntryCard({ entry }: { entry: FinrelEntry }) {
   return (
-    <article id={entryAnchor(entry)} className="card-flat scroll-mt-4 p-5" aria-label={entry.title}>
+    <article id={entryAnchor(entry)} className="card-flat min-w-0 scroll-mt-4 p-5 wrap-anywhere" aria-label={entry.title}>
       <div className="flex flex-wrap items-center gap-2">
         <h3 className="font-display text-lg font-bold">{entry.title}</h3>
         <GradePill grade={entry.evidence_grade} />

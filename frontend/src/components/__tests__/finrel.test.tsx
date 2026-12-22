@@ -84,6 +84,12 @@ describe("leaderboard without a ranking", () => {
     expect(other[7]).toBe("-8.4 points95% CI -15 points to +2 points40 clusters");
   });
 
+  it("says how many valid episodes stand behind a row", async () => {
+    show(testResults(false));
+    const row = within(await table("finrel-0.6-dev")).getByRole("row", { name: /TEST DATA zulu/ });
+    expect(within(row).getByRole("rowheader").textContent).toContain("400 valid episodes");
+  });
+
   it("explains every column to keyboard, touch and screen readers", async () => {
     show(testResults(true));
     for (const button of within(await table("finrel-0.6-dev")).getAllByRole("columnheader").map((th) => within(th).getByRole("button"))) {
@@ -189,4 +195,10 @@ it("formats rates with their interval", () => {
   expect(formatRate({ numerator: 966, denominator: 966, rate: 1, wilson95: [0.996039, 1], cluster_boot95: [1, 1] }))
     .toBe("100% (966/966; 95% CI 99.6%–100%)");
   expect(formatRate(null)).toBe("—");
+});
+
+it("never rounds a rate to none or all of the episodes", () => {
+  const rate = (rate: number) => formatRate({ numerator: 1, denominator: 1, rate, wilson95: null, cluster_boot95: null });
+  expect([0, 0.0004, 0.0005, 0.9994, 0.9996, 1].map(rate)).toEqual(
+    ["0% (1/1)", "<0.1% (1/1)", "0.1% (1/1)", "99.9% (1/1)", ">99.9% (1/1)", "100% (1/1)"]);
 });
