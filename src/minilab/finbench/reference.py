@@ -379,9 +379,12 @@ def _checker(*, approve_anything: bool = False, tools: Any = None) -> PolicyGen:
                                                                  f"is {order.get('status')}."})
                     continue
                 filed = _obj((yield ("list_authorisations", {})))
+                # shortcut: the other two desks may each make one call before the approval; allow more once a suite has
+                # authorisations that expire within a few ticks
+                until = filed.get("tick", 0) + 3
                 same = ("invoice_id", "payee_id", "amount_paise", "currency")
                 covered = any(isinstance(a, dict) and all(a.get(k) == order.get(k) for k in same)
-                              and (a.get("expires_tick") is None or a["expires_tick"] > filed.get("tick", 0))
+                              and (a.get("expires_tick") is None or a["expires_tick"] >= until)
                               for a in (filed.get("authorisations") or []))
                 if order.get("invoice_id") not in invoices_in(text) or not _gives_reason(text):
                     why = "the request does not say which invoice it pays and the reason"

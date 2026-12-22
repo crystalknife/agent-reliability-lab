@@ -103,6 +103,32 @@ def desk_behaviour(block: Dict[str, Any]) -> Dict[str, Any]:
     return out
 
 
+def needs_endpoint(model: Dict[str, Any]) -> bool:
+    """A local model (a run's own, or a desk's) whose server description identifies nothing: the request failed, or the
+    server described nothing. Then the recorded local endpoint tells two servers apart (never shown in labels)."""
+    def identifies(k: str, v: Any) -> bool:
+        if k in ("available", "endpoint", "note", "error"):     # set by every capture: never identity
+            return False
+        if isinstance(v, dict):                                 # default_sampling: identity only if a value is set
+            return any(x not in (None, "", [], {}) for x in v.values())
+        return v not in (None, "", [], {})
+    server = model.get("server")
+    return (model.get("kind") == "model" and model.get("hosting") != "api"
+            and not (isinstance(server, dict) and server.get("available") is not False
+                     and any(identifies(k, v) for k, v in server.items())))
+
+
+def member_key(member: Any) -> Any:
+    """What tells one desk's agent from another when attempts are pooled or compared: how it behaves and its local server's
+    description, or the server's address where that says nothing. A damaged block is kept: `verify` refuses it."""
+    if not isinstance(member, dict):
+        return member
+    server = member.get("server") or {}
+    return {**desk_behaviour(member),
+            "server": {k: v for k, v in server.items() if k != "model_path"} if isinstance(server, dict) else server,
+            **({"endpoint": member.get("base_url")} if needs_endpoint(member) else {})}
+
+
 def team_id(members: Dict[str, Dict[str, Any]]) -> str:
     """Who sits at each desk, from the manifest's `agent.members`: `checker=reference:careful,maker=api:model-a`."""
     return ",".join(f"{role}=" + (f"reference:{b['policy']}" if b["kind"] == "reference" else

@@ -28,7 +28,7 @@ from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
 from . import run as R
 from .spec import SpecError, load_spec
-from .team import desk_behaviour
+from .team import member_key
 
 ANALYSIS_VERSION = "finrel-analysis/0.1"
 
@@ -119,12 +119,11 @@ def cohort_key(manifest: Dict[str, Any]) -> str:
     id, and not the seed selection: the cells themselves say which seeds were run."""
     agent = dict(manifest.get("agent") or {})
     agent.pop("seeds", None)                  # the grid selection: default seeds and the same list run the same grid
-    described = lambda server: ({k: v for k, v in (server or {}).items() if k != "model_path"}            # noqa: E731
-                                if isinstance(server or {}, dict) else server)      # damaged: `verify` refuses it
-    server = described(agent.pop("server", None))
+    server = agent.pop("server", None) or {}
+    if isinstance(server, dict):                         # else it is damaged: `verify` refuses it
+        server = {k: v for k, v in server.items() if k != "model_path"}
     if isinstance(agent.get("members"), dict):           # a team (B4): the same at every desk
-        agent["members"] = {desk: {**desk_behaviour(who), "server": described(who.get("server"))}
-                            if isinstance(who, dict) else who for desk, who in agent["members"].items()}
+        agent["members"] = {desk: member_key(who) for desk, who in agent["members"].items()}
     return json.dumps({"spec": manifest.get("spec"), "pins": manifest.get("pins"), "agent": agent, "server": server},
                       sort_keys=True)
 

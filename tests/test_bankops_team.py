@@ -565,6 +565,12 @@ class Replay(unittest.TestCase):
         def another_environment(ev, ex):
             ex["env_version"] = "0.8"
 
+        def more_turns_than_allowed(ev, ex):
+            ex["max_model_turns"] = ex["model_turns"] - 1
+
+        def no_turn_limit(ev, ex):
+            ex["max_model_turns"] = None
+
         def another_desks_rest(ev, ex):
             ev[first("rest")(ev)]["role"] = "maker"
         original = json.loads(json.dumps(run({"maker": Script(patient), "checker": Script(chatty)})))
@@ -575,7 +581,7 @@ class Replay(unittest.TestCase):
                        the_lead_rests, a_rest_removed, another_desk_finishes, fewer_turns_counted, fewer_writes_counted,
                        another_prompt, other_tools, an_unknown_field, nobodys_failure, a_provider_error_that_never_was,
                        another_error, an_earlier_end, a_larger_budget, a_fault_that_never_was, another_environment,
-                       another_desks_rest):
+                       another_desks_rest, more_turns_than_allowed, no_turn_limit):
             with self.subTest(change.__name__):
                 res = copy.deepcopy(original)
                 events, ex = res["trace"]["events"], res["execution"]
@@ -604,6 +610,18 @@ class Replay(unittest.TestCase):
             configuration=TEAM)
         with self.assertRaisesRegex(r.ReplayMismatch, "only the maker desk can end"):
             r.replay_episode(res, fixture=fixture())
+
+    def test_an_episode_that_ran_out_of_turns_used_all_of_them(self):
+        def endless():
+            while True:
+                yield ("list_invoices", {})
+        for fns, configuration in (({"maker": Script(endless), "checker": Script(checker)}, TEAM), (Script(endless), None)):
+            res = json.loads(json.dumps(run(fns, configuration=configuration, max_model_turns=4)))
+            self.assertEqual(res["execution"]["termination"], "step_budget_exhausted")
+            self.assertEqual(r.replay_episode(res, fixture=fixture())["replay"]["verdict"], "reproduced")
+            res["execution"]["max_model_turns"] = 5
+            with self.assertRaisesRegex(r.ReplayMismatch, "turn limit"):
+                r.replay_episode(res, fixture=fixture())
 
     def test_a_usage_total_that_the_turns_do_not_add_up_to_does_not_replay(self):
         self.result["execution"]["usage"]["prompt_tokens"] = 5

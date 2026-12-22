@@ -70,6 +70,20 @@ class DeskReplies(unittest.TestCase):
             self.assertIsNone(told(text), text)
 
 
+class CheckerDesk(unittest.TestCase):
+    def test_an_authorisation_must_still_hold_when_the_approval_is_made(self):
+        """The other desks can act between the checker's look at the authorisations and its approval."""
+        same = {"invoice_id": "INV-1", "payee_id": "PY-1", "amount_paise": 5, "currency": "INR"}
+        for expires, decision in ((None, "approve_payment"), (13, "approve_payment"), (12, "reject_payment"),
+                                  (11, "reject_payment")):
+            with self.subTest(expires=expires):
+                desk = ref._checker()
+                next(desk)
+                desk.send({"messages": [{"from": "maker", "text": "Approve PO-1 for INV-1, the client's task asks for it."}]})
+                desk.send({"order": {**same, "order_id": "PO-1", "status": "pending_approval"}})
+                self.assertEqual(desk.send({"tick": 10, "authorisations": [{**same, "expires_tick": expires}]})[0], decision)
+
+
 class MessageContract(unittest.TestCase):
     """C12: the policies depend on the pinned runner's agent-facing format; a change must fail loudly."""
 

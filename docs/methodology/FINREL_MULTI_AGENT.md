@@ -219,7 +219,7 @@ python -m minilab.finbench run --spec finrel-0.6-team --seeds 1 --team maker=api
     --budget-usd 20 --max-usd-per-episode 1 --approve-paid-run
 
 # what the split cost: one single-agent run and one or more team runs, in any order
-python -m minilab.finbench multiagent <single bundle> <team bundle> [<team bundle> ...] [--json out.json]
+python -m minilab.finbench multiagent <single bundle> <team bundle> [<team bundle> ...] [--json ~/finrel-teams.json]
 ```
 
 - **A team of reference policies** must be one that `reference.TEAMS` declares, and covers its whole grid (`--seeds` and
@@ -237,8 +237,10 @@ python -m minilab.finbench multiagent <single bundle> <team bundle> [<team bundl
 or the model with its own sampling settings and server or profile. Each episode names the desk on every event, and
 `execution.roles` gives each desk's turns, calls, prompt and tool digests and tokens. A replay derives all of `execution`
 from the trace again, including why the episode ended and whose doing that was, because that decides whether it counts.
-Every episode of a team with a model
-also carries a digest of how each desk was set up, so `verify` refuses a manifest whose desks were changed afterwards.
+Every episode of a team with a model also carries a digest of how each desk was set up (its policy, or its model, sampling
+settings and hosted profile), so `verify` refuses a manifest in which those were changed afterwards. **A local server's description is recorded, not
+verified:** no episode of a team or of one agent holds evidence of it. `resume` and `submit` on the command line compare it
+with the server they are given; a caller of `run.resume` in Python has to do that itself.
 
 ### Hosted teams and spend per desk
 - **One budget.** All hosted desks charge the run's `spend.jsonl`, and every entry names its desk (`role`). `--budget-usd`,

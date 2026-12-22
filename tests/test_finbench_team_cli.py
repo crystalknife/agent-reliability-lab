@@ -88,6 +88,9 @@ class Cli(TT.Hosted):
                                     server={**server, "model_path": "/b.gguf"}))
         self.assertNotEqual(key(), key(sampling={"temperature": 1.0}))
         self.assertNotEqual(key(), key(server={**server, "build_info": "b1"}))
+        unknown = {"available": False}                       # then only the address tells two servers apart
+        self.assertEqual(key(server=unknown), key(server=unknown, timeout_s=60.0))
+        self.assertNotEqual(key(server=unknown), key(server=unknown, base_url="http://127.0.0.1:8082/v1"))
 
     def test_a_damaged_team_record_is_refused_on_resume(self):
         out = self.play(self.team(budget=self.worst_case()))

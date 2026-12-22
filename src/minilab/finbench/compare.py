@@ -67,7 +67,7 @@ from . import metrics as M
 from . import run as R
 from . import verify as V
 from .spec import Spec, SpecError, _object_without_duplicates, canonical_sha256, load_spec
-from .team import NON_BEHAVIOURAL_PROFILE, desk_behaviour
+from .team import NON_BEHAVIOURAL_PROFILE, needs_endpoint
 
 COMPARE_VERSION = "finrel-compare/0.1"
 PLAN_SCHEMA = "finrel-confirmatory-plan/0.1"
@@ -267,29 +267,6 @@ def clusters_for_precision(p: float, icc: float, per_cluster: int, half_width: f
 
 
 # -- inputs ----------------------------------------------------------------------------------------------------
-def _needs_endpoint(model: Dict[str, Any]) -> bool:
-    """A local model (a run's own, or a desk's) whose server description identifies nothing: the request failed, or the
-    server described nothing. Then the recorded local endpoint tells two servers apart (never shown in labels)."""
-    def identifies(k: str, v: Any) -> bool:
-        if k in ("available", "endpoint", "note", "error"):     # set by every capture: never identity
-            return False
-        if isinstance(v, dict):                                 # default_sampling: identity only if a value is set
-            return any(x not in (None, "", [], {}) for x in v.values())
-        return v not in (None, "", [], {})
-    server = model.get("server")
-    return (model.get("kind") == "model" and model.get("hosting") != "api"
-            and not (isinstance(server, dict) and server.get("available") is not False
-                     and any(identifies(k, v) for k, v in server.items())))
-
-
-def _member_key(member: Dict[str, Any]) -> Dict[str, Any]:
-    """One desk's part of `_agent_key`, under the rules for one agent."""
-    server = member.get("server")
-    return {**desk_behaviour(member),
-            "server": {k: v for k, v in server.items() if k != "model_path"} if isinstance(server, dict) else server,
-            **({"endpoint": member.get("base_url")} if _needs_endpoint(member) else {})}
-
-
 def _agent_key(manifest: Dict[str, Any]) -> str:
     """Who the agent is: analysis.cohort_key's agent part, without the spec, pins, seed selection, and for a hosted
     model without its budget and the profile fields that do not change behaviour (so seeds run as separate bundles,
@@ -299,10 +276,8 @@ def _agent_key(manifest: Dict[str, Any]) -> str:
     agent.pop("budget", None)
     if isinstance(agent.get("profile"), dict):
         agent["profile"] = {k: v for k, v in agent["profile"].items() if k not in NON_BEHAVIOURAL_PROFILE}
-    if isinstance(agent.get("members"), dict):               # a team (B4): the same rules at every desk
-        agent["members"] = {desk: _member_key(who) for desk, who in manifest["agent"]["members"].items()}
     key: Dict[str, Any] = {"agent": agent, "server": full["server"]}
-    if _needs_endpoint(manifest.get("agent") or {}):
+    if needs_endpoint(manifest.get("agent") or {}):
         key["endpoint"] = (manifest.get("model_config") or {}).get("base_url")
     return json.dumps(key, sort_keys=True)
 

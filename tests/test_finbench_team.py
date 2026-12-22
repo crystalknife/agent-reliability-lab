@@ -48,6 +48,12 @@ def call(*args):
     return code, out.getvalue(), err.getvalue()
 
 
+def new_bundle(runs, before=()):
+    """The one run bundle of a folder that is not in `before`. Each run's lock file stays beside its bundle."""
+    bundle, = {p.parent for p in runs.glob("*/manifest.json")} - set(before)
+    return bundle
+
+
 def rewrite(bundle, change):
     """Change the manifest and record its new digest in the summary, as an editor of both files would."""
     manifest = json.loads((bundle / "manifest.json").read_text(encoding="utf-8"))
@@ -98,7 +104,7 @@ class Runs(TeamCase):
         code, _, err = call("run", "--spec", cls.path, "--team", "maker=reference:careful,checker=reference:careful,"
                             "reconciler=reference:premature_reconciler", "--out", cls.root / "runs", "--quiet")
         assert code == 0, err
-        cls.bundle = next((cls.root / "runs").iterdir())
+        cls.bundle = new_bundle(cls.root / "runs")
 
     def copy(self):
         target = Path(tempfile.mkdtemp(dir=self.root)) / self.bundle.name
@@ -495,14 +501,14 @@ class Hosted(HostedCase):
         code, out, err = call(*self.args(self.PAID, "--budget-usd", "0.02", "--approve-paid-run"))
         self.assertEqual(code, 1, err)
         self.assertIn("stopped:budget", out)
-        bundle = next((self.root / "runs").iterdir())
+        bundle = new_bundle(self.root / "runs")
         code, out, err = call("resume", bundle, "--spec", self.path, "--profiles", self.root / "profiles.json",
                               "--budget-usd", "50", "--approve-paid-run")
         self.assertEqual(code, 0, err + out)
         self.verified(bundle)
 
     def test_a_local_model_beside_a_scripted_and_a_paid_desk(self):
-        url = self.srv.tls_url.replace("https:", "http:")
+        url, seen = self.srv.tls_url.replace("https:", "http:"), []
         for team, more in (("maker=local:fake-maker,checker=reference:careful", []),
                            ("maker=local:fake-maker,checker=api:p-checker", ["--budget-usd", "50", "--approve-paid-run"])):
             with self.subTest(team):
@@ -513,7 +519,8 @@ class Hosted(HostedCase):
                 with mock.patch.object(cli, "capture_server_props", return_value={"available": True, "build_info": "b0"}):
                     code, out, err = call(*args)
                 self.assertEqual(code, 0, err + out)
-                bundle = max((self.root / "runs").iterdir(), key=lambda p: p.stat().st_mtime)
+                bundle = new_bundle(self.root / "runs", seen)
+                seen.append(bundle)
                 self.verified(bundle)
                 agent = self.manifest(bundle)["agent"]
                 self.assertEqual((agent["members"]["maker"]["kind"], agent["members"]["maker"]["sampling"]["temperature"],

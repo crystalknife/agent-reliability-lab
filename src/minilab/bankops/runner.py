@@ -513,8 +513,8 @@ def _execution(result: Dict[str, Any], task: g.TaskSpec, *, termination: str, pr
 
 def _check_record(result: Dict[str, Any], task: g.TaskSpec, roles: Optional[Dict[str, List[str]]]) -> None:
     """Environment 0.9: `execution` must be what the trace, the versions and the grade make it, also why the episode ended
-    and whose doing that was, which decides whether it counts. Only the sampling settings, the turn limit and the initial
-    state (re-executed separately) are taken as recorded. For a team also that the trace is a sequence of turns, each
+    and whose doing that was, which decides whether it counts. The sampling settings and the initial state (re-executed
+    separately) are taken as recorded, and so is the turn limit, which the trace must keep to. For a team also that the trace is a sequence of turns, each
     holding exactly what its reply asked for, because its turns decide who acted. (Earlier environments are replayed as
     they were released.)"""
     ex, events, version = result["execution"], result["trace"]["events"], result["environment"]["env_version"]
@@ -531,6 +531,9 @@ def _check_record(result: Dict[str, Any], task: g.TaskSpec, roles: Optional[Dict
     wrong = sorted(k for k in set(expected) | set(ex) if k not in ex or k not in expected or ex[k] != expected[k])
     if wrong:
         raise ReplayMismatch(f"execution {', '.join(wrong)} differs from the trace or from what this version shows")
+    turns, limit = expected["model_turns"], ex["max_model_turns"]
+    if type(limit) is not int or turns > limit or (ended == "step_budget_exhausted" and turns != limit):
+        raise ReplayMismatch(f"{turns} model turns do not fit the recorded turn limit ({limit!r}) and end ({ended})")
     if events[-1].get("attribution") != ATTRIBUTION[ended]:
         raise ReplayMismatch("the termination event does not say whose doing the recorded end was")
 
