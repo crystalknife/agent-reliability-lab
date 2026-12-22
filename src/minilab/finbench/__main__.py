@@ -16,6 +16,7 @@
     python -m minilab.finbench horizon <bundle> [...] (--baseline-records <dir> | --baselines <ratings.json> | --synthetic-baselines)
                                        [--json <out.json>] [--svg <dir>]
     python -m minilab.finbench multiagent <single-agent bundle> <team bundle> [...] [--json <out.json>]
+    python -m minilab.finbench validate-report --bundles <bundle> [...] --out <report.html|report.md> [--spec <spec file>]
 
 `run` exit codes: 0 = the run completed; 1 = the run started but stopped early (its bundle is incomplete);
 2 = refused before anything was written (invalid or unreadable spec, pin mismatch, unknown agent, output inside
@@ -137,6 +138,9 @@ def build_parser() -> argparse.ArgumentParser:
     from . import multiagent_metrics as MA
     MA.add_arguments(sub.add_parser("multiagent", help="what a team loses against one agent on the same cells, from "
                                                        "verified bundles (finrel-multiagent/0.1)"))
+    from . import validation_report as VR
+    VR.add_arguments(sub.add_parser("validate-report", help="one agent's public and held-out results as one document "
+                                                            "(finrel-validation-report/0.1)"))
     np_ = sub.add_parser("plan-size", help="how many generator templates a study needs (sends nothing, runs nothing)")
     np_.add_argument("--delta", type=float, default=None,
                      help="smallest difference in success rate worth detecting between two agents (e.g. 0.10)")
@@ -705,6 +709,9 @@ def main(argv: Optional[List[str]] = None) -> int:
     if a.command == "multiagent":
         from . import multiagent_metrics as MA
         return MA.multiagent_main(a)
+    if a.command == "validate-report":
+        from . import validation_report as VR
+        return VR.validate_report_main(a)
     if a.team is not None:
         return team_main(a)
     kind, _, name = a.agent.partition(":")
