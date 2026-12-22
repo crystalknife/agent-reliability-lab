@@ -11,6 +11,7 @@ appears in a profile, error, health result or call record.
 
 from __future__ import annotations
 
+import copy
 import http.client
 import json
 import os
@@ -21,7 +22,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from minilab.models.local import to_api_messages  # same message translation as the legacy local adapter
 
@@ -34,7 +35,9 @@ LOOPBACK_HOSTS = ("127.0.0.1", "localhost", "::1")
 # unversioned adapter before SEC-1. Recorded in the CLI manifest; environment, grader and runner are unchanged.
 # 0.3.0 (M2, V3): a response that ends with finish_reason "tool_calls" but carries no tool call, or whose content
 # is not a string, is a provider-attributed MalformedResponseError instead of an (empty) final report.
-ADAPTER_VERSION = "bankops-adapter/0.3.0"
+# 0.4.0 (B5): the `reasoning_content` a server returns with tool calls goes back to it on the same turn, within one
+# conversation. gpt-oss (llama.cpp issue 32964) and DeepSeek need it between tool calls. It is still never recorded.
+ADAPTER_VERSION = "bankops-adapter/0.4.0"
 MAX_RETRY_AFTER_S = 60.0                  # a server-supplied delay above this is clamped to it
 MAX_RESPONSE_BYTES = 4 * 1024 * 1024      # a chat completion is far smaller; a larger body is refused unread
 MAX_RESPONSE_DEPTH = 64                   # JSON nesting a chat completion never needs
@@ -287,6 +290,8 @@ class OpenAICompatibleAdapter:
         self.profile = profile
         self._sleep = sleep
         self.last_call: Dict[str, Any] = {}
+        # (calls, reasoning_content or None) of each tool-calling reply of this conversation: kept only for the wire
+        self._reasoning: List[Tuple[List[Dict[str, Any]], Optional[str]]] = []
 
     def __repr__(self):
         return f"OpenAICompatibleAdapter(profile={self.profile.id!r}, model={self.profile.model_id!r})"
@@ -390,11 +395,38 @@ class OpenAICompatibleAdapter:
         if tool_schemas:
             body["tools"] = to_api_tools(tool_schemas)
             body["tool_choice"] = "auto"
+            self._attach_reasoning(body["messages"])
         return body
+
+    def _attach_reasoning(self, api_messages: List[Dict[str, Any]]) -> None:
+        """Put each stored reasoning text on the first assistant message of the reply it came with, while the
+        history still matches the stored replies in order; at the first mismatch, stop (nothing is guessed)."""
+        k = j = 0
+        for msg in api_messages:
+            if k >= len(self._reasoning):
+                return
+            if msg.get("role") != "assistant" or not msg.get("tool_calls"):
+                continue
+            calls, rc = self._reasoning[k]
+            for tc in msg["tool_calls"]:
+                fn = tc.get("function") or {}
+                try:
+                    args = json.loads(fn.get("arguments") or "{}")
+                except ValueError:
+                    return
+                if j >= len(calls) or fn.get("name") != calls[j]["tool"] or args != (calls[j].get("arguments") or {}):
+                    return
+                if j == 0 and rc:
+                    msg["reasoning_content"] = rc
+                j += 1
+                if j == len(calls):
+                    k, j = k + 1, 0
 
     def complete(self, messages: List[Dict], tool_schemas: List[Dict], config: Dict) -> Dict[str, Any]:
         """config: temperature (default 0.0); optional max_tokens (per-response output cap) and seed
         (sampling seed). Optional fields are sent only when given, so earlier request bodies are unchanged."""
+        if not any(x.get("role") == "assistant" for x in messages):
+            self._reasoning = []                      # a new conversation
         data, secret = self._request(self._build_body(messages, tool_schemas, config))
         try:
             choice = data["choices"][0]
@@ -459,6 +491,8 @@ class OpenAICompatibleAdapter:
                     raise MalformedResponseError(f"tool calls from {self.profile.id} echo the credential; "
                                                  "not dispatched")
                 parsed.append({"tool": fn["name"], "arguments": args})
+            rc = message.get("reasoning_content")
+            self._reasoning.append((copy.deepcopy(parsed), rc if isinstance(rc, str) and rc else None))
             return parsed[0] if len(parsed) == 1 else {"calls": parsed}
         # 0.3.0 (V3): a provider malformation is the provider's, never an agent's final report
         if finish_reason == "tool_calls":

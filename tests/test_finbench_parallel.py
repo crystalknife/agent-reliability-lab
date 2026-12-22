@@ -61,6 +61,26 @@ class Scripted:
         return reference.ReferenceAgent("careful")
 
 
+class LoadsSlowly(Scripted):
+    """One worker takes `seconds` to load what it needs (less if an episode has started meanwhile), and then `dies`."""
+
+    def __init__(self, folder, seconds, dies=False):
+        super().__init__(folder)
+        self.seconds, self.dies = seconds, dies
+
+    def __setstate__(self, state):
+        self.__dict__.update(state)
+        try:
+            (Path(self.folder) / "slow").touch(exist_ok=False)
+        except FileExistsError:
+            return
+        deadline = time.time() + self.seconds
+        while time.time() < deadline and not list(Path(self.folder).glob("*.start")):
+            time.sleep(0.02)
+        if self.dies:
+            os._exit(3)
+
+
 def local(folder, **kw):
     return R.ModelAgent("scripted", "http://127.0.0.1:9/v1", make_model_fn=Scripted(folder, **kw))
 
@@ -187,15 +207,41 @@ class Stops(Case):
         self.verified(out.run_dir)
         self.assertFalse((out.run_dir / "pending").exists())
 
-    def play(self, answers, **kw):
+    def slowly(self, seconds, **kw):
+        return R.ModelAgent("scripted", "http://127.0.0.1:9/v1", make_model_fn=LoadsSlowly(self.marks, seconds, **kw))
+
+    def test_no_episode_starts_before_every_worker_can(self):
+        """One Ctrl-C ends a worker that is still loading, and its end ends the others with their episodes."""
+        out = R.run(SPEC, "careful", self.root / "runs", agent=self.slowly(4, dies=True), seeds=[1], workers=2)
+        self.assertEqual((out.stop_reason, out.episodes_recorded, out.summary_written),
+                         ("stopped:worker_died", 0, False))
+        self.assertEqual(list(self.marks.glob("*.start")), [])
+        self.assertEqual(R.resume(out.run_dir, local(self.marks), workers=2).stop_reason, "completed")
+        self.verified(out.run_dir)
+
+    def test_ctrl_c_while_the_workers_start_ends_the_run_at_once(self):
+        real, pressed = PAR.wait, []
+
+        def press(*a, **kw):
+            if not pressed:
+                pressed.append(signal.raise_signal(signal.SIGINT))
+            return real(*a, **kw)
+        started = time.time()
+        with mock.patch.object(PAR, "wait", press):
+            out = R.run(SPEC, "careful", self.root / "runs", agent=self.slowly(60), seeds=[1], workers=3)
+        self.assertEqual((out.stop_reason, out.episodes_recorded), ("stopped:interrupted", 0))
+        self.assertLess(time.time() - started, 40)
+        self.assertEqual(list(self.marks.glob("*.start")), [])
+
+    def play(self, answers, at_the_end=lambda leash: None, **kw):
         """The parent's part alone: the pool answers cell n with answers[n], a (line, reason), an exception or a Future; one
         that is not there never comes. -> (the stop reason, the files that wait, the number of episodes written)."""
         class Pool:
-            def __init__(self, *a, **k):
-                pass
+            def __init__(self, *a, initargs, **k):
+                self.leash = initargs[3]
 
-            def submit(self, fn, index):
-                answer = answers.get(index)
+            def submit(self, fn, index=None):
+                answer = answers.get(index) if index is not None else (b"", "")          # None: a worker has started
                 if answer == "refused":
                     raise BrokenProcessPool("gone")
                 if isinstance(answer, Future):
@@ -208,7 +254,7 @@ class Stops(Case):
                 return future
 
             def shutdown(self, **k):
-                pass
+                at_the_end(self.leash)
         run_dir = self.root / "run"
         run_dir.mkdir()
         with mock.patch.object(PAR, "ProcessPoolExecutor", Pool):
@@ -241,6 +287,38 @@ class Stops(Case):
             signal.raise_signal(signal.SIGINT)
             signal.raise_signal(signal.SIGINT)
         self.assertEqual(self.play({0: self.good()}, progress=twice), ("stopped:interrupted", [], 1))
+
+    def test_ctrl_c_while_the_workers_end_is_not_lost(self):
+        """All episodes are there, and a study must still not go on with its next run."""
+        good = self.good()
+        self.assertEqual(self.play({i: good for i in range(9)}, lambda leash: signal.raise_signal(signal.SIGINT)),
+                         ("stopped:interrupted", [], 9))
+
+    def test_a_second_ctrl_c_ends_workers_that_do_not_end(self):
+        good, let_go = self.good(), []
+
+        def hang(leash):
+            signal.raise_signal(signal.SIGINT)
+            time.sleep(1)                                       # two at the same moment are one
+            signal.raise_signal(signal.SIGINT)
+            try:
+                let_go.append(leash.poll(5))
+            except OSError:                                     # Windows: the other end is closed
+                let_go.append(True)
+        self.assertEqual(self.play({i: good for i in range(9)}, hang), ("stopped:interrupted", [], 9))
+        self.assertEqual(let_go, [True])
+
+    def test_one_episode_that_cannot_be_written_does_not_lose_the_others(self):
+        good, publish, tries = self.good(), V.publish, []
+
+        def busy(path, data):
+            tries.append(path.name)
+            if path.name == "00001.json" or tries.count("00002.json") in range(1, PAR.WRITE_TRIES + 1):
+                raise PermissionError("in use")
+            publish(path, data)
+        with mock.patch.object(V, "publish", busy), mock.patch.object(PAR.time, "sleep", lambda s: None):
+            self.assertEqual(self.play({0: BrokenProcessPool("gone"), 1: good, 2: good, 3: good}),
+                             ("error:PermissionError", ["00002.json", "00003.json"], 0))
 
     def blocked(self, times):
         """`publish` fails so often (a virus scanner holds the file), and cell 0 is the last one to finish."""
@@ -394,6 +472,18 @@ class Paid(Case):
                 self.assertEqual(R.resume(out.run_dir, self.agent(1000.0), workers=3).stop_reason, "completed")
                 self.assertEqual(any(x["execution"]["termination"] == "model_error" for x in self.episodes(out.run_dir)),
                                  excluded)
+
+    def test_a_refused_key_or_account_stops_the_run_before_an_attempt_is_lost(self):
+        for status, workers in ((402, 3), (401, 1), (402, None)):
+            asked = len(self.srv.requests)
+            self.srv.steps = [("status", status)] * 1000
+            out = R.run(SPEC, "careful", self.root / "runs", agent=self.agent(1000.0), seeds=[1], workers=workers)
+            self.srv.steps = []
+            with self.subTest(status=status, workers=workers):
+                self.assertEqual((out.stop_reason, out.summary_written), ("stopped:provider_errors", False))
+                self.assertLessEqual(len(self.srv.requests) - asked, workers or 1)
+                self.assertEqual(R.resume(out.run_dir, self.agent(1000.0), workers=workers).stop_reason, "completed")
+                self.assertEqual({x["execution"]["attribution"] for x in self.episodes(out.run_dir)}, {"agent"})
 
     def test_two_runs_share_one_ledger(self):
         shared, budget = self.root / "study.jsonl", max(self.worst.values()) * 2.5

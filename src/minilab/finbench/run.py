@@ -118,7 +118,7 @@ def _is_hosted(agent: Any) -> bool:
 
 
 def _is_budget(e: BaseException) -> bool:
-    """A hosted run's resumable stops: a budget ran out, or the provider failed several times in a row."""
+    """A hosted run's resumable stops: a budget ran out, the provider failed several times in a row, or it refused the key."""
     from .hosted import BudgetExhausted, ProviderOutage
     return isinstance(e, (BudgetExhausted, ProviderOutage))
 

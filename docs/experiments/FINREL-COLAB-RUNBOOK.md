@@ -26,7 +26,7 @@ set -e
 cd /content
 nvidia-smi --query-gpu=name,memory.total,driver_version --format=csv,noheader; python3 --version; free -g | sed -n 2p; df -h /content | tail -1
 [ -d arl ] || git clone -q https://github.com/crystalknife/agent-reliability-lab.git arl
-git -C arl checkout -q 4f52a80568535ffe07ad8f64ebbbda9c4d92ba62 && git -C arl log --oneline -1
+git -C arl checkout -q 0da4a1170aec7928d667868b8c4e45e1b8e3b7c5 && git -C arl log --oneline -1
 B=b13604; mkdir -p llama
 for f in llama-$B-bin-ubuntu-cuda-12.8-x64 cudart-llama-$B-bin-ubuntu-cuda-12.8-x64; do
   curl -fsSL https://github.com/ggml-org/llama.cpp/releases/download/$B/$f.tar.gz | tar xz -C llama; done
@@ -45,7 +45,8 @@ libs = ':'.join(sorted({os.path.dirname(p) for p in glob.glob('/content/llama/**
 libs += ':' + os.environ.get('LD_LIBRARY_PATH', '')   # Colab's own path holds the NVIDIA driver
 server = subprocess.Popen([exe, '-m', '/content/gpt-oss-20b-MXFP4.gguf', '--host', '127.0.0.1', '--port', '8081', '-c', '32768',
                            '-np', '1', '-ngl', '999', '--jinja', '-n', '2048', '--cache-ram', '0'],
-                          env={**os.environ, 'LD_LIBRARY_PATH': libs}, stdout=open('/content/server.log', 'w'), stderr=subprocess.STDOUT)
+                          env={**os.environ, 'LD_LIBRARY_PATH': libs}, stdout=open('/content/server.log', 'w'), stderr=subprocess.STDOUT,
+                          start_new_session=True)   # an interrupted cell must not stop the server
 up = False
 for _ in range(150):
     try:
@@ -93,7 +94,10 @@ with the newer code. Raw bundles are never committed (R8), only the record and a
 | Cell 1 | Tesla T4, 15,360 MiB, driver 580.82.07, Python 3.13.18, 12 GB of memory, 113 GB of disk; checksum correct |
 | First version of cell 2 | The server answered, but the GPU showed 0 MiB in use. `ldd libggml-cuda.so` said `libcuda.so.1 => not found`: the cell had replaced `LD_LIBRARY_PATH`, and Colab keeps the driver in `/usr/lib64-nvidia` |
 | Smoke test | Stopped after about a minute on the CPU. No result |
-| Corrected cell 2 | Written, not run |
+| Corrected cell 2 | The model is on the GPU with a context of 32,768 tokens: 11,975 of 15,360 MiB. Loading took 3.5 minutes, 78 seconds the second time |
+| Smoke test, code `4f52a80` (adapter 0.3.0), run twice | Ten correct tool calls, then HTTP 500 from the server on turn 11, both times. The server's log: "The model produced output that does not match the expected peg-native format", and the reply began `<\|start\|>assistant to=...??` |
+| Cause | gpt-oss needs its own reasoning of earlier tool calls in the prompt (llama.cpp issue 32964). The program did not send it back |
+| Smoke test, code `0da4a11` (adapter 0.4.0, B5-22) | The same episode succeeds in 17 seconds: 7 model calls, 16,336 prompt and 553 completion tokens, about 55 tokens per second |
 
-Not known yet: whether the model with a context of 32,768 tokens fits in the T4's memory, and how fast it is. If it does not fit, use a
-smaller `-c`, but at least 16,384: in Stage 0, four batch tasks did not fit into 8,192.
+If another model does not fit in the GPU's memory, use a smaller `-c`, but at least 16,384: in Stage 0, four batch tasks did not fit into
+8,192.

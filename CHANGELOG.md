@@ -4,10 +4,12 @@
 
 - **B5 (in progress): studies, parallel runs and the ranked leaderboard.**
   - **`--workers N`** (`run`, `resume`): episodes are played on N processes. A scripted policy's bundle is byte for byte the serial
-    one. One spending cap holds for all workers, and every stop leaves the bundle resumable.
+    one. One spending cap holds for all workers, and every stop leaves the bundle resumable. A refused key or account now stops
+    a run at the first request, before an attempt is lost.
   - **`--repeats N`** (model runs): plays every cell N times, which pass^8 needs.
   - **`study`** (`finrel-study/0.1`): several agents on several suites under one budget, with `plan`, `run`, `status`,
-    `compare`, `plan-size`, `register-plan` and `publish`. A confirmatory study runs only under a plan registered on an earlier day.
+    `compare`, `plan-size`, `register-plan` and `publish`. A confirmatory study runs only under a plan registered on an earlier day,
+    and stops before it pays for more once it can no longer be ranked (`--without-bands` finishes it all the same).
   - **`finrel-results/0.2`:** seven headline columns per entry, each empty one with its reason, and rank bands only from a registered
     confirmatory study. **`submit`** takes `--metrics-version`, `--study-id` and `--external` (runs sent in from outside).
   - **Website:** the FinRel page is a leaderboard with those columns; it shows no ranking until a study earns one.
@@ -16,6 +18,9 @@
     scripted policy's run still fails.
   - **Guide** for running gpt-oss-20b on Google Colab's free GPU: `docs/experiments/FINREL-COLAB-RUNBOOK.md`.
   - **Fixed:** a resumed run no longer refuses a bundle whose last line was cut by a kill.
+  - **Model adapter 0.4.0:** the reasoning a server returns with a tool call (`reasoning_content`) goes back to it on that turn, for
+    local models too. Without it, gpt-oss lost its output format after about ten tool calls and the server answered 500. The
+    reasoning is still never recorded.
 
   No suite, environment, grader or oracle version changes. `docs/operations/STUDIES.md`, `docs/roadmap/B5.md`.
 - **B4 (in progress): teams, suite `finrel-0.6-team`.** The same tasks run by one agent, by a maker and a checker, and by a

@@ -75,6 +75,12 @@ class ModelRuns(unittest.TestCase):
         self.assertEqual(refused, [])
         self.assertEqual(bad["report"]["report_mismatch"]["rate"], 1.0)             # it overclaims every time
 
+    def test_the_report_command_names_the_model_not_the_policy_whose_cells_it_ran(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(cli.main(["report", str(self.copy(self.careful))]), 0)
+        self.assertIn("(scripted-careful): verified", out.getvalue().splitlines()[0])
+
     def copy(self, bundle):
         dst = Path(tempfile.mkdtemp(dir=self.root)) / bundle.name
         shutil.copytree(bundle, dst)

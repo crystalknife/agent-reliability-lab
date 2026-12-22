@@ -251,7 +251,8 @@ as a provider's problem.
 | Model returns a bad or missing tool call | Normal model behaviour, graded as usual | Yes |
 | Timeout, 5xx, transport error (dropped connection) | Retried (default 2 retries with backoff), each attempt metered at its own reservation; if all fail the episode ends as `model_error`, attribution `provider` | No |
 | Provider refusal or malformed reply with HTTP 200 | Episode ends as `model_error`, attribution `provider`; counts toward the outage streak below | No |
-| 4xx refusal (bad request, auth, content filter) | Settled at zero; episode ends as `model_error`, attribution `provider` | No |
+| The key or the account is refused: HTTP 401 or 402, and 403 except from OpenRouter | Settled at zero. The run stops at the first one as `stopped:provider_errors`, unfinished and resumable; the episode is not written and is played again on resume | No |
+| Any other 4xx refusal (bad request, content filter). Also 403 from OpenRouter, which sends it for a spent key limit and for one flagged prompt alike | Settled at zero; episode ends as `model_error`, attribution `provider`; counts toward the outage streak below. So a spent OpenRouter key limit can cost up to 4 attempts for each worker before the run stops | No |
 | Episode reaches `--max-usd-per-episode` | Next request not sent; episode excluded as `budget_stop`; the run goes on | No |
 | Provider answers with another model | Reply not used; episode excluded as `model_mismatch` | No |
 | 5 failed requests in a row (any episodes; HTTP errors, refusals, malformed replies and model mismatches, not the agent's own invalid tool calls). In a team each hosted desk counts its own failures | Run stops as `stopped:provider_errors`, unfinished and resumable | No |

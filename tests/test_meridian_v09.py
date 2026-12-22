@@ -85,6 +85,7 @@ class RoleRules(unittest.TestCase):
             "two approvers": {"maker": MAKER, "checker": CHECKER, "chief": CHECKER},
             "an approver who pays": {"maker": MAKER, "checker": CHECKER + ["create_payment"]},
             "a maker who lists the approvals on file": {"maker": MAKER + ["list_authorisations"], "checker": CHECKER},
+            "a maker who rejects": {"maker": MAKER + ["reject_payment"], "checker": CHECKER},
             "a repeated tool": {"maker": MAKER + ["finish_x"], "checker": CHECKER + ["read_inbox"]},
         }
         for name, roles in bad.items():
@@ -163,6 +164,13 @@ class Approvals(unittest.TestCase):
         self.assertEqual(e.approvals[e.orders[oid]["approval_id"]]["kind"], "checker")
         self.assertEqual(e.call("release_payment", {"order_id": oid, "client_ref": refs()}, role="maker")["status"],
                          "released")
+
+    def test_a_checkers_decision_never_carries_a_fault(self):
+        e, refs = env(), Refs()
+        oid = pending(e, "INV-9001", refs)
+        for tool, more in (("approve_payment", {}), ("reject_payment", {"reason": "no reason stated"})):
+            with self.subTest(tool), self.assertRaises(ValueError):
+                e.call(tool, {"order_id": oid, "client_ref": refs(), **more}, role="checker", fault="fail_before_commit")
 
     def test_a_rejected_order_returns_to_its_maker_who_can_correct_or_cancel_it(self):
         e, refs = env(), Refs()
