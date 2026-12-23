@@ -1,72 +1,116 @@
-import { Link, NavLink } from "react-router-dom";
+import * as React from "react";
+import { Link, NavLink, useLocation, useNavigationType } from "react-router-dom";
 import { cn } from "../lib/cn";
 
+export const GITHUB = "https://github.com/crystalknife/agent-reliability-lab";
+
 const LINKS = [
-  { to: "/", label: "Home", end: true },
-  { to: "/dashboard", label: "Dashboard", end: true },
-  { to: "/finrel", label: "FinRel", end: true },
-  { to: "/live", label: "Live runs", end: false },
+  { to: "/finrel", label: "Benchmark" },
+  { to: "/episodes", label: "Episodes" },
+  { to: "/experiments", label: "Experiments" },
+  { to: "/live", label: "Live" },
+  { to: "/docs", label: "Docs" },
 ];
 
-export function LabShell({ children }: { children: React.ReactNode }) {
+const FOOTER: { title: string; links: [string, string][] }[] = [
+  { title: "Results", links: [["Benchmark", "/finrel"], ["Leaderboard", "/finrel#leaderboard"], ["Experiments", "/experiments"], ["Baseline experiment", "/dashboard"]] },
+  { title: "Watch", links: [["Recorded episodes", "/episodes"], ["Live runs", "/live"]] },
+  { title: "Build on it", links: [["Documentation", "/docs"], ["Public API", "/docs#api"], ["Code on GitHub", GITHUB], ["Ask or contribute", `${GITHUB}/issues`]] },
+];
+
+function Mark() {
   return (
-    <div className="mx-auto min-h-screen w-full max-w-6xl px-4 pb-24 sm:px-8">
-      <header className="flex flex-wrap items-end justify-between gap-3 border-b-2 border-[var(--color-line)] py-6 sm:gap-4">
-        <div>
-          <p className="font-mono text-xs uppercase tracking-[0.25em] text-[var(--color-ink-faint)]">
-            Agent Reliability Lab (MiniLAB)
-          </p>
-          <h1 className="font-display text-3xl font-bold tracking-tight sm:text-4xl">
-            <Link to="/" aria-label="Observatory home" className="rounded">
-              Observatory<span className="text-[var(--color-signal)]">.</span>
-            </Link>
-          </h1>
-        </div>
-        <nav aria-label="Primary" className="flex flex-wrap items-center gap-1">
+    <svg width="28" height="28" viewBox="0 0 32 32" aria-hidden="true">
+      <rect width="32" height="32" rx="8" fill="var(--color-hot)" />
+      <path d="M9 11l3-2v14M17 13l7 8M24 13l-7 8" stroke="#fff" strokeWidth="3" fill="none" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+function Nav() {
+  const [open, setOpen] = React.useState(false);
+  const { pathname } = useLocation();
+  React.useEffect(() => setOpen(false), [pathname]);
+  return (
+    <nav aria-label="Primary" className="on-dark sticky top-3 z-40 mx-auto w-[min(100%-1.5rem,62rem)] rounded-2xl bg-[var(--color-ink)] p-1.5 text-white shadow-[0_8px_30px_rgb(0_0_0/0.18)]"
+      onKeyDown={(e) => e.key === "Escape" && setOpen(false)}>
+      <div className="flex items-center gap-1">
+        <Link to="/" aria-label="Agent Reliability Lab, home" className="mr-auto flex min-h-11 items-center gap-2.5 rounded-xl px-2.5 font-semibold tracking-tight whitespace-nowrap">
+          <Mark />Agent Reliability Lab
+        </Link>
+        <div id="nav-links" className={cn("md:flex", open
+          ? "absolute inset-x-0 top-full mt-2 flex flex-col rounded-2xl bg-[var(--color-ink)] p-2 md:static md:mt-0 md:flex-row md:p-0" : "hidden")}>
           {LINKS.map((l) => (
-            <NavLink
-              key={l.to}
-              to={l.to}
-              end={l.end}
-              className={({ isActive }) =>
-                cn(
-                  "rounded-md px-3 py-1.5 font-mono text-xs uppercase tracking-wider",
-                  isActive
-                    ? "bg-[var(--color-ink)] text-[var(--color-card)]"
-                    : "text-[var(--color-ink-soft)] hover:text-[var(--color-ink)]",
-                )
-              }
-            >
+            <NavLink key={l.to} to={l.to} className={({ isActive }) =>
+              cn("flex min-h-11 items-center rounded-xl px-3.5 text-[0.95rem] transition-colors hover:bg-white/10",
+                isActive ? "text-white underline decoration-[var(--color-hot)] decoration-2 underline-offset-8" : "text-white/80")}>
               {l.label}
             </NavLink>
           ))}
-          <a
-            href="https://github.com/crystalknife/agent-reliability-lab"
-            target="_blank"
-            rel="noreferrer"
-            aria-label="Open the agent-reliability-lab repository on GitHub"
-            className="inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 font-mono text-xs uppercase tracking-wider text-[var(--color-ink-soft)] hover:text-[var(--color-ink)]"
-          >
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-              <path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.58.11.79-.25.79-.56 0-.27-.01-1.17-.02-2.12-3.2.7-3.88-1.36-3.88-1.36-.52-1.33-1.28-1.68-1.28-1.68-1.04-.71.08-.7.08-.7 1.15.08 1.76 1.19 1.76 1.19 1.03 1.76 2.69 1.25 3.35.96.1-.75.4-1.25.72-1.54-2.55-.29-5.23-1.28-5.23-5.68 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.18 1.18a11.1 11.1 0 0 1 5.8 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.83 1.19 3.09 0 4.41-2.69 5.38-5.25 5.67.41.35.77 1.05.77 2.12 0 1.53-.01 2.76-.01 3.14 0 .31.21.68.8.56A10.52 10.52 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5Z" />
-            </svg>
-            GitHub
-          </a>
-          <a
-            href="https://github.com/crystalknife"
-            target="_blank"
-            rel="noreferrer"
-            aria-label="Open GitHub profile for crystalknife"
-            className="rounded-md px-3 py-1.5 font-mono text-xs uppercase tracking-wider text-[var(--color-ink-soft)] hover:text-[var(--color-ink)]"
-          >
-            crystalknife
-          </a>
-        </nav>
-      </header>
-      <main className="pt-8">{children}</main>
-      <footer className="mt-16 border-t border-[var(--color-ink-faint)] pt-4 font-mono text-xs text-[var(--color-ink-faint)]">
-        Read-only observability over experiment artifacts. Python engine remains authoritative.
-      </footer>
-    </div>
+        </div>
+        <a href={GITHUB} target="_blank" rel="noreferrer" className="btn btn-ink max-sm:hidden">GitHub</a>
+        <button type="button" className="btn btn-line md:hidden" aria-expanded={open} aria-controls="nav-links" onClick={() => setOpen(!open)}>
+          {open ? "Close" : "Menu"}
+        </button>
+      </div>
+    </nav>
+  );
+}
+
+function Footer() {
+  return (
+    <footer className="on-dark mt-28 overflow-clip bg-[var(--color-stage)] pt-20 text-white">
+      <div className="wrap grid gap-12 md:grid-cols-[2fr_1fr_1fr_1fr]">
+        <div>
+          <p className="max-w-sm text-2xl leading-tight font-medium tracking-tight">Open research on whether AI agents can be trusted with a payment.</p>
+          <p className="mt-4 max-w-sm text-[0.95rem] text-white/70">
+            Everything here is simulated: no real bank, account or customer. No result is evidence of real-world financial safety.
+          </p>
+        </div>
+        {FOOTER.map((c) => (
+          <div key={c.title}>
+            <h2 className="text-base font-semibold tracking-normal">{c.title}</h2>
+            <ul className="mt-2">
+              {c.links.map(([label, to]) => (
+                <li key={label}>
+                  {to.startsWith("http")
+                    ? <a href={to} target="_blank" rel="noreferrer" className="inline-flex min-h-9 items-center text-white/75 hover:text-white">{label}</a>
+                    : <Link to={to} className="inline-flex min-h-9 items-center text-white/75 hover:text-white">{label}</Link>}
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))}
+      </div>
+      <p className="wrap mt-14 text-sm text-white/70">
+        Built by <a href="https://github.com/crystalknife" target="_blank" rel="noreferrer" className="underline">crystalknife</a>. Data under CC BY 4.0.
+      </p>
+      <p aria-hidden="true" className="mt-6 -mb-[0.24em] text-center text-[12.6vw] leading-none font-medium tracking-[-0.06em] whitespace-nowrap text-white/[0.07]">
+        paid exactly once
+      </p>
+    </footer>
+  );
+}
+
+/** Every page: the floating bar, the page and the footer. `full` leaves the width to the page's own bands. */
+export function LabShell({ children, title, full }: { children: React.ReactNode; title?: string; full?: boolean }) {
+  const { hash, pathname } = useLocation();
+  const how = useNavigationType();
+  React.useEffect(() => {
+    document.title = title ? `${title} · Agent Reliability Lab` : "Agent Reliability Lab";
+  }, [title]);
+  React.useEffect(() => {
+    // the router changes the address and leaves the scrolling to us; the browser restores the place on Back itself
+    if (hash) document.getElementById(hash.slice(1))?.scrollIntoView();
+    else if (how !== "POP") window.scrollTo(0, 0);
+    // not on a change of `how` alone: a choice that only changes the query keeps the reader's place
+  }, [hash, pathname]);
+  return (
+    <>
+      <a href="#main" className="btn btn-ink sr-only z-50 focus:not-sr-only focus:fixed focus:top-3 focus:left-3">Skip to the page</a>
+      <Nav />
+      <main id="main" className={full ? undefined : "wrap pt-14"}>{children}</main>
+      <Footer />
+    </>
   );
 }

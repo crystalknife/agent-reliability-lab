@@ -7,7 +7,7 @@ import {
 } from "../lib/finrel";
 
 const pct = HEADLINE_COLUMNS[0].format;
-const NOTE = "block font-mono text-[11px] font-normal text-[var(--color-ink-soft)]";
+const NOTE = "block text-xs font-normal text-[var(--color-ink-soft)]";
 const CELL = "px-2 py-3";
 const PINNED = "sticky left-0 bg-[var(--color-card)]";   // a number far to the right keeps its agent in view
 
@@ -33,7 +33,7 @@ function Header({ id, label }: { id: string; label: string }) {
   return (
     <th scope="col" className={`${CELL} align-bottom font-normal ${id === "agent" ? PINNED : ""}`}>
       <button type="button" popoverTarget={`col-${id}`} aria-describedby={`col-${id}`}
-        className="cursor-help text-left uppercase tracking-wider underline decoration-dotted underline-offset-4 hover:text-[var(--color-ink)]">
+        className="cursor-help text-left underline decoration-dotted underline-offset-4 hover:text-[var(--color-ink)]">
         {label}
       </button>
     </th>
@@ -108,10 +108,10 @@ function SuiteTable({ specId, entries, studies, unranked }: {
           ? "Bands come first. Agents in one band are not separated by the study's band rule: inside a band, and for entries outside the study, the order is by title and means nothing."
           : "Entries are in order of title. The order means nothing."}
       </p>
-      <div className="card-flat mt-2 scroll-pl-44 overflow-x-auto">
+      <div className="card mt-2 scroll-pl-44 overflow-x-auto">
         <table className="w-full min-w-[66rem] text-left text-sm">
           <caption className="sr-only">Leaderboard of {specId}</caption>
-          <thead className="font-mono text-xs text-[var(--color-ink-soft)]">
+          <thead className="text-xs text-[var(--color-ink-soft)]">
             <tr>{columns.map((c) => <Header key={c.key} id={c.key} label={c.label} />)}</tr>
           </thead>
           <tbody>
@@ -139,8 +139,8 @@ export function Leaderboard({ results }: { results: FinrelResults }) {
   const studies = results.ranking?.studies ?? [];
   const specIds = Object.keys(results.specs).sort().filter((id) => results.entries.some((e) => e.spec_id === id));
   return (
-    <section className="mt-10" aria-label="Leaderboard">
-      <SectionTitle index="02" title="Leaderboard" hint="one table per suite" />
+    <section id="leaderboard" className="mt-20" aria-label="Leaderboard">
+      <SectionTitle title="Leaderboard" hint="one table per suite" />
       <p className="text-sm text-[var(--color-ink-soft)]">
         Results on different suites are never compared. Select a column's name to see what it means, and an entry's title to see its details.
       </p>

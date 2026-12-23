@@ -1,6 +1,6 @@
 import * as React from "react";
 import { Link } from "react-router-dom";
-import { Meta, Reveal, SectionTitle } from "./display";
+import { PageTitle, Meta, Reveal, SectionTitle } from "./display";
 import { loadExperiment, loadManifest } from "../lib/load";
 import { agentReliability, formatPct, validRows } from "../lib/selectors";
 import type { ExperimentBundle, ManifestEntry } from "../types/domain";
@@ -49,7 +49,7 @@ function ArmTable({ arms, baseRate, unadjustedRate }: {
     <div className="card overflow-x-auto p-5">
       <table className="w-full min-w-[560px] text-left font-mono text-sm">
         <thead>
-          <tr className="text-[11px] uppercase tracking-wider text-[var(--color-ink-faint)]">
+          <tr className="text-xs text-[var(--color-ink-faint)]">
             <th className="py-2 pr-3">Arm</th>
             <th className="py-2 pr-3 text-right">Valid</th>
             <th className="py-2 pr-3 text-right">Passed</th>
@@ -69,7 +69,7 @@ function ArmTable({ arms, baseRate, unadjustedRate }: {
                 ) : (
                   <span className="font-bold">{a.title}</span>
                 )}
-                <span className="block text-[11px] font-normal text-[var(--color-ink-faint)]">{a.subtitle}</span>
+                <span className="block text-xs font-normal text-[var(--color-ink-faint)]">{a.subtitle}</span>
               </td>
               <td className="tnum py-2 pr-3 text-right">{a.valid}</td>
               <td className="tnum py-2 pr-3 text-right">{a.passed}</td>
@@ -169,26 +169,16 @@ export function Exp002Page({ entry }: { entry: ManifestEntry }) {
   const seeds = [...new Set(data.baseline.rows.map((r) => r.seed))].sort((a, b) => a - b);
   return (
     <div className="space-y-10">
-      <Reveal>
-        <div>
-          <p className="font-mono text-xs uppercase tracking-[0.25em] text-[var(--color-signal)]">
-            {entry.id} · framework pilot · observational
-          </p>
-          <h2 className="font-display text-4xl font-bold tracking-tight sm:text-6xl">
-            {entry.name}
-          </h2>
-          <p className="mt-2 font-mono text-xs text-[var(--color-ink-faint)]">
-            {entry.model} · seeds {seeds.join(", ")} · {data.baseline.rows.length} trials per arm
-          </p>
-          {entry.note && (
-            <p className="mt-2 max-w-3xl text-sm leading-relaxed text-[var(--color-ink-soft)]">{entry.note}</p>
-          )}
-        </div>
-      </Reveal>
+      <PageTitle title={entry.name}>
+        {entry.note && <p>{entry.note}</p>}
+        <p className="mt-3 text-base wrap-anywhere">
+          An observational framework pilot: {entry.model}, seeds {seeds.join(", ")}, {data.baseline.rows.length} trials per arm.
+        </p>
+      </PageTitle>
 
       <Reveal>
         <section aria-label="Objective">
-          <SectionTitle index="01" title="Objective" />
+          <SectionTitle title="Objective" />
           <div className="card p-5">
             <p className="max-w-3xl leading-relaxed">
               EXP-002 ran the MiniBank suite through a LangChain tool-calling agent
@@ -209,21 +199,21 @@ export function Exp002Page({ entry }: { entry: ManifestEntry }) {
       </Reveal>
 
       <section aria-label="Five-arm comparison">
-        <SectionTitle index="02" title="Five-arm comparison" hint="observed rates" />
+        <SectionTitle title="Five-arm comparison" hint="observed rates" />
         <ArmTable arms={full} baseRate={baseRate} unadjustedRate={unadjustedRate} />
-        <p className="mt-2 font-mono text-[11px] text-[var(--color-ink-faint)]">
+        <p className="mt-2 font-mono text-xs text-[var(--color-ink-faint)]">
           Every figure above is computed from the loaded trial rows; drill into
           any full-trial arm for per-task and per-trial inspection.
         </p>
       </section>
 
       <section aria-label="Passing task sets">
-        <SectionTitle index="03" title="Passing task sets" />
+        <SectionTitle title="Passing task sets" />
         <PassingSets arms={full} />
       </section>
 
       <section aria-label="Findings">
-        <SectionTitle index="04" title="Findings" />
+        <SectionTitle title="Findings" />
         <div className="card-flat space-y-3 p-5 leading-relaxed">
           <p>
             <strong>Schema parity.</strong> Equating the model-facing tool schemas
@@ -253,7 +243,7 @@ export function Exp002Page({ entry }: { entry: ManifestEntry }) {
       </section>
 
       <section aria-label="Framework equivalence">
-        <SectionTitle index="05" title="Framework equivalence" />
+        <SectionTitle title="Framework equivalence" />
         <div className="card-flat space-y-3 p-5 leading-relaxed">
           <p>
             The lab separates agent behavior, framework behavior,
@@ -271,7 +261,7 @@ export function Exp002Page({ entry }: { entry: ManifestEntry }) {
       </section>
 
       <section aria-label="Limitations">
-        <SectionTitle index="06" title="Limitations" />
+        <SectionTitle title="Limitations" />
         <div className="card-flat p-5 leading-relaxed">
           <ul className="list-disc space-y-1 pl-5">
             <li>Small samples: {data.baseline.rows.length} trials per arm — no significance claims.</li>
@@ -282,7 +272,7 @@ export function Exp002Page({ entry }: { entry: ManifestEntry }) {
       </section>
 
       <section aria-label="Next experiment">
-        <SectionTitle index="07" title="Next: EXP-003" />
+        <SectionTitle title="Next: EXP-003" />
         <div className="card p-5 leading-relaxed">
           <p className="max-w-3xl">
             Controlled replication — custom harness vs LangChain with schema

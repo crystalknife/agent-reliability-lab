@@ -133,7 +133,7 @@ describe("live overview", () => {
     expect(screen.getByTestId("connection").dataset.connection).toBe("offline");
     expect(screen.queryByTestId("run-row")).toBeNull();
     expect(screen.queryByTestId("idle")).toBeNull();          // "idle" would be a claim about a backend we cannot see
-    expect(document.body.textContent).toContain("legacy exported experiments");
+    expect(document.body.textContent).toContain("Watch a recorded episode");
   });
 
   it("treats a static host answering /api with HTML as no backend", async () => {

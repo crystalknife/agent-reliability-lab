@@ -7,6 +7,9 @@ Vercel, the previous host, was retired the same day ([`DEPLOYMENT_GUIDE.md`](DEP
 The [audit](ZERO_COST_INFRASTRUCTURE_AUDIT.md) found that the deployed application is a static site (71 files,
 2.5 MB) with no backend, database, authentication, uploads or scheduled work. The architecture follows from that.
 
+**Since 2026-12-23** the same Pages project also runs the [public API](PUBLIC_API.md), a read-only function on `/api/v1`. It added no
+account, database or cost.
+
 ## Diagram
 
 ```text
@@ -29,6 +32,7 @@ The [audit](ZERO_COST_INFRASTRUCTURE_AUDIT.md) found that the deployed applicati
  │ staging: https://staging.<project>.pages.dev (noindex)   production (after cutover): https://<project>.pages.dev │
  │ previews: https://pr-<n>.<project>.pages.dev (noindex)                                                    │
  │ static files · SPA fallback to index.html · _headers · automatic TLS · global CDN · instant rollback      │
+ │ _worker.js: the public API, only on /api/v1 (_routes.json); reads the deployment's own JSON files        │
  └───────────────────────────────────────────────────────────────────────────────────┘
                 ▲
              browsers (HTTPS only)
@@ -48,12 +52,13 @@ The [audit](ZERO_COST_INFRASTRUCTURE_AUDIT.md) found that the deployed applicati
 | Resource | Allocation | Free-plan limit |
 |---|---|---|
 | Pages project | 1 | 100 per account |
-| Files per deployment | 72 (71 plus `_headers`) | 20,000 |
+| Files per deployment | About 50 | 20,000 |
 | Largest file | 288 KB | 25 MiB |
 | Deployments | One per push to `main`, one per same-repository PR update | Not counted against the 500 builds per month, which apply to Cloudflare-run Git builds; these are direct uploads |
 | Retention | Latest 100 deployments plus current production; others after 30 days | Same |
 | CI minutes | Standard `ubuntu-latest` runners | Free and unlimited for public repositories |
-| Compute, database, storage | None | — |
+| Compute | The public API, on `/api/v1` only | 100,000 requests a day, 10 ms of processor time each |
+| Database, storage | None | — |
 
 ## Network topology
 
@@ -61,7 +66,7 @@ The [audit](ZERO_COST_INFRASTRUCTURE_AUDIT.md) found that the deployed applicati
 - There is no origin server, so no public ports, SSH, database or admin endpoints exist to protect.
 - GitHub Actions calls the Cloudflare API over HTTPS with a scoped token; nothing calls into GitHub or into the
   runner.
-- The `/live` pages call `/api/*`; on Pages that returns the SPA shell and the page reports that there is no backend,
+- The `/live` pages call the local service's `/api/*` (not `/api/v1`); on Pages that returns the SPA shell and the page reports that there is no backend,
   as it did on Vercel. The live API stays loopback-only on the maintainer's machine.
 
 ## Alternatives compared
@@ -89,7 +94,7 @@ live dashboard) is ever deployed.
 
 - No custom domain: the site is served at `<project>.pages.dev`.
 - No Cloudflare paid products (Workers Paid, Pages Functions beyond the free quota, Argo, Images, R2) are enabled. The
-  site uses no Functions.
+  public API stays inside the free quota: over it, Cloudflare refuses the API's requests and the static site stays up.
 - The repository stays public, so standard GitHub-hosted runners stay free.
 - Expected recurring cost: **₹0**. That is a target, not a guarantee: providers can change terms. See
   [`COST_AND_FREE_TIER_LIMITS.md`](COST_AND_FREE_TIER_LIMITS.md).

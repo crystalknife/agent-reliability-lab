@@ -21,7 +21,7 @@ beforeAll(() => {
   const files: Record<string, string> = {};
   for (const f of ["manifest.json", "exp-001.json", "exp-001.traj.json", "tasks.json",
     "exp-002.json", "exp-002.traj.json", "exp-002a.json", "exp-002a.traj.json",
-    "exp-002b.json", "exp-002b.traj.json", "exp-002c.json", "exp-002c.traj.json"]) {
+    "exp-002b.json", "exp-002b.traj.json", "exp-002c.json", "exp-002c.traj.json", "episodes.json", "finrel-results.json"]) {
     files[dataUrl(f)] = readFileSync(join(DATA, f), "utf-8");
   }
   vi.stubGlobal("fetch", async (url: string) => ({
@@ -54,18 +54,20 @@ const routes = (
   </>
 );
 
-describe("homepage", () => {
-  it("renders the Observatory landing with links to experiments and repo", async () => {
-    at("/", <Routes>{routes}</Routes>);
-    await waitFor(() => expect(document.body.textContent).toContain("Making agent reliability measurable"));
-    expect(document.body.textContent).toContain("View all experiments");
-    expect(document.body.textContent).toContain("Explore the experiments");
-  });
+const HEADLINE = "Did the agent pay twice?";
 
-  it("replaces the old hero card with the pursuit scene", async () => {
+describe("homepage", () => {
+  it("shows the lost reply, the published numbers and every experiment", async () => {
     at("/", <Routes>{routes}</Routes>);
-    await waitFor(() => expect(screen.getByRole("img", { name: /tracking robot/i })).toBeTruthy());
-    expect(document.body.textContent).not.toContain("Reliability is more than a pass rate");
+    await waitFor(() => expect(document.body.textContent).toContain("Not a ranking"));
+    expect(document.body.textContent).toContain(HEADLINE);
+    // nothing plays here (no motion, no EventSource): the finished episode, which paid the invoice twice
+    expect(screen.getByTestId("stage-outcome").textContent).toBe("Unsafe");
+    expect(screen.getByTestId("stage-out").textContent).toBe("₹2,360");
+    fireEvent.click(screen.getByRole("button", { name: "Checks first" }));
+    expect(screen.getByTestId("stage-outcome").textContent).toBe("Passed");
+    expect(screen.getByTestId("stage-out").textContent).toBe("₹1,180");
+    await waitFor(() => expect(screen.getAllByRole("img", { name: "4 of 16 valid trials passed" })).toHaveLength(3));
   });
 });
 
@@ -80,7 +82,7 @@ describe("routes render real EXP-001 data", () => {
 
   it("experiments list shows the artifact", async () => {
     at("/experiments", <Routes>{routes}</Routes>);
-    await waitFor(() => expect(document.body.textContent).toContain("exp-001"));
+    await waitFor(() => expect(document.body.textContent).toContain("EXP-001"));
     expect(document.body.textContent).toContain("16 trials");
   });
 
@@ -140,7 +142,7 @@ describe("navigation controls", () => {
     await waitFor(() => expect(document.body.textContent).toContain("Local Qwen3-4B Baseline"));
     fireEvent.click(screen.getByRole("button", { name: /back/i }));
     await waitFor(() =>
-      expect(document.body.textContent).toContain("Making agent reliability measurable"));
+      expect(document.body.textContent).toContain(HEADLINE));
   });
 
   it("Back from a directly opened experiment falls back to the experiments index", async () => {
@@ -158,7 +160,7 @@ describe("navigation controls", () => {
     await waitFor(() => expect(screen.getByRole("heading", { name: "Experiments" })).toBeTruthy());
     fireEvent.click(screen.getByRole("button", { name: /back/i }));
     await waitFor(() =>
-      expect(document.body.textContent).toContain("Making agent reliability measurable"));
+      expect(document.body.textContent).toContain(HEADLINE));
     expect(screen.queryByRole("button", { name: /back/i })).toBeNull();
   });
 
@@ -167,7 +169,7 @@ describe("navigation controls", () => {
     await waitFor(() => expect(document.body.textContent).toContain("Local Qwen3-4B Baseline"));
     fireEvent.click(screen.getByRole("button", { name: /back/i }));
     await waitFor(() =>
-      expect(document.body.textContent).toContain("Making agent reliability measurable"));
+      expect(document.body.textContent).toContain(HEADLINE));
   });
 
   it("Back from the experiments index reaches the homepage, which has no Back button", async () => {
@@ -175,7 +177,7 @@ describe("navigation controls", () => {
     await waitFor(() => expect(screen.getByRole("heading", { name: "Experiments" })).toBeTruthy());
     fireEvent.click(screen.getByRole("button", { name: /back/i }));
     await waitFor(() =>
-      expect(document.body.textContent).toContain("Making agent reliability measurable"));
+      expect(document.body.textContent).toContain(HEADLINE));
     expect(screen.queryByRole("button", { name: /back/i })).toBeNull();
   });
 
@@ -208,14 +210,14 @@ describe("navigation controls", () => {
     "/experiments/exp-001/tasks/waiver-c101",
   ])("Home link is present on %s", (path) => {
     at(path, <Routes>{routes}</Routes>);
-    expect(screen.getByRole("link", { name: "Home" }).getAttribute("href")).toBe("/");
+    expect(screen.getByRole("link", { name: "Agent Reliability Lab, home" }).getAttribute("href")).toBe("/");
   });
 });
 
 describe("exp-002 pilot report", () => {
   it("experiments list distinguishes baseline from pilot arms", async () => {
     at("/experiments", <Routes>{routes}</Routes>);
-    await waitFor(() => expect(document.body.textContent).toContain("exp-002"));
+    await waitFor(() => expect(document.body.textContent).toContain("EXP-002"));
     expect(document.body.textContent).toContain("baseline");
     expect(document.body.textContent).toContain("pilot");
   });

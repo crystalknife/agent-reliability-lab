@@ -1,27 +1,31 @@
 @import "tailwindcss";
 
+/* White, grey, ink and one vermilion. Ink is what went right; vermilion is what went wrong with the money. */
 @theme {
-  --font-display: "Space Grotesk", ui-sans-serif, system-ui, sans-serif;
-  --font-body: "Inter", ui-sans-serif, system-ui, sans-serif;
-  --font-mono: ui-monospace, "SF Mono", "Cascadia Code", Menlo, monospace;
+  --font-display: "Host Grotesk Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-body: "Host Grotesk Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "Geist Mono Variable", ui-monospace, "Cascadia Code", Menlo, monospace;
+  --text-xs: 0.8125rem;
 
-  --color-paper: #f4f1ea;
-  --color-paper-deep: #eae5d8;
-  --color-ink: #1a1815;
-  --color-ink-soft: #4a453c;
-  --color-ink-faint: #8a8272;
-  --color-signal: #ff4d00;
-  --color-moss: #3e6b34;
-  --color-brick: #b3372a;
-  --color-amber-deep: #9a6a00;
-  --color-card: #faf8f2;
-  --color-line: #1a1815;
+  --color-paper: #ffffff;
+  --color-paper-deep: #f3f3f3;
+  --color-card: #ffffff;
+  --color-line: #e0e0e0;
+  --color-ink: #262626;
+  --color-ink-soft: #4a4a4a;
+  --color-ink-faint: #6b6b6b;
+  --color-signal: #d3200c;      /* vermilion for text and small marks: 5.2:1 on white */
+  --color-brick: #d3200c;
+  --color-hot: #f3350c;         /* vermilion for fields and large shapes: ink on it is 4.8:1, white is not for small text */
+  --color-blush: #ffd9cf;
+  --color-stage: #141414;
+  --color-amber-deep: #8a5a00;
 }
 
 html {
   scroll-behavior: auto;
+  scroll-padding-top: 6rem;
 }
-
 html.lenis, html.lenis body {
   height: auto;
 }
@@ -33,37 +37,110 @@ body {
   background: var(--color-paper);
   color: var(--color-ink);
   font-family: var(--font-body);
+  font-size: 1.0625rem;
   -webkit-font-smoothing: antialiased;
   /* Safety net: long mono IDs/URLs must never cause page-level sideways scroll. */
   overflow-x: clip;
 }
 
-.font-display {
-  font-family: var(--font-display);
-}
+/* In Tailwind's layer, so that a utility on an element wins over its class. */
+@layer components {
+  h1, h2, h3 {
+    font-family: var(--font-display);
+    letter-spacing: -0.03em;
+    text-wrap: balance;
+  }
+  .h-page { font-size: clamp(2.5rem, 6vw, 5rem); line-height: 1; font-weight: 500; letter-spacing: -0.05em; }
+  .h-band { font-size: clamp(2rem, 4.4vw, 3.75rem); line-height: 1.04; font-weight: 500; letter-spacing: -0.045em; }
 
-.tnum {
-  font-variant-numeric: tabular-nums;
-}
+  .font-display { font-family: var(--font-display); }
+  .tnum { font-variant-numeric: tabular-nums; }
+  .wrap { width: min(100% - 2.5rem, 80rem); margin-inline: auto; }
 
-/* Tactile card: 1px ink border + hard offset shadow. No glass, no gradients. */
-.card {
-  background: var(--color-card);
-  border: 1.5px solid var(--color-line);
-  border-radius: 10px;
-  box-shadow: 4px 4px 0 0 var(--color-line);
-}
+  .card {
+    background: var(--color-card);
+    border: 1px solid var(--color-line);
+    border-radius: 14px;
+  }
+  a.card { transition: border-color 0.2s, transform 0.2s; }
+  a.card:hover { border-color: var(--color-ink); }
+  .card-flat {
+    background: var(--color-paper-deep);
+    border-radius: 14px;
+  }
+  [popover].card-flat, [role="tooltip"].card-flat {
+    background: var(--color-ink);
+    color: #fff;
+  }
 
-.card-flat {
-  background: var(--color-card);
-  border: 1.5px solid var(--color-line);
-  border-radius: 10px;
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    min-height: 2.75rem;
+    padding: 0.5rem 1.25rem;
+    border-radius: 10px;
+    border: 1px solid var(--color-ink);
+    font-weight: 600;
+    cursor: pointer;
+    transition: background-color 0.2s, color 0.2s;
+  }
+  .btn-ink { background: var(--color-ink); color: #fff; }
+  .btn-ink:hover { background: #000; }
+  .btn-line { background: transparent; color: inherit; border-color: currentColor; }
+  .btn-line:hover { background: var(--color-ink); color: #fff; border-color: var(--color-ink); }
+  .on-dark .btn-ink { background: #fff; color: var(--color-ink); border-color: #fff; }
+  .on-dark .btn-ink:hover { background: var(--color-paper-deep); }
+  .on-dark .btn-line:hover { background: #fff; color: var(--color-ink); border-color: #fff; }
 }
 
 :focus-visible {
-  outline: 3px solid var(--color-signal);
-  outline-offset: 2px;
-  border-radius: 4px;
+  outline: 3px solid var(--color-hot);
+  outline-offset: 3px;
+  border-radius: 6px;
+}
+
+/* --- The slider: cards on an arc. The slides move by smooothy; --off is a slide's distance from the middle. --- */
+.deck { --w: clamp(15.5rem, 22vw, 26rem); overflow: clip; padding-block: 1.5rem 4rem; }
+.deck-rail {
+  display: flex;
+  padding-left: calc(50% - var(--w) / 2);
+  touch-action: pan-y;
+  user-select: none;
+}
+.deck-rail > * { flex: none; width: var(--w); padding-inline: 0.5rem; }
+.deck-card {
+  display: block;
+  overflow: hidden;
+  border-radius: 16px;
+  background: var(--color-ink);
+  color: #fff;
+  transform: translateY(calc(var(--off, 0) * var(--off, 0) * 1.1rem)) rotate(calc(var(--off, 0) * 5deg));
+  will-change: transform;
+}
+
+/* --- The stage: one clock, the agent on the left, the bank on the right. --- */
+.stage {
+  --lane: rgb(255 255 255 / 0.08);
+  --dim: rgb(255 255 255 / 0.68);
+  background: var(--color-stage);
+  color: #fff;
+  transition: background-color 0.5s, color 0.5s;
+}
+.stage[data-alarm="true"] {
+  --lane: rgb(20 20 20 / 0.12);
+  --dim: #141414;
+  background: var(--color-hot);
+  color: #141414;
+}
+.stage-row { display: grid; grid-template-columns: minmax(0, 1fr) 4.5rem minmax(0, 1fr); align-items: stretch; }
+.stage-row > div { transition: opacity 0.35s, transform 0.35s; }
+.stage-row[data-on="false"] > div { opacity: 0; transform: translateY(8px); }
+.said { background: var(--lane); border-radius: 12px; padding: 0.6rem 0.9rem; }
+@media (max-width: 40rem) {
+  .stage-row { grid-template-columns: minmax(0, 1fr) 1.75rem minmax(0, 1fr); }
+  .said { padding: 0.5rem 0.65rem; }
 }
 
 @media (prefers-reduced-motion: reduce) {

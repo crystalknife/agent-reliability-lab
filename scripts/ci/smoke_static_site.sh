@@ -3,6 +3,7 @@
 #   scripts/ci/smoke_static_site.sh BASE_URL [EXPECTED_COMMIT]
 # Environment:
 #   SMOKE_HEALTHZ=1        also check /healthz (the container image; Cloudflare Pages has no such route).
+#   SMOKE_API=1            also check the public API (Cloudflare Pages; the container image serves static files only).
 set -euo pipefail
 base="${1:?usage: smoke_static_site.sh BASE_URL [EXPECTED_COMMIT]}"; base="${base%/}"
 expected="${2:-}"
@@ -41,6 +42,13 @@ done
 
 if [ "${SMOKE_HEALTHZ:-0}" = "1" ]; then
   [ "$(code "$base/healthz")" = 200 ] && ok "/healthz" || bad "/healthz"
+fi
+
+if [ "${SMOKE_API:-0}" = "1" ]; then
+  if health=$(get "$base/api/v1/health" | "$PY" -c 'import json,sys; h=json.load(sys.stdin); print(h["status"], h["commit"])' 2>/dev/null) &&
+     { [ -z "$expected" ] || [ "$health" = "ok $expected" ]; }; then ok "/api/v1/health $health"; else bad "/api/v1/health ${health:-(no answer)}"; fi
+  [ "$(code "$base/api/v1/no-such-endpoint")" = 404 ] && ok "/api/v1 refuses an unknown endpoint" || bad "/api/v1 on an unknown endpoint"
+  if get -N "$base/api/v1/episodes/lookalike.careful/stream?pace=50" | grep -q '^event: end'; then ok "/api/v1 streams an episode"; else bad "/api/v1 stream"; fi
 fi
 
 [ "$fail" = 0 ] && echo "SMOKE PASSED: $base" || { echo "SMOKE FAILED: $base"; exit 1; }

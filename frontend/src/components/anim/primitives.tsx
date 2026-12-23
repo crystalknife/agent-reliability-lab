@@ -31,7 +31,7 @@ export function Tabs({
             aria-selected={active}
             onClick={() => onChange(t.id)}
             className={cn(
-              "relative rounded-md px-3 py-2 font-mono text-xs uppercase tracking-wider",
+              "relative rounded-md px-3 py-2 font-mono text-xs",
               active ? "text-[var(--color-card)]" : "text-[var(--color-ink-soft)] hover:text-[var(--color-ink)]",
             )}
           >
@@ -82,7 +82,7 @@ export function Tip({ text, children }: { text: string; children: React.ReactNod
 
 /* Status pill: text + shape carry meaning, never color alone. */
 const PILL: Record<string, string> = {
-  pass: "bg-[var(--color-moss)] text-[var(--color-card)]",
+  pass: "bg-[var(--color-ink)] text-white",
   fail: "bg-[var(--color-brick)] text-[var(--color-card)]",
   warn: "bg-[var(--color-amber-deep)] text-[var(--color-card)]",
   neutral: "bg-[var(--color-paper-deep)] text-[var(--color-ink)]",
@@ -90,7 +90,7 @@ const PILL: Record<string, string> = {
 
 export function Pill({ tone, children }: { tone: keyof typeof PILL; children: React.ReactNode }) {
   return (
-    <span className={cn("inline-flex items-center rounded-full px-2.5 py-0.5 font-mono text-[11px] font-bold uppercase tracking-wider", PILL[tone])}>
+    <span className={cn("inline-flex items-center rounded-md px-2 py-0.5 text-xs font-semibold", PILL[tone])}>
       {children}
     </span>
   );

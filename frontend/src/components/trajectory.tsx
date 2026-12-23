@@ -7,7 +7,7 @@ import { FailurePill, PassPill, StatusPill } from "./display";
 
 function ObsJson({ value }: { value: unknown }) {
   return (
-    <pre className="overflow-x-auto whitespace-pre-wrap break-words bg-[var(--color-ink)] p-3 font-mono text-[11px] leading-relaxed text-[var(--color-card)]">
+    <pre className="overflow-x-auto whitespace-pre-wrap break-words bg-[var(--color-ink)] p-3 font-mono text-xs leading-relaxed text-[var(--color-card)]">
       {prettyJson(value)}
     </pre>
   );
@@ -30,7 +30,7 @@ function ArgsLine({ args }: { args: Record<string, unknown> }) {
 
 const KIND_STYLE: Record<string, string> = {
   MODEL: "bg-[var(--color-ink)] text-[var(--color-card)]",
-  TOOL: "bg-[var(--color-signal)] text-[var(--color-card)]",
+  TOOL: "bg-[var(--color-ink-soft)] text-white",
   OBSERVATION: "bg-[var(--color-paper-deep)] text-[var(--color-ink)]",
 };
 
@@ -45,7 +45,7 @@ function StepEvent({ index, step }: { index: number; step: TrajStep }) {
           <span className="tnum font-mono text-xs font-bold text-[var(--color-ink-faint)]">
             {String(index + 1).padStart(2, "0")}
           </span>
-          <span className={`rounded px-2 py-0.5 font-mono text-[11px] font-bold uppercase tracking-wider ${isNote ? KIND_STYLE.OBSERVATION : KIND_STYLE.TOOL}`}>
+          <span className={`rounded px-2 py-0.5 font-mono text-xs font-bold ${isNote ? KIND_STYLE.OBSERVATION : KIND_STYLE.TOOL}`}>
             {isNote ? "note" : "tool"}
           </span>
           <span className="truncate font-mono text-sm font-bold">{step.action}</span>
@@ -58,7 +58,7 @@ function StepEvent({ index, step }: { index: number; step: TrajStep }) {
             <div className="sm:hidden">
               <ArgsLine args={step.arguments} />
             </div>
-            <p className="font-mono text-[11px] uppercase tracking-wider text-[var(--color-ink-faint)]">observation</p>
+            <p className="font-mono text-xs text-[var(--color-ink-faint)]">observation</p>
             <ObsJson value={step.observation} />
           </div>
         </CollapsibleContent>
@@ -84,7 +84,7 @@ export function StepTimeline({ traj }: { traj: Trajectory }) {
 export function FinalCard({ traj }: { traj: Trajectory }) {
   return (
     <div className="card p-5">
-      <p className="mb-2 font-mono text-[11px] uppercase tracking-wider text-[var(--color-ink-faint)]">final answer</p>
+      <p className="mb-2 font-mono text-xs text-[var(--color-ink-faint)]">final answer</p>
       <p className="text-lg leading-relaxed">
         {typeof traj.final_answer === "string" && traj.final_answer.trim()
           ? traj.final_answer
@@ -97,7 +97,7 @@ export function FinalCard({ traj }: { traj: Trajectory }) {
 export function VerdictPanel({ row }: { row: TrialRow }) {
   return (
     <div className="card p-5">
-      <p className="mb-3 font-mono text-[11px] uppercase tracking-wider text-[var(--color-ink-faint)]">evaluator verdict</p>
+      <p className="mb-3 font-mono text-xs text-[var(--color-ink-faint)]">evaluator verdict</p>
       <div className="mb-3 flex flex-wrap gap-2">
         <PassPill passed={row.passed} />
         <FailurePill failure={row.failure} />
@@ -116,7 +116,7 @@ export function VerdictPanel({ row }: { row: TrialRow }) {
       )}
       {row.provider_error && (
         <div className="mt-3">
-          <p className="mb-1 font-mono text-[11px] uppercase tracking-wider text-[var(--color-ink-faint)]">raw provider error (preserved)</p>
+          <p className="mb-1 font-mono text-xs text-[var(--color-ink-faint)]">raw provider error (preserved)</p>
           <ObsJson value={row.provider_error} />
         </div>
       )}

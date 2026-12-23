@@ -10,6 +10,7 @@ const external = process.env.E2E_BASE_URL;
 
 export default defineConfig({
   testDir: "e2e",
+  fullyParallel: true,
   reporter: process.env.CI ? [["list"], ["html", { open: "never", outputFolder: "playwright-report" }]] : [["list"]],
   retries: process.env.CI ? 1 : 0,
   use: {

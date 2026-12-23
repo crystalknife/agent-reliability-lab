@@ -1,11 +1,12 @@
 import * as React from "react";
 import { LabShell } from "../layouts/LabShell";
-import { BackButton, Reveal, SectionTitle } from "../components/display";
+import { PageTitle, SectionTitle } from "../components/display";
 import { Pill } from "../components/anim/primitives";
 import { entryAnchor, GradePill, Leaderboard } from "../components/Leaderboard";
+import { Families } from "../components/Families";
 import { agentName, formatRate, loadFinrelResults, METRIC_LABELS, REPO, type FinrelEntry, type FinrelResults } from "../lib/finrel";
 
-function useFinrelResults() {
+export function useFinrelResults() {
   const [results, setResults] = React.useState<FinrelResults | null>(null);
   const [error, setError] = React.useState<string | null>(null);
   React.useEffect(() => {
@@ -16,7 +17,7 @@ function useFinrelResults() {
 
 function EntryCard({ entry }: { entry: FinrelEntry }) {
   return (
-    <article id={entryAnchor(entry)} className="card-flat min-w-0 scroll-mt-4 p-5 wrap-anywhere" aria-label={entry.title}>
+    <article id={entryAnchor(entry)} className="card min-w-0 p-5 wrap-anywhere" aria-label={entry.title}>
       <div className="flex flex-wrap items-center gap-2">
         <h3 className="font-display text-lg font-bold">{entry.title}</h3>
         <GradePill grade={entry.evidence_grade} />
@@ -28,23 +29,26 @@ function EntryCard({ entry }: { entry: FinrelEntry }) {
         {` · submitted ${entry.submitted} by ${entry.submitter}`}
       </p>
       <p className="mt-2 text-sm text-[var(--color-ink-soft)]">{entry.claims_notice}</p>
-      <table className="mt-3 w-full text-left text-sm">
-        <thead>
-          <tr className="font-mono text-xs uppercase tracking-wider text-[var(--color-ink-faint)]">
-            <th className="py-1 pr-4 font-normal">Metric</th>
-            <th className="py-1 font-normal">Rate (n; Wilson 95% CI)</th>
-          </tr>
-        </thead>
-        <tbody>
-          {METRIC_LABELS.map(([key, label]) => (
-            <tr key={key} className="border-t border-[var(--color-line)]">
-              <td className="py-1 pr-4">{label}</td>
-              <td className="py-1 font-mono text-xs">{formatRate(entry.metrics[key])}</td>
+      <details className="mt-3">
+        <summary className="w-fit cursor-pointer py-1 font-semibold underline underline-offset-4">Every metric</summary>
+        <table className="mt-3 w-full text-left text-sm">
+          <thead>
+            <tr className="font-mono text-xs text-[var(--color-ink-faint)]">
+              <th className="py-1 pr-4 font-normal">Metric</th>
+              <th className="py-1 font-normal">Rate (n; Wilson 95% CI)</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
-      <p className="mt-2 break-all font-mono text-[11px] text-[var(--color-ink-faint)]">
+          </thead>
+          <tbody>
+            {METRIC_LABELS.map(([key, label]) => (
+              <tr key={key} className="border-t border-[var(--color-line)]">
+                <td className="py-1 pr-4">{label}</td>
+                <td className="py-1 font-mono text-xs">{formatRate(entry.metrics[key])}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </details>
+      <p className="mt-2 break-all font-mono text-xs text-[var(--color-ink-faint)]">
         record {entry.record_sha256.slice(0, 16)}… · bundle {entry.bundle_sha256.slice(0, 16)}…
       </p>
     </article>
@@ -60,24 +64,24 @@ export function FinRelPage() {
     if (results && window.location.hash) document.getElementById(window.location.hash.slice(1))?.scrollIntoView();
   }, [results]);
   return (
-    <LabShell>
-      <div className="mb-4"><BackButton to="/" /></div>
-      <SectionTitle index="00" title="FinRel" hint="financial-agent reliability benchmark" />
+    <LabShell title="Benchmark">
+      <PageTitle title="FinRel, the banking benchmark">
+        <p>An agent works as a payments clerk at a simulated bank that loses replies, books payments late and closes for the night. We check what the money did, not what the agent says.</p>
+      </PageTitle>
       {error && <p className="card-flat p-6 font-mono text-sm text-[var(--color-brick)]">Could not load: {error}</p>}
       {!results && !error && <p className="card-flat animate-pulse p-6 font-mono text-sm">Loading FinRel results…</p>}
       {results && (
         <>
-          <Reveal>
-            <p className="card-flat p-5 text-sm" data-testid="finrel-notice">
-              <strong>{results.ranking ? "Rank bands, never a single rank." : "No ranking."}</strong>{" "}
-              {results.notice.replace(/^No ranking\.\s*/, "")}
-            </p>
-          </Reveal>
-          <div className="mt-10 overflow-x-auto">
-            <SectionTitle index="01" title="Suites" hint={`${specIds.length} public specs`} />
+          <p className="card-flat p-5" data-testid="finrel-notice">
+            <strong>{results.ranking ? "Rank bands, never a single rank." : "No ranking."}</strong>{" "}
+            {results.notice.replace(/^No ranking\.\s*/, "")}
+          </p>
+          <Families />
+          <div className="mt-20 overflow-x-auto">
+            <SectionTitle title="Suites" hint={`${specIds.length} public specs`} />
             <table className="w-full text-left text-sm">
               <thead>
-                <tr className="font-mono text-xs uppercase tracking-wider text-[var(--color-ink-faint)]">
+                <tr className="font-mono text-xs text-[var(--color-ink-faint)]">
                   <th className="py-1 pr-4 font-normal">Spec</th>
                   <th className="py-1 pr-4 font-normal">Templates (admitted)</th>
                   <th className="py-1 pr-4 font-normal">Families</th>
@@ -94,7 +98,7 @@ export function FinRelPage() {
                       <td className="py-1 pr-4">{s.templates} ({s.admitted})</td>
                       <td className="py-1 pr-4 font-mono text-xs">{s.families.join(" ")}</td>
                       <td className="py-1 pr-4">{s.heldout_registered ? `${s.heldout_registered} (by digest)` : "—"}</td>
-                      <td className="py-1 font-mono text-[11px]">{s.sha256.slice(0, 12)}…</td>
+                      <td className="py-1 font-mono text-xs">{s.sha256.slice(0, 12)}…</td>
                     </tr>
                   );
                 })}
@@ -105,11 +109,11 @@ export function FinRelPage() {
           {results.entries.length === 0 && (
             <p className="card-flat mt-10 p-6 font-mono text-sm" data-testid="finrel-empty">No published entries yet.</p>
           )}
-          {specIds.map((id, i) => {
+          {specIds.map((id) => {
             const entries = results.entries.filter((e) => e.spec_id === id);
             return (
-              <section key={id} className="mt-10" aria-label={`Entries on ${id}`}>
-                <SectionTitle index={String(i + 3).padStart(2, "0")} title={id}
+              <section key={id} className="mt-20" aria-label={`Entries on ${id}`}>
+                <SectionTitle title={id}
                   hint={!entries.length ? "no entries"
                     : `${entries.length} entries${results.ranking?.studies.some((s) => s.spec_id === id) ? "" : ", not ranked"}`} />
                 {entries.length === 0

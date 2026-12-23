@@ -39,10 +39,12 @@ Production is a separate, owner-approved switch. The repository's review rules (
 6. **Deploys** with `wrangler pages deploy --branch <target> --commit-hash <sha>` (Wrangler pinned to an exact
    version; at most 8 minutes).
 7. **Smoke-tests the target** (`scripts/ci/smoke_static_site.sh`): app shell, SPA fallback on a deep route, data
-   manifest, `/version.json` commit equal to this run's commit, every asset, and a credential scan of the bundles.
+   manifest, `/version.json` commit equal to this run's commit, every asset, a credential scan of the bundles, and
+   (`SMOKE_API=1`) the [public API](PUBLIC_API.md): its commit, a refused address and a streamed episode.
    Up to six attempts, 10 s apart, at most 6 minutes.
 8. **Production only, on failure after the deploy step:** rolls production back to the deployment recorded in step 3
-   through the Cloudflare API, smoke-tests the restored version against its own commit, and **fails the job either
+   through the Cloudflare API, smoke-tests the restored version against its own commit (without the API, which versions before
+   2026-12-23 do not have), and **fails the job either
    way** (at most 10 minutes; the job limit of 30 minutes leaves room for it). If there is no earlier production
    deployment, or the rollback call fails, the job says so and production may be serving the failed version: follow
    [`ROLLBACK_PROCEDURE.md`](ROLLBACK_PROCEDURE.md). A failed staging deploy just fails the job; staging is not

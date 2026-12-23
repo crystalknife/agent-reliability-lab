@@ -14,10 +14,11 @@ export const test = base.extend<{ watch: string[] }>({
       if (!err.includes("ERR_ABORTED")) problems.push(`requestfailed: ${r.url()} ${err}`);
     });
     page.on("response", (r) => { if (r.status() >= 400) problems.push(`http ${r.status()}: ${r.url()}`); });
-    // The deployed site is static: its host answers /api/* with index.html (Cloudflare Pages' SPA fallback, the
-    // nginx SPA fallback). Emulate that, so the /live pages are tested as visitors see them, instead of
-    // `vite preview` proxying /api to a local live service that does not exist in CI (HTTP 500).
-    await page.route("**/api/**", (r) => r.fulfill({ status: 200, contentType: "text/html", body: STATIC_HOST_PAGE }));
+    // The deployed site has the public API (/api/v1, which `vite preview` runs from the built _worker.js) and no
+    // live service: its host answers every other /api/* with index.html (the SPA fallback of Cloudflare Pages and of
+    // nginx). Emulate that, so the /live pages are tested as visitors see them, instead of `vite preview` proxying
+    // /api to a local live service that does not exist in CI (HTTP 500).
+    await page.route((url) => /^\/api\/(?!v1(\/|$))/.test(url.pathname), (r) => r.fulfill({ status: 200, contentType: "text/html", body: STATIC_HOST_PAGE }));
     await use(problems);
     expect(problems, "console errors / failed requests").toEqual([]);
   }, { auto: true }],

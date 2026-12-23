@@ -8,7 +8,7 @@ the token healthy and keeping backups current.
 ```bash
 curl -s https://<host>/version.json                         # which commit is live
 git rev-parse origin/main                                    # which commit should be
-bash scripts/ci/smoke_static_site.sh https://<host> "$(git rev-parse origin/main)"
+SMOKE_API=1 bash scripts/ci/smoke_static_site.sh https://<host> "$(git rev-parse origin/main)"
 ```
 
 The same smoke test gates every deployment, so a green **Deploy to Cloudflare Pages** job on the latest `main` run,
@@ -29,6 +29,7 @@ at that moment.
 
 | Symptom | Action |
 |---|---|
+| `/api/v1` answers with an error page or 429 while the site works | The account's 100,000 free function calls of the day are used up. Nothing to do: it resets at midnight UTC and costs nothing. Never upgrade the plan for it |
 | Deploy job red with "Deployment rolled back" | Production is on the previous version. Read the failed smoke lines; fix through a pull request. |
 | Deploy job red with "Rollback failed", "Rollback not verified" or "No rollback target" | Roll back by hand to a known-good deployment ([`ROLLBACK_PROCEDURE.md`](ROLLBACK_PROCEDURE.md#2-manual-from-the-dashboard-fastest)), then smoke-test. |
 | "Cloudflare Pages API: CLOUDFLARE_… is missing or malformed" | A secret or the variable is unset or wrong ([`ENVIRONMENT_VARIABLES.md`](ENVIRONMENT_VARIABLES.md)). |

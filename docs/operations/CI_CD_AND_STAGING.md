@@ -2,7 +2,8 @@
 
 What ships today is the **static frontend** (`frontend/`, Vite/React reading the committed JSON exports).
 The Python evaluation engine (`src/minilab`) is a **CLI**: it runs locally or in its container and is never
-hosted. There is no backend API, database, queue or worker in this version, so none is deployed.
+hosted. The frontend's artifact also holds the read-only [public API](../deployment/PUBLIC_API.md) (`_worker.js`, a Cloudflare Pages
+function on `/api/v1`). There is no database, queue or other server.
 
 ## 1. Architecture
 
