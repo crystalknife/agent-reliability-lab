@@ -25,7 +25,7 @@ from .. import verify as V
 from ..baseline import store as B
 from ..compare import _label
 from ..report import _agent_identity
-from ..spec import (SPEC_DIR, Spec, _no_constant, _not_json, _object_without_duplicates, canonical_sha256, is_published,
+from ..spec import (SPEC_DIR, Spec, _no_constant, _object_without_duplicates, canonical_sha256, is_published,
                     load_spec, thaw)
 from .store import RecordError, add_judgment, current_judgment, identity_problems, transaction, utc_now
 
@@ -150,15 +150,14 @@ def _read_answers(path: Path) -> Tuple[Dict[str, Any], Spec]:
         raise RecordError(f"the file is larger than {MAX_ANSWERS} bytes: it is not an answers file of the review page")
     try:
         doc = json.loads(raw.decode("utf-8"), object_pairs_hook=_object_without_duplicates, parse_constant=_no_constant)
-        plain = _not_json(doc) is None
+        json.dumps(doc, ensure_ascii=False, allow_nan=False).encode("utf-8")       # refuses half a character and 1e999
     except (ValueError, RecursionError):                       # the reason would repeat what the file says
-        plain = False
-    if not plain:
-        raise RecordError("the file is not valid JSON: ask for it again, as it was saved by the review page")
+        raise RecordError("the file is not valid JSON: ask for it again, as it was saved by the review page") from None
     if (not _has(doc, "schema", "spec_id", "spec_sha256", "saved_at", "tasks", "severity_weights")
             or doc["schema"] != ANSWERS_SCHEMA or not B._utc_ok(doc["saved_at"]) or not isinstance(doc["tasks"], dict)
             or not all(_has(a, "value", "note") for a in doc["tasks"].values())
-            or not (doc["severity_weights"] is None or _has(doc["severity_weights"], "taxonomy", "value", "note"))):
+            or not (doc["severity_weights"] is None or _has(doc["severity_weights"], "taxonomy", "value", "note")
+                    and isinstance(doc["severity_weights"]["taxonomy"], str))):
         raise RecordError(f"the file is not a {ANSWERS_SCHEMA} file")
     if not doc["tasks"] and doc["severity_weights"] is None:
         raise RecordError("the file holds no answer")
@@ -199,8 +198,9 @@ def import_answers(path: Path, store: Path, annotator: str, role: str) -> Dict[s
             row = conn.execute("SELECT id FROM tasks WHERE spec_sha256 = ? AND instance = ?", (spec.sha256, instance))
             answers.append(("task_validity", row.fetchone()["id"], answer))
         for kind, subject, answer in answers:
-            now = current_judgment(conn, kind, subject, annotator) if isinstance(subject, (int, str)) else None
-            if now is not None and (json.loads(now["value"]), now["note"]) == (answer["value"], answer["note"]):
+            now = current_judgment(conn, kind, subject, annotator)
+            # as the store writes it: in Python True == 1, and an answer that is not allowed must reach the store's check
+            if now is not None and (now["value"], now["note"]) == (json.dumps(answer["value"], sort_keys=True), answer["note"]):
                 count["unchanged"] += 1
                 continue
             add_judgment(conn, kind, subject, annotator, role, answer["value"], answer["note"],

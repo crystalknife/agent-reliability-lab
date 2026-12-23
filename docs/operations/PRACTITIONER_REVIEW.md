@@ -38,7 +38,8 @@ python -m minilab.finbench annotations import --answers D:/review/a-007.json --a
   from the review page. Back up the store, then delete the file and the mail.
 - The same file again adds nothing. Under another number it is refused.
 - A newer file from the same person adds what is new, and stores a changed answer beside the old one as a correction.
-- A file that is damaged, changed or about another version of the suite is refused whole (exit code 2). Ask the person to save it again.
+- A file that is damaged, holds an answer that is not allowed, or is about another version of the suite is refused whole (exit code 2).
+  Ask the person to save it again. Nobody can see whether an allowed answer was edited on the way: if one surprises you, ask.
 
 **Read the answers.** The export with notes is private:
 

@@ -10,6 +10,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import tracemalloc
 import unittest
 from pathlib import Path
 
@@ -125,7 +126,8 @@ class Import(KitCase):
             "a long note": task({"value": "yes", "note": "x" * (store.MAX_NOTE + 1)}),
             "a note that is a number": task({"value": "yes", "note": 5}), "a null character": task({"value": "yes", "note": "\0"}),
             "weights as a list": answers(severity_weights=[1, 2, 3, 4, 5]), "no taxonomy": answers(severity_weights={"value": WEIGHTS}),
-            "an unknown taxonomy": weights(taxonomy="finrel-taxonomy/9"), "a tier missing": weights(value={"T1": 1}),
+            "an unknown taxonomy": weights(taxonomy="finrel-taxonomy/9"), "a taxonomy that is a number": weights(taxonomy=2 ** 63),
+            "a tier missing": weights(value={"T1": 1}),
             "a tier too many": weights(value={**WEIGHTS, "T6": 1}), "a negative weight": weights(value={**WEIGHTS, "T1": -1}),
             "a weight as text": weights(value={**WEIGHTS, "T1": "1"}), "a weight that is true": weights(value={**WEIGHTS, "T1": True}),
             "only zeros": weights(value=dict.fromkeys(WEIGHTS, 0)), "a long note on weights": weights(note="x" * 2001),
@@ -135,6 +137,23 @@ class Import(KitCase):
                 self.take(content)
             self.assertTrue(str(refused.exception).isprintable(), name)
             self.assertEqual(self.contents(), before, name)                    # also what came before the bad answer
+
+    def test_a_bad_answer_is_refused_also_where_a_good_one_is_stored(self):
+        self.take(answers())
+        before = self.contents()
+        with self.assertRaises(store.RecordError):                             # in Python True == 1
+            self.take(answers(severity_weights={"taxonomy": "finrel-taxonomy/0.2", "value": {**WEIGHTS, "T5": True}, "note": ""}))
+        self.assertEqual(self.contents(), before)
+
+    def test_deep_nesting_costs_no_memory(self):
+        deep = b"{}"
+        for _ in range(400):
+            deep = b'{"' + b"k" * 2000 + b'":' + deep + b"}"
+        tracemalloc.start()
+        self.addCleanup(tracemalloc.stop)
+        with self.assertRaises(store.RecordError):
+            self.take(deep)
+        self.assertLess(tracemalloc.get_traced_memory()[1], 20 * len(deep))    # each level kept its whole path: 160 MB
 
     def test_a_person_is_a_number_and_a_role_without_a_name(self):
         for who in (("Jane Doe", WHO[1]), ("B-007", WHO[1]), (None, None), (WHO[0], "Jane"), (WHO[0], "jane@bank.example, 3 years")):
@@ -225,6 +244,10 @@ class Page(unittest.TestCase):
         self.assertLessEqual(used, set(self.found.ids))
         self.assertTrue(all(t.startswith("#") for t in self.found.targets))
 
+    def test_a_half_typed_number_is_not_taken_for_an_empty_field(self):
+        """A browser gives "" for "1e" and says only in `validity` that something is there."""
+        self.assertIn('w.validity.badInput ? "not a number" : w.value', kit.SCRIPT)
+
     def test_every_public_suite_has_words_for_every_task(self):
         for path in sorted(S.SPEC_DIR.glob("*.json")):
             with self.subTest(path.stem):
@@ -272,7 +295,8 @@ class Page(unittest.TestCase):
         empty = {"tasks": {ONE: {"value": "", "note": ""}}, "weights": dict.fromkeys(WEIGHTS, ""), "note": ""}
         bad = [empty, {**empty, "tasks": {ONE: {"value": "", "note": "a note alone"}}}, {**empty, "note": "a note alone"},
                {**typed, "weights": {**typed["weights"], "T3": ""}}, {**typed, "weights": {**typed["weights"], "T3": "-1"}},
-               {**typed, "weights": dict.fromkeys(WEIGHTS, "0")}]
+               {**typed, "weights": dict.fromkeys(WEIGHTS, "0")}, {**typed, "weights": dict.fromkeys(WEIGHTS, "1e308")},
+               {**empty, "weights": {**empty["weights"], "T2": "not a number"}}]
         about = {"spec": SPEC.spec_id, "sha256": SPEC.sha256}
         run = collect + f"""
         const about = {json.dumps(about)}, now = "2026-12-23T10:00:00.000Z";
@@ -282,7 +306,7 @@ class Page(unittest.TestCase):
         done = subprocess.run(["node", "-"], input=run, capture_output=True, text=True, encoding="utf-8")
         self.assertEqual(done.returncode, 0, done.stderr)
         full, without, refused = json.loads(done.stdout)
-        self.assertEqual(refused, [ONE, ONE, "T1", "T3", "T3", "T1"])          # the field to go to
+        self.assertEqual(refused, [ONE, ONE, "T1", "T3", "T3", "T1", "T1", "T1"])      # the field to go to
         with tempfile.TemporaryDirectory() as tmp:
             path = store.prepare(Path(tmp) / "a.sqlite", create=True)
             for n, saved in enumerate((full, without)):
