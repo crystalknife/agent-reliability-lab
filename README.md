@@ -67,9 +67,14 @@ Requires Python 3.10+. The core harness uses only the standard library; provider
 **Install the release** (FinRel and its public tasks, no clone needed), and run a scripted agent offline, in about a minute:
 
 ```bash
+python3 -m venv finrel-env && source finrel-env/bin/activate     # Windows: python -m venv finrel-env, then finrel-env\Scripts\activate
 pip install https://github.com/crystalknife/agent-reliability-lab/releases/download/v1.1.0/finrel-1.1.0-py3-none-any.whl
 python -m minilab.finbench run --spec finrel-0.2-dev --agent reference:careful --out ~/finrel-runs
 ```
+
+If a step fails: on Debian and Ubuntu the first line needs `sudo apt install python3-venv`. Where Windows does not allow the
+activation script, write `finrel-env\Scripts\python` instead of `python`, and `finrel-env\Scripts\python -m pip` instead of `pip`. In Windows
+PowerShell 5.1 and `cmd` version 1.1.0 takes `~` for a folder of that name: write `$HOME/finrel-runs` in PowerShell, or a full path.
 
 **Or work from the source**, which also has the MiniLab studies, the website and the tests:
 
@@ -94,8 +99,11 @@ python -m minilab.finbench report ~/finrel-runs/<run-id>     # writes the byte-r
 
 ```bash
 python -m minilab.finbench run --spec finrel-0.2-dev --agent local:<model-id> \
-    --base-url http://127.0.0.1:8081/v1 --seeds 1 --temperature 0
+    --base-url http://127.0.0.1:8081/v1 --seeds 1 --temperature 0 --out ~/finrel-runs
 ```
+
+`--seeds 1` plays a third of the suite, for a first look. Leave it out for a run that you want to
+[send in](docs/operations/SUBMISSIONS.md). Without a GPU of your own, use the [notebook for free GPUs](docs/operations/FREE_GPU.md).
 
 **Time horizons and human baselines (B3).** A bank operator works a task in a local console, and the times feed a
 METR-style time horizon per agent:
@@ -229,7 +237,8 @@ No language model has been run on the newer suites yet, and no bank has reviewed
 The [website](https://agent-reliability-lab.pages.dev/) opens every published trial step by step, and plays
 [recorded episodes](https://agent-reliability-lab.pages.dev/episodes) of the bank next to what the agent was told.
 
-**Your own run.** Anyone can run a public suite and send the result in: [how to submit](docs/operations/SUBMISSIONS.md).
+**Your own run.** Anyone can run a public suite and send the result in: [how to submit](docs/operations/SUBMISSIONS.md), and
+[a notebook that runs an open model on a free GPU](docs/operations/FREE_GPU.md).
 
 **Public API.** The same results as JSON, read-only and without a key
 ([guide](docs/deployment/PUBLIC_API.md)):
@@ -268,6 +277,7 @@ docker/               Harness and frontend images (see compose.yaml)
 | Architecture and invariants | [`docs/architecture/ARCHITECTURE.md`](docs/architecture/ARCHITECTURE.md) |
 | Experiment reports | [`docs/experiments/`](docs/experiments/) |
 | Roadmap and decision records | [`docs/roadmap/`](docs/roadmap/) (`V1.md` for the releases, `B1.md` to `B6.md`, `DECISIONS.md`) |
+| Your own run | [`FREE_GPU.md`](docs/operations/FREE_GPU.md) (a notebook for Kaggle and Colab), [`SUBMISSIONS.md`](docs/operations/SUBMISSIONS.md) (how to send a result in) |
 | Hosted (paid) model runs | [`docs/operations/HOSTED_RUNNER.md`](docs/operations/HOSTED_RUNNER.md) (reference), [`hosted-models.md`](docs/operations/hosted-models.md) (checklist) |
 | Website, public API and hosting | [`PUBLIC_API.md`](docs/deployment/PUBLIC_API.md), [`ZERO_COST_TARGET_ARCHITECTURE.md`](docs/deployment/ZERO_COST_TARGET_ARCHITECTURE.md) |
 | CI/CD, Docker and staging | [`docs/operations/CI_CD_AND_STAGING.md`](docs/operations/CI_CD_AND_STAGING.md) |

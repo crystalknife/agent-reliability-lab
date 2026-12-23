@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- **For the first outside user** ([what was found and decided](docs/roadmap/OUTSIDE_USER.md)):
+  - **`notebooks/finrel_free_gpu.ipynb`** runs an open model on the whole of `finrel-0.2-dev` on a free Kaggle or Colab GPU, checks the run and packs it
+    for a submission ([guide](docs/operations/FREE_GPU.md)). Tested with stand-ins, not yet on a real GPU.
+  - **A path that starts with `~`** means the home folder in every `finbench` command. In `cmd` and Windows PowerShell 5.1 it became a folder
+    named `~`.
+  - **README and SUBMISSIONS.md:** the installed package is enough, the size of each suite, how to stop and go on, what fails on Windows and
+    Ubuntu, and the step with which a maintainer lists a new entry.
+
 ## v1.1.0: rails, long tasks, teams, studies, and a live website
 
 The first release since the Stage 0 pilot. In short:
