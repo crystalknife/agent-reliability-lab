@@ -54,7 +54,7 @@ python -m minilab.finbench run --spec finrel-0.2-dev --agent api:or-deepseek-v4-
   or alias reports another name for the same model, list it in the profile's `accepted_served_models` (check it with
   `probe` first).
 - After 5 failed requests in a row (in a team: of one desk) the run stops as `stopped:provider_errors`, unfinished, and can
-  be resumed.
+  be resumed. A refused key or account (HTTP 401 or 402, and 403 except from OpenRouter) stops it at the first request.
 - Anthropic profiles must set `effort`. A cache-write price left out is charged at 1.25x the input price.
 - On a budget stop the bundle is left without `summary.json`, so it can be continued with a larger budget:
   `python -m minilab.finbench resume <run_dir> --budget-usd 20 --approve-paid-run`.

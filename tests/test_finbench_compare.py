@@ -185,7 +185,7 @@ class Statistics(unittest.TestCase):
             "cells = {('A','success'): ({('t%d'%i,'w',1): v for i, v in enumerate("
             "[[1,1,1],[1,0,0],[1,0,0],[1,0,0]])},), ('B','success'): ({('t%d'%i,'w',1): v for i, v in enumerate("
             "[[1,0,0],[1,0,0],[1,0,0],[1,1,1]])},)}\n"
-            "cmp = [{'metric':'success','a':'A','b':'B','significant':False,'favours':None}]\n"
+            "cmp = [{'metric':'success','a':'A','b':'B','p_value':1.0,'significant':False,'favours':None}]\n"
             "r = C.rank_bands([{'label':'A'},{'label':'B'}], cmp, cells)\n"
             "print(r['bands'][0]['agents'], r['bands'][0]['success_on_common_cells'])\n")
         outs = set()
@@ -271,7 +271,18 @@ class Compare(unittest.TestCase):
         (c,) = r["comparisons"]
         self.assertTrue(c["significant"] and c["below_plan_minimum"])
         self.assertIsNone(r["rank_bands"]["bands"])            # not every pair was compared
-        self.assertIn("not compared", r["rank_bands"]["reason"])
+        self.assertIn("not tested: S vs W2, W vs W2", r["rank_bands"]["reason"])
+
+    def test_no_rank_bands_when_a_pair_has_no_test(self):
+        """An excluded attempt leaves a pair without a p-value. That is not "not separated": the two would share band 1 with
+        a success of 100% and of 0%."""
+        strong, weak, _ = self.three()
+        weak["facts"][0]["valid"] = False
+        r = C.compare(SPEC, [strong, weak])
+        self.assertEqual((r["agents"]["strong"]["success"]["rate"], r["agents"]["weak"]["success"]["rate"]), (1.0, 0.0))
+        self.assertIsNone(r["rank_bands"]["bands"])
+        self.assertIn("not tested: strong vs weak", r["rank_bands"]["reason"])
+        self.assertIn("rank bands: none", C.render_text(r))
 
     def test_a_plan_that_does_not_match_is_refused(self):
         base = json.loads(EXAMPLE_PLAN.read_text(encoding="utf-8"))

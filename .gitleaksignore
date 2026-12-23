@@ -1,0 +1,4 @@
+# False positives of the secret scan, each for one line of one commit. Never a rule, a folder or a whole file.
+# Both are the column name "horizon_80_minutes" next to the word "key" in the website's code (B5). Later commits do not have it.
+2cafeef7dd61cb305c27298c3f63eca559d8a2a3:frontend/src/lib/finrel.ts:generic-api-key:96
+2cafeef7dd61cb305c27298c3f63eca559d8a2a3:frontend/src/lib/finrel.ts:generic-api-key:124

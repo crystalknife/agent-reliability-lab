@@ -115,11 +115,11 @@ class ModelMismatchError(m.ModelError):
 
 
 class ProviderOutage(Exception):
-    """Several provider errors in a row: the run stops, unfinished and resumable, rather than paying for cells that
-    the provider cannot serve."""
+    """Several provider errors in a row, or a refused key or account: the run stops, unfinished and resumable, rather
+    than paying for cells that the provider cannot serve."""
 
     def __init__(self, consecutive: int, last_kind: str):
-        super().__init__(f"{consecutive} provider errors in a row (last: {last_kind}); the run stopped and can be "
+        super().__init__(f"{consecutive} provider error(s) in a row (last: {last_kind}); the run stopped and can be "
                          "resumed once the provider recovers")
         self.consecutive, self.last_kind = consecutive, last_kind
         self.scope = "provider_errors"
@@ -226,6 +226,10 @@ class HostedProfile:
     @property
     def api_base_url(self) -> str:
         return self.base_url or PROVIDERS[self.provider]["base_url"]
+
+    def require_key(self) -> None:
+        """ConfigError unless the key is in the environment. The value is neither returned, printed nor recorded."""
+        m.resolve_credential(self.api_credential_ref)
 
     @property
     def api_credential_ref(self) -> str:
@@ -438,12 +442,13 @@ def worst_case_usd(prices: Prices, body_bytes: int, output_limit: int) -> float:
 def _lock(fd: int) -> None:
     if os.name == "nt":
         import msvcrt
-        for _ in range(600):                        # msvcrt has no blocking lock: retry for up to a minute
+        deadline = time.monotonic() + 60            # msvcrt has no blocking lock: retry for up to a minute
+        while time.monotonic() < deadline:
             try:
                 msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
                 return
             except OSError:
-                time.sleep(0.1)
+                time.sleep(0.01)                    # held for a few milliseconds, by one of a run's workers
         raise OSError("the spend ledger is locked by another process")
     import fcntl
     fcntl.flock(fd, fcntl.LOCK_EX)
@@ -473,13 +478,25 @@ class SpendLedger:
             raise HostedConfigError(f"the {scope} budget must be a positive number of US dollars")
         self.path, self.budget_usd, self.scope = Path(path), float(budget_usd), scope
         self.path.parent.mkdir(parents=True, exist_ok=True)
+        self._entries: Dict[str, Dict[str, Any]] = {}    # what the first `_offset` bytes of the ledger say
+        self._offset = 0
 
     def _read(self) -> Dict[str, Dict[str, Any]]:
-        entries: Dict[str, Dict[str, Any]] = {}
+        """Every entry. The ledger only grows, so only what was added since the last call is read: a study's ledger is read
+        before every request."""
+        entries = self._entries
         try:
-            data = self.path.read_bytes()
+            with open(self.path, "rb") as fh:
+                if fh.seek(0, os.SEEK_END) < self._offset:           # not the file read before
+                    entries.clear()
+                    self._offset = 0
+                fh.seek(self._offset)
+                data = fh.read()
         except FileNotFoundError:
+            entries.clear()
+            self._offset = 0
             return entries
+        self._offset += data.rfind(b"\n") + 1
         for line in data.split(b"\n")[:-1]:              # a torn final line (no newline) is not counted
             try:
                 e = json.loads(line.decode("utf-8"))
@@ -612,7 +629,8 @@ class Transcript:
 # -- adapters -----------------------------------------------------------------------------------------------------
 class Health:
     """Consecutive failed request attempts across a run (shared by every episode's adapter). A success resets it;
-    MAX_CONSECUTIVE_PROVIDER_ERRORS failures in a row raise ProviderOutage, which stops the run resumably."""
+    MAX_CONSECUTIVE_PROVIDER_ERRORS failures in a row raise ProviderOutage, which stops the run resumably. So does the
+    first one that is about the `account`: every other request would fail too, and each would cost an attempt."""
 
     def __init__(self, limit: int = MAX_CONSECUTIVE_PROVIDER_ERRORS):
         self.limit, self.consecutive = limit, 0
@@ -620,9 +638,9 @@ class Health:
     def ok(self) -> None:
         self.consecutive = 0
 
-    def failed(self, kind: str) -> None:
+    def failed(self, kind: str, account: bool = False) -> None:
         self.consecutive += 1
-        if self.consecutive >= self.limit:
+        if account or self.consecutive >= self.limit:
             raise ProviderOutage(self.consecutive, kind)
 
 
@@ -634,7 +652,6 @@ class _Metered:
     transcript: Optional[Transcript]
     health: Optional[Health] = None
     last_served_model: Any = None
-    last_data: Any = None
     # a hosted request is metered per attempt, so a dropped connection is retried like a 5xx (each attempt keeps its
     # own reservation); local runs keep the shared retry list
     RETRYABLE = m._RETRYABLE + ("transport",)
@@ -671,7 +688,10 @@ class _Metered:
                                       error={"kind": e.kind, "status": e.status, "message": str(e)})
             e.health_counted = True                     # counted here, not again after classification
             if self.health is not None:
-                self.health.failed(e.kind)
+                # shortcut: an OpenRouter 403 can be a spent key limit, but also one flagged prompt, at which every
+                # resume would stop again; stop at it too when the adapter keeps the reply's `limit_source`
+                self.health.failed(e.kind, account=e.status in (401, 402)
+                                   or (e.status == 403 and self.hosted.provider != "openrouter"))
             raise
         except BaseException as e:                     # e.g. Ctrl-C while waiting: the request may have been sent
             self.meter.settle(rid, reserve, {"basis": "interrupted_at_reservation"})
@@ -705,7 +725,6 @@ class _Metered:
             if self.health is not None:
                 self.health.failed(ModelMismatchError.kind)
             raise err
-        self.last_data = data
         # health is updated by _classified_complete, after the adapter has classified the reply (an HTTP 200 can
         # still be a provider refusal or a malformed response)
         return data, secret
@@ -738,54 +757,12 @@ class HostedOpenAIAdapter(_Metered, m.OpenAICompatibleAdapter):
                  sleep: Callable[[float], None] = time.sleep):
         super().__init__(hosted.model_profile(), sleep=sleep)
         self.hosted, self.meter, self.transcript = hosted, meter, transcript
-        # (calls, reasoning_content) of each tool-calling reply that carried reasoning (DeepSeek thinking mode)
-        self._reasoning: List[Tuple[List[Dict[str, Any]], str]] = []
 
     def __repr__(self):
         return f"HostedOpenAIAdapter(profile={self.hosted.id!r}, model={self.hosted.model_id!r})"
 
-    def complete(self, messages, tool_schemas, config):
-        out = super().complete(messages, tool_schemas, config)
-        msg = None
-        try:
-            msg = self.last_data["choices"][0]["message"]
-        except (KeyError, IndexError, TypeError):
-            pass
-        rc = msg.get("reasoning_content") if isinstance(msg, dict) else None
-        if isinstance(rc, str) and rc and "final" not in out:
-            # kept only for the wire (DeepSeek requires it back on the assistant turn in later tool requests);
-            # the runner's trace and exports never see it, and transcripts are redacted
-            self._reasoning.append((copy.deepcopy(out["calls"] if "calls" in out else [out]), rc))
-        return out
-
-    def _attach_reasoning(self, api_messages: List[Dict[str, Any]]) -> None:
-        """Put each stored reasoning text on the first assistant message of the reply it came with, while the
-        history still matches the stored replies in order; at the first mismatch, stop (nothing is guessed)."""
-        k = j = 0
-        for msg in api_messages:
-            if k >= len(self._reasoning):
-                return
-            if msg.get("role") != "assistant" or not msg.get("tool_calls"):
-                continue
-            calls, rc = self._reasoning[k]
-            for tc in msg["tool_calls"]:
-                fn = tc.get("function") or {}
-                try:
-                    args = json.loads(fn.get("arguments") or "{}")
-                except ValueError:
-                    return
-                if j >= len(calls) or fn.get("name") != calls[j]["tool"] or args != (calls[j].get("arguments") or {}):
-                    return
-                if j == 0:
-                    msg["reasoning_content"] = rc
-                j += 1
-                if j == len(calls):
-                    k, j = k + 1, 0
-
     def _build_body(self, messages, tool_schemas, config):
         body = super()._build_body(messages, tool_schemas, config)
-        if self._reasoning and tool_schemas:
-            self._attach_reasoning(body["messages"])
         if self.hosted.temperature is None:
             body.pop("temperature", None)
         if "max_tokens" in body and self.hosted.token_limit_field != "max_tokens":
@@ -1070,16 +1047,20 @@ class HostedAgent:
             return {}
         return {lg.scope: round(lg.committed_usd(), 6) for lg in self._ledgers}
 
-    def begin_cell(self, index: int) -> None:
+    def _worst_case(self, index: int) -> float:
+        need = self.admission_usd.get(index) or 0.0
+        return need if self.max_usd_per_episode is None else min(need, self.max_usd_per_episode)
+
+    def begin_cell(self, index: int, beside: Sequence[int] = ()) -> None:
         """Before each cell: stop cleanly (nothing sent) when the remaining budget cannot cover this cell's
-        estimated worst case, so a run does not pay for an episode it cannot finish."""
+        estimated worst case, so a run does not pay for an episode it cannot finish. `beside`: the cells other workers are
+        playing now, whose worst cases must fit too."""
         if self._ledgers is None:
             raise HostedConfigError("open_run must be called before a cell runs")
         self._index = index
-        need = self.admission_usd.get(index)
-        if need is not None and self.max_usd_per_episode is not None:
-            need = min(need, self.max_usd_per_episode)
+        need = self._worst_case(index)
         if need:
+            need += sum(map(self._worst_case, beside))
             for ledger in self._ledgers:
                 committed = ledger.committed_usd()
                 if committed + need > ledger.budget_usd:
@@ -1121,13 +1102,13 @@ class _Recorder:
         return self.inner(messages, tool_schemas, config)
 
 
-def estimate_team(spec: Any, policy: str, seeds: Optional[Sequence[int]],
-                  profiles: Dict[str, HostedProfile]) -> Dict[str, Any]:
+def estimate_team(spec: Any, policy: str, seeds: Optional[Sequence[int]], profiles: Dict[str, HostedProfile],
+                  repeats: Optional[int] = None) -> Dict[str, Any]:
     """`estimate_run` for a team (B4): `policy` is the team policy whose cells are run, `profiles` the hosted desks. Each
     desk is estimated as if the scripted team sat at every other desk. The high case gives every hosted desk the whole
     tick budget, which the desks in fact share."""
     replay = _replayer(spec, policy, profiles)
-    desks = {role: estimate_run(spec, policy, seeds, profile, desk=role, replay=replay)
+    desks = {role: estimate_run(spec, policy, seeds, profile, desk=role, replay=replay, repeats=repeats)
              for role, profile in profiles.items()}
     parts = list(desks.values())
     cells = {n: round(sum(e["admission_usd"][n] for e in parts), 6) for n in parts[0]["admission_usd"]}
@@ -1173,7 +1154,7 @@ def _replayer(spec: Any, policy: str, profiles: Dict[Optional[str], HostedProfil
 
 def estimate_run(spec: Any, policy: str, seeds: Optional[Sequence[int]], profile: HostedProfile,
                  progress: Optional[Callable[[int, int], None]] = None, desk: Optional[str] = None,
-                 replay: Optional[Callable[[Any], Dict[Any, Any]]] = None) -> Dict[str, Any]:
+                 replay: Optional[Callable[[Any], Dict[Any, Any]]] = None, repeats: Optional[int] = None) -> Dict[str, Any]:
     """A cost estimate for running `profile` on `policy`'s cells: low, expected and high, in USD. Sends nothing.
     `desk`: only the requests of that desk of a team policy (`replay`: its team's `_replayer`).
 
@@ -1190,7 +1171,7 @@ def estimate_run(spec: Any, policy: str, seeds: Optional[Sequence[int]], profile
       covers it. All of these are estimates: future prompt sizes are not known until the model answers.
     A cell the reference policy cannot replay is estimated from its tick budget alone (counted in `unreplayed`)."""
     from . import run as R
-    cells = R.planned_cells(spec, policy, seeds)
+    cells = R.planned_cells(spec, policy, seeds, repeats)
     replay = replay if replay is not None else _replayer(spec, policy, {desk: profile})
     prices = profile.prices
     cached_price = prices.input if prices.cached_input is None else prices.cached_input

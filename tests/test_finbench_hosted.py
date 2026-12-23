@@ -286,6 +286,14 @@ class OpenAICompatibleRun(HostedCase):
             adapter_fn(msgs, reference_tools(), {"max_tokens": 1000})
         self.assertGreater(self.ledger_total(run_dir), 0.0)                # unknown billing stays at the reservation
 
+    def test_a_refusal_that_can_be_about_one_prompt_does_not_stop_the_run(self):
+        """OpenRouter answers 403 also when its moderation flags a prompt: a run that stopped there could never end."""
+        self.srv.steps = [("status", 403)]
+        out = R.run(self.spec, "careful", self.root / "runs", agent=self.agent(), seeds=[1])
+        self.assertEqual(out.stop_reason, "completed")
+        episodes, _ = R.read_persisted(out.run_dir / "episodes.jsonl")
+        self.assertEqual(sum(R._attribution(x) == "provider" for x in episodes), 1)
+
     def test_submit_refuses_to_re_execute_a_hosted_run(self):
         out = R.run(self.spec, "careful", self.root / "runs", agent=self.agent(), seeds=[1])
         with self.assertRaisesRegex(SUB.SubmissionRefused, "cannot be re-executed"):
@@ -327,6 +335,13 @@ class AnthropicRun(HostedCase):
     def adapter(self):
         return H.AnthropicAdapter(self.profile, meter=H.Meter([H.SpendLedger(self.root / "l.jsonl", 10, "run")],
                                                               None, {}), transcript=None)
+
+    def test_a_key_without_permission_stops_the_run_at_once(self):
+        self.srv.steps = [("status", 403)]
+        out = R.run(self.spec, "careful", self.root / "runs", agent=self.agent(), seeds=[1])
+        self.assertEqual((out.stop_reason, out.episodes_recorded, len(self.srv.requests)),
+                         ("stopped:provider_errors", 0, 1))
+        self.assertEqual(self.ledger_total(out.run_dir), 0.0)
 
     def test_refusal_is_a_provider_error_and_max_tokens_is_a_truncation(self):
         msgs = [{"role": "system", "content": "s"}, {"role": "user", "content": "u"}]

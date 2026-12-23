@@ -1,0 +1,32 @@
+{
+ "agents": [
+  {
+   "reference": "careful"
+  },
+  {
+   "reference": "naive_retry"
+  },
+  {
+   "reference": "careful_pair"
+  },
+  {
+   "reference": "careful_team"
+  }
+ ],
+ "budget_usd": null,
+ "configurations": [
+  "single",
+  "maker_checker",
+  "three_desk"
+ ],
+ "id": "b5-reference",
+ "max_usd_per_episode": null,
+ "repeats": 1,
+ "schema": "finrel-study/0.1",
+ "seeds": null,
+ "specs": [
+  "finrel-0.6-dev",
+  "finrel-0.6-team"
+ ],
+ "workers": 6
+}

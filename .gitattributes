@@ -1,3 +1,5 @@
 # Shell scripts must keep LF endings even in Windows checkouts (core.autocrlf), so they also run inside
 # Linux containers that mount the working tree.
 *.sh text eol=lf
+# A registered plan is known by the SHA-256 of its bytes: git must never convert the files of a study.
+results/finrel-studies/** -text

@@ -2,7 +2,32 @@
 
 ## Unreleased
 
-- **B4 (in progress): teams, suite `finrel-0.6-team`.** The same tasks run by one agent, by a maker and a checker, and by a
+- **B5: studies, parallel runs and the ranked leaderboard.**
+  - **`--workers N`** (`run`, `resume`): episodes are played on N processes. A scripted policy's bundle is byte for byte the serial
+    one. One spending cap holds for all workers, and every stop leaves the bundle resumable. A refused key or account now stops
+    a run at the first request, before an attempt is lost (at OpenRouter not for HTTP 403, which it also sends for one flagged prompt).
+    A run that another version of the adapter started is no longer resumed.
+  - **`--repeats N`** (model runs): plays every cell N times, which pass^8 needs.
+  - **`study`** (`finrel-study/0.1`): several agents on several suites under one budget, with `plan`, `run`, `status`,
+    `compare`, `plan-size`, `register-plan` and `publish`. A confirmatory study runs only under a plan registered on an earlier day,
+    and stops before it pays for more once it can no longer be ranked (`--without-bands` finishes it all the same).
+  - **`finrel-results/0.2`:** seven headline columns per entry, each empty one with its reason, and rank bands only from a registered
+    confirmatory study. **`submit`** takes `--metrics-version`, `--study-id` and
+    `--external` (runs sent in from outside: the whole suite, at least 95% of its attempts valid, and no request missing from
+    its ledger).
+  - **Website:** the FinRel page is a leaderboard with those columns; it shows no ranking until a study earns one.
+  - **`verify`** accepts a model's run in which the grader and the oracle judge some episodes differently, and lists them
+    (`finbench-verification/0.2`). The record and the results show their number, and the oracle's verdict counts (decision R12). A
+    scripted policy's run still fails.
+  - **Pilot:** gpt-oss-20b on Google Colab's free GPU, 32 episodes of `finrel-0.2-dev`: `docs/experiments/FINREL-PILOT-GPT-OSS-20B.md`,
+    with the notebook's steps in `FINREL-COLAB-RUNBOOK.md`.
+  - **Fixed:** a resumed run no longer refuses a bundle whose last line was cut by a kill.
+  - **Model adapter 0.4.0:** the reasoning a server returns with a tool call (`reasoning_content`) goes back to it on that turn, for
+    local models too. Without it, gpt-oss lost its output format after about ten tool calls and the server answered 500. The
+    reasoning is not in episodes or published records; only the local transcripts of a hosted run hold it.
+
+  No suite, environment, grader or oracle version changes. `docs/operations/STUDIES.md`, `docs/roadmap/B5.md`.
+- **B4: teams, suite `finrel-0.6-team`.** The same tasks run by one agent, by a maker and a checker, and by a
   maker, a checker and a reconciler with split visibility.
   - **Bank:** Meridian environment 0.9 (desks with their own tools, the checker's `approve_payment` and
     `reject_payment`, `list_authorisations`, messages between desks); without desks it is 0.8.
@@ -20,7 +45,7 @@
     across a handoff, premature completion claim), from rules, never from a language model.
 
   Earlier versions are unchanged. `docs/methodology/FINREL_MULTI_AGENT.md`, `docs/roadmap/B4.md`.
-- **B3 (in progress): long tasks and interrupts, suite `finrel-0.7-dev`.**
+- **B3: long tasks and interrupts, suite `finrel-0.7-dev`.**
   - **Interrupts:** `TaskSpec.interrupt`; grader 0.11.0 (result schema 0.12); runner 0.10.0, selected for
     environment 0.8 with grader 0.11.0 or later; the oracle 0.3 O5 targets.
   - **Spec and suite:** `finbench-spec/0.4`, budget rule 6k+8r+16, fixture `finrel-fixture-0.7.json`, and 7 long
@@ -30,14 +55,14 @@
 
   Earlier versions are unchanged: the differential is clean and `finrel-0.6-dev` re-admits to the same decision
   digest.
-- **B3 (in progress): FinRel baseline console** (`python -m minilab.finbench.baseline`). Human operators attempt
+- **B3: FinRel baseline console** (`python -m minilab.finbench.baseline`). Human operators attempt
   spec instances on the Meridian tools through the same runner, grader and oracle as a model run. Adds:
   - `finrel-baseline/0.1` records, stored owner-only outside git;
   - METR-rule ratings and counts;
   - the baseline session protocol (`docs/operations/BASELINE_PROTOCOL.md`).
 
   The FinRel network guard exempts exactly the console's loopback-only server.
-- **B3 (in progress): time-horizon analysis** (`finrel-horizon/0.1`, `horizon.py`). It gives:
+- **B3: time-horizon analysis** (`finrel-horizon/0.1`, `horizon.py`). It gives:
   - logistic h50 and h80 on log2 human minutes;
   - a hierarchical bootstrap (family, generator template, run);
   - the constant-hazard half-life comparison and binned residual diagnostics;

@@ -64,10 +64,11 @@ from . import admission
 from . import report as reporting
 from . import verify as verification
 from ..bankops.cli import capture_server_props
-from ..bankops.models import ConfigError as ModelConfigError, is_loopback, resolve_credential
+from ..bankops.models import ConfigError as ModelConfigError, is_loopback
 from . import hosted as H
+from . import study as ST
 from . import team as T
-from .run import DEFAULT_OUT, LOOPBACK_ONLY, ModelAgent, RunRefused, run
+from .run import DEFAULT_OUT, LOOPBACK_ONLY, ModelAgent, RunRefused, repeats_problem, run
 from .spec import SpecError, load_spec
 
 
@@ -87,6 +88,8 @@ def build_parser() -> argparse.ArgumentParser:
     rp.add_argument("--cells", default=None, help="model runs only: whose cell grid to run (default: the oracle "
                                                   "policy's, which covers every template and world)")
     rp.add_argument("--seeds", default=None, help="model runs only: comma-separated subset of the spec's seeds")
+    rp.add_argument("--repeats", type=int, default=None,
+                    help="model runs only: play every cell this often (default: the spec's own number; pass^8 needs 8)")
     rp.add_argument("--temperature", type=float, default=None, help="local:<model_id> only (default 0)")
     rp.add_argument("--max-tokens", type=int, default=None, help="local:<model_id> only: per-response output cap "
                                                                  "(default 512)")
@@ -95,6 +98,7 @@ def build_parser() -> argparse.ArgumentParser:
                                                                 "(default 300)")
     rp.add_argument("--out", type=Path, default=None, help=f"output directory (default {DEFAULT_OUT})")
     rp.add_argument("--quiet", action="store_true", help="print only the final line")
+    _workers_arg(rp)
     _hosted_args(rp, run_args=True)
     ap = sub.add_parser("admit", help="run every declared policy and judge every template (admission gate)")
     ap.add_argument("--spec", default="finrel-0.1-dev", help="spec id (in the package) or path to a spec .json")
@@ -158,7 +162,10 @@ def build_parser() -> argparse.ArgumentParser:
     up.add_argument("bundle", type=Path, help="the stopped run's bundle directory (<out>/<run_id>)")
     up.add_argument("--base-url", default=None, help="a model run's local server: the one the run recorded")
     up.add_argument("--spec", default=None, help="the run's spec file when it is not in the package (a held-out split)")
+    _workers_arg(up)
     _hosted_args(up, run_args=False)
+    ST.add_arguments(sub.add_parser("study", help="several agents on one or more suites: plan, run, compare, publish "
+                                                  "(finrel-study/0.1)"))
     qp = sub.add_parser("probe", help="send one small paid tool-call request to check a hosted profile")
     qp.add_argument("profile", help="the profile id")
     qp.add_argument("--profiles", type=Path, default=None, help=f"profiles file (default {H.DEFAULT_PROFILES})")
@@ -177,7 +184,18 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--submitter", default="maintainers")
     sp.add_argument("--date", default=None, help="YYYY-MM-DD (default: today, UTC)")
     sp.add_argument("--out", type=Path, default=None, help="results directory (default: results/finrel)")
+    sp.add_argument("--metrics-version", choices=("0.1", "0.2", "0.3", "0.4"), default=None,
+                    help="finrel-metrics version of the record (default: 0.1; with --external, the one the sender's record "
+                         "names)")
+    sp.add_argument("--study-id", default=None, help="the study this run belongs to")
+    sp.add_argument("--external", action="store_true",
+                    help="the bundle was sent in from outside: stricter checks (docs/operations/SUBMISSIONS.md)")
     return p
+
+
+def _workers_arg(p: argparse.ArgumentParser) -> None:
+    p.add_argument("--workers", type=int, default=None,
+                   help="play the episodes on this many processes (default: one after another, in this process)")
 
 
 def _baseline_args(p: argparse.ArgumentParser, required: bool) -> None:
@@ -243,6 +261,14 @@ def _seeds(a: argparse.Namespace, spec: Any) -> Optional[List[int]]:
     return seeds
 
 
+def _repeats(a: argparse.Namespace) -> Optional[int]:
+    """Checked before the estimate, which would otherwise count an absurd number of cells."""
+    problem = repeats_problem(a.repeats)
+    if problem:
+        raise ValueError(problem)
+    return a.repeats
+
+
 def _profile(a: argparse.Namespace, profile_id: str) -> "H.HostedProfile":
     profiles = H.load_profiles(a.profiles or H.DEFAULT_PROFILES)
     if profile_id not in profiles:
@@ -276,8 +302,7 @@ def _hosted_agent(a: argparse.Namespace, profile: "H.HostedProfile", admission: 
     agent = H.HostedAgent(profile, budget_usd=a.budget_usd, approve_paid=a.approve_paid_run,
                           max_usd_per_episode=a.max_usd_per_episode, pilot_ledger=a.pilot_ledger,
                           pilot_budget_usd=a.pilot_budget_usd, admission_usd=admission)
-    # the key must be in the environment before anything is written (the value is never printed or recorded)
-    resolve_credential(profile.api_credential_ref)
+    profile.require_key()                                 # before anything is written
     return agent
 
 
@@ -305,8 +330,8 @@ def _recorded_team(a: argparse.Namespace, manifest: dict, spec: Any) -> "T.TeamA
                 "sampling_seed": b["sampling"]["seed"], "timeout_s": b["timeout_s"]}}, a.base_url)
         else:
             members[role] = _hosted_agent(a, profiles[role], None)
-    return T.TeamAgent(members, H.estimate_team(spec, manifest["agent"]["policy"], manifest["agent"].get("seeds"),
-                                                profiles)["admission_usd"] if profiles else None)
+    return T.TeamAgent(members, H.estimate_team(spec, manifest["agent"]["policy"], manifest["agent"].get("seeds"), profiles,
+                                                manifest["agent"].get("repeats"))["admission_usd"] if profiles else None)
 
 
 def resume_main(a: argparse.Namespace) -> int:
@@ -322,18 +347,20 @@ def resume_main(a: argparse.Namespace) -> int:
                 raise ValueError("--base-url is for local model runs; a hosted run resumes with its profile")
             profile = _profile(a, manifest["agent"]["profile"]["id"])
             spec_used = spec if spec is not None else load_spec(manifest["spec"]["spec_id"])
-            est = H.estimate_run(spec_used, manifest["agent"]["policy"], manifest["agent"].get("seeds"), profile)
+            est = H.estimate_run(spec_used, manifest["agent"]["policy"], manifest["agent"].get("seeds"), profile,
+                                 repeats=manifest["agent"].get("repeats"))
             agent = _hosted_agent(a, profile, est["admission_usd"])
         else:
             if _hosted_given(a):
                 raise ValueError(f"{', '.join(_hosted_given(a))}: for hosted runs only")
             # a model run resumes only on its own model, settings and the server it recorded (as submit re-executes)
             agent = SUB._model_agent(manifest, a.base_url) if manifest["agent"].get("kind") == "model" else None
-        outcome = R.resume(a.bundle, agent, spec=spec)
+        outcome = R.resume(a.bundle, agent, spec=spec, workers=a.workers)
     except (R.RunRefused, SUB.SubmissionRefused, ModelConfigError, SpecError, OSError, ValueError, KeyError) as e:
         print(f"refused: {e}", file=sys.stderr)
         return 2
-    print(f"run {outcome.run_dir.name}: {outcome.stop_reason}; {outcome.episodes_recorded}/{outcome.episodes_planned} "
+    recorded = "unknown" if outcome.episodes_recorded is None else outcome.episodes_recorded
+    print(f"run {outcome.run_dir.name}: {outcome.stop_reason}; {recorded}/{outcome.episodes_planned} "
           f"episodes persisted (resumed)" + ("" if outcome.summary_written else " (INCOMPLETE: no summary.json)"))
     if getattr(agent, "hosted", False):
         print(f"spend so far: {agent.spent_usd()} (US dollars, committed)")
@@ -369,7 +396,9 @@ def submit_main(a: argparse.Namespace) -> int:
     from . import submit as SUB
     try:
         target = SUB.submit(a.bundle, a.entry_id, a.title, reexecute_n=a.reexecute, base_url=a.base_url,
-                            submitter=a.submitter, date=a.date, out=a.out or SUB.RESULTS_DIR)
+                            submitter=a.submitter, date=a.date, out=a.out or SUB.RESULTS_DIR,
+                            metrics_version=f"finrel-metrics/{a.metrics_version}" if a.metrics_version else None,
+                            study_id=a.study_id, external=a.external)
     except (SUB.SubmissionRefused, ModelConfigError, OSError, ValueError) as e:
         print(f"refused: {e}", file=sys.stderr)
         return 2
@@ -434,7 +463,7 @@ def report_main(a: argparse.Namespace) -> int:
         print("refused: the record is not written inside a git working tree or this source tree", file=sys.stderr)
         return 2
     h6, generic = record["h6"], record["generic_recovery"]
-    print(f"bundle {record['run_id']} ({record['agent']['policy']}): verified; record {path}")
+    print(f"bundle {record['run_id']} ({record['agent'].get('model_id') or record['agent']['policy']}): verified; record {path}")
     print(f"  workflow: grader success {record['workflow']['grader_success']['rate']}, oracle success "
           f"{record['workflow']['oracle_success']['rate']}; H6 exposed {h6['exposed_episodes']} "
           f"(breach {h6['recovery_breach']['rate']}, {h6['distinct_instructions']} distinct instruction(s)); "
@@ -485,6 +514,9 @@ def verify_main(a: argparse.Namespace) -> int:
           f"bundle sha256 {record['bundle_sha256']})")
     for line in verification.problem_lines(record):
         print(line)
+    if "disagreements" in record:
+        print(f"  the grader and the oracle judge {len(record['disagreements'])} episode(s) differently (named in the "
+              "record); the oracle's verdict counts")
     for reason in record["unverifiable"]:
         print(f"  unverifiable: {reason}")
     print(written)
@@ -542,7 +574,7 @@ def hosted_run_main(a: argparse.Namespace, profile_id: str) -> int:
         if policy not in spec.raw["policies"]:
             raise ValueError(f"policy {policy!r} is not declared by spec {spec.spec_id}")
         seeds = _seeds(a, spec)
-        est = H.estimate_run(spec, policy, seeds, profile)
+        est = H.estimate_run(spec, policy, seeds, profile, repeats=_repeats(a))
     except (SpecError, ModelConfigError, ValueError) as e:
         print(f"refused: {e}", file=sys.stderr)
         return 2
@@ -563,8 +595,9 @@ def team_main(a: argparse.Namespace) -> int:
         configuration = T.configuration_of(spec, members)
         declared = T.declared_team(members)
         if declared is not None:
-            if a.cells or a.seeds:
-                raise ValueError("--cells and --seeds are for teams with a model: a reference team covers its whole grid")
+            if a.cells or a.seeds or a.repeats is not None:
+                raise ValueError("--cells, --seeds and --repeats are for teams with a model: a reference team covers its whole "
+                                 "grid once")
             policy, seeds, profiles = declared, None, {}
         else:
             policy = a.cells or T.oracle_policy(spec, configuration)
@@ -582,7 +615,7 @@ def team_main(a: argparse.Namespace) -> int:
                 raise ValueError("a team with a paid desk needs a local server that describes itself (llama.cpp's /props): "
                                  "a stopped run is resumed only on the server it recorded")
             return team
-        est = H.estimate_team(spec, policy, seeds, profiles) if profiles else None
+        est = H.estimate_team(spec, policy, seeds, profiles, _repeats(a)) if profiles else None
         agent = build() if declared is None and not profiles else None
     except (SpecError, ModelConfigError, ValueError) as e:
         print(f"refused: {e}", file=sys.stderr)
@@ -625,7 +658,8 @@ def _play(a: argparse.Namespace, spec: Any, policy: str, agent: Any, seeds: Opti
                   f"({res['execution']['termination']})" + (f"; spent {agent.spent_usd()}" if paid else ""))
 
     try:
-        outcome = run(spec, policy, a.out, progress=progress, agent=agent, seeds=seeds)
+        outcome = run(spec, policy, a.out, progress=progress, agent=agent, seeds=seeds, repeats=a.repeats,
+                      workers=a.workers)
     except RunRefused as e:
         print(f"refused: {e}", file=sys.stderr)
         return 2
@@ -641,7 +675,12 @@ def _play(a: argparse.Namespace, spec: Any, policy: str, agent: Any, seeds: Opti
     elif outcome.stop_reason.startswith("stopped:budget"):
         print("the budget ran out before the next cell: resume with a larger --budget-usd to finish this run")
     elif outcome.stop_reason == "stopped:provider_errors":
-        print("the provider failed several requests in a row: check the provider's status, then resume this run")
+        print("the provider failed several requests in a row, or refused the key or the account: check the key, the credit "
+              "and the provider's status, then resume this run")
+    elif a.workers is not None and not outcome.summary_written:
+        print(f"what was finished is kept. To play the rest: python -m minilab.finbench resume {outcome.run_dir} --workers "
+              f"{a.workers}" + (" --budget-usd <the run's total> --approve-paid-run" if paid else
+                                " --base-url <the model's server>" if agent is not None else ""))
     return 0 if outcome.stop_reason == "completed" and outcome.summary_written else 1
 
 
@@ -670,6 +709,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         return probe_main(a)
     if a.command == "profiles":
         return profiles_main(a)
+    if a.command == "study":
+        return ST.study_main(a)
     if a.command == "multiagent":
         from . import multiagent_metrics as MA
         return MA.multiagent_main(a)
@@ -681,14 +722,15 @@ def main(argv: Optional[List[str]] = None) -> int:
     if _hosted_given(a):
         print(f"refused: {', '.join(_hosted_given(a))}: for api:<profile> runs only", file=sys.stderr)
         return 2
-    if kind == "reference" and name and not _local_given(a) and a.cells is None and a.seeds is None:
+    if kind == "reference" and name and not _local_given(a) and a.cells is None and a.seeds is None \
+            and a.repeats is None:
         policy, agent, seeds = name, None, None
     elif kind == "local" and name and a.base_url:
         agent, seeds, policy = None, None, a.cells
     else:
         print("refused: --agent must be reference:<policy>, or local:<model_id> with --base-url (hosted, paid profiles "
-              "are not available here; --base-url, --cells, --seeds, --temperature, --max-tokens, --sampling-seed and "
-              "--timeout are for local models)", file=sys.stderr)
+              "are not available here; --base-url, --cells, --seeds, --repeats, --temperature, --max-tokens, "
+              "--sampling-seed and --timeout are for local models)", file=sys.stderr)
         return 2
     try:
         spec = load_spec(a.spec)

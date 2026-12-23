@@ -3,7 +3,8 @@
 The bundle is a directory `<out>/<run_id>/` holding:
 - `manifest.json`: written first; it records the plan, the pins and the provenance;
 - `episodes.jsonl`: one graded episode per line, appended as each episode finishes;
-- `summary.json`: written last.
+- `summary.json`: written last;
+- `pending/`, only while a run with `workers` has episodes that finished before their turn (`parallel`).
 
 Behaviour:
 - **Refusal (`RunRefused`).** The run refuses to start, and no bundle is written, in any of these cases:
@@ -35,7 +36,8 @@ Behaviour:
 - **Atomic files.** `manifest.json` and `summary.json` are written atomically (a temporary file, then a rename),
   so each is either complete or absent. A failure while writing the manifest is still recorded in `summary.json`.
 - **Final accounting.** `run` returns a `RunOutcome` naming the bundle once its directory exists, and never
-  reports completion for an interrupted run:
+  reports completion for an interrupted run. A run with `workers` that ends in any other way than complete writes no
+  summary, so that it can be resumed; so does any run that a budget or a provider stopped. For the others:
   - **Startup interrupted after the directory was created** (including just after `mkdir`): `interrupted:startup`,
     and a truthful incomplete summary is attempted.
   - **Read-back interrupted (Ctrl+C) or failed:** the persisted count is unknown (`None` / `null`). A truthful
@@ -63,14 +65,16 @@ Behaviour:
 
 from __future__ import annotations
 
+import collections.abc
 import copy
 import json
+import mmap
 import os
 import secrets
 import tempfile
 import time
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
@@ -116,7 +120,7 @@ def _is_hosted(agent: Any) -> bool:
 
 
 def _is_budget(e: BaseException) -> bool:
-    """A hosted run's resumable stops: a budget ran out, or the provider failed several times in a row."""
+    """A hosted run's resumable stops: a budget ran out, the provider failed several times in a row, or it refused the key."""
     from .hosted import BudgetExhausted, ProviderOutage
     return isinstance(e, (BudgetExhausted, ProviderOutage))
 
@@ -132,11 +136,38 @@ def _resumable_stop(stop: str) -> bool:
     return stop.startswith("stopped:budget") or stop == "stopped:provider_errors"
 
 
+MAX_EPISODES = 20_000        # a bundle `verify` can still read (`verify.MAX_FILE_BYTES`)
+TOO_LARGE = ("{} episodes are too many for one bundle, which could not be verified afterwards (the most is " + f"{MAX_EPISODES}"
+             "): use fewer seeds or repeats, or one run for each seed")
+MAX_REPEATS = 100
+MAPPED_FROM = 256 * 1024 * 1024     # bytes: a larger episodes file is not read into memory
+
+
+def repeats_problem(repeats: Any) -> Optional[str]:
+    """Why this is not a model run's number of repeats of every cell (None: it is; None itself: the spec's own number).
+    A manifest from outside passes through here too, so the plan it asks for stays bounded."""
+    if repeats is not None and (type(repeats) is not int or not 1 <= repeats <= MAX_REPEATS):
+        return f"repeats must be a whole number from 1 to {MAX_REPEATS}"
+    return None
+
+
+def _checked(res: Dict[str, Any], index: int, cell: Any, pins: Dict[str, Any], configuration: Optional[Dict[str, Any]],
+             run_id: str) -> Optional[str]:
+    """Complete an episode's record with its place in the run, or return why the run must stop: an episode that did not
+    run on the pinned components is never written."""
+    off_pin = executed_off_pin(res, pins, configuration)
+    if off_pin:
+        return "error:executed_off_pin:" + ",".join(off_pin)
+    res["finbench"] = {"run_id": run_id, "index": index, "template_id": cell.template_id, "world": cell.world,
+                       "policy": cell.policy}
+    return None
+
+
 def _unfinalised(run_dir: Path, stop: str, plan: List[Dict[str, Any]], episodes_file: Path) -> RunOutcome:
-    """A hosted run stopped by its budget: left without summary.json, so `resume` with a larger budget finishes it."""
+    """A stopped run (a hosted one, or one with workers): left without summary.json, so `resume` finishes it."""
     try:
         recorded: Optional[int] = len(read_persisted(episodes_file)[0])
-    except OSError:
+    except (OSError, KeyboardInterrupt):                 # it was stopped already: only the count is missing
         recorded = None
     return RunOutcome(run_dir, stop, len(plan), recorded, summary_written=False)
 
@@ -181,9 +212,12 @@ class ModelAgent:
         return cfg
 
 
-def planned_cells(spec: Spec, policy: str, seeds: Optional[Sequence[int]] = None) -> List[Any]:
-    """A policy's cells in the spec's fixed order, restricted to `seeds` (None = every seed)."""
-    return [c for c in spec.cells(policy) if seeds is None or c.seed in seeds]
+def planned_cells(spec: Spec, policy: str, seeds: Optional[Sequence[int]] = None,
+                  repeats: Optional[int] = None) -> List[Any]:
+    """A policy's cells in the spec's fixed order, restricted to `seeds` (None = every seed), each played `repeats` times
+    (None = as often as the spec says)."""
+    cells = [c for c in spec.cells(policy) if seeds is None or c.seed in seeds]
+    return cells if repeats is None else [replace(c, repeat=n) for c in cells if c.repeat == 0 for n in range(repeats)]
 
 
 class RunRefused(Exception):
@@ -295,37 +329,73 @@ def _unlock_bundle(run_dir: Path, fd: Optional[int]) -> None:
     os.close(fd)
 
 
+def episode_line(res: Dict[str, Any]) -> bytes:
+    return (json.dumps(res, sort_keys=True) + "\n").encode("utf-8")
+
+
 def _append_episode(path: Path, res: Dict[str, Any]) -> None:
     """One JSONL line. Returns only after the line was written and the file closed."""
-    with open(path, "a", encoding="utf-8", newline="\n") as fh:
-        fh.write(json.dumps(res, sort_keys=True) + "\n")
+    with open(path, "ab") as fh:
+        fh.write(episode_line(res))
 
 
-def read_persisted(path: Path) -> Tuple[List[Dict[str, Any]], Dict[str, int]]:
+def episodes_bytes(fh: Any) -> Any:
+    """The bytes of an open episodes file. A large one can be larger than the memory, so it is mapped. Windows does not let
+    a mapped file be shortened or replaced until nobody holds the result."""
+    if os.fstat(fh.fileno()).st_size > MAPPED_FROM:
+        return mmap.mmap(fh.fileno(), 0, access=mmap.ACCESS_READ)
+    return fh.read()
+
+
+def read_persisted(path: Path) -> Tuple[Sequence[Dict[str, Any]], Dict[str, int]]:
     """The episodes actually persisted: the complete (newline-terminated) lines that decode as UTF-8 and parse as
     JSON objects. A final fragment without a newline is a torn append; a complete line that does not decode or
     parse is counted as unparseable, never used. Raises OSError only if the file cannot be read."""
     try:
-        data = path.read_bytes()
+        with open(path, "rb") as fh:
+            data = episodes_bytes(fh)
     except FileNotFoundError:
         return [], {"torn_final_line": 0, "unparseable_lines": 0}
     return parse_persisted(data)
 
 
-def parse_persisted(data: bytes) -> Tuple[List[Dict[str, Any]], Dict[str, int]]:
+class Episodes(collections.abc.Sequence):
+    """The objects of an episodes file, each parsed again whenever it is asked for: a run with repeats writes hundreds of
+    megabytes or more, and parsed objects take about four times as much memory again."""
+
+    def __init__(self, data: bytes, spans: List[Tuple[int, int]]):
+        self._data, self._spans = data, spans
+
+    def __len__(self) -> int:
+        return len(self._spans)
+
+    def __getitem__(self, i: Any) -> Any:
+        if isinstance(i, slice):
+            return Episodes(self._data, self._spans[i])
+        start, end = self._spans[i]
+        return json.loads(self._data[start:end].decode("utf-8"))
+
+
+def parse_persisted(data: bytes) -> Tuple[Sequence[Dict[str, Any]], Dict[str, int]]:
     """`read_persisted` for bytes already read, so a caller can hash exactly the bytes it parses."""
-    lines = data.split(b"\n")
-    records, unparseable = [], 0
-    for line in lines[:-1]:
+    spans, unparseable, start = [], 0, 0
+    while (end := data.find(b"\n", start)) >= 0:
         try:
-            obj = json.loads(line.decode("utf-8"))
+            usable = isinstance(json.loads(data[start:end].decode("utf-8")), dict)
         except (ValueError, RecursionError):          # includes UnicodeDecodeError: a damaged line
-            obj = None
-        if isinstance(obj, dict):
-            records.append(obj)
+            usable = False
+        if usable:
+            spans.append((start, end))
         else:
             unparseable += 1
-    return records, {"torn_final_line": int(lines[-1] != b""), "unparseable_lines": unparseable}
+        start = end + 1
+    return Episodes(data, spans), {"torn_final_line": int(start < len(data)), "unparseable_lines": unparseable}
+
+
+def for_aggregate(records: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """The episodes without the large parts that no aggregate reads, so that they can be held together in memory."""
+    return [{k: v for k, v in x.items() if k not in ("trace", "task_validity", "code_sha256", "recovery_evidence")}
+            for x in records]
 
 
 def executed_off_pin(res: Dict[str, Any], pins: Dict[str, Any],
@@ -404,9 +474,11 @@ def unsupported_templates(spec: Spec, cells: List[Any]) -> Dict[str, List[str]]:
 def run(spec: Spec, policy: str, out: Optional[Path] = None, *,
         wall_clock: Callable[[], float] = time.time,
         progress: Optional[Callable[[int, int, Dict[str, Any]], None]] = None,
-        agent: Optional[ModelAgent] = None, seeds: Optional[Sequence[int]] = None) -> RunOutcome:
+        agent: Optional[ModelAgent] = None, seeds: Optional[Sequence[int]] = None,
+        repeats: Optional[int] = None, workers: Optional[int] = None) -> RunOutcome:
     """`progress(done, total, episode)` receives a detached copy of each persisted episode. `agent`: a model runs
-    `policy`'s cell grid instead of the reference policy; `seeds` (model runs only) restricts the grid."""
+    `policy`'s cell grid instead of the reference policy; `seeds` (model runs only) restricts the grid, and `repeats` (model
+    runs only) plays each of its cells that often. `workers`: play the cells on that many processes (`parallel`)."""
     if spec.pin_mismatches:
         raise RunRefused("the installed code does not match the spec's pins: " + "; ".join(
             f"{k} pinned {want!r}, installed {have!r}" for k, want, have in spec.pin_mismatches))
@@ -426,9 +498,17 @@ def run(spec: Spec, policy: str, out: Optional[Path] = None, *,
         if not seeds or not set(seeds) <= set(spec.raw["seeds"]):
             raise RunRefused(f"seeds must be a non-empty subset of the spec's seeds {list(spec.raw['seeds'])}")
         seeds = sorted(set(seeds))
-    cells = planned_cells(spec, policy, seeds)
+    if repeats is not None:
+        if agent is None:
+            raise RunRefused("repeats are for model runs: a reference policy plays a cell the same way every time")
+        if repeats_problem(repeats):
+            raise RunRefused(repeats_problem(repeats))
+        repeats = None if repeats == spec.raw["repeats"] else repeats
+    cells = planned_cells(spec, policy, seeds, repeats)
     if not cells:
         raise RunRefused(f"spec {spec.spec_id} declares no cells for policy {policy!r}")
+    if len(cells) > MAX_EPISODES:
+        raise RunRefused(TOO_LARGE.format(len(cells)))
     unsupported = unsupported_templates(spec, cells) if agent is None else {}    # a model attempts anything
     if unsupported:
         raise RunRefused("the reference policies cannot perform these templates faithfully: " + "; ".join(
@@ -455,6 +535,9 @@ def run(spec: Spec, policy: str, out: Optional[Path] = None, *,
         g.sanitize_model_config(cfg)                        # refuses a credential before anything is written
     except g.GradingError as e:
         raise RunRefused(str(e)) from None
+    if workers is not None:
+        from . import parallel
+        job = parallel.pack(spec, policy, agent, cfg, seeds, repeats, wall_clock, workers)
     pins = spec.pins                                        # one copy, used for the manifest
     shown, configuration = spec.pins_of(policy), spec.configuration(policy)[1]     # what every episode is checked against
     plan = [{"index": i, "template_id": c.template_id, "world": c.world, "seed": c.seed, "repeat": c.repeat}
@@ -470,7 +553,8 @@ def run(spec: Spec, policy: str, out: Optional[Path] = None, *,
                        "interface": reference.INTERFACE, "code_sha256": loaded_agent_code_sha256(),
                        **_team_fields(spec, policy)} if agent is None else
                       {"kind": "model", "policy": policy, "role": "subject (the cell grid of this policy)",
-                       "interface": MODEL_INTERFACE, "code_sha256": None, "seeds": seeds, **model_fields(agent),
+                       "interface": MODEL_INTERFACE, "code_sha256": None, "seeds": seeds,
+                       **({} if repeats is None else {"repeats": repeats}), **model_fields(agent),
                        **_model_team_fields(spec, policy, agent),
                        **(agent.manifest_fields() if _is_hosted(agent) else {})}),
             "model_config": g.sanitize_model_config(cfg),
@@ -480,6 +564,7 @@ def run(spec: Spec, policy: str, out: Optional[Path] = None, *,
             "provenance": {"code_sha256": g.code_digests(), "minilab_source": run_manifest.source_manifest(),
                            "git": run_manifest.git_state()},
             "claims_notice": claims_notice(None if agent is None else "model", "api" if _is_hosted(agent) else None),
+            **({} if agent is None or workers is None else {"workers": workers}),
         }
     except OSError as e:          # provenance that cannot be read is refused, never replaced by an unverified value
         raise RunRefused(f"cannot read the run's provenance (agent code or package sources): "
@@ -516,16 +601,17 @@ def run(spec: Spec, policy: str, out: Optional[Path] = None, *,
         if _is_hosted(agent):
             agent.open_run(run_dir)                     # spend ledger and transcripts live in the bundle
         stage = "episodes"
-        for item, cell in zip(plan, cells):
+        if workers is not None:
+            stop = parallel.play(run_dir, plan, 0, [], job=job, workers=workers, agent=agent,
+                                 source=manifest["provenance"]["minilab_source"], progress=progress)
+        for item, cell in [] if workers is not None else zip(plan, cells):
             if _is_hosted(agent):
                 agent.begin_cell(item["index"])         # BudgetExhausted here: nothing of this cell was sent
             res = run_cell(spec, policy, cell, agent=agent, cfg=cfg, wall_clock=wall_clock)
-            off_pin = executed_off_pin(res, shown, configuration)
-            if off_pin:                                 # never written: it did not run on the pinned components
-                stop = "error:executed_off_pin:" + ",".join(off_pin)
+            off_pin = _checked(res, item["index"], cell, shown, configuration, run_id)
+            if off_pin:
+                stop = off_pin
                 break
-            res["finbench"] = {"run_id": run_id, "index": item["index"], "template_id": cell.template_id,
-                               "world": cell.world, "policy": policy}
             _append_episode(episodes_file, res)
             done += 1
             if progress is not None:
@@ -547,22 +633,26 @@ def run(spec: Spec, policy: str, out: Optional[Path] = None, *,
             stop = _budget_stop(e) if _is_budget(e) else f"error:{type(e).__name__}"
 
     try:
-        if _resumable_stop(stop):
+        if _resumable_stop(stop) or (workers is not None and stage == "episodes" and stop != "completed"):
             return _unfinalised(run_dir, stop, plan, episodes_file)
-        return _finalise(run_dir, run_id, stop, plan, manifest, episodes_file)
+        return _finalise(run_dir, run_id, stop, plan, manifest, episodes_file, resumable=workers is not None and
+                         stage == "episodes")
     finally:
         _unlock_bundle(run_dir, lock_fd)
 
 
 def resume(run_dir: Path, agent: Optional["ModelAgent"] = None, *, spec: Optional[Spec] = None,
            wall_clock: Callable[[], float] = time.time,
-           progress: Optional[Callable[[int, int, Dict[str, Any]], None]] = None) -> RunOutcome:
+           progress: Optional[Callable[[int, int, Dict[str, Any]], None]] = None,
+           workers: Optional[int] = None) -> RunOutcome:
     """Finish a run that was stopped before it was finalised (no summary.json): run only the planned cells it has not
     persisted, under its own run id, plan and model settings, then finalise it. Its episodes are kept as they are.
     The manifest records the resumption (when, from which plan index, the code that ran it), so the bundle discloses
     it; `verify` then checks every episode as for any run, and `submit` re-executes sampled cells. `agent` (model
     runs) must be the run's own model on the server the run recorded (`submit` builds it that way). `spec`: the run's
     spec when it is not in the package (a held-out split), loaded by the caller; its digest must be the recorded one.
+    `workers`: as for `run`; a model's run that had workers, and any bundle with a `pending/` folder, is always finished that
+    way, with one worker if none are asked for: without them, one Ctrl-C would finalise it.
     One writer at a time: the bundle lock a run holds (`_lock_bundle`), taken before any read and held until the run
     is finalised; a bundle whose run is still writing is refused."""
     try:
@@ -581,14 +671,15 @@ def resume(run_dir: Path, agent: Optional["ModelAgent"] = None, *, spec: Optiona
     except OSError:
         raise RunRefused("another process (a run or a resume) is writing this bundle") from None
     try:
-        return _resume_locked(run_dir, agent, spec, wall_clock, progress)
+        return _resume_locked(run_dir, agent, spec, wall_clock, progress, workers)
     finally:
         _unlock_bundle(run_dir, lock_fd)
 
 
 def _resume_locked(run_dir: Path, agent: Optional["ModelAgent"], spec: Optional[Spec],
                    wall_clock: Callable[[], float],
-                   progress: Optional[Callable[[int, int, Dict[str, Any]], None]]) -> RunOutcome:
+                   progress: Optional[Callable[[int, int, Dict[str, Any]], None]],
+                   workers: Optional[int]) -> RunOutcome:
     if (run_dir / "summary.json").exists():
         raise RunRefused("the run was finalised; only a run stopped before its summary can be resumed")
     try:
@@ -608,6 +699,13 @@ def _resume_locked(run_dir: Path, agent: Optional["ModelAgent"], spec: Optional[
         raise RunRefused("a hosted run resumes only with its hosted profile, and a local run only on its local server")
     if agent is not None and _desks_problem(spec, policy, agent):
         raise RunRefused(_desks_problem(spec, policy, agent))
+    if agent is not None:                                 # what is sent to a model can differ between two of its versions
+        fields = agent.manifest_fields() if hasattr(agent, "manifest_fields") else model_fields(agent)
+        was, now = (sorted({str(b.get("adapter_version")) for b in (block.get("members") or {"": block}).values()} - {"None"})
+                    for block in (manifest["agent"], fields))
+        if was != now:
+            raise RunRefused(f"the run was played with the adapter {', '.join(was)}, and this version of the package has "
+                             f"{', '.join(now)}: finish it with the version that started it")
     team = getattr(agent, "members", None)
     if team is not None:
         def unpaid(blocks: Dict[str, Any]) -> Dict[str, Any]:       # the hosted desks' profiles are checked below
@@ -657,36 +755,53 @@ def _resume_locked(run_dir: Path, agent: Optional["ModelAgent"], spec: Optional[
     cfg = model_config(policy, env, grader) if agent is None else agent.config(env, grader)
     if g.sanitize_model_config(cfg) != manifest["model_config"]:
         raise RunRefused("the agent's settings differ from the model settings the run recorded")
-    cells = planned_cells(spec, policy, manifest["agent"].get("seeds") if model else None)
+    seeds, repeats = (manifest["agent"].get(k) if model else None for k in ("seeds", "repeats"))
+    if repeats_problem(repeats):
+        raise RunRefused(repeats_problem(repeats))
+    cells = planned_cells(spec, policy, seeds, repeats)
     plan = [{"index": i, "template_id": c.template_id, "world": c.world, "seed": c.seed, "repeat": c.repeat}
             for i, c in enumerate(cells)]
     if plan != manifest["plan"]:
         raise RunRefused("the spec's plan for this policy differs from the plan the run recorded")
     # every persisted episode is its planned cell (index, template, world, seed, repeat), checked before any write
+    torn = integrity.pop("torn_final_line")              # a kill during a write: that episode is played again
     if len(records) > len(plan) or persisted_plan_problem(records, plan[:len(records)], integrity, policy, run_id):
         raise RunRefused("the persisted episodes are not a clean prefix of the run's plan")
+    from . import parallel
+    waiting = parallel.read_pending(run_dir, plan, len(records), policy, run_id)
+    if workers is None and ((run_dir / parallel.PENDING).exists()
+                            or any("workers" in x for x in [manifest, *manifest.get("resumed", [])])):
+        workers = 1
+    if workers is not None:
+        job = parallel.pack(spec, policy, agent, cfg, seeds, repeats, wall_clock, workers)
+    recorded, records = len(records), None               # lets go of the file (`episodes_bytes`)
+    if torn:
+        with open(run_dir / "episodes.jsonl", "r+b") as fh:
+            fh.truncate(episodes_bytes(fh).rfind(b"\n") + 1)
     manifest.setdefault("resumed", []).append({
-        "utc": time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()), "from_index": len(records),
+        "utc": time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()), "from_index": recorded,
         "code_sha256": g.code_digests(), "minilab_source": run_manifest.source_manifest(),
-        "git": run_manifest.git_state(),
+        "git": run_manifest.git_state(), **({} if agent is None or workers is None else {"workers": workers}),
         **({"budget": agent.manifest_fields()["budget"], "prices_usd_per_mtok": (
             agent.profile.prices.to_dict() if team is None else
             {role: who.profile.prices.to_dict() for role, who in agent.paid.items()})} if _is_hosted(agent) else {})})
     _write_json(run_dir / "manifest.json", manifest)
-    episodes_file, done, stop = run_dir / "episodes.jsonl", len(records), "completed"
+    episodes_file, done, stop = run_dir / "episodes.jsonl", recorded, "completed"
+    shown, configuration = spec.pins_of(policy), spec.configuration(policy)[1]
     try:
         if _is_hosted(agent):
             agent.open_run(run_dir)                     # continues the bundle's own spend ledger
-        for item, cell in list(zip(plan, cells))[len(records):]:
+        if workers is not None:
+            stop = parallel.play(run_dir, plan, recorded, waiting, job=job, workers=workers, agent=agent,
+                                 source=manifest["resumed"][-1]["minilab_source"], progress=progress)
+        for item, cell in [] if workers is not None else list(zip(plan, cells))[recorded:]:
             if _is_hosted(agent):
                 agent.begin_cell(item["index"])
             res = run_cell(spec, policy, cell, agent=agent, cfg=cfg, wall_clock=wall_clock)
-            off_pin = executed_off_pin(res, spec.pins_of(policy), spec.configuration(policy)[1])
+            off_pin = _checked(res, item["index"], cell, shown, configuration, run_id)
             if off_pin:
-                stop = "error:executed_off_pin:" + ",".join(off_pin)
+                stop = off_pin
                 break
-            res["finbench"] = {"run_id": run_id, "index": item["index"], "template_id": cell.template_id,
-                               "world": cell.world, "policy": policy}
             _append_episode(episodes_file, res)
             done += 1
             if progress is not None:
@@ -695,9 +810,9 @@ def _resume_locked(run_dir: Path, agent: Optional["ModelAgent"], spec: Optional[
         stop = "interrupted"
     except Exception as e:  # noqa: BLE001 - recorded by class only; the bundle stays incomplete
         stop = _budget_stop(e) if _is_budget(e) else f"error:{type(e).__name__}"
-    if _resumable_stop(stop):
+    if _resumable_stop(stop) or (workers is not None and stop != "completed"):
         return _unfinalised(run_dir, stop, plan, episodes_file)
-    return _finalise(run_dir, run_id, stop, plan, manifest, episodes_file)
+    return _finalise(run_dir, run_id, stop, plan, manifest, episodes_file, resumable=workers is not None)
 
 
 def local_server(base_url: str) -> Dict[str, Any]:
@@ -746,7 +861,7 @@ def _combined(stop: str, reason: str) -> str:
     return reason if stop == "completed" else f"{stop};{reason}"
 
 
-def persisted_plan_problem(records: List[Dict[str, Any]], plan: List[Dict[str, Any]],
+def persisted_plan_problem(records: Sequence[Dict[str, Any]], plan: List[Dict[str, Any]],
                            integrity: Dict[str, Any], policy: str, run_id: str) -> Optional[str]:
     """Why the persisted episodes are not exactly the plan (None = they are): every planned index once, in plan
     order, with nothing torn or unparseable. A copy of one episode standing in for another is not completion."""
@@ -764,11 +879,12 @@ def persisted_plan_problem(records: List[Dict[str, Any]], plan: List[Dict[str, A
 
 
 def _finalise(run_dir: Path, run_id: str, stop: str, plan: List[Dict[str, Any]], manifest: Dict[str, Any],
-              episodes_file: Path) -> RunOutcome:
+              episodes_file: Path, resumable: bool) -> RunOutcome:
     """Final accounting. It always returns a RunOutcome, never raises KeyboardInterrupt, and never reports
     completion for an interrupted run. Stages: read_back, check, aggregate (one interrupt boundary covers all
-    three), then summary (its own boundary, which also covers the return)."""
-    records: Optional[List[Dict[str, Any]]] = None          # None = the persisted count is unknown
+    three), then summary (its own boundary, which also covers the return). `resumable` (a run with workers): if the
+    accounting fails, no summary is written, because it would end a run whose episodes are all there."""
+    records: Optional[Sequence[Dict[str, Any]]] = None      # None = the persisted count is unknown
     integrity: Dict[str, Any] = {}
     aggregate: Any = None
     summary_path = run_dir / "summary.json"
@@ -784,6 +900,7 @@ def _finalise(run_dir: Path, run_id: str, stop: str, plan: List[Dict[str, Any]],
             if stop == "completed" and persisted_plan_problem(records, plan, integrity, manifest["agent"]["policy"], run_id):
                 stop = "error:persisted_episodes_incomplete"
             stage = "aggregate"
+            records = for_aggregate(records)
             try:
                 aggregate = g.aggregate(records) if records else None
             except Exception as e:  # noqa: BLE001 - a persisted record the aggregator cannot read: say so, still finalise
@@ -798,6 +915,8 @@ def _finalise(run_dir: Path, run_id: str, stop: str, plan: List[Dict[str, Any]],
     recorded: Optional[int] = None
     try:
         recorded = None if records is None else len(records)
+        if resumable and stop != "completed":
+            return RunOutcome(run_dir, stop, len(plan), recorded, summary_written=False)
         summary = {
             "schema": SUMMARY_SCHEMA, "run_id": run_id, "stop_reason": stop,
             "episodes_planned": len(plan), "episodes_recorded": recorded, "persistence": integrity,

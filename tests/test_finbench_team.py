@@ -21,6 +21,7 @@ from minilab.finbench import analysis as AN
 from minilab.finbench import generate as G
 from minilab.finbench import hosted as H
 from minilab.finbench import reference
+from minilab.finbench import report as P
 from minilab.finbench import run as R
 from minilab.finbench import spec as S
 from minilab.finbench import submit as SUB
@@ -416,6 +417,15 @@ class Hosted(HostedCase):
         self.assertTrue({"00000-maker.jsonl.gz", "00000-checker.jsonl.gz"} <= names)
         self.assertEqual(names, {f"{e['finbench']['index']:05d}-{x}.jsonl.gz" for e in episodes(out.run_dir)
                                  for x, desk in e["execution"]["roles"].items() if desk["model_turns"]})
+
+    def test_an_outside_teams_ledger_holds_the_requests_of_its_paid_desks(self):
+        """A desk that nobody wakes sends nothing, so a whole ledger can hold fewer requests than there are episodes."""
+        bundle = self.play(self.team(hosted=("reconciler",))).run_dir
+        record, ledger = P.build_record(bundle, self.spec)[0], (bundle / "spend.jsonl").read_bytes()
+        SUB._refuse_a_cut_ledger(bundle, {**record, "counts": {"valid": 10 ** 6}})       # their number does not matter
+        (bundle / "spend.jsonl").write_bytes(b"".join(ledger.splitlines(keepends=True)[2:]))
+        with self.assertRaisesRegex(SUB.SubmissionRefused, "fewer requests than the episodes hold replies"):
+            SUB._refuse_a_cut_ledger(bundle, record)
 
     def test_the_cap_per_episode_is_the_teams(self):
         free = self.play(self.team())

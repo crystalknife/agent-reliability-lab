@@ -3,10 +3,11 @@ code and its own records say it is?
 
 `verify(bundle)` treats the bundle as untrusted input. It never crashes on it and never passes what it could not
 check:
-- **Files.** `manifest.json`, `episodes.jsonl` and `summary.json` are each read once, and only if they are regular
-  files no larger than `MAX_FILE_BYTES` (never a link, pipe or device). `bundle_sha256` is the canonical digest of
-  their three sha256s, and every check below runs on those same bytes. `verification.json` itself is not part of
-  the bundle.
+- **Files.** `manifest.json`, `episodes.jsonl` and `summary.json` are each opened once, and only if they are regular
+  files (never a link, pipe or device) no larger than `MAX_FILE_BYTES` (episodes) or `MAX_JSON_BYTES` (the others).
+  `bundle_sha256` is the canonical digest of their three sha256s, and every check below runs on the bytes that were
+  hashed. The exception is an episodes file above `run.MAPPED_FROM`: it is mapped, not copied, so the checks read it
+  from the disk again, and nothing may write to it meanwhile. `verification.json` itself is not part of the bundle.
 - **Spec.** The spec is resolved by the manifest's spec id from this package (never from a path the bundle names),
   or supplied by the caller. Its digest must be the one the manifest records.
 - **Installed code.** Verification does not require the installed code to equal the pins: it re-executes with the
@@ -22,6 +23,9 @@ check:
   admission gate judges a cell (`admission.judge_policy`): identity, structure, fault-plan binding, pins,
   `validate_result`, the default replay, the oracle's strict re-execution, the pre-registered oracle and grader
   expectations, and the crosswalk.
+- **Two judges (B5-21).** An episode of a MODEL's run that only the crosswalk objects to (the grader and the oracle judge it
+  differently) does not fail the bundle. It is listed in `disagreements`, a field that only such a record has
+  (`finbench-verification/0.2`), and the oracle's verdict counts. In a reference policy's run it is a problem.
 
 Verdict: `verified` (no problem), `failed` (a named problem), or `unverifiable` (no problem found, but the
 installed code or the spec needed to check the bundle is not available).
@@ -48,16 +52,23 @@ from . import run as R
 from .spec import Spec, SpecError, canonical_json, canonical_sha256, load_spec
 
 VERIFICATION_SCHEMA = "finbench-verification/0.1"
+VERIFICATION_SCHEMA_V2 = "finbench-verification/0.2"      # 0.1 plus `disagreements`; written only when there are some
+DISAGREEMENTS = {"crosswalk_disagreement", "grader_false_pass", "grader_false_failure"}
 BUNDLE_FILES = ("manifest.json", "episodes.jsonl", "summary.json")
 _SPEC_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")      # an id in this package, never a path
-MAX_FILE_BYTES = 256 * 1024 * 1024                         # a full M1 bundle is about 2 MB
+# what grows with the episodes: `run.MAX_EPISODES` of 800 kB (a scripted one has 50 kB, a model's several times that)
+MAX_FILE_BYTES = 16 * 1024 ** 3
+MAX_JSON_BYTES = 256 * 1024 ** 2                          # one document (manifest, summary, record), parsed in memory
 _OPEN_FLAGS = (os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
                | getattr(os, "O_NONBLOCK", 0))             # never follow a link or block on a pipe
 
 
 def read_bundle_file(path: Path) -> bytes:
-    """The bytes of one bundle file: a regular file (never a link, pipe or device) of at most MAX_FILE_BYTES.
+    """The bytes of one bundle file: a regular file (never a link, pipe or device) of at most MAX_FILE_BYTES (`.jsonl`)
+    or MAX_JSON_BYTES. A large episodes file comes back mapped (`run.episodes_bytes`), with the methods of bytes that its
+    readers use.
     Raises FileNotFoundError, OSError, or ValueError naming what the file is instead."""
+    limit = MAX_FILE_BYTES if path.suffix == ".jsonl" else MAX_JSON_BYTES
     before = os.lstat(path)
     if not stat.S_ISREG(before.st_mode):
         raise ValueError("not a regular file")
@@ -66,9 +77,13 @@ def read_bundle_file(path: Path) -> bytes:
         # the same file the lstat saw: catches a swap for a link where O_NOFOLLOW does not exist (Windows)
         if not stat.S_ISREG(opened.st_mode) or (opened.st_dev, opened.st_ino) != (before.st_dev, before.st_ino):
             raise ValueError("not a regular file")
-        data = fh.read(MAX_FILE_BYTES + 1)
-    if len(data) > MAX_FILE_BYTES:
-        raise ValueError(f"larger than {MAX_FILE_BYTES} bytes")
+        if opened.st_size > limit:
+            raise ValueError(f"larger than {limit} bytes")
+        if path.name == "episodes.jsonl":
+            return R.episodes_bytes(fh)
+        data = fh.read(opened.st_size + 1)                   # not the maximum: read() allocates what it is asked for
+    if len(data) > limit:                                    # it grew since
+        raise ValueError(f"larger than {limit} bytes")
     return data
 
 
@@ -169,7 +184,9 @@ def _verify(bundle: Path, spec: Optional[Spec], out: Dict[str, Any]) -> None:
         if seeds is not None and not (isinstance(seeds, list) and seeds and set(seeds) <= set(spec.raw["seeds"])):
             _problem(out, "manifest", "the model run's seed selection is not a subset of the spec's seeds")
             return
-        cells = R.planned_cells(spec, policy, seeds)
+        if R.repeats_problem(agent.get("repeats")):
+            return                                       # already a manifest problem
+        cells = R.planned_cells(spec, policy, seeds, agent.get("repeats"))
         try:
             model = g.sanitize_model_config(manifest.get("model_config"))
         except (g.GradingError, AttributeError, TypeError) as e:
@@ -200,10 +217,15 @@ def _verify(bundle: Path, spec: Optional[Spec], out: Dict[str, Any]) -> None:
                                  expectations=kind != "model")
     out["cells_checked"] = len(verdicts)
     for v in verdicts:
-        if v.failures:
-            _problem(out, "cell", sorted({f["reason"] for f in v.failures}), cell=v.cell, seed=v.seed,
-                     repeat=v.repeat, failures=v.failures)
+        reasons = {f["reason"] for f in v.failures}
+        if reasons and reasons <= DISAGREEMENTS and kind == "model":
+            out["schema"] = VERIFICATION_SCHEMA_V2
+            out.setdefault("disagreements", []).append({"detail": sorted(reasons), "cell": v.cell, "seed": v.seed,
+                                                        "repeat": v.repeat, "failures": v.failures})
+        elif reasons:
+            _problem(out, "cell", sorted(reasons), cell=v.cell, seed=v.seed, repeat=v.repeat, failures=v.failures)
 
+    records = R.for_aggregate(records)
     try:
         aggregate = g.aggregate(records) if records else None
     except Exception as e:  # noqa: BLE001 - the recorded aggregate cannot be reproduced from these records

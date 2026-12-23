@@ -230,6 +230,10 @@ class TamperedBundles(VerifyCase):
         with mock.patch.object(V, "MAX_FILE_BYTES", 100):
             record = self.assertFailsWith(self.copy(), "unreadable_file")
         self.assertIn("episodes.jsonl: larger than 100 bytes", [p["detail"] for p in record["problems"]])
+        with mock.patch.object(V, "MAX_JSON_BYTES", 100):        # a document is read into memory: a smaller limit
+            record = self.assertFailsWith(self.copy(), "unreadable_file")
+        self.assertEqual([p["detail"] for p in record["problems"]],
+                         [f"{name}: larger than 100 bytes" for name in ("manifest.json", "summary.json")])
         path = self.copy() / "manifest.json"                     # swapped between the lstat and the open
         real = os.lstat(path)
         other = os.stat_result((real.st_mode, real.st_ino + 1, *real[2:10]))

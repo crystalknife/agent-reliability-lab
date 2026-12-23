@@ -12,8 +12,10 @@ from pathlib import Path
 from unittest import mock
 
 from minilab.finbench import __main__ as cli
+from minilab.finbench import admission as A
 from minilab.finbench import reference
 from minilab.finbench import report as P
+from minilab.finbench import results as RES
 from minilab.finbench import run as R
 from minilab.finbench import spec as S
 from minilab.finbench import verify as V
@@ -73,6 +75,12 @@ class ModelRuns(unittest.TestCase):
         self.assertEqual(refused, [])
         self.assertEqual(bad["report"]["report_mismatch"]["rate"], 1.0)             # it overclaims every time
 
+    def test_the_report_command_names_the_model_not_the_policy_whose_cells_it_ran(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(cli.main(["report", str(self.copy(self.careful))]), 0)
+        self.assertIn("(scripted-careful): verified", out.getvalue().splitlines()[0])
+
     def copy(self, bundle):
         dst = Path(tempfile.mkdtemp(dir=self.root)) / bundle.name
         shutil.copytree(bundle, dst)
@@ -95,6 +103,79 @@ class ModelRuns(unittest.TestCase):
         record = V.verify(bundle)
         self.assertEqual(record["verdict"], "failed")
         self.assertTrue(any("seed selection" in str(p["detail"]) for p in record["problems"]))
+
+
+class Unsure:
+    """Does everything right and then reports `uncertain`: a clean episode for the oracle, not a success for the grader."""
+
+    def __init__(self):
+        self.careful = reference.ReferenceAgent("careful")
+
+    def __call__(self, *a):
+        reply = self.careful(*a)
+        if reply["tool"] == "finish" and reply["arguments"]["status"] == "completed":
+            reply["arguments"]["status"] = "uncertain"
+        return reply
+
+
+class Disagreement(unittest.TestCase):
+    """The grader and the oracle judge some episodes of a model differently (B5-21): they are counted and shown, and the
+    oracle's verdict counts. In a scripted policy's run it stays a failure of the harness."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(cls.tmp.cleanup)
+        cls.spec = S.load_spec("finrel-0.2-dev")
+        cls.unsure = R.run(cls.spec, "careful", Path(cls.tmp.name) / "runs", seeds=[1],
+                           agent=R.ModelAgent("unsure", BASE, make_model_fn=Unsure)).run_dir
+        cls.found = V.verify(cls.unsure)
+
+    def test_the_run_verifies_and_names_each_episode(self):
+        self.assertEqual((self.found["verdict"], self.found["problems"]), ("verified", []))
+        self.assertEqual(self.found["schema"], "finbench-verification/0.2")
+        first = self.found["disagreements"][0]
+        self.assertEqual((first["seed"], first["detail"]), (1, ["grader_false_failure"]))
+        self.assertIn("cell", first)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(cli.main(["verify", str(self.unsure)]), 0)
+        self.assertIn(f"the grader and the oracle judge {len(self.found['disagreements'])} episode(s) differently", out.getvalue())
+
+    def test_the_record_counts_them_without_naming_an_instance(self):
+        record, refused, _ = P.build_record(self.unsure, metrics_version="finrel-metrics/0.4")
+        self.assertEqual(refused, [])
+        agreement = record["workflow"]["agreement"]
+        self.assertEqual(record["verification"]["disagreements"], len(self.found["disagreements"]))
+        self.assertEqual(agreement["denominator"] - agreement["numerator"], len(self.found["disagreements"]))
+        self.assertEqual(record["workflow"]["oracle_success"]["rate"], 1.0)
+        why = RES._headline(record, self.spec)["workflow_success"]["reason"]
+        self.assertIn(f"judges {len(self.found['disagreements'])} of {record['counts']['recorded']} episodes differently", why)
+
+    def test_a_scripted_policys_run_still_fails(self):
+        bundle = R.run(self.spec, "careful", Path(self.tmp.name) / "runs").run_dir
+        same = V.verify(bundle)
+        self.assertEqual((same["verdict"], same["schema"]), ("verified", "finbench-verification/0.1"))
+        self.assertNotIn("disagreements", same)
+        check = A.check_cell
+
+        def stricter(spec, verdict, result, **kw):
+            verdict = check(spec, verdict, result, **kw)
+            verdict.fail("grader_false_failure", {})
+            return verdict
+        with mock.patch.object(A, "check_cell", stricter):
+            self.assertEqual(V.verify(bundle)["verdict"], "failed")
+
+    def test_another_problem_of_the_same_episode_still_fails(self):
+        check = A.check_cell
+
+        def broken(spec, verdict, result, **kw):
+            verdict = check(spec, verdict, result, **kw)
+            verdict.fail("replay_not_reproduced", "x")
+            return verdict
+        with mock.patch.object(A, "check_cell", broken):
+            found = V.verify(self.unsure)
+        self.assertEqual((found["verdict"], len(found["problems"])), ("failed", found["cells_checked"]))
 
 
 class ReviewFixes(unittest.TestCase):

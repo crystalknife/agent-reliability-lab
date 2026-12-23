@@ -30,7 +30,7 @@ import json
 import math
 import re
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from . import horizon as H
 from . import metrics as M
@@ -38,7 +38,7 @@ from . import oracle as O
 from . import taxonomy as TX
 from . import run as R
 from . import verify as V
-from .spec import Spec, SpecError, canonical_sha256, load_spec, thaw
+from .spec import Spec, SpecError, canonical_json, load_spec, thaw
 
 RECORD_SCHEMA = "finbench-record/0.1"
 # finrel-metrics/0.3 plus the horizon block (B3). Assembled here, not in metrics.compute, so the released versions'
@@ -140,6 +140,15 @@ def run_spend(bundle: Path, agent: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     return out
 
 
+def _list_sha256(items: Iterable[Any]) -> str:
+    """`canonical_sha256` of the list of the items, which are never held together."""
+    digest = hashlib.sha256(b"[")
+    for i, item in enumerate(items):
+        digest.update((b"," if i else b"") + canonical_json(item).encode("utf-8"))
+    digest.update(b"]")
+    return digest.hexdigest()
+
+
 def build_record(bundle: Path, spec: Optional[Spec] = None, metrics_version: str = M.METRICS_VERSION,
                  weights_path: Optional[Path] = None, baselines: Any = None
                  ) -> Tuple[Optional[Dict[str, Any]], List[str], Dict[str, Any]]:
@@ -207,10 +216,11 @@ def build_record(bundle: Path, spec: Optional[Spec] = None, metrics_version: str
         "verification": {"schema": verification["schema"], "verdict": verification["verdict"],
                          "oracle_version": verification["oracle_version"],
                          "cells_checked": verification["cells_checked"],
-                         "pins_vs_installed": verification["pins_vs_installed"]},
+                         "pins_vs_installed": verification["pins_vs_installed"],
+                         **({"disagreements": len(verification["disagreements"])} if "disagreements" in verification else {})},
         "agent": _agent_identity(manifest["agent"]),
         "pins": manifest["pins"],
-        "normalised_episodes_sha256": canonical_sha256([normalised_episode(r) for r in records]),
+        "normalised_episodes_sha256": _list_sha256(normalised_episode(r) for r in records),
         "known_limitations": thaw(spec.raw["known_limitations"]),
         **metrics,
     }
@@ -237,6 +247,8 @@ def _agent_identity(agent: Dict[str, Any]) -> Dict[str, Any]:
         out["configuration"] = agent["configuration"]
     if isinstance(agent.get("members"), dict):
         out["members"] = {desk: _member_identity(who) for desk, who in agent["members"].items()}
+    if agent.get("repeats") is not None:                     # B5: only when it is not the spec's own number
+        out["repeats"] = agent["repeats"]
     if agent.get("kind") == "model":
         server = agent.get("server") if isinstance(agent.get("server"), dict) else {}
         out.update({k: agent.get(k) for k in ("model_id", "adapter_version", "seeds", "sampling")},

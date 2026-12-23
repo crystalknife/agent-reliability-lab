@@ -1,0 +1,14 @@
+{
+  "entry_id": "b5-reference.finrel-0.6-team.three_desk.ref-careful_team",
+  "record_sha256": "0becc132dcd19358d511358563934b17aba299d28f5e11f3335b7eee33299564",
+  "reexecuted": {
+    "cells": 5,
+    "matched": 5
+  },
+  "schema": "finrel-entry/0.1",
+  "study_id": "b5-reference",
+  "submitted": "2026-12-22",
+  "submitter": "maintainers",
+  "title": "careful_team (reference policy), three desk on finrel-0.6-team",
+  "verification": "reproduced"
+}

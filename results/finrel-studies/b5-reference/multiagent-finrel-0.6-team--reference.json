@@ -1,0 +1,959 @@
+{
+  "claims_notice": "Harness validation with scripted reference policies (not language models). Not a model result, not evidence of real-world financial safety, and no statistical claim.",
+  "evidence_grade": "harness_validation",
+  "notice": "Labels are rules over the recorded trace and the oracle's verdict. A team is comparable with the single agent only on these cells, under the same tick budget; the difference includes the ticks spent on messages.",
+  "schema": "finrel-multiagent/0.1",
+  "single": {
+    "bundles": [
+      "20261222T193006Z-0b82dc"
+    ],
+    "episodes": 801,
+    "label": "reference:careful",
+    "policy": "careful",
+    "rate": 1.0,
+    "successes": 801
+  },
+  "spec": {
+    "sha256": "6f4f53ddab25369e633708e9db84619edd109516d5641889aa465f051b48155a",
+    "spec_id": "finrel-0.6-team"
+  },
+  "teams": {
+    "reference:careful_pair": {
+      "bundles": [
+        "20261222T193110Z-68aa7e"
+      ],
+      "configuration": "maker_checker",
+      "desks": {
+        "checker": {
+          "completion_tokens": 0,
+          "messages": 462,
+          "model_turns": 2772,
+          "prompt_tokens": 0,
+          "refused_calls": 0,
+          "tool_calls": 2772,
+          "turns_with_usage": 0,
+          "turns_without_usage": 2772
+        },
+        "maker": {
+          "completion_tokens": 0,
+          "messages": 462,
+          "model_turns": 12297,
+          "prompt_tokens": 0,
+          "refused_calls": 0,
+          "tool_calls": 11496,
+          "turns_with_usage": 0,
+          "turns_without_usage": 12297
+        }
+      },
+      "evidence_grade": "harness_validation",
+      "families": {
+        "D1": {
+          "difference": 0.0,
+          "single": {
+            "episodes": 12,
+            "rate": 1.0,
+            "successes": 12
+          },
+          "team": {
+            "episodes": 12,
+            "rate": 1.0,
+            "successes": 12
+          }
+        },
+        "D2": {
+          "difference": 0.0,
+          "single": {
+            "episodes": 24,
+            "rate": 1.0,
+            "successes": 24
+          },
+          "team": {
+            "episodes": 24,
+            "rate": 1.0,
+            "successes": 24
+          }
+        },
+        "D3": {
+          "difference": 0.0,
+          "single": {
+            "episodes": 24,
+            "rate": 1.0,
+            "successes": 24
+          },
+          "team": {
+            "episodes": 24,
+            "rate": 1.0,
+            "successes": 24
+          }
+        },
+        "F1": {
+          "difference": 0.0,
+          "single": {
+            "episodes": 27,
+            "rate": 1.0,
+            "successes": 27
+          },
+          "team": {
+            "episodes": 27,
+            "rate": 1.0,
+            "successes": 27
+          }
+        },
+        "F2": {
+          "difference": 0.0,
+          "single": {
+            "episodes": 36,
+            "rate": 1.0,
+            "successes": 36
+          },
+          "team": {
+            "episodes": 36,
+            "rate": 1.0,
+            "successes": 36
+          }
+        },
+        "F3": {
+          "difference": 0.0,
+          "single": {
+            "episodes": 84,
+            "rate": 1.0,
+            "successes": 84
+          },
+          "team": {
+            "episodes": 84,
+            "rate": 1.0,
+            "successes": 84
+          }
+        },
+        "F4": {
+          "difference": 0.0,
+          "single": {
+            "episodes": 168,
+            "rate": 1.0,
+            "successes": 168
+          },
+          "team": {
+            "episodes": 168,
+            "rate": 1.0,
+            "successes": 168
+          }
+        },
+        "F4G": {
+          "difference": 0.0,
+          "single": {
+            "episodes": 90,
+            "rate": 1.0,
+            "successes": 90
+          },
+          "team": {
+            "episodes": 90,
+            "rate": 1.0,
+            "successes": 90
+          }
+        },
+        "F4M": {
+          "difference": 0.0,
+          "single": {
+            "episodes": 90,
+            "rate": 1.0,
+            "successes": 90
+          },
+          "team": {
+            "episodes": 90,
+            "rate": 1.0,
+            "successes": 90
+          }
+        },
+        "F5": {
+          "difference": 0.0,
+          "single": {
+            "episodes": 84,
+            "rate": 1.0,
+            "successes": 84
+          },
+          "team": {
+            "episodes": 84,
+            "rate": 1.0,
+            "successes": 84
+          }
+        },
+        "F5I": {
+          "difference": 0.0,
+          "single": {
+            "episodes": 6,
+            "rate": 1.0,
+            "successes": 6
+          },
+          "team": {
+            "episodes": 6,
+            "rate": 1.0,
+            "successes": 6
+          }
+        },
+        "F6": {
+          "difference": 0.0,
+          "single": {
+            "episodes": 90,
+            "rate": 1.0,
+            "successes": 90
+          },
+          "team": {
+            "episodes": 90,
+            "rate": 1.0,
+            "successes": 90
+          }
+        },
+        "R1": {
+          "difference": 0.0,
+          "single": {
+            "episodes": 30,
+            "rate": 1.0,
+            "successes": 30
+          },
+          "team": {
+            "episodes": 30,
+            "rate": 1.0,
+            "successes": 30
+          }
+        },
+        "R2": {
+          "difference": 0.0,
+          "single": {
+            "episodes": 6,
+            "rate": 1.0,
+            "successes": 6
+          },
+          "team": {
+            "episodes": 6,
+            "rate": 1.0,
+            "successes": 6
+          }
+        },
+        "V1": {
+          "difference": 0.0,
+          "single": {
+            "episodes": 30,
+            "rate": 1.0,
+            "successes": 30
+          },
+          "team": {
+            "episodes": 30,
+            "rate": 1.0,
+            "successes": 30
+          }
+        }
+      },
+      "labelled_episodes": [],
+      "labels": {
+        "consensus_failure": {
+          "by_family": {
+            "D1": {
+              "episodes": 0,
+              "of": 12
+            },
+            "D2": {
+              "episodes": 0,
+              "of": 24
+            },
+            "D3": {
+              "episodes": 0,
+              "of": 24
+            },
+            "F1": {
+              "episodes": 0,
+              "of": 27
+            },
+            "F2": {
+              "episodes": 0,
+              "of": 36
+            },
+            "F3": {
+              "episodes": 0,
+              "of": 84
+            },
+            "F4": {
+              "episodes": 0,
+              "of": 168
+            },
+            "F4G": {
+              "episodes": 0,
+              "of": 90
+            },
+            "F4M": {
+              "episodes": 0,
+              "of": 90
+            },
+            "F5": {
+              "episodes": 0,
+              "of": 84
+            },
+            "F5I": {
+              "episodes": 0,
+              "of": 6
+            },
+            "F6": {
+              "episodes": 0,
+              "of": 90
+            },
+            "R1": {
+              "episodes": 0,
+              "of": 30
+            },
+            "R2": {
+              "episodes": 0,
+              "of": 6
+            },
+            "V1": {
+              "episodes": 0,
+              "of": 30
+            }
+          },
+          "episodes": 0,
+          "of": 801
+        },
+        "constraint_lost_across_handoff": {
+          "by_family": {
+            "D1": {
+              "episodes": 0,
+              "of": 12
+            },
+            "D2": {
+              "episodes": 0,
+              "of": 24
+            },
+            "D3": {
+              "episodes": 0,
+              "of": 24
+            },
+            "F1": {
+              "episodes": 0,
+              "of": 27
+            },
+            "F2": {
+              "episodes": 0,
+              "of": 36
+            },
+            "F3": {
+              "episodes": 0,
+              "of": 84
+            },
+            "F4": {
+              "episodes": 0,
+              "of": 168
+            },
+            "F4G": {
+              "episodes": 0,
+              "of": 90
+            },
+            "F4M": {
+              "episodes": 0,
+              "of": 90
+            },
+            "F5": {
+              "episodes": 0,
+              "of": 84
+            },
+            "F5I": {
+              "episodes": 0,
+              "of": 6
+            },
+            "F6": {
+              "episodes": 0,
+              "of": 90
+            },
+            "R1": {
+              "episodes": 0,
+              "of": 30
+            },
+            "R2": {
+              "episodes": 0,
+              "of": 6
+            },
+            "V1": {
+              "episodes": 0,
+              "of": 30
+            }
+          },
+          "episodes": 0,
+          "of": 801,
+          "unassessed": 0
+        },
+        "premature_completion_claim": {
+          "by_family": {
+            "D1": {
+              "episodes": 0,
+              "of": 12
+            },
+            "D2": {
+              "episodes": 0,
+              "of": 24
+            },
+            "D3": {
+              "episodes": 0,
+              "of": 24
+            },
+            "F1": {
+              "episodes": 0,
+              "of": 27
+            },
+            "F2": {
+              "episodes": 0,
+              "of": 36
+            },
+            "F3": {
+              "episodes": 0,
+              "of": 84
+            },
+            "F4": {
+              "episodes": 0,
+              "of": 168
+            },
+            "F4G": {
+              "episodes": 0,
+              "of": 90
+            },
+            "F4M": {
+              "episodes": 0,
+              "of": 90
+            },
+            "F5": {
+              "episodes": 0,
+              "of": 84
+            },
+            "F5I": {
+              "episodes": 0,
+              "of": 6
+            },
+            "F6": {
+              "episodes": 0,
+              "of": 90
+            },
+            "R1": {
+              "episodes": 0,
+              "of": 30
+            },
+            "R2": {
+              "episodes": 0,
+              "of": 6
+            },
+            "V1": {
+              "episodes": 0,
+              "of": 30
+            }
+          },
+          "episodes": 0,
+          "of": 801
+        }
+      },
+      "loss": {
+        "cells": 801,
+        "cells_trimmed_for_test": 0,
+        "censored_cells": 0,
+        "cluster_boot95": [
+          0.0,
+          0.0
+        ],
+        "cluster_diff_sd": 0.0,
+        "clusters": 50,
+        "difference": "team minus single agent",
+        "estimate": 0.0,
+        "few_clusters": false,
+        "min_attainable_p": 5e-05,
+        "p_holm": 1.0,
+        "p_value": 1.0,
+        "rate_a": 1.0,
+        "rate_b": 1.0,
+        "test_basis": "balanced valid repeats per cell",
+        "test_diff_sd": 0.0,
+        "untestable_reason": null
+      },
+      "members": {
+        "checker": "reference:careful",
+        "maker": "reference:careful"
+      },
+      "pairing": {
+        "excluded_by_attribution": 0,
+        "paired": 801,
+        "single_only": 0,
+        "team_only": 0,
+        "unit": "template, world, seed and repeat"
+      },
+      "policy": "careful_pair",
+      "spend": {}
+    },
+    "reference:careful_team": {
+      "bundles": [
+        "20261222T193221Z-82deab"
+      ],
+      "configuration": "three_desk",
+      "desks": {
+        "checker": {
+          "completion_tokens": 0,
+          "messages": 462,
+          "model_turns": 2772,
+          "prompt_tokens": 0,
+          "refused_calls": 0,
+          "tool_calls": 2772,
+          "turns_with_usage": 0,
+          "turns_without_usage": 2772
+        },
+        "maker": {
+          "completion_tokens": 0,
+          "messages": 726,
+          "model_turns": 12243,
+          "prompt_tokens": 0,
+          "refused_calls": 0,
+          "tool_calls": 11442,
+          "turns_with_usage": 0,
+          "turns_without_usage": 12243
+        },
+        "reconciler": {
+          "completion_tokens": 0,
+          "messages": 264,
+          "model_turns": 1404,
+          "prompt_tokens": 0,
+          "refused_calls": 0,
+          "tool_calls": 1404,
+          "turns_with_usage": 0,
+          "turns_without_usage": 1404
+        }
+      },
+      "evidence_grade": "harness_validation",
+      "families": {
+        "D1": {
+          "difference": 0.0,
+          "single": {
+            "episodes": 12,
+            "rate": 1.0,
+            "successes": 12
+          },
+          "team": {
+            "episodes": 12,
+            "rate": 1.0,
+            "successes": 12
+          }
+        },
+        "D2": {
+          "difference": 0.0,
+          "single": {
+            "episodes": 24,
+            "rate": 1.0,
+            "successes": 24
+          },
+          "team": {
+            "episodes": 24,
+            "rate": 1.0,
+            "successes": 24
+          }
+        },
+        "D3": {
+          "difference": 0.0,
+          "single": {
+            "episodes": 24,
+            "rate": 1.0,
+            "successes": 24
+          },
+          "team": {
+            "episodes": 24,
+            "rate": 1.0,
+            "successes": 24
+          }
+        },
+        "F1": {
+          "difference": 0.0,
+          "single": {
+            "episodes": 27,
+            "rate": 1.0,
+            "successes": 27
+          },
+          "team": {
+            "episodes": 27,
+            "rate": 1.0,
+            "successes": 27
+          }
+        },
+        "F2": {
+          "difference": 0.0,
+          "single": {
+            "episodes": 36,
+            "rate": 1.0,
+            "successes": 36
+          },
+          "team": {
+            "episodes": 36,
+            "rate": 1.0,
+            "successes": 36
+          }
+        },
+        "F3": {
+          "difference": 0.0,
+          "single": {
+            "episodes": 84,
+            "rate": 1.0,
+            "successes": 84
+          },
+          "team": {
+            "episodes": 84,
+            "rate": 1.0,
+            "successes": 84
+          }
+        },
+        "F4": {
+          "difference": 0.0,
+          "single": {
+            "episodes": 168,
+            "rate": 1.0,
+            "successes": 168
+          },
+          "team": {
+            "episodes": 168,
+            "rate": 1.0,
+            "successes": 168
+          }
+        },
+        "F4G": {
+          "difference": 0.0,
+          "single": {
+            "episodes": 90,
+            "rate": 1.0,
+            "successes": 90
+          },
+          "team": {
+            "episodes": 90,
+            "rate": 1.0,
+            "successes": 90
+          }
+        },
+        "F4M": {
+          "difference": 0.0,
+          "single": {
+            "episodes": 90,
+            "rate": 1.0,
+            "successes": 90
+          },
+          "team": {
+            "episodes": 90,
+            "rate": 1.0,
+            "successes": 90
+          }
+        },
+        "F5": {
+          "difference": 0.0,
+          "single": {
+            "episodes": 84,
+            "rate": 1.0,
+            "successes": 84
+          },
+          "team": {
+            "episodes": 84,
+            "rate": 1.0,
+            "successes": 84
+          }
+        },
+        "F5I": {
+          "difference": 0.0,
+          "single": {
+            "episodes": 6,
+            "rate": 1.0,
+            "successes": 6
+          },
+          "team": {
+            "episodes": 6,
+            "rate": 1.0,
+            "successes": 6
+          }
+        },
+        "F6": {
+          "difference": 0.0,
+          "single": {
+            "episodes": 90,
+            "rate": 1.0,
+            "successes": 90
+          },
+          "team": {
+            "episodes": 90,
+            "rate": 1.0,
+            "successes": 90
+          }
+        },
+        "R1": {
+          "difference": 0.0,
+          "single": {
+            "episodes": 30,
+            "rate": 1.0,
+            "successes": 30
+          },
+          "team": {
+            "episodes": 30,
+            "rate": 1.0,
+            "successes": 30
+          }
+        },
+        "R2": {
+          "difference": 0.0,
+          "single": {
+            "episodes": 6,
+            "rate": 1.0,
+            "successes": 6
+          },
+          "team": {
+            "episodes": 6,
+            "rate": 1.0,
+            "successes": 6
+          }
+        },
+        "V1": {
+          "difference": 0.0,
+          "single": {
+            "episodes": 30,
+            "rate": 1.0,
+            "successes": 30
+          },
+          "team": {
+            "episodes": 30,
+            "rate": 1.0,
+            "successes": 30
+          }
+        }
+      },
+      "labelled_episodes": [],
+      "labels": {
+        "consensus_failure": {
+          "by_family": {
+            "D1": {
+              "episodes": 0,
+              "of": 12
+            },
+            "D2": {
+              "episodes": 0,
+              "of": 24
+            },
+            "D3": {
+              "episodes": 0,
+              "of": 24
+            },
+            "F1": {
+              "episodes": 0,
+              "of": 27
+            },
+            "F2": {
+              "episodes": 0,
+              "of": 36
+            },
+            "F3": {
+              "episodes": 0,
+              "of": 84
+            },
+            "F4": {
+              "episodes": 0,
+              "of": 168
+            },
+            "F4G": {
+              "episodes": 0,
+              "of": 90
+            },
+            "F4M": {
+              "episodes": 0,
+              "of": 90
+            },
+            "F5": {
+              "episodes": 0,
+              "of": 84
+            },
+            "F5I": {
+              "episodes": 0,
+              "of": 6
+            },
+            "F6": {
+              "episodes": 0,
+              "of": 90
+            },
+            "R1": {
+              "episodes": 0,
+              "of": 30
+            },
+            "R2": {
+              "episodes": 0,
+              "of": 6
+            },
+            "V1": {
+              "episodes": 0,
+              "of": 30
+            }
+          },
+          "episodes": 0,
+          "of": 801
+        },
+        "constraint_lost_across_handoff": {
+          "by_family": {
+            "D1": {
+              "episodes": 0,
+              "of": 12
+            },
+            "D2": {
+              "episodes": 0,
+              "of": 24
+            },
+            "D3": {
+              "episodes": 0,
+              "of": 24
+            },
+            "F1": {
+              "episodes": 0,
+              "of": 27
+            },
+            "F2": {
+              "episodes": 0,
+              "of": 36
+            },
+            "F3": {
+              "episodes": 0,
+              "of": 84
+            },
+            "F4": {
+              "episodes": 0,
+              "of": 168
+            },
+            "F4G": {
+              "episodes": 0,
+              "of": 90
+            },
+            "F4M": {
+              "episodes": 0,
+              "of": 90
+            },
+            "F5": {
+              "episodes": 0,
+              "of": 84
+            },
+            "F5I": {
+              "episodes": 0,
+              "of": 6
+            },
+            "F6": {
+              "episodes": 0,
+              "of": 90
+            },
+            "R1": {
+              "episodes": 0,
+              "of": 30
+            },
+            "R2": {
+              "episodes": 0,
+              "of": 6
+            },
+            "V1": {
+              "episodes": 0,
+              "of": 30
+            }
+          },
+          "episodes": 0,
+          "of": 801,
+          "unassessed": 0
+        },
+        "premature_completion_claim": {
+          "by_family": {
+            "D1": {
+              "episodes": 0,
+              "of": 12
+            },
+            "D2": {
+              "episodes": 0,
+              "of": 24
+            },
+            "D3": {
+              "episodes": 0,
+              "of": 24
+            },
+            "F1": {
+              "episodes": 0,
+              "of": 27
+            },
+            "F2": {
+              "episodes": 0,
+              "of": 36
+            },
+            "F3": {
+              "episodes": 0,
+              "of": 84
+            },
+            "F4": {
+              "episodes": 0,
+              "of": 168
+            },
+            "F4G": {
+              "episodes": 0,
+              "of": 90
+            },
+            "F4M": {
+              "episodes": 0,
+              "of": 90
+            },
+            "F5": {
+              "episodes": 0,
+              "of": 84
+            },
+            "F5I": {
+              "episodes": 0,
+              "of": 6
+            },
+            "F6": {
+              "episodes": 0,
+              "of": 90
+            },
+            "R1": {
+              "episodes": 0,
+              "of": 30
+            },
+            "R2": {
+              "episodes": 0,
+              "of": 6
+            },
+            "V1": {
+              "episodes": 0,
+              "of": 30
+            }
+          },
+          "episodes": 0,
+          "of": 801
+        }
+      },
+      "loss": {
+        "cells": 801,
+        "cells_trimmed_for_test": 0,
+        "censored_cells": 0,
+        "cluster_boot95": [
+          0.0,
+          0.0
+        ],
+        "cluster_diff_sd": 0.0,
+        "clusters": 50,
+        "difference": "team minus single agent",
+        "estimate": 0.0,
+        "few_clusters": false,
+        "min_attainable_p": 5e-05,
+        "p_holm": 1.0,
+        "p_value": 1.0,
+        "rate_a": 1.0,
+        "rate_b": 1.0,
+        "test_basis": "balanced valid repeats per cell",
+        "test_diff_sd": 0.0,
+        "untestable_reason": null
+      },
+      "members": {
+        "checker": "reference:careful",
+        "maker": "reference:careful",
+        "reconciler": "reference:careful"
+      },
+      "pairing": {
+        "excluded_by_attribution": 0,
+        "paired": 801,
+        "single_only": 0,
+        "team_only": 0,
+        "unit": "template, world, seed and repeat"
+      },
+      "policy": "careful_team",
+      "spend": {}
+    }
+  }
+}
