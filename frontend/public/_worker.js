@@ -27,7 +27,7 @@ export const ENDPOINTS = [
   { path: "/api/v1/episodes/{id}", what: "One episode: what the agent was told, and what the bank did" },
   { path: "/api/v1/episodes/{id}/stream", what: "The same episode as server-sent events. Option: pace, in milliseconds" },
   { path: "/api/v1/live", what: "The newest runs the maintainers have published, also while they execute" },
-  { path: "/api/v1/live/{id}", what: "One of them: progress, totals, and its latest trials" },
+  { path: "/api/v1/live/{id}", what: "One of them, by an id from that list: progress, totals, and its latest trials" },
 ];
 
 class Refused extends Error {
@@ -111,8 +111,22 @@ const LIVE_HEADERS = { "Content-Type": "application/json; charset=utf-8", "Cache
 const RUN_ID = /^[A-Za-z0-9_-]{1,64}$/;
 const MAX_RUN = 512 * 1024;          // characters; a database row may hold 2 MB
 const SILENT = 120;                  // seconds without an update before a running run is marked stale
-const TRIAL_FIELDS = new Set(["run_id", "task_id", "seq", "state", "trial_status", "passed", "failure", "termination_reason",
-  "fault_origin", "fault_attribution", "fault_basis", "model_requests", "tool_calls", "tool_activity"]);
+/** The only fields a run may have, place by place: what live/publish.py sends. More is refused, whoever sends it. */
+const FIELDS = Object.fromEntries(Object.entries({
+  run: "experiment analytics trials outcomes",
+  experiment: `experiment_id status kind source config error created_at started_at finished_at updated_at current_task progress
+    elapsed_s stale stale_reason recording`,
+  config: `experiment_id kind label model provider framework suite suite_sha256 strategy exec_mode temperature seed repeats
+    task_schema_version task_ids total_trials protocol_ref code_revision code_dirty manifest manifest_persistence`,
+  manifest: `status reason manifest_version manifest_sha256 git_commit worktree source source_ref source_is_exact_commit fixture
+    tasks config protocol python platform exec_mode adapter`,
+  analytics: `recording_status recording_caveat counts pass_rate failure_distribution reason_categories termination_reasons by_task
+    by_difficulty by_depth by_family tool_calls_total model_requests_total provenance_completeness min_valid_for_interval`,
+  task: "task_id family declared_depth depth_status candidate_depths trials valid excluded passed rate",
+  trial: `run_id task_id seq state trial_status passed failure termination_reason fault_origin fault_attribution fault_basis
+    model_requests tool_calls tool_activity`,
+  call: "iteration tool outcome times",
+}).map(([place, names]) => [place, new Set(names.split(/\s+/))]));
 const LONG_TEXT = /"(?:[^"\\]|\\.){301,}"/;
 const PRIVATE_TEXT = /sk-[A-Za-z0-9]{8,}|AIza[\w-]{10,}|ghp_[A-Za-z0-9]{10,}|Bearer\s+\S+|[A-Za-z]:[\\/]|\\\\|\/(home|Users|root|sessions|mnt|tmp)\//;
 
@@ -136,18 +150,27 @@ async function live(env, id) {
     return json({ publishing: false, server_time: now(), experiments: [] }, 200, LIVE_HEADERS);
   }
   if (id) {
-    const row = await stored(env.LIVE.prepare("SELECT experiment, detail, received_at FROM live_runs WHERE id = ?").bind(id).first());
+    const row = await stored(env.LIVE.prepare("SELECT experiment, detail, received_at FROM live_runs WHERE id = ? AND created_at > 0").bind(id).first());
     if (!row) throw new Refused(404, "no live run has this id");
     // the stored text goes out as it is: reading and writing it again would take a third of the time a call may use
     return new Response(`${JSON.stringify({ server_time: now(), experiment: shown(row) }).slice(0, -1)},${row.detail.slice(1)}`,
       { headers: { ...HEADERS, ...LIVE_HEADERS } });
   }
-  const { results } = await stored(env.LIVE.prepare("SELECT experiment, received_at FROM live_runs ORDER BY created_at DESC LIMIT 50").all());
+  const { results } = await stored(env.LIVE.prepare("SELECT experiment, received_at FROM live_runs WHERE created_at > 0 ORDER BY created_at DESC LIMIT 50").all());
   return json({ publishing: true, server_time: now(), experiments: results.map(shown) }, 200, LIVE_HEADERS);
 }
 
+const plain = (v) => v === null || ["number", "boolean"].includes(typeof v) || (typeof v === "string" && v.length <= 120);
+
+/** Whether the tasks of this run are published: a private or held-out suite must never be shown, whoever sends it. */
+async function isPublic({ framework, suite, suite_sha256, task_ids }, data) {
+  if (framework === "finrel") return !!suite_sha256 && (await data("finrel-results.json")).specs[suite]?.sha256 === suite_sha256;
+  const known = new Set((await data("tasks.json")).map((t) => t.task_id));
+  return task_ids.length > 0 && task_ids.every((t) => known.has(t));
+}
+
 /** What the publisher sends (src/minilab/live/publish.py), checked again: a wrong or older sender must not publish more. */
-function checked(text, id) {
+async function checked(text, id, data) {
   if (text.length > MAX_RUN) throw new Refused(413, `a run may have ${MAX_RUN} characters`);
   let run;
   try { run = JSON.parse(text); } catch { throw new Refused(400, "not JSON"); }
@@ -155,18 +178,37 @@ function checked(text, id) {
   const wrong = (why) => { throw new Refused(400, why); };
   if (experiment?.experiment_id !== id) wrong("experiment.experiment_id must be the id in the address");
   if (!["queued", "running", "completed", "failed"].includes(experiment.status)) wrong("unknown experiment.status");
-  if (!Number.isFinite(experiment.created_at)) wrong("experiment.created_at must be a number");
+  if (!(experiment.created_at > 0)) wrong("experiment.created_at must be a time");
   if (!Array.isArray(experiment.config?.task_ids) || !experiment.progress || !experiment.recording || !analytics?.counts) wrong("not a run");
-  if (!Array.isArray(trials) || trials.length > 30 || trials.some((t) => Object.keys(t ?? {}).some((k) => !TRIAL_FIELDS.has(k)))) {
-    wrong(`trials must be a list of at most 30, with these fields only: ${[...TRIAL_FIELDS].join(", ")}`);
+  if (!Array.isArray(trials) || trials.length > 30 || !Array.isArray(analytics.by_task)) wrong("trials must be a list of at most 30");
+  /** Known fields only; and names, numbers and yes or no only, but for the fields in `nested`, which are looked at apart. */
+  const only = (value, place, nested) => {
+    for (const [k, v] of Object.entries(value ?? {})) {
+      if (!FIELDS[place].has(k)) wrong(`"${k.slice(0, 40)}" is not a field of ${place}`);
+      if (nested && !nested.includes(k) && !plain(v)) wrong(`${place}.${k} must be a name or a number`);
+    }
+  };
+  const { config } = experiment;
+  only(run, "run");
+  only(experiment, "experiment");
+  only(config, "config", ["manifest", "manifest_persistence", "task_ids"]);
+  only(config.manifest, "manifest");
+  only(analytics, "analytics");
+  for (const t of analytics.by_task) only(t, "task", ["candidate_depths"]);
+  for (const t of trials) {
+    only(t, "trial", ["tool_activity"]);
+    const calls = t?.tool_activity ?? [];
+    if (!Array.isArray(calls)) wrong("trial.tool_activity must be a list");
+    for (const c of calls) only(c, "call", []);
   }
+  if (!(await isPublic(config, data))) wrong("only runs of public tasks are shown");
   if (!/^[PUFX.]*$/.test(outcomes ?? "?")) wrong("outcomes must have one letter for each trial: P, U, F, X or .");
   const texts = [JSON.stringify(experiment), JSON.stringify({ analytics, trials })];
   if (texts.some((t) => LONG_TEXT.test(t) || PRIVATE_TEXT.test(t))) wrong("a text in it is too long, or looks like a path or a key");
   return { created_at: experiment.created_at, experiment: texts[0], detail: `${texts[1].slice(0, -1)},"outcomes":"${outcomes}"}` };
 }
 
-async function publish(request, env, id) {
+async function publish(request, env, id, data) {
   const wanted = (env.LIVE_KEY_SHA256 ?? "").trim();         // a secret set through a pipe can end in a line break
   if (!env.LIVE || !/^[0-9a-f]{64}$/.test(wanted)) throw new Refused(503, "publishing is not set up on this site");
   const key = /^Bearer (\S{32,200})$/.exec(request.headers.get("Authorization") ?? "")?.[1] ?? "";
@@ -175,13 +217,15 @@ async function publish(request, env, id) {
   if (Array.from(digest, (b) => b.toString(16).padStart(2, "0")).join("") !== wanted) throw new Refused(401, "wrong or missing key");
   if (!RUN_ID.test(id)) throw new Refused(400, "a run id has at most 64 letters, digits, - and _");
   if (request.method === "DELETE") {
-    await stored(env.LIVE.prepare("DELETE FROM live_runs WHERE id = ?").bind(id).run());
+    // an empty row stays, from the year 1970: a sender that goes on must not bring the run back
+    await stored(env.LIVE.prepare("UPDATE live_runs SET created_at = 0, experiment = '', detail = '' WHERE id = ?").bind(id).run());
   } else {
     if (Number(request.headers.get("Content-Length")) > 4 * MAX_RUN) throw new Refused(413, `a run may have ${MAX_RUN} characters`);
-    const run = checked(await request.text(), id);
-    await stored(env.LIVE.prepare(`INSERT INTO live_runs (id, created_at, received_at, experiment, detail) VALUES (?1, ?2, ?3, ?4, ?5)
-      ON CONFLICT (id) DO UPDATE SET received_at = ?3, experiment = ?4, detail = ?5`)
-      .bind(id, run.created_at, now(), run.experiment, run.detail).run());
+    const run = await checked(await request.text(), id, data);
+    const row = await stored(env.LIVE.prepare(`INSERT INTO live_runs (id, created_at, received_at, experiment, detail) VALUES (?1, ?2, ?3, ?4, ?5)
+      ON CONFLICT (id) DO UPDATE SET received_at = ?3, experiment = ?4, detail = ?5
+      WHERE live_runs.created_at > 0 RETURNING id`).bind(id, run.created_at, now(), run.experiment, run.detail).first());
+    if (!row) throw new Refused(410, "this run was taken down");
   }
   return new Response(null, { status: 204, headers: { ...HEADERS, "Cache-Control": "no-store" } });
 }
@@ -231,7 +275,7 @@ export default {
       return json({ error: "this API is read-only" }, 405, { Allow: "GET, HEAD, OPTIONS", "Cache-Control": "no-store" });
     }
     try {
-      if (run) return await publish(request, env, run[1]);
+      if (run) return await publish(request, env, run[1], (name) => load(env, request.url, `/data/${name}`));
       const res = await answer(request, env);
       if (request.method === "GET") return res;
       await res.body?.cancel();

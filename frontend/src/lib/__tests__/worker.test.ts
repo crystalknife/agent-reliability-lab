@@ -158,6 +158,50 @@ describe("live runs", () => {
     expect((await (await call("/api/v1/live", {}, env)).json()).experiments[0]).toMatchObject(mark);
   });
 
+  it("keeps a run down that was taken down, although its sender goes on", async () => {
+    const env = { LIVE: d1(), LIVE_KEY_SHA256 };
+    await send(env);
+    await send(env, null, { method: "DELETE" });
+    expect((await send(env)).status).toBe(410);
+    expect((await call(`/api/v1/live/${runId}`, {}, env)).status).toBe(404);
+    expect((await (await call("/api/v1/live", {}, env)).json()).experiments).toEqual([]);
+  });
+
+  it("takes only runs of public tasks, whoever sends them", async () => {
+    const env = { LIVE: d1(), LIVE_KEY_SHA256 };
+    const as = (config: object) => send(env, { ...run, experiment: { ...run.experiment, config: { ...run.experiment.config, ...config } } });
+    const minibank = { framework: "langchain", suite: null, suite_sha256: null };
+    for (const config of [{ suite_sha256: "0".repeat(64) }, { suite: "finrel-0.2-dev" }, { suite: "secret" }, { suite: "__proto__", suite_sha256: null },
+      minibank, { ...minibank, task_ids: [] }, { ...minibank, task_ids: ["waiver-c101", "secret"] }]) {
+      expect((await as(config)).status, JSON.stringify(config)).toBe(400);
+    }
+    expect((await as({ ...minibank, task_ids: ["waiver-c101"] })).status).toBe(204);
+  });
+
+  it("takes only the fields it knows, and no text where a name or a number belongs", async () => {
+    const env = { LIVE: d1(), LIVE_KEY_SHA256 };
+    const { experiment, analytics, trials } = run;
+    const trial = (change: object) => ({ ...run, trials: [{ ...trials[0], ...change }] });
+    const call1 = trials[0].tool_activity[0];
+    for (const [why, body] of Object.entries({
+      run: { ...run, prompt: "x" },
+      experiment: { ...run, experiment: { ...experiment, prompt: "x" } },
+      config: { ...run, experiment: { ...experiment, config: { ...experiment.config, prompt: "x" } } },
+      "a list in config": { ...run, experiment: { ...experiment, config: { ...experiment.config, label: ["x"] } } },
+      manifest: { ...run, experiment: { ...experiment, config: { ...experiment.config, manifest: { argv: "x" } } } },
+      analytics: { ...run, analytics: { ...analytics, answers: ["x"] } },
+      "a task": { ...run, analytics: { ...analytics, by_task: [{ ...analytics.by_task[0], prompt: "x" }] } },
+      "an object in a trial": trial({ failure: { answer: "x" } }),
+      "a sentence in a trial": trial({ failure: "word ".repeat(30) }),
+      "a call's arguments": trial({ tool_activity: [{ ...call1, args: "x" }] }),
+      "an object in a call": trial({ tool_activity: [{ ...call1, tool: { args: "x" } }] }),
+      "calls that are no list": trial({ tool_activity: { answer: "x" } }),
+    })) {
+      expect((await send(env, body)).status, why).toBe(400);
+    }
+    expect((await send(env, trial({}))).status).toBe(204);
+  });
+
   it("takes a run only with the key, and says nothing about the key", async () => {
     const env = { LIVE: d1(), LIVE_KEY_SHA256 };
     for (const key of ["", "short", "x".repeat(43), LIVE_KEY_SHA256, `${KEY}x`]) {

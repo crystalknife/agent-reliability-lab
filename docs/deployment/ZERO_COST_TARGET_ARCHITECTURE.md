@@ -66,8 +66,8 @@ account, database or cost.
 - There is no origin server, so no public ports, SSH, database or admin endpoints exist to protect.
 - GitHub Actions calls the Cloudflare API over HTTPS with a scoped token; nothing calls into GitHub or into the
   runner.
-- The `/live` pages call the local service's `/api/*` (not `/api/v1`); on Pages that returns the SPA shell and the page reports that there is no backend,
-  as it did on Vercel. The live API stays loopback-only on the maintainer's machine.
+- The `/live` pages ask the local service's `/api/health` first. On Pages that returns the SPA shell, so they read `/api/v1/live`, which is an
+  empty list until live runs are switched on and a run is published. The local service stays loopback-only on the maintainer's machine.
 
 ## Alternatives compared
 

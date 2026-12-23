@@ -326,6 +326,8 @@ class Handler(BaseHTTPRequestHandler):
                 eb = store.get_experiment(b) if b else None
                 if ea is None or eb is None:
                     return self._json(400, {"error": "compare needs two existing experiment ids: a, b"})
+                if ea["config"].get("suite_sha256") != eb["config"].get("suite_sha256"):
+                    return self._json(400, {"error": "these runs are of different suites: their rates cannot be compared"})
                 return self._json(200, {"a": a, "b": b,
                                         "comparison": compare_experiments(
                                             store.list_trials(a), store.list_trials(b),

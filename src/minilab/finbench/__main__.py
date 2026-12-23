@@ -669,7 +669,7 @@ def _paid_run(a: argparse.Namespace, spec: Any, policy: str, seeds: Optional[Lis
 
 def _live_recorder(a: argparse.Namespace, spec: Any, policy: str, agent: Any, seeds: Optional[List[int]]) -> Any:
     """The recorder of --live-db. A live file that cannot be used never stops a run: it only goes unrecorded."""
-    if a.live_db is None:
+    if a.live_db is None or repeats_problem(a.repeats):          # run() refuses such a number, before it plans the cells
         return None
     try:
         from ..live.finrel import FinRelRecorder
@@ -705,7 +705,7 @@ def _play(a: argparse.Namespace, spec: Any, policy: str, agent: Any, seeds: Opti
         print(f"refused: {e}", file=sys.stderr)
         return 2
     if live is not None:
-        live.close("completed" if outcome.summary_written else "incomplete" if outcome.stop_reason == "completed"
+        live.close("incomplete" if outcome.stop_reason == "completed" and not outcome.summary_written
                    else outcome.stop_reason)
         if live.failures:
             print(f"live record: {live.failures} write(s) failed; the run itself is not affected", file=sys.stderr)

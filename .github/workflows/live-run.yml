@@ -44,5 +44,20 @@ jobs:
           python -m minilab.live.publish --key-digest > /dev/null    # stops here when the key is missing
           env -u ARL_LIVE_KEY python -m minilab.finbench run --spec "$SUITE" --agent "reference:$POLICY" \
             --out "$RUNNER_TEMP/runs" --live-db "$db" --quiet &
-          python -m minilab.live.publish --db "$db"
+          run=""                         # the only run in this new database; a short one may have ended before we look
+          for _ in $(seq 60); do
+            run=$(python -c 'import sqlite3, sys; print(sqlite3.connect("file:" + sys.argv[1] + "?mode=ro", uri=True).execute("SELECT experiment_id FROM experiments").fetchone()[0])' "$db" 2>/dev/null) && break
+            sleep 1
+          done
+          sent=0
+          python -m minilab.live.publish --db "$db" --run "$run" || sent=$?
           wait $!
+          exit "$sent"
+      # names, counts and outcomes only, no bundle: enough to publish the run later from a PC, with --db and --run
+      - name: Keep the live record when it did not arrive
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: live-record
+          path: ${{ runner.temp }}/live.sqlite*
+          retention-days: 7

@@ -768,6 +768,10 @@ class CommittedFiles(Case):
                 ({"p.json": public, "live.json": {"config": {"suite": SUITE, "suite_sha256": S.canonical_sha256(raw)}},
                   "ok.json": [{"suite": "t", "suite_sha256": S.canonical_sha256(public)}, {"suite_sha256": None}]},
                  ["live.json"], "digest"),
+                ({"p.json": public, "one.json": {"spec_sha256": S.canonical_sha256(raw), "instance": "A-1",      # one public
+                                                "suite_sha256": S.canonical_sha256(public)},                    # name is not enough
+                  "two.json": {"spec": {"sha256": S.canonical_sha256(raw)}, "suite_sha256": S.canonical_sha256(public)}},
+                 ["one.json", "two.json"], "digest"),
                 ({"m.json": b"{}", "summary.json": {"manifest_sha256": "0" * 64},
                   "ok.json": {"manifest_sha256": hashlib.sha256(b"{}").hexdigest()}}, ["summary.json"], "summary"),
                 ({"a": b"\xef\xbb\xbf" + seed.encode(), "b": f"{seed}\r\n".encode("utf-16"), "c.json": {"seed": seed},

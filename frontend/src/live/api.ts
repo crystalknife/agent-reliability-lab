@@ -171,22 +171,28 @@ export interface Loaded<T> {
   loading: boolean;
 }
 
-/** Fetch on mount and whenever `tick` changes. Keeps the last good data on a failed refresh. */
+/** Fetch on mount and whenever `tick` changes. Keeps the last good data on a failed refresh. An answer that is overtaken by the next
+ *  question still counts, unless a newer answer is already shown: a slow connection would never see an update otherwise. */
 export function useLive<T>(load: () => Promise<T>, tick: number, key = ""): Loaded<T> {
   const [state, setState] = React.useState<Loaded<T>>({ data: null, error: null, loading: true });
   const loadRef = React.useRef(load);
   loadRef.current = load;
+  const asked = React.useRef(0);
+  const shown = React.useRef(0);
+  React.useEffect(() => () => { shown.current = asked.current; }, [key]);      // gone, or about something else: drop what is under way
   React.useEffect(() => {
-    let alive = true;
+    const n = ++asked.current;
+    const newest = () => {
+      if (n <= shown.current) return false;
+      shown.current = n;
+      return true;
+    };
     loadRef.current()
-      .then((data) => alive && setState({ data, error: null, loading: false }))
+      .then((data) => newest() && setState({ data, error: null, loading: false }))
       .catch((e: unknown) => {
         const error = e instanceof ApiError ? e : new ApiError(0, String(e));
-        if (alive) setState((s) => ({ data: s.data, error, loading: false }));
+        if (newest()) setState((s) => ({ data: s.data, error, loading: false }));
       });
-    return () => {
-      alive = false;
-    };
   }, [tick, key]);
   return state;
 }

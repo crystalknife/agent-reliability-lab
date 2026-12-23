@@ -55,10 +55,14 @@ export PYTHONPATH=src
 python -m minilab.finbench run --spec finrel-0.7-dev --agent reference:careful --live-db ~/live.sqlite &
 ARL_LIVE_KEY=... python -m minilab.live.publish --db ~/live.sqlite      # the run that is going now; ends when it has ended
 ARL_LIVE_KEY=... python -m minilab.live.publish --db ~/live.sqlite --run <run id>    # a finished one
-ARL_LIVE_KEY=... python -m minilab.live.publish --remove <run id>       # take it off the site
+ARL_LIVE_KEY=... python -m minilab.live.publish --remove <run id>       # take it off the site, for good
 ```
 
+A run that was taken down stays down, also when its publisher is still sending. Copies that readers have made cannot be taken back. A run
+that is not finished and has recorded nothing for an hour is sent once more, and then the publisher stops.
+
 Or on GitHub, without a PC: **Actions → Live run → Run workflow**. It plays a scripted policy; no model is called and nothing is paid.
+If the site cannot be reached, the live record is kept for seven days as the workflow run's file `live-record`, to publish it from a PC.
 
 ### Switch it on, once (the owner)
 
@@ -74,7 +78,8 @@ Each step is free and none asks for a payment method. Without them the site work
 
 2. In the Cloudflare dashboard: **Workers & Pages → agent-reliability-lab → Settings → Bindings → Add → D1 database bindings**, variable
    name `LIVE`, database `arl-live`.
-3. Make a key and give the site its digest. The key itself never goes to Cloudflare. In PowerShell, in the repository:
+3. Make a key and give the site its digest. The site stores only the digest; the key travels to it over HTTPS with each update and is
+   not kept. In PowerShell, in the repository:
 
    ```powershell
    $env:PYTHONPATH = "src"
@@ -95,9 +100,9 @@ deployment. Whoever has a key can publish and remove live runs, and nothing else
 | | Free plan | This API |
 |---|---|---|
 | Requests | 100,000 a day for the account, reset at midnight UTC. Static files are free, unlimited and not counted | One call for the home page's health line, one for each episode played |
-| Processor time | 10 ms for each request. Waiting does not count | Under 1 ms to read and write the largest file, about 1.3 ms to take an update of a live run, measured with Node on a PC |
+| Processor time | 10 ms for each request. Waiting does not count | Under 1 ms to read and write the largest file, about 2 ms to take an update of a live run, measured with Node on a PC |
 | Database (D1) | 5 million rows read and 100,000 written a day, 500 MB. Above that it answers with errors and does not bill | One row written for each update (every 5 s while a run is going), at most 50 read for the list |
-| Over the limit | The function does not run until the next day: Cloudflare sends its error 1027 or, if the project is set to fail open, the site's own page. It does not bill. A client should check that the answer is JSON | The site stays up: pages read static files, and a replay goes on from the page's own copy. Live runs pause: the publisher tries again, and the pages say that they could not load |
+| Over the limit | The function does not run until the next day: Cloudflare sends its error 1027 or, if the project is set to fail open, the site's own page. It does not bill. A client should check that the answer is JSON | The site stays up: pages read static files, and a replay goes on from the page's own copy. The pages of live runs say that they could not load. The publisher tries 24 times in a row, then stops: start it again with `--db` and `--run`. Until then the run is marked "no recent update" |
 
 A deployment checks the API last. An API that does not answer makes the deploy job red, but it does not roll the site back.
 

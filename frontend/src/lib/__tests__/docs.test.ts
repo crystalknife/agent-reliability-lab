@@ -8,7 +8,7 @@ import { API, GUIDES } from "../../pages/Docs";
 it("documents every endpoint with an address that works", async () => {
   expect(API.map(({ path, what }) => ({ path, what }))).toEqual(ENDPOINTS);
   const ASSETS = { fetch: async (url: URL) => new Response(readFileSync(join(process.cwd(), "public", url.pathname))) };
-  for (const { example } of API.slice(1)) {        // the first, health, reads the version file that only CI writes
+  for (const example of API.slice(1).flatMap((e) => e.example ?? [])) {        // the first, health, reads the version file that only CI writes
     const res = await worker.fetch(new Request(`https://lab.test${example}`), { ASSETS });
     expect(res.status, example).toBe(200);
     await res.body?.cancel();

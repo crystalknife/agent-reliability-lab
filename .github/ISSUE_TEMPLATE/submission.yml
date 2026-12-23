@@ -18,7 +18,7 @@ body:
     id: model
     attributes:
       label: Agent or model
-      description: Its exact name and version, and for a local model the file and the server you used.
+      description: Its name and version. Nothing about your machine, such as paths or addresses; a maintainer asks for what is missing.
     validations:
       required: true
   - type: input

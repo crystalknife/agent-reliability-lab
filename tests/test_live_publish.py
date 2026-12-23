@@ -147,6 +147,20 @@ class LivePublish(unittest.TestCase):
         exp = store.get_experiment(rec.eid)
         self.assertEqual((exp["status"], exp["error"]), ("failed", {"error_type": "stopped:budget"}))
 
+    def test_a_run_that_was_interrupted_at_the_end_is_not_shown_as_completed(self):
+        db = self.dir / "interrupted.sqlite"                    # it still writes a summary, which says so
+        with mock.patch("minilab.finbench.run.read_persisted", side_effect=KeyboardInterrupt):
+            code, _, _ = play(self.dir / "runs", "--agent", "reference:overclaim", "--live-db", str(db))
+        exp = RunStore(db).list_experiments()[0]
+        self.assertEqual((code, exp["status"], exp["error"]),
+                         (1, "failed", {"error_type": "interrupted:accounting:read_back"}))
+
+    def test_a_number_of_repeats_that_the_run_refuses_is_not_planned(self):
+        args = mock.Mock(live_db=self.dir / "repeats.sqlite", repeats=10_000)
+        with mock.patch.object(cli, "planned_cells") as planned:
+            self.assertIsNone(cli._live_recorder(args, None, "careful", None, None))
+        planned.assert_not_called()
+
     def test_only_public_tasks_can_be_published(self):
         config = self.snapshot["experiment"]["config"]
         publish.check_public(config)

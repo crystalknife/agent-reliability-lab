@@ -26,14 +26,15 @@ GET /api/v1/live, /live/{id}      open to everyone; the /live pages ask again ev
 | LIVE-1 | Nothing is played on Cloudflare. A PC or a GitHub runner plays, and the site only shows | The free plan gives 10 ms of processor time a request; an episode takes about 100 ms, a suite minutes |
 | LIVE-2 | Cloudflare D1 holds one row a run, replaced by each update | Free: 100,000 rows written and 5 million read a day, 500 MB. Above that it answers with errors and does not bill. A 10-hour run writes 7,200 times |
 | LIVE-3 | Reading is open. Writing needs a key that only the maintainer has; the site knows its SHA-256 only | The rule in `live-dashboard.md`: nothing is exposed before there is authentication and an access policy |
-| LIVE-4 | Only runs of public tasks, and only those the maintainer publishes one by one | A held-out or private suite must never leave the maintainer's machine. The recorder and the publisher both check it |
-| LIVE-5 | What is sent: totals, one letter for each trial, and names, counts and outcomes of the latest 30 | No prompts, arguments, answers or model text. It is also what fits the time limit: an update takes about 1.3 ms and a read 0.4 ms (Node on a PC; the first call after a start about 28 ms) |
+| LIVE-4 | Only runs of public tasks, and only those the maintainer publishes one by one | A held-out or private suite must never leave the maintainer's machine. The recorder, the publisher and the site each check it |
+| LIVE-5 | What is sent: totals, one letter for each trial, and names, counts and outcomes of the latest 30 | No prompts, arguments, answers or model text. It is also what fits the time limit: an update takes about 2 ms and a read 0.4 ms (Node on a PC; the first call after a start about 28 ms) |
 | LIVE-6 | An episode passes by the oracle's rule, as in the published entries, and not by the grader's label | The two differ, for example for a policy that approves its own payment. It replays each episode once more, about 0.1 s, only with `--live-db` |
 | LIVE-7 | Each page says that live figures are not a result yet and not a ranking, and names a scripted policy as one | A run counts once its bundle is verified and published |
 | LIVE-8 | The pages ask again (5 s, or a minute when nothing runs, never in a hidden tab); no open stream | 100,000 calls a day are shared by everybody. One open page uses 720 an hour while a run is going |
 | LIVE-9 | The publisher is a process of its own | A run never waits for the network and does not notice a failed upload |
 | LIVE-10 | No accounts of our own. GitHub is the account: a submission starts with an issue form, a run on GitHub is started by people with write access | A sign-in of our own means storing people's data, resetting access and answering for abuse. Nothing here needs it yet |
 | LIVE-11 | No open upload of runs | A bundle is up to gigabytes of another person's text. It needs a private place, moderation and a maintainer's check anyway ([SUBMISSIONS.md](../operations/SUBMISSIONS.md)) |
+| LIVE-12 | A run that is taken down leaves an empty row and cannot come back | Its publisher may still be sending, and would show it again five seconds later |
 
 **OWNER decides:** the setup itself (it creates a database, a key and a GitHub environment), and whether accounts are ever wanted.
 
@@ -45,6 +46,10 @@ GET /api/v1/live, /live/{id}      open to everyone; the /live pages ask again ev
   Python publisher (`tests/fixtures/live_run.json`, which a test keeps up to date).
 - `live.test.tsx` and Playwright: both sources, a run that grows, a hidden tab, an unknown run, 360 px wide.
 - By hand in Cloudflare's own runtime with a local D1 database: a run of 84 episodes published while it was played.
+
+- CodeRabbit reviewed `f7554fc` and found 16 points. All were right; one was met in a smaller way (the API page gives no example address
+  for a single run, because no run is there for ever). The two that mattered most: a run that was taken down came back with the next update,
+  and the site itself did not check that a suite is public.
 
 ## Limits, and what was not checked
 

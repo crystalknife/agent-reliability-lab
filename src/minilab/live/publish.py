@@ -90,7 +90,7 @@ def send(site, key, experiment_id, body=None):
             res.read()
     except urllib.error.HTTPError as e:
         with e:
-            said = f"HTTP {e.code} {e.read(300).decode('utf-8', 'replace').strip()}"
+            said = f"HTTP {e.code} " + " ".join(e.read(300).decode("utf-8", "replace").split())
         if e.code < 500 and e.code not in (408, 429):
             raise PublishRefused(f"the site refused it: {said}") from None
         raise ConnectionError(said) from None

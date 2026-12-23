@@ -636,13 +636,15 @@ export const LiveRunPage = () => {
   return <WithBackend>{(b) => <Run key={id} id={id} backend={b} />}</WithBackend>;
 };
 
-function Compare({ id, tick }: { id: string; tick: number }) {
+/** Only runs of the same suite can be compared. */
+function Compare({ id, suite, tick }: { id: string; suite: string | null | undefined; tick: number }) {
   const list = useLive(() => api.experiments("local"), tick);
   return (
     <section aria-label="Comparison">
       <SectionTitle title="Compare runs" hint="descriptive" />
       <div className="card p-5">
-        <CompareBox current={id} others={(list.data?.experiments ?? []).filter((e) => e.experiment_id !== id)} />
+        <CompareBox current={id} others={(list.data?.experiments ?? [])
+          .filter((e) => e.experiment_id !== id && (e.config.suite_sha256 ?? null) === (suite ?? null))} />
       </div>
     </section>
   );
@@ -654,7 +656,7 @@ function Run({ id, backend }: { id: string; backend: Backend }) {
   const [busy, setBusy] = React.useState(true);
   const poll = usePoll(!local, busy);
   const detail = useLive(() => api.experiment(backend, id), feed.tick + poll);
-  const d = detail.data;
+  const d = detail.error?.status === 404 ? null : detail.data;            // taken down since: no longer shown
   const running = d !== null && isRunning(d.experiment) && !d.experiment.stale;
   React.useEffect(() => setBusy(running), [running]);
   const suite = d?.experiment.config.suite;
@@ -673,6 +675,11 @@ function Run({ id, backend }: { id: string; backend: Backend }) {
         {detail.error && !d && (detail.error.status === 404
           ? <p role="alert" className="card-flat p-6 font-mono text-sm" data-testid="unknown-run">No recorded run has this identifier.</p>
           : <Offline what="This run" />)}
+        {detail.error && d && (
+          <p role="alert" className="card-flat p-3 font-mono text-xs text-[var(--color-amber-deep)]" data-testid="refresh-failed">
+            The last update could not be loaded; showing the last data received.
+          </p>
+        )}
 
         {d && (
           <>
@@ -766,7 +773,7 @@ function Run({ id, backend }: { id: string; backend: Backend }) {
               <div className="card p-5"><TrialTable trials={d.trials} /></div>
             </section>
 
-            {local && <Compare id={id} tick={feed.tick} />}
+            {local && <Compare id={id} suite={d.experiment.config.suite_sha256} tick={feed.tick} />}
 
             <section aria-label="Configuration and provenance">
               <SectionTitle title="Configuration and provenance" />

@@ -308,7 +308,8 @@ describe("live run page", () => {
     d.analytics.pass_rate.notes.push(d.analytics.recording_caveat);
     responses["/api/experiments/exp-1"] = () => d;
     responses["/api/experiments"] = () => ({ server_time: 1, experiments: [
-      experiment({ status: "completed" }), experiment({ experiment_id: "exp-2", status: "completed" })] });
+      experiment({ status: "completed" }), experiment({ experiment_id: "exp-2", status: "completed" }),
+      { ...PUBLISHED.experiment, experiment_id: "of-another-suite" }] });
     responses["/api/compare?a=exp-1&b=exp-2"] = () => ({ a: "exp-1", b: "exp-2", comparison: {
       kind: "descriptive", a: rate(1, 2), b: rate(2, 2), shared_tasks: 1, difference: -0.5, interval: null,
       interval_suppressed: "shared_tasks", insufficient_sample: true,
@@ -464,6 +465,44 @@ describe("the public site, which has no live service", () => {
     await wait(POLL_MS.running * 4);
     expect(asked(path)).toBe(ended);
     expect(asked("/api/v1/live")).toBe(0);
+  });
+
+  it("keeps an answer that takes longer than the time between two questions", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const path = `/api/v1/live/${id}`;
+    const wait = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+    responses[path] = half;
+    runPage(id);
+    await waitFor(() => expect(screen.getByTestId("progress-text").textContent).toContain("20 / 45"));
+    await wait(50);
+    const quick = globalThis.fetch;
+    vi.stubGlobal("fetch", async (...a: Parameters<typeof fetch>) => {
+      await new Promise((r) => { setTimeout(r, POLL_MS.running + 1000); });
+      return quick(...a);
+    });
+    responses[path] = () => ({ ...half(), experiment: { ...half().experiment, progress: { ...half().experiment.progress, finished: 21 } } });
+    await wait(POLL_MS.running + 50);                    // asked; act() shows a change only when it ends, hence three steps
+    await wait(POLL_MS.running);                         // asked again, before the first answer
+    await wait(1100);                                    // the first answer
+    expect(screen.getByTestId("progress-text").textContent).toContain("21 / 45");
+  });
+
+  it("says that a refresh failed, and stops showing a run that was taken down", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const path = `/api/v1/live/${id}`;
+    const wait = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+    responses[path] = half;
+    runPage(id);
+    await screen.findByTestId("progress-text");
+    await wait(50);
+    vi.stubGlobal("fetch", async () => new Response("{}", { status: 503, headers: { "Content-Type": "application/json" } }));
+    await wait(POLL_MS.running + 50);
+    expect(screen.getByTestId("refresh-failed").textContent).toContain("showing the last data received");
+    expect(screen.getByTestId("progress-text").textContent).toContain("20 / 45");
+    vi.stubGlobal("fetch", async () => new Response("{}", { status: 404, headers: { "Content-Type": "application/json" } }));
+    await wait(POLL_MS.running + 50);
+    expect(screen.getByTestId("unknown-run")).toBeTruthy();
+    expect(screen.queryByTestId("progress-text")).toBeNull();
   });
 
   it("shows a published run in full, and calls a scripted policy a scripted policy", async () => {
