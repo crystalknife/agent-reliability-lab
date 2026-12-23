@@ -15,14 +15,19 @@ from html.parser import HTMLParser
 from pathlib import Path
 from unittest import mock
 
+from minilab.finbench import compare as C
 from minilab.finbench import generate as G
 from minilab.finbench import reference
 from minilab.finbench import report as P
 from minilab.finbench import results as RES
 from minilab.finbench import run as R
 from minilab.finbench import spec as S
+from minilab.finbench import team as T
 from minilab.finbench import validation_report as VR
 from minilab.finbench.__main__ import main
+
+from test_finbench_model import Unsure
+from test_finbench_team import small_spec
 
 TEST_SEED = "ab" * G.SEED_BYTES
 DEV = S.load_spec("finrel-0.2-dev")
@@ -185,11 +190,75 @@ class PublicReport(Case):
         self.assertIn("No rank band", shown)
         self.assertNotIn("Rank band 2", shown)
 
+    def test_a_rank_band_needs_exactly_the_runs_that_the_study_ranked(self):
+        second = R.run(DEV, "naive_retry", self.root / "runs").run_dir
+        digests = [self.record["bundle_sha256"], P.build_record(second, metrics_version=VR.METRICS)[0]["bundle_sha256"]]
+        entry = dict(self.published["entries"][0], spec_id=DEV.spec_id, spec_sha256=DEV.sha256)
+
+        def comparison(bundles, ranked, **published):
+            entries = [dict(entry, entry_id=f"e{n}", bundle_sha256=d) for n, d in enumerate(digests)]
+            study = {"study_id": "made-up-study", "spec_id": DEV.spec_id, "plan_id": "p", "plan_sha256": "1" * 64,
+                     "registered": "2026-01-01", "rule": "r", "bands": [{"band": 1, "agents": [
+                         {"label": "this", "entry_ids": ranked, "success_on_common_cells": 0.5}]}]}
+            built = {**self.published, "entries": entries, "ranking": {"studies": [study]} if ranked else None, **published}
+            with mock.patch.object(RES, "build", return_value=built):
+                return " ".join(Page(self.both(*bundles)[0]).text)
+        both = [self.bundle, second]
+        self.assertIn("Rank band 1 of 1", comparison(both, ["e0", "e1"]))
+        for bundles, ranked in ((both, ["e0"]), ([self.bundle], ["e0", "e1"])):       # one run more, one run fewer
+            shown = comparison(bundles, ranked)
+            self.assertNotIn("Rank band 1", shown)
+            self.assertIn("No rank band", shown)
+            self.assertIn("made-up-study of this suite ranked this agent, but not on exactly", shown)
+        unranked = [{"study_id": "lost", "spec_id": spec_id, "reason": f"A reason for {spec_id}."}
+                    for spec_id in (DEV.spec_id, "finrel-0.6-dev")]
+        shown = comparison([self.bundle], [], unranked=unranked)
+        self.assertIn("The study lost of this suite has no rank bands. A reason for finrel-0.2-dev.", shown)
+        self.assertNotIn("A reason for finrel-0.6-dev", shown)
+        self.assertNotIn("No published study of this suite", shown)
+
     def test_broken_published_results_are_a_refusal_not_an_empty_comparison(self):
         with mock.patch.object(RES, "build", side_effect=RES.ResultsError("x")):
             code, printed = self.cli(self.bundle, out=self.fresh() / "r.html")
         self.assertEqual(code, 2, printed)
         self.assertIn("published results", printed)
+
+    def test_what_the_grader_and_the_oracle_judge_differently_is_counted(self):
+        bundle = R.run(DEV, "careful", self.root / "differ", seeds=[1],
+                       agent=R.ModelAgent("unsure", "http://127.0.0.1:9/v1", make_model_fn=Unsure)).run_dir
+        record = P.build_record(bundle, metrics_version=VR.METRICS)[0]
+        n, all_ = record["verification"]["disagreements"], record["counts"]["recorded"]
+        self.assertGreater(n, 0)
+        # also without a published entry, whose table would say it in a note
+        with mock.patch.object(RES, "build", return_value={**self.published, "entries": []}):
+            rows = {row[0]: row[1] for b in VR.build([bundle]) if b[0] == "table" for row in b[3]}
+            of_policy = {row[0]: row[1] for b in VR.build([self.bundle]) if b[0] == "table" for row in b[3]}
+        name, = (k for k in rows if "judge differently in any way" in k)
+        self.assertEqual(rows[name], f"{n} of {all_}")
+        self.assertEqual(of_policy[name], f"0 of {self.record['counts']['recorded']}")
+        self.assertIn("The two instruments agree on success. Higher is better.", rows)
+
+    def test_a_rate_is_0_or_100_percent_only_for_none_and_all(self):
+        for x, want in ((0, "0%"), (1 / 3000, "under 0.1%"), (0.0004, "under 0.1%"), (0.0006, "0.1%"), (0.5, "50%"),
+                        (0.123, "12.3%"), (0.9994, "99.9%"), (0.9996, "over 99.9%"), (1.0, "100%")):
+            self.assertEqual(VR._pct(x), want)
+
+    def test_a_team_of_models_shows_the_settings_of_each_desk(self):
+        spec = S.load_spec(str(small_spec(self.fresh())))
+        members = {desk: R.ModelAgent(f"model-{desk}", "http://127.0.0.1:9/v1", temperature=t, server={
+            "available": True, "build_info": f"build-{desk}"},
+            make_model_fn=lambda desk=desk: reference.ReferenceAgent("careful", desk=desk))
+            for desk, t in (("maker", 0.25), ("checker", 0.75))}
+        bundle = R.run(spec, "careful_pair", self.root / "team", seeds=[1], agent=T.TeamAgent(members)).run_dir
+        rows = dict(next(b for b in VR.build([bundle], [spec]) if b[1] == "The agent")[3])
+        self.assertNotIn("Sampling", rows)
+        self.assertNotIn("Server", rows)
+        for desk, t in (("maker", 0.25), ("checker", 0.75)):
+            self.assertEqual(json.loads(rows[f"Sampling, {desk}"])["temperature"], t)
+            self.assertEqual(json.loads(rows[f"Server, {desk}"])["build_info"], f"build-{desk}")
+
+    def test_the_governance_statement_says_first_that_it_is_a_draft(self):
+        self.assertTrue(VR.GOVERNANCE.startswith("Draft rules, not yet signed:"))
 
     def test_hostile_text_in_a_model_name_stays_text(self):
         bundle = R.run(DEV, "careful", self.root / "hostile", agent=model(HOSTILE, "naive_retry"), seeds=[1]).run_dir
@@ -288,15 +357,33 @@ class HeldOut(Case):
         self.assertLess(shown.index("Public split"), shown.index("Held-out split"))        # in whatever order they came
         self.assertIn(self.public_raw["templates"][0]["task"]["instruction"], shown)       # a public failure is quoted
 
-    def test_any_split_that_is_not_public_is_hidden(self):
+    def private(self, **raw):
+        """The held-out split as if it were its owner's private suite."""
         private = copy.copy(self.held_spec)
-        object.__setattr__(private, "raw", {**self.held_spec.raw, "split": "private", "heldout": None})
-        blocks = VR.build([self.held], [private])
+        object.__setattr__(private, "raw", {**self.held_spec.raw, "split": "private", "heldout": None, **raw})
+        return private
+
+    def test_any_split_that_is_not_public_is_hidden(self):
+        blocks = VR.build([self.held], [self.private()])
         page, text = VR.render_html(blocks), VR.render_markdown(blocks)
         self.assertHidden(page, text)
         self.assertIn("Private split", page)
         self.assertIn("No example is shown", page)
         self.assertNotIn(self.public_raw["templates"][0]["task"]["instruction"], page)
+
+    def test_nothing_is_claimed_about_the_tasks_and_the_data_of_a_private_suite(self):
+        def report(*args):
+            return VR.render_html(VR.build(*args))
+        own, private, mixed = (report([self.held], [self.held_spec]), report([self.held], [self.private()]),
+                               report([self.public, self.held], [self.private()]))
+        for claim in map(html.escape, VR.OWN_SUITE):
+            self.assertIn(f"<li>{claim}", own)
+            self.assertNotIn(claim, private)
+            self.assertIn(f"<li>Apart from the private suite: {claim}", mixed)
+        for page, intro in ((own, True), (private, False), (mixed, False)):
+            self.assertEqual("is lost. All data is synthetic." in page, intro)
+            self.assertEqual("The owner of the private suite supplied its tasks and its data. It was not checked" in page,
+                             not intro)
 
     def test_a_report_that_would_show_a_held_out_text_is_not_made(self):
         hidden = self.held_raw["templates"][0]["task"]["instruction"]
@@ -306,6 +393,51 @@ class HeldOut(Case):
         self.assertEqual(code, 1, printed)
         self.assertFalse(out.exists())
         self.assertHidden(printed)
+
+    def test_every_name_of_a_hidden_suite_is_searched_for_in_any_spelling(self):
+        private = self.private(canary="ACME-CANARY-1", configurations={"acme_two_desks": {"policies": []}},
+                               benchmark={**self.held_raw["benchmark"], "name": "Acme Treasury"})
+        task = self.held_raw["templates"][0]
+        words = task["task"]["instruction"]
+        with mock.patch.object(S.Spec, "pins_of", lambda spec, policy: spec.pins):
+            for text in (self.held.name, "ACME-CANARY-1", "acme_two_desks", "Acme Treasury", self.held_raw["spec_id"].upper(),
+                         task["template_id"].lower(), words.upper(), words.replace(" ", "  ", 1),
+                         words.replace(" ", "\u00a0"), words.replace(" ", "\n", 2), words.replace(" ", "\t\u2003")):
+                with self.subTest(text=text), mock.patch.object(VR, "GOVERNANCE", f"Rules. {text}!"), \
+                        self.assertRaisesRegex(C.CompareError, "not public, so it was not made"):
+                    VR.build([self.held], [private])
+            VR.build([self.held], [private])
+        # a held-out split shares its canary with its public suite, whose names are public
+        with mock.patch.object(VR, "GOVERNANCE", f"Rules. {self.public_raw['canary']} {self.public_raw['spec_id']}"):
+            VR.build([self.held], [self.held_spec])
+
+    def test_an_agent_named_after_the_hidden_suite_is_refused_with_the_true_reason(self):
+        for name in (f"bot of {G.HELDOUT_SPEC_ID.upper()}", self.held_raw["templates"][0]["template_id"].lower()):
+            bundle = R.run(self.held_spec, "careful", self.fresh(), agent=model(name), seeds=[1]).run_dir
+            with mock.patch.object(VR, "_failures", side_effect=AssertionError("it was built")):
+                printed = self.refused(bundle, specs=[self.held_file])
+            self.assertIn("Rename the suite or the agent", printed)
+            self.assertNotIn("defect", printed)
+            self.assertNotIn(name.casefold(), printed.casefold())
+
+    def test_a_split_that_was_rotated_is_called_registered_or_retired(self):
+        specs = self.fresh()
+        moved_on = copy.deepcopy(self.public_raw)                  # the public spec itself registers another split
+        moved_on["heldout"]["spec_sha256"] = "0" * 64
+        (specs / f"{G.PUBLIC_SPEC_ID}.json").write_bytes(G.spec_bytes(moved_on))
+        entry = {"public_spec": G.PUBLIC_SPEC_ID, "spec_id": self.held_raw["spec_id"], "spec_sha256": self.held_spec.sha256,
+                 "templates": len(self.held_raw["templates"]), "generator": G.GENERATOR, "registered": "2026-12-01"}
+        for folder in (specs, self.root / "specs"):
+            for state, retired, want in (("active", None, "with the digest below"),
+                                         ("retired", "2026-12-02", "with the digest below and retired on 2026-12-02")):
+                register = self.fresh() / "register.json"
+                register.write_text(json.dumps({"schema": S.REGISTER_SCHEMA, "private": [], "heldout": [
+                    {**entry, "state": state, "retired": retired}]}), encoding="utf-8")
+                with mock.patch.object(S, "REGISTER", register), mock.patch.object(S, "SPEC_DIR", folder):
+                    rows = {row[0]: row[1] for b in VR.build([self.held], [S.load_spec(str(self.held_file))])
+                            if b[0] == "table" and "Runs are never pooled" in b[1] for row in b[3]}
+                self.assertEqual(rows["Suite"], f"a split that is not public, registered for {G.PUBLIC_SPEC_ID} on "
+                                                f"2026-12-01 {want}")
 
     def refused(self, *bundles, specs=(), code=1):
         out = self.fresh() / "r.html"
