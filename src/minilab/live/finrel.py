@@ -60,9 +60,10 @@ def safe_episode(result, facts, *, experiment_id, seq, exec_mode):
 class FinRelRecorder(LiveRecorder):
     """Records one run. Like its parent it never raises out of a hook, so it cannot stop or change the run."""
 
-    def __init__(self, store, spec, *, agent, scripted, episodes, workers=None, experiment_id=None, origin=None):
-        """`agent`: as after `--agent` or `--team`. `experiment_id` and `origin` (its git state and source): of a run that
-        was already played (`publish.from_bundle`); by default a new id, and this process's own."""
+    def __init__(self, store, spec, *, agent, scripted, episodes, workers=None, templates=None, experiment_id=None, origin=None):
+        """`agent`: as after `--agent` or `--team`. `templates`: those the run plays (None: all). `experiment_id` and `origin`
+        (its git state and source): of a run that was already played (`publish.from_bundle`); by default a new id, and this
+        process's own."""
         if not is_published(spec):
             raise ValueError("only runs of a public suite are recorded for the live pages")
         super().__init__(store)
@@ -73,7 +74,8 @@ class FinRelRecorder(LiveRecorder):
             "experiment_id": self.eid, "framework": "finrel", "exec_mode": self.exec_mode,
             "model": agent.replace("=", " ").replace(",", " + "), "provider": "scripted policy" if scripted else "model",
             "suite": spec.spec_id, "suite_sha256": spec.sha256,
-            "task_ids": [t.template_id for t in spec.templates], "total_trials": episodes,
+            "task_ids": [t.template_id for t in spec.templates if templates is None or t.template_id in templates],
+            "total_trials": episodes,
             "manifest": origin or {"git": run_manifest.git_state(), "source": run_manifest.source_manifest()},
         })
 

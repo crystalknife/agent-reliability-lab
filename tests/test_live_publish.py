@@ -280,6 +280,7 @@ class LivePublish(unittest.TestCase):
         self.assertEqual((config["model"], config["provider"], config["exec_mode"]), ("local:scripted-overclaim", "model", "parallel"))
         self.assertEqual((total, len(made["outcomes"])), (len(lines), len(lines)))
         self.assertLess(2, len(lines))
+        self.assertEqual(sorted(config["task_ids"]), ["FR-PAY-1002@1", "MER-ESC-001@4"])      # not every task of the suite
 
     def test_episodes_of_several_workers_are_shown_in_the_order_they_finished(self):
         bundle, lines = self.dir / "workers" / self.bundle.name, (self.bundle / "episodes.jsonl").read_text(encoding="utf-8")
