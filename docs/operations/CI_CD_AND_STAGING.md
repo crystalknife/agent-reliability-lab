@@ -2,8 +2,8 @@
 
 What ships today is the **static frontend** (`frontend/`, Vite/React reading the committed JSON exports).
 The Python evaluation engine (`src/minilab`) is a **CLI**: it runs locally or in its container and is never
-hosted. The frontend's artifact also holds the read-only [public API](../deployment/PUBLIC_API.md) (`_worker.js`, a Cloudflare Pages
-function on `/api/v1`). There is no database, queue or other server.
+hosted. The frontend's artifact also holds the [public API](../deployment/PUBLIC_API.md) (`_worker.js`, a Cloudflare Pages
+function on `/api/v1`), which keeps the published live runs in one free D1 database. There is no queue and no other server.
 
 ## 1. Architecture
 
@@ -29,13 +29,20 @@ push to main / manual run ► same checks ─► deploy-cloudflare (only if ever
 | `Python tests (204)` | install with extras, byte-compile, import every module, `unittest` suite, tests leave the tree clean | **yes** (name kept byte-identical; "204" is historical) |
 | `Frontend tests, typecheck, build` | `npm ci`, Vitest, `tsc`, production build, `version.json`, deploy allowlist, tree clean; uploads `frontend-dist` | **yes** |
 | `Python tests (3.10 minimum)` | the suite on the declared minimum Python | recommended |
-| `BankOps differential (historical versions unchanged)` | pull requests only: `scripts/bankops_differential.py` grades a fixed corpus (environments 0.1–0.6 × graders 0.2.0–0.8.0 × 8 scripted policies × 5 fault worlds; 6,440 episodes including recorded refusals, plus `grading.aggregate` of each of the 42 environment/grader cohorts: 6,482 rows) on the base commit and on the head, and fails on any type-aware difference. It does not cover the model adapter (no provider is called). New versions are not in the corpus; historical ones must never change (rule D3) | recommended |
+| `BankOps differential (historical versions unchanged)` | pull requests only: `scripts/bankops_differential.py` grades a fixed corpus (every environment, 0.1–0.9, × every grader, 0.2.0–0.12.0, × 8 scripted policies × 5 fault worlds, with refusals recorded, plus `grading.aggregate` of each environment/grader cohort) on the base commit and on the head, and fails on any type-aware difference. It does not cover the model adapter (no provider is called). A pull request that introduces a version lists it in the script (`INTRODUCED_ENVS`, `INTRODUCED_GRADERS`), and its rows are reported as new. **The next pull request has to empty those lists**, so that they are compared like all others (rule D3) | recommended |
 | `Frontend E2E (Playwright)` | Chromium against the built artifact (`vite preview`) | recommended |
 | `Protected data integrity` | `scripts/check_protected_data.py` against `data-integrity/protected-data.sha256`; `scripts/ci/check_private_data.py`: no private suite, held-out spec or held-out seed is committed | recommended |
 | `Security scan` | gitleaks (history + tree, redacted), pip-audit (blocking), npm audit (critical production advisories block; the rest are warnings) | recommended |
 | `Docker build and container smoke` | builds both images, health-checked container, smoke test, offline harness run | recommended |
 | `Deploy to Cloudflare Pages` | push to `main` or a manual run on `main`; see section 6 | no |
 | `Cloudflare Pages preview` | same-repository pull requests, only if previews are enabled | no |
+
+Two more workflows are started by hand and call no model:
+
+| Workflow | What it does | Needs, once |
+|---|---|---|
+| `Live run` (`live-run.yml`) | Plays a scripted policy on a public suite and shows it on `/live` | The environment `live-runs` with the secret `ARL_LIVE_KEY` ([PUBLIC_API.md](../deployment/PUBLIC_API.md#switch-it-on-once-the-owner)) |
+| `Publish to PyPI` (`pypi.yml`) | Builds the package from a release tag and puts it on PyPI | The owner's PyPI account and a trusted publisher ([RELEASE.md](RELEASE.md)) |
 
 Standards: workflow token is `contents: read`; actions are pinned to commit SHAs (Dependabot updates them);
 every job has a timeout; PR runs cancel superseded runs; deployments are serialised and never cancelled.
@@ -46,9 +53,9 @@ Rulesets → "main protection" → Require status checks → add the job names a
 
 ## 3. Protected historical data
 
-`data-integrity/protected-data.sha256` records the SHA-256 of 46 committed files: `results/**` (raw experiment
-results), `frontend/public/data/**` (published exports), `docs/experiments/**` (reports), `data/bank.json` and
-`src/minilab/tasks.py` (benchmark dataset). The check hashes the committed bytes, so Linux CI and Windows
+`data-integrity/protected-data.sha256` records the SHA-256 of every protected file: `results/**` (raw experiment
+results and published entries), `frontend/public/data/**` (published exports), `docs/experiments/**` (reports), the FinRel specs and
+fixtures, the Meridian fixtures and suites, the recorded historical runs, `data/bank.json` and `src/minilab/tasks.py`. The check hashes the committed bytes, so Linux CI and Windows
 checkouts agree. It fails on any modified, deleted or unlisted protected file.
 
 An intended change, such as a new experiment's results, must update the manifest **in the same PR**, so the change

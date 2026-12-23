@@ -605,6 +605,16 @@ class ReviewFixes(HostedCase):
 class AnthropicReviewFixes(HostedCase):
     wire = "anthropic"
 
+    def test_an_empty_name_and_numbers_that_are_not_json_are_invalid_output(self):
+        for name, args in (("", {}), ("get_invoice", {"amount": float("nan")}), ("get_invoice", {"a": [float("inf")]})):
+            a = H.make_adapter(self.profile, meter=H.Meter([H.SpendLedger(self.root / "l.jsonl", 10, "run")], None, {}),
+                               transcript=None)
+            self.srv.steps = [("json", {"model": "fake-model", "stop_reason": "tool_use", "content": [
+                {"type": "tool_use", "id": "toolu_a", "name": name, "input": args}],
+                "usage": {"input_tokens": 10, "output_tokens": 5}})]
+            with self.subTest(name=name, args=args), self.assertRaises(m.InvalidToolCallError):
+                a.complete([{"role": "user", "content": "u"}], reference_tools(), {})
+
     def test_two_tool_calls_in_one_response_go_back_as_one_pair_of_turns(self):
         a = H.make_adapter(self.profile, meter=H.Meter([H.SpendLedger(self.root / "l.jsonl", 10, "run")], None, {}),
                            transcript=None)

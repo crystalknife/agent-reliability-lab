@@ -29,6 +29,8 @@ def evaluate(corpus_path: Optional[Path] = None, version: str = PARSER_VERSION) 
     per_item, by_cat = [], {}
     for item in corpus["items"]:
         gold = item["gold"]
+        if gold["decision"] not in ("accept", "review"):
+            raise ValueError(f"{item['id']}: gold decision must be 'accept' or 'review'")
         pred, reason = parse_text_report(item["text"], version)
         accepted = pred is not None
         p_claims = {(c["invoice_id"], c["claimed_status"]) for c in (pred or {}).get("payments", [])}

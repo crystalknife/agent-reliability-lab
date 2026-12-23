@@ -1,6 +1,6 @@
 # Cloudflare Pages setup (manual, one time)
 
-These steps need your accounts, so they are yours to run. Nothing here has been done yet. Each step is free; if
+**Done on 2026-12-09** by the owner; kept for a new account or a fork. These steps need the owner's accounts. Each step is free; if
 any screen asks for a payment method or offers an upgrade, stop and do not continue.
 
 Time needed: about 15 minutes.

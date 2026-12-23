@@ -1,6 +1,6 @@
 # Website 2
 
-**Status:** built on `feat/website-v2`, 2026-12-23. The owner asked for an attractive site with everything in it, drawing on five
+**Status:** done, merged and live on 2026-12-23 (PR #68, `a1ba3c4`). The owner asked for an attractive site with everything in it, drawing on five
 sites they named, deployed on Cloudflare with a backend, at ₹0. Decisions are **CLAUDE DECIDED** unless marked otherwise and can be
 reversed in review.
 

@@ -120,7 +120,7 @@ budget. One agent has more room than it needs, which is the price of a matched b
 
 ## 6. The suite
 
-`finrel-0.6-team` has 0.6's 50 generator templates in 15 families, with the first two public instances of each: 98
+`finrel-0.6-team` has 0.6's 50 generator templates in 15 families, with the first two public instances of each (two templates have only one): 98
 instances. Every one of them is already published in `finrel-0.6-dev`. It runs on environment 0.9, grader 0.12.0, runner
 0.11.0 and `finrel-oracle/0.4`, with `fixtures/finrel-fixture-0.6-team.json`. The fault worlds are 0.6's.
 

@@ -1,4 +1,4 @@
-# FinRel: financial-agent reliability benchmark (M1 harness slice)
+# FinRel: financial-agent reliability benchmark
 
 **FinRel** is the public benchmark name. `minilab.finbench` is the internal Python package. The `finbench-*`
 identifiers below are internal format versions: they are versioned independently of the benchmark, so a format

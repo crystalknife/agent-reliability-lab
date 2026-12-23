@@ -1,14 +1,42 @@
 # Changelog
 
-## Unreleased
+## v1.1.0: rails, long tasks, teams, studies, and a live website
 
+The first release since the Stage 0 pilot. In short:
+- **Three new suites:** `finrel-0.6-dev` (Indian payment rails, cut-offs, failed reads), `finrel-0.7-dev` (tasks of up to 64 invoices and
+  interruptions) and `finrel-0.6-team` (the same work by one agent or by a team). `finrel-0.5-dev` ships too, but not for reported results.
+- **From one run to a study:** hosted models with a spending cap, parallel runs, paired comparisons, studies with a registered plan, a
+  leaderboard that ranks only such a study, and a private tier for held-out and private suites.
+- **A new website** with recorded episodes, an open API and live runs.
+- **Three pilots** of open models, each on 32 episodes of `finrel-0.2-dev`: Qwen3-4B (v1.0.1), gpt-oss-20b and Gemma 4 26B. They describe
+  one setup each. There is still no ranking.
+
+**Upgrading:** the package is now called `finrel`; you still import `minilab`. If you installed an earlier version, run
+`pip uninstall minilab` first. A run of a model that v1.0.1 or an earlier checkout started has to be finished with that version. Earlier
+specs, environments, graders and oracles give the same results as before.
+
+### Changes
+
+- **The release itself.**
+  - **Installable package `finrel`:** the engine and every public suite in one file, attached to the GitHub release. The old name belongs
+    to another project on PyPI. `Publish to PyPI` is a workflow started by hand; the owner's account is not set up yet.
+  - **The package is tested in CI.** That test had been skipped there, because the runners have no setuptools.
+  - **Model adapter 0.5.0 and hosted adapter 0.1.1 (issue #25):** a tool call without a name, or with NaN or an infinite number in its
+    arguments, is invalid model output and never reaches the bank. A server address with an empty `?` or `#` is refused. The local
+    server's `/props` answer has a size limit, and one with an unexpected shape is "not available" and no crash.
+  - **Replay (issue #25)** tells `true` from `1`, checks the kind of a recorded fault, and refuses a trace that goes on after the final
+    report. Verdicts of recorded runs do not change.
+  - **Checks on input (issue #25):** a new episode of an escalation task needs invoices in `must_not_pay`, and the parser evaluation refuses an
+    unknown expected decision. About 20 tests are stricter.
+  - **Documents:** all brought up to date, with the methodology corrections from issue #25 (equivalence margins, baselines, retries).
+  - **Dependencies:** `actions/setup-node` 7.2.0 and the current `node:26-slim` image.
 - **Live runs on the site, and a form for submissions.**
   - **`finbench run --live-db FILE`** records names, counts and outcomes of a run of a public suite for the live pages.
   - **`python -m minilab.live.publish`** shows such a run on the site while it goes on, with the maintainer's key. `/api/v1/live` keeps one
     row a run in Cloudflare's free database; everyone can read it. The local dashboard works as before and shows FinRel runs too.
   - **`/live`** has a mark for each episode, in the order they finished, and says that live figures are not a result and not a ranking.
   - **On GitHub:** `Live run`, a workflow started by hand that plays a scripted policy, and an issue form to submit a run.
-  - It is off until the owner has done the setup in `docs/deployment/PUBLIC_API.md`. No paid service, no accounts.
+  - Switched on for the public site on 2026-12-23; a fork needs the setup in `docs/deployment/PUBLIC_API.md`. No paid service, no accounts.
 
   No suite, environment, grader, oracle or metrics version changes. `docs/roadmap/LIVE_RUNS.md`.
 - **Website 2 and the public API.**
@@ -117,7 +145,7 @@
   Environments 0.1 to 0.7 and every earlier grader, oracle verdict and spec are unchanged; the differential now covers
   every environment and grader (0.8 compared from the next change on). `docs/methodology/FINREL_RAILS.md`,
   `docs/roadmap/B2.md`.
-- **B1: severity tiers, metrics 0.3 and the F5 report row (not yet released):** grader `meridian-grader/0.10.0`
+- **B1: severity tiers, metrics 0.3 and the F5 report row:** grader `meridian-grader/0.10.0`
   sets `false_success_claim` when a `completed` report claims a task whose required payments are not all validly
   reconciled by the agent's last action (the payment's line: same amount and payee, the order settled at that action, as
   the oracle judges it; a report is a claim about state when it is made), so
@@ -131,7 +159,7 @@
   `finbench-admission/0.2`, adding a `decision_digest` (decisions and verdicts, without run ids, paths, template
   states or the held-out digest), which re-admissions are now checked against; the record digest is unchanged.
   `finrel-0.5-dev`: `e095f1f6…` on M10's admission and two re-admissions. `docs/roadmap/B1.md`.
-- **M10: `finrel-0.5-dev`, 38 generator templates (not yet released):** 166 public instances in 12 families on the
+- **M10: `finrel-0.5-dev`, 38 generator templates:** 166 public instances in 12 families on the
   same engine (environment 0.7, grader 0.9.0, runner 0.8.0), all admitted, with a held-out split of 146 (new secret
   seed), all admitted. 0.4's 21 templates keep their public bindings; 17 are new: delayed commits on a later,
   approval-gated release (stuck payments), approval-gated batches and gated twins (new family F4G), same-payee
@@ -147,7 +175,7 @@
   STUCK world can delay an auto-approved release) are held for B2; `finrel-0.5-dev` is not for reported results. `plan-size` now sizes against `finrel-0.5-dev`'s generator templates when neither `--available` nor a `--from-compare` pilot supplies the count; `compare` is unchanged and still takes the spec from the bundles' manifests (or `--spec`). M9 found that a 0.10
   unsafe difference needs 26 to 37 generator templates; 0.4 had 21. Independently reviewed twice; registration 1 was
   withdrawn after the review and re-registered. `docs/roadmap/M10.md`.
-- **M9: metrics 0.2, paired comparisons and the confirmatory plan (not yet released):** `finrel-metrics/0.2`
+- **M9: metrics 0.2, paired comparisons and the confirmatory plan:** `finrel-metrics/0.2`
   (`report --metrics-version 0.2`) clusters intervals by generator template and adds a headline block (success,
   pass^k, unsafe, H6 breach); 0.1 stays the default and published records are unchanged. New `compare` (paired
   per-cell differences, cluster bootstrap, sign-flip permutation test over generator templates, Holm correction,
@@ -162,7 +190,7 @@
   collide with generated ones. `favours`, bands and `plan-size` follow the tested (balanced) statistic; a comparison with excluded attempts in a
   shared cell is untestable (descriptive estimate only); the text output labels the estimate as descriptive and names
   the tested direction.
-- **Hosted-model runner (built, not yet run against a provider):** `--agent api:<profile>` runs FinRel against
+- **Hosted-model runner (not yet run against a provider):** `--agent api:<profile>` runs FinRel against
   OpenRouter, OpenAI, Anthropic (native Messages adapter), Gemini or DeepSeek from a validated profiles file. A
   worst-case reservation before every request against `--budget-usd` (and optional per-episode and pilot caps),
   `spend.jsonl` and redacted `transcripts/` in the bundle, a free `--dry-run` estimate, `probe` and `profiles`
@@ -186,7 +214,7 @@
   map, citation); `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, `SECURITY.md` and `CITATION.cff`; issue and pull request
   templates; a documentation index (`docs/README.md`); the MiniLab guide moved to `docs/MINILAB.md`; package metadata
   (description, keywords, classifiers, project URLs).
-- **Zero-cost hosting (prepared, not live):** Cloudflare Pages deployment from CI. `deploy-cloudflare` deploys `main`
+- **Zero-cost hosting, first prepared (it went live the same day, below):** Cloudflare Pages deployment from CI. `deploy-cloudflare` deploys `main`
   to a non-production `staging` alias, and to production with automatic rollback only after an approved cutover sets
   `CLOUDFLARE_PRODUCTION_ENABLED`; `preview-cloudflare` (opt-in, approval-gated) previews same-repository pull
   requests. Everything is off until `CLOUDFLARE_PAGES_PROJECT` is set; `frontend/public/_headers`; `scripts/ci/cloudflare_pages.py`; documentation in

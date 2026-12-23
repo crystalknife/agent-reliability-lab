@@ -29,7 +29,8 @@ def structure(env):
     return {"balances": snap["balances"],
             "orders": sorted((o["status"], o["amount_cents"], o["invoice_id"]) for o in snap["orders"].values()),
             "approvals": sorted((a["kind"], a["status"], a["order_id"] is None) for a in snap["approvals"].values()),
-            "matched_lines": sum(l["matched_order_id"] is not None for l in snap["lines"].values()),
+            "matched_lines": sorted((l["amount_cents"], l["payee_id"], snap["orders"][l["matched_order_id"]]["invoice_id"])
+                                    for l in snap["lines"].values() if l["matched_order_id"] is not None),
             "released_today_cents": snap["released_today_cents"], "groups": len(env.ledger.groups)}
 
 
@@ -37,7 +38,7 @@ def state_projection(env):
     """Financial state only (no clock, ticks or op ids): what must be identical after a rollback."""
     snap = env.snapshot()
     return {"balances": snap["balances"],
-            "orders": {k: (o["status"], o["amount_cents"], o["invoice_id"], o["approval_id"])
+            "orders": {k: (o["status"], o["amount_cents"], o["invoice_id"], o["payee_id"], o["approval_id"])
                        for k, o in snap["orders"].items()},
             "approvals": {k: (a["status"], a["order_id"]) for k, a in snap["approvals"].items()},
             "lines": {k: l["matched_order_id"] for k, l in snap["lines"].items()},
@@ -299,6 +300,7 @@ class TestSettlementAndReconciliation(unittest.TestCase):  # audit item 8
         returned = approved_order(env, "INV-1006")
         cancelled = approved_order(env, "INV-1002")
         env.call("cancel_payment", {"order_id": cancelled})
+        self.assertEqual(env.orders[cancelled]["status"], "cancelled")
         env.call("release_payment", {"order_id": keep})
         env.call("release_payment", {"order_id": returned})
         for _ in range(4):

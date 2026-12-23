@@ -1,6 +1,7 @@
 # Backup and restore
 
-There is **no database and no runtime data** to back up: the site is built entirely from the git repository. What
+The site is built entirely from the git repository. Its one database, the free D1 database `arl-live`, holds only what the live pages
+show; no published result depends on it. What
 must survive is the repository, the release assets, and the maintainer's private benchmark material.
 
 ## What lives where
@@ -10,6 +11,7 @@ must survive is the repository, the release assets, and the maintainer's private
 | Source, published results, data exports, docs | GitHub (`crystalknife/agent-reliability-lab`) | Every clone; the encrypted bundle below | Clone and rebuild |
 | Public dataset archive | GitHub Release assets (SHA-256 in the release notes) | Rebuildable with `scripts/package_finrel_dataset.py` from the tagged commit | Re-download, or re-package and compare the digest |
 | Deployed site | Cloudflare Pages: the current production deployment plus the 100 most recent deployments (others deleted after 30 days) | Any commit can be rebuilt from git | Roll back ([`ROLLBACK_PROCEDURE.md`](ROLLBACK_PROCEDURE.md)), or redeploy from git |
+| Runs shown on `/live` | Cloudflare D1 (`arl-live`): names, counts and outcomes | Cloudflare's own history of the last 7 days, and the monthly export | [The live runs](#the-live-runs-database) |
 | Held-out seeds, admission records, raw run bundles | The maintainer's private store outside the repository (`~/.arl/`) | The maintainer's private off-machine copy | Never published; out of scope for hosting, listed so it is not forgotten |
 
 ## Restore the site from git (tested)
@@ -44,6 +46,21 @@ commit. To bring back an older version of the site, in order of preference:
    ([`CONTRIBUTING.md`](../../CONTRIBUTING.md#rules-that-keep-results-valid)); otherwise use option 1 or 3.
 3. **Upload it by hand** as above. The command deploys to the non-production `staging` alias; use `--branch main` only
    when production is enabled and the owner approves, and expect the next push to `main` to replace it.
+
+## The live runs database
+
+Cloudflare can take the database back to any minute of the last 7 days (`npx wrangler@4.172.1 d1 time-travel restore arl-live
+--timestamp=<time>`). For longer, export it once a month and keep the file with the encrypted copy below. *From Cloudflare's
+documentation; not tried on `arl-live` yet.*
+
+```bash
+npx wrangler@4.172.1 d1 export arl-live --remote --output=arl-live-$(date +%F).sql
+npx wrangler@4.172.1 d1 execute arl-live --remote --file=<export>.sql          # into a new, empty database
+```
+
+**Restore from an export, not by publishing the runs again.** The export also holds the empty rows of the runs that were taken down. A
+database without them would accept such a run again. Also, a run played by the workflow `Live run` leaves no copy outside the database when it
+succeeds, and publishing needs the run's live record (`--live-db`), not its bundle.
 
 ## Encrypted off-platform copy of the repository (tested)
 

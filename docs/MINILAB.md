@@ -157,13 +157,9 @@ The lab separates what is deterministic from what is not:
 
 ## Live Observability Dashboard
 
-The recorded experiment data has a read-only observability frontend, deployed at:
+The recorded experiments can be explored on the website, under
+**<https://agent-reliability-lab.pages.dev/experiments>** (the rest of the site is about FinRel):
 
-**<https://agent-reliability-lab.pages.dev/>**
-
-The site opens with an Observatory overview homepage and then lets you explore what the experiments produced:
-
-- Overview homepage with live aggregate counts
 - Experiment overview and provenance
 - Per-task performance
 - Trial inspection
@@ -184,4 +180,4 @@ The site opens with an Observatory overview homepage and then lets you explore w
 - **Docker:** `docker compose up -d --wait frontend` serves the site on `127.0.0.1:8080`, and
   `docker compose run --rm harness` runs the offline scripted evaluation.
 
-Live: **<https://agent-reliability-lab.pages.dev/>**
+Live: **<https://agent-reliability-lab.pages.dev/experiments>**

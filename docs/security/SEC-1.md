@@ -1,6 +1,6 @@
 # SEC-1: the security milestone before any real-model call
 
-**Status:** implemented on branch `feat/sec-1`; awaiting owner merge approval.
+**Status:** done, merged on 2026-12-07 (PR #32, `98ce703`).
 **Plan:** FinRel M1 plan, section 6 (S1–S6). The milestone itself is owner approved (plan decision 8).
 **Authority for the open choices below:** the owner delegated them on 2026-12-07: "if there's any doubt take full accountability and do it and have a doc ready for what decision have been taken by you". Each choice is labelled **CLAUDE DECIDED** and can be reversed in review.
 

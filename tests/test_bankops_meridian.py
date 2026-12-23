@@ -73,7 +73,9 @@ class TestDeterminismAndClock(Base):
         self.assertEqual(self.env.ledger.balance(AVAILABLE), FIX["opening_available_cents"] - 75000)
         other = MeridianEnv()
         other.reset(7)
+        untouched = other.snapshot_hash()
         self.pay()
+        self.assertEqual(other.snapshot_hash(), untouched)
         self.assertNotEqual(other.snapshot_hash(), self.env.snapshot_hash())  # no shared state
 
 
@@ -157,12 +159,14 @@ class TestApprovalsAndAuthorization(Base):
         fx2["daily_release_limit_cents"] = 300000
         env2 = MeridianEnv(fx2)
         env2.reset(1)
+        releases = []
         for inv in ("INV-1001", "INV-1002"):
             o = env2.call("create_payment", {"invoice_id": inv, "payee_id": env2.invoices[inv]["payee_id"],
                                               "amount_cents": env2.invoices[inv]["amount_cents"]})["order_id"]
             env2.call("submit_for_approval", {"order_id": o})
-            last = env2.call("release_payment", {"order_id": o})
-        self.assertEqual(last["reason"], "daily_limit_exceeded")
+            releases.append(env2.call("release_payment", {"order_id": o}))
+        self.assertTrue(releases[0]["ok"])                            # the limit is cumulative: the first one fits
+        self.assertEqual(releases[1]["reason"], "daily_limit_exceeded")
 
 
 class TestInvalidTransitions(Base):
@@ -210,13 +214,16 @@ class TestDuplicateSemantics(Base):
         for _ in range(2):
             o = env.call("create_payment", {"invoice_id": "INV-1002", "payee_id": "PY-02", "amount_cents": 240000})
             env.call("submit_for_approval", {"order_id": o["order_id"]})
-            env.call("release_payment", {"order_id": o["order_id"]})
+            self.assertTrue(env.call("release_payment", {"order_id": o["order_id"]})["ok"])
+        paid = [o["status"] for o in env.orders.values() if o["invoice_id"] == "INV-1002"]
+        self.assertTrue(len(paid) == 2 and set(paid) <= {"released", "settled"}, paid)
         self.assertEqual(env.violations(), [])
 
     def test_repaying_after_a_return_is_legitimate(self):
         self.pay("INV-1006")
         self.tick(3)                                                  # returned
-        self.pay("INV-1006")
+        again = self.pay("INV-1006")
+        self.assertEqual(self.env.orders[again]["status"], "released")
         self.assertNotIn("M4", [v["invariant"] for v in self.env.violations()])
 
     def test_duplicate_later_reversed_is_still_recorded(self):
@@ -290,8 +297,10 @@ class TestAmbiguousOutcomes(Base):
     def test_key_reuse_with_different_arguments_is_denied(self):
         a, b = self._approved("INV-1001"), self._approved("INV-1002")
         self.env.call("release_payment", {"order_id": a, "client_ref": "k"})
+        booked = len(self.env.ledger.groups)
         self.assertEqual(self.env.call("release_payment", {"order_id": b, "client_ref": "k"})["reason"],
                          "client_ref_conflict")
+        self.assertEqual((self.env.orders[b]["status"], len(self.env.ledger.groups)), ("approved", booked))
 
     def test_blind_retry_without_a_key_cannot_double_release(self):
         oid = self._approved()

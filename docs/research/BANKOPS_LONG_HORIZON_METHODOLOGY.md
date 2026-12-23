@@ -39,11 +39,17 @@
    - People with **at least 2 years** of banking-operations or payments-operations experience. Role and tenure are recorded; identities are pseudonymised.
    - Paid, with informed consent (decision D7).
    - **At least 3 different baseliners per task**, so no task's time rests on one person.
+   - **At least 2 of them must succeed.** A task that has fewer after 5 baseliners gets no time: it is left out of the horizon and listed with
+     its attempts and failures. *The analysis does not enforce this yet: `finbench.baseline.store.ratings` rates a task from one success. The
+     check has to be added before the first real baseline study.*
 2. **Same conditions as the agents:**
    - the same environment, fixture and tools, through a minimal human UI;
    - the same written task;
    - no outside help.
    - **Timer:** starts on first view of the task and stops on `finish`.
+   - **Giving up:** the baseliner calls `finish` with the status `failed`, or `uncertain` if they do not know how a payment ended, which records the
+     time of giving up. Somebody who withdraws instead
+     leaves nothing, as the consent text promises.
 3. **Same grader:** human success is decided by the **same deterministic grader** as agent success (`BANKOPS_DAY2_READINESS.md` §5.4).
 4. **Aggregation:**
    - t = geometric mean over **successful** baselines (METR).

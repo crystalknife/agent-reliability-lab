@@ -4,7 +4,7 @@ The test builds a wheel from a copy of the source tree, installs it into an isol
 the FinRel CLI from that installed copy. Building in the checkout would leave build/ and *.egg-info behind.
 
 It needs no network: no build isolation, no index. It is skipped where an offline build is impossible (no pip, no
-setuptools, or a setuptools older than 70.1 without the `wheel` package)."""
+setuptools, or a setuptools older than 77, the first that knows licence expressions). CI installs one."""
 
 import importlib.metadata
 import importlib.util
@@ -33,9 +33,7 @@ def _offline_build_possible() -> bool:
         major, minor = (int(part) for part in version.split(".")[:2])
     except ValueError:
         return False
-    if (major, minor) < (61, 0):                              # pyproject package-data support
-        return False
-    return (major, minor) >= (70, 1) or importlib.util.find_spec("wheel") is not None
+    return (major, minor) >= (77, 0)
 
 
 def _run(cmd, **kwargs):
@@ -45,7 +43,7 @@ def _run(cmd, **kwargs):
     return done
 
 
-@unittest.skipUnless(_offline_build_possible(), "an offline wheel build needs pip and setuptools>=70.1 (or wheel)")
+@unittest.skipUnless(_offline_build_possible(), "an offline wheel build needs pip and setuptools>=77")
 class WheelInstall(unittest.TestCase):
     def test_the_installed_wheel_locates_loads_and_runs_the_built_in_spec(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -57,13 +55,13 @@ class WheelInstall(unittest.TestCase):
             pip = [sys.executable, "-m", "pip", "--disable-pip-version-check", "--no-input", "-q"]
             _run(pip + ["wheel", "--no-deps", "--no-build-isolation", "--no-index", "-w", str(tmp / "dist"),
                         str(tree)])
-            wheels = list((tmp / "dist").glob("minilab-*.whl"))
+            wheels = list((tmp / "dist").glob("finrel-*.whl"))
             self.assertEqual(len(wheels), 1, wheels)
             names = set(zipfile.ZipFile(wheels[0]).namelist())
-            for data in ("minilab/finbench/specs/finrel-0.1-dev.json", "minilab/finbench/specs/finrel-0.2-dev.json",
-                         "minilab/bankops/suites/meridian_v0_6_pilot.json", "minilab/bankops/envs/meridian_v0_5.json",
-                         "minilab/bankops/suites/meridian_v0_5_pilot.json"):
-                self.assertIn(data, names)
+            package = ROOT / "src"
+            data = {p.relative_to(package).as_posix() for p in (package / "minilab").rglob("*.json")}
+            self.assertGreater(len(data), 30)
+            self.assertEqual(data - names, set())                 # every data file, so a new suite cannot be forgotten
 
             site = tmp / "site"
             _run(pip + ["install", "--no-deps", "--no-index", "--target", str(site), str(wheels[0])])

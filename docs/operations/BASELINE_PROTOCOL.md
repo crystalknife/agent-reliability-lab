@@ -66,8 +66,8 @@ If your organisation requires a signed form, keep it on paper, apart from the re
   with using the page (for example, how to type a value). I cannot help with the task itself.
 - A tool can fail or time out, as real systems do. Decide what to do from what the bank shows you.
 - End every task with the **finish** tool. Give a status and one entry per invoice you acted on. If you could not
-  complete the task, finish with status `failed` or `uncertain`. That is a valid answer. Finish ends the task: no
-  action is possible after it.
+  complete the task, finish with status `failed`, or with `uncertain` if you do not know how a payment ended. That is
+  a valid answer, and we keep it with its time. Finish ends the task: no action is possible after it.
 - Take breaks between tasks, not during one.
 - Ask your questions before you press Start.
 

@@ -1,5 +1,6 @@
 """BankOps ledger, operation lifecycle and violation log (environment-independent units)."""
 
+import copy
 import unittest
 
 from minilab.bankops.ledger import (AUTHORIZED, COMMITTED, DENIED, EXECUTED, NOT_COMMITTED, REPLAYED, Ledger,
@@ -18,12 +19,12 @@ class TestLedger(unittest.TestCase):
     def test_rejected_group_changes_nothing(self):
         led = Ledger()
         led.post("G1", "op1", 1, [("a", 100), ("b", -100)])
-        before = (dict(led.balances), len(led.groups))
+        before = copy.deepcopy((led.balances, led.groups))
         for bad in ([("a", 100), ("b", -99)], [], [("a", 0), ("b", 0)], [("a", 1.5), ("b", -1.5)],
                     [("a", True), ("b", -1)]):
             with self.subTest(bad=bad), self.assertRaises(LedgerError):
                 led.post("GX", "opx", 2, bad)
-        self.assertEqual((dict(led.balances), len(led.groups)), before)
+            self.assertEqual((led.balances, led.groups), before, bad)
 
 
 class TestOperationLifecycle(unittest.TestCase):

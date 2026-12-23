@@ -1,8 +1,8 @@
 # Live runs on the site, and submissions
 
-**Status:** built on `feat/live-hosted`, 2026-12-23. The owner asked for the parts that Website 2 left out: a backend for live runs,
-submissions and accounts, at ₹0. It is switched on by the setup in [PUBLIC_API.md](../deployment/PUBLIC_API.md#switch-it-on-once-the-owner);
-until then `/live` says that nothing has been published. Decisions are **CLAUDE DECIDED** unless marked otherwise and can be reversed in
+**Status:** done, merged on 2026-12-23 (PR #69, `423a790`), and switched on by the owner the same day. The owner asked for the parts that
+Website 2 left out: a backend for live runs, submissions and accounts, at ₹0. The setup is in
+[PUBLIC_API.md](../deployment/PUBLIC_API.md#switch-it-on-once-the-owner). Decisions are **CLAUDE DECIDED** unless marked otherwise and can be reversed in
 review.
 
 ## How it works
@@ -36,7 +36,8 @@ GET /api/v1/live, /live/{id}      open to everyone; the /live pages ask again ev
 | LIVE-11 | No open upload of runs | A bundle is up to gigabytes of another person's text. It needs a private place, moderation and a maintainer's check anyway ([SUBMISSIONS.md](../operations/SUBMISSIONS.md)) |
 | LIVE-12 | A run that is taken down leaves an empty row and cannot come back | Its publisher may still be sending, and would show it again five seconds later |
 
-**OWNER decides:** the setup itself (it creates a database, a key and a GitHub environment), and whether accounts are ever wanted.
+**OWNER decides:** whether the workflow `Live run` gets its GitHub environment (the database and the key are set up), and whether accounts
+are ever wanted.
 
 ## Checks
 
@@ -57,5 +58,7 @@ GET /api/v1/live, /live/{id}      open to everyone; the /live pages ask again ev
 - An episode is recorded when it ends, so a slow model's page can stand still for minutes.
 - A run that is killed cannot say so. After two minutes without news its page says "no recent update", and the publisher stops after an
   hour.
-- Not checked: the hosted D1 database itself, before the owner has set it up, and `live-run.yml` on GitHub, which can be started only
-  from `main`. No model has been run with `--live-db`; only scripted policies have.
+- Checked on the hosted database after the setup: reading the list of one run reads one row, an update writes one row, a wrong or missing
+  key gets 401. The first published run (`finrel-20261223T111549Z-5f9484`: the scripted `trust_stale_read` on 84 episodes of
+  `finrel-0.7-dev`) shows the same numbers as its record on the PC, and its bundle is verified.
+- Not checked: `live-run.yml` on GitHub, which needs the environment. No model has been run with `--live-db`; only scripted policies have.

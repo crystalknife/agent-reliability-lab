@@ -1,14 +1,14 @@
 # Zero-cost target architecture
 
-**Selected:** Cloudflare Pages (Free plan) for hosting, GitHub Actions for build, test and deployment. No VM, no
-database, no container registry. Live since 2026-12-09 at `https://agent-reliability-lab.pages.dev`;
+**Selected:** Cloudflare Pages (Free plan) for hosting, GitHub Actions for build, test and deployment, and one free
+D1 database for the live runs. No VM, no container registry. Live since 2026-12-09 at `https://agent-reliability-lab.pages.dev`;
 Vercel, the previous host, was retired the same day ([`DEPLOYMENT_GUIDE.md`](DEPLOYMENT_GUIDE.md#cutover)).
 
 The [audit](ZERO_COST_INFRASTRUCTURE_AUDIT.md) found that the deployed application is a static site (71 files,
 2.5 MB) with no backend, database, authentication, uploads or scheduled work. The architecture follows from that.
 
-**Since 2026-12-23** the same Pages project also runs the [public API](PUBLIC_API.md), a function on `/api/v1` (and, once the owner switches live runs on, one free D1 database). It added no
-account, database or cost.
+**Since 2026-12-23** the same Pages project also runs the [public API](PUBLIC_API.md), a function on `/api/v1`, and the free D1 database `arl-live`, which holds
+the live runs that the maintainers publish. They added no account and no cost.
 
 ## Diagram
 
@@ -32,7 +32,8 @@ account, database or cost.
  │ staging: https://staging.<project>.pages.dev (noindex)   production (after cutover): https://<project>.pages.dev │
  │ previews: https://pr-<n>.<project>.pages.dev (noindex)                                                    │
  │ static files · SPA fallback to index.html · _headers · automatic TLS · global CDN · instant rollback      │
- │ _worker.js: the public API, only on /api/v1 (_routes.json); reads the deployment's own JSON files        │
+ │ _worker.js: the public API, only on /api/v1 (_routes.json); reads the deployment's own JSON files,       │
+ │ and the live runs in the D1 database arl-live                                                            │
  └───────────────────────────────────────────────────────────────────────────────────┘
                 ▲
              browsers (HTTPS only)
@@ -58,7 +59,7 @@ account, database or cost.
 | Retention | Latest 100 deployments plus current production; others after 30 days | Same |
 | CI minutes | Standard `ubuntu-latest` runners | Free and unlimited for public repositories |
 | Compute | The public API, on `/api/v1` only | 100,000 requests a day, 10 ms of processor time each |
-| Database, storage | None | — |
+| Database | One D1 database, one row a published live run | 5 million rows read and 100,000 written a day, 500 MB |
 
 ## Network topology
 
@@ -66,8 +67,8 @@ account, database or cost.
 - There is no origin server, so no public ports, SSH, database or admin endpoints exist to protect.
 - GitHub Actions calls the Cloudflare API over HTTPS with a scoped token; nothing calls into GitHub or into the
   runner.
-- The `/live` pages ask the local service's `/api/health` first. On Pages that returns the SPA shell, so they read `/api/v1/live`, which is an
-  empty list until live runs are switched on and a run is published. The local service stays loopback-only on the maintainer's machine.
+- The `/live` pages ask the local service's `/api/health` first. On Pages that returns the SPA shell, so they read `/api/v1/live`, the
+  runs that the maintainers have published. The local service stays loopback-only on the maintainer's machine.
 
 ## Alternatives compared
 

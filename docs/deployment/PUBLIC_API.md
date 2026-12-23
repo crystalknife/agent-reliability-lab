@@ -66,7 +66,8 @@ If the site cannot be reached, the live record is kept for seven days as the wor
 
 ### Switch it on, once (the owner)
 
-Each step is free and none asks for a payment method. Without them the site works as before and `/live` has no runs.
+**Steps 1, 2, 3 and 5 were done on 2026-12-23; step 4 is open.** Each step is free and none asks for a payment method. Without them the
+site works as before and `/live` has no runs.
 
 1. Sign in and make the database:
 

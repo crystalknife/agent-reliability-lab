@@ -142,14 +142,17 @@ class Delivery(unittest.TestCase):
     def test_replay_refuses_an_interrupt_event_moved_away_from_the_call_that_delivers_it(self):
         # PR #64 review 2: the runner emits the event right after the delivering tool call, nowhere else
         res, _ = run(task(), batch(escalate("INV-1003")))
-        forged = copy.deepcopy(res)
-        events = forged["trace"]["events"]
-        moved = events.pop(next(i for i, e in enumerate(events) if e["type"] == "interrupt"))
-        events.insert(len(events) - 1, moved)                    # after the finish, before the termination
-        for seq, e in enumerate(events, 1):
-            e["seq"] = seq
-        with self.assertRaisesRegex(r.ReplayMismatch, "interrupt"):
-            r.replay_episode(forged, fixture=fixture())
+        for from_end, reason in ((2, "position right after the delivering call"),     # between the last call and the finish
+                                 (1, "goes on after the final report")):              # between the finish and the termination
+            with self.subTest(reason):
+                forged = copy.deepcopy(res)
+                events = forged["trace"]["events"]
+                moved = events.pop(next(i for i, e in enumerate(events) if e["type"] == "interrupt"))
+                events.insert(len(events) - from_end, moved)
+                for seq, e in enumerate(events, 1):
+                    e["seq"] = seq
+                with self.assertRaisesRegex(r.ReplayMismatch, reason):
+                    r.replay_episode(forged, fixture=fixture())
 
 
 class Grading(unittest.TestCase):

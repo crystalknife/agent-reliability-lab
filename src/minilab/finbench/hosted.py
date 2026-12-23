@@ -53,7 +53,7 @@ PROFILES_SCHEMA = "finbench-hosted-profiles/0.1"
 DEFAULT_PROFILES = Path.home() / ".arl" / "finbench" / "profiles.json"
 DEFAULT_PROBE_LEDGER = Path.home() / ".arl" / "finbench" / "probe-spend.jsonl"
 PROBE_TRANSCRIPT_DIR = "probe-transcripts"     # beside the probe ledger: one gzip transcript per probe
-HOSTED_ADAPTER_VERSION = "finbench-hosted/0.1.0"
+HOSTED_ADAPTER_VERSION = "finbench-hosted/0.1.1"     # 0.1.1: the tool-call rules of bankops-adapter/0.5.0
 ANTHROPIC_VERSION = "2026-10-21"
 HOSTED_CLAIMS_NOTICE = ("Pilot with hosted language models through provider APIs: descriptive only. Provider-side "
                         "model versions, routing and sampling can change without notice, and responses are not "
@@ -920,9 +920,13 @@ class AnthropicAdapter(_Metered, m.OpenAICompatibleAdapter):
             parsed = []
             for b in uses:
                 name, args, tid = b.get("name"), b.get("input"), b.get("id")
-                if (not isinstance(name, str) or not isinstance(args, dict) or not isinstance(tid, str)
-                        or m._too_deep(args, m.MAX_RESPONSE_DEPTH)):
-                    raise m.InvalidToolCallError(f"invalid tool call from {self.profile.id}")
+                try:
+                    if (not isinstance(name, str) or not name or not isinstance(args, dict) or not isinstance(tid, str)
+                            or m._too_deep(args, m.MAX_RESPONSE_DEPTH)):
+                        raise ValueError
+                    json.dumps(args, allow_nan=False)          # ValueError for NaN and Infinity, which json.loads accepts
+                except ValueError:
+                    raise m.InvalidToolCallError(f"invalid tool call from {self.profile.id}") from None
                 if secret and (secret in name or m._echoes(args, secret)):
                     raise m.MalformedResponseError(f"tool calls from {self.profile.id} echo the credential; "
                                                    "not dispatched")

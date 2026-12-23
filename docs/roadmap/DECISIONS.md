@@ -1,6 +1,6 @@
 # Decision register (BankOps and FinRel)
 
-**Updated:** 2026-12-22. One place for every decision that shapes the benchmark: what was decided, by whom, and where the reasoning lives. Labels:
+**Updated:** 2026-12-23. One place for every decision that shapes the benchmark: what was decided, by whom, and where the reasoning lives. Labels:
 - **OWNER APPROVED:** decided by the repository owner.
 - **CLAUDE DECIDED:** decided by Claude under the owner's explicit delegation, reversible in review. The delegations were "take full accountability and do it" (2026-12-07), "fill the open decision yourself and go ahead" (2026-12-08) and "you take decisions which bestly suits for the project and you have my full approval" (2026-12-22).
 - **OPEN:** waiting for the owner.
@@ -48,4 +48,8 @@ Detailed records:
 ## Open (the owner's)
 - **Stage 1 paid smoke test:** a hosted model and a token budget (R7).
 - **Raw trajectory publication:** a privacy and security review (R8) before any public trajectory export.
-- **Phase 4 release:** R3 is applied (M6). The release contents are the FinRel public dataset package and the v1.0.0 tag. A model ranking waits for the paid confirmatory study (R7).
+- **A model ranking** waits for a pre-registered confirmatory study (R7). The releases are described in `V1.md`.
+- **PyPI:** whether to publish the package there as `finrel` (it needs the owner's account; `docs/operations/RELEASE.md`, step 5).
+- **Governance, the validation report and the rows marked OWNER in `B6.md`:** drafts until the owner signs them.
+- **People:** a review of the tasks and the severity weights by at least two bank practitioners, and 3 to 5 operators for each timed task.
+- **A held-out split for `finrel-0.6-team`**, and any rotation of an existing one (`heldout rotate`).
