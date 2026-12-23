@@ -115,6 +115,9 @@ print(','.join(t['template_id'] for t in first.values() if t['depth'] <= 17))")
 
 (while sleep 1800 > /dev/null 2>&1; do save later || true; done) &
 saver=$! stopped=0
+# without a server the remaining episodes would fail within seconds and count as played: the run ends with the server, and can go on
+(tail --pid=$server -s 0.2 -f /dev/null; pkill -KILL -f "minilab.finbench (run|resume) .*$W/") &
+guard=$!
 bundle=$(ls -d runs/2*/ 2>/dev/null || true)
 # with --workers a stopped run can be resumed; without it, Ctrl-C or a notebook's stop button would close it for good
 if [ -n "$bundle" ] && [ -e "$bundle/summary.json" ]; then
@@ -125,7 +128,7 @@ elif [ -n "$bundle" ]; then finbench resume "$W/$bundle" --base-url $URL/v1 --wo
 else finbench run --spec $SPEC --templates "$TEMPLATES" --seeds 1 "${ASK[@]}" --workers 1 --live-db $W/runs/live.sqlite --out $W/runs
 fi || stopped=$?
 speed
-kill $saver 2>/dev/null || true; wait $saver 2>/dev/null || true
+kill $saver $guard 2>/dev/null || true; wait $saver 2>/dev/null || true
 cp server.log runs/
 save last
 [ $stopped = 0 ] || { tail -c 1000 server.log; echo "STOPPED EARLY (exit $stopped): what was played is saved, start again to go on"; exit 1; }
