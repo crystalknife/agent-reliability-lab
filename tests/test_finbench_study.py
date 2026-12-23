@@ -143,6 +143,16 @@ class ReferenceStudy(StudyCase):
         with self.assertRaisesRegex(ST.StudyError, "never replaced"):
             ST.publish_study(folder, **kw)
 
+    def test_an_entry_that_was_submitted_outside_the_study_is_not_taken_for_its_own(self):
+        study, results = self.study(), self.root / "results" / "finrel"
+        results.mkdir(parents=True)
+        folder, _ = ST.run_study(study, self.root / "out", say=lambda _: None)
+        run = ST.planned_runs(study)[0]
+        bundle, = (p.parent for p in folder.glob(f"runs/{run.name}/*/manifest.json"))
+        ST.SUB.submit(bundle, f"s1.{run.name}", "sent in alone", out=results, metrics_version="finrel-metrics/0.4")
+        with self.assertRaisesRegex(ST.StudyError, "exists and is not this study's run"):
+            ST.publish_study(folder, results_dir=results, studies_dir=self.root / "studies", say=lambda _: None)
+
     def test_a_run_that_was_finalised_without_its_episodes_is_not_run_again(self):
         study, out = self.study(), self.root / "out"
         folder, _ = ST.run_study(study, out, say=lambda _: None)

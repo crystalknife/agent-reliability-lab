@@ -77,10 +77,12 @@ def read_bundle_file(path: Path) -> bytes:
         # the same file the lstat saw: catches a swap for a link where O_NOFOLLOW does not exist (Windows)
         if not stat.S_ISREG(opened.st_mode) or (opened.st_dev, opened.st_ino) != (before.st_dev, before.st_ino):
             raise ValueError("not a regular file")
-        if path.name == "episodes.jsonl" and opened.st_size <= limit:
+        if opened.st_size > limit:
+            raise ValueError(f"larger than {limit} bytes")
+        if path.name == "episodes.jsonl":
             return R.episodes_bytes(fh)
-        data = fh.read(min(opened.st_size, limit) + 1)       # not the maximum: read() allocates what it is asked for
-    if len(data) > limit:
+        data = fh.read(opened.st_size + 1)                   # not the maximum: read() allocates what it is asked for
+    if len(data) > limit:                                    # it grew since
         raise ValueError(f"larger than {limit} bytes")
     return data
 

@@ -171,11 +171,12 @@ def play(run_dir: Path, plan: List[Dict[str, Any]], recorded: int, waiting: List
             del early[recorded]
             recorded += 1
 
-    # a handler, not KeyboardInterrupt: an interrupt in the middle of a write would tear the bundle
-    main = threading.current_thread() is threading.main_thread()
-    previous = signal.signal(signal.SIGINT, pressed) if main else None
     pool = ProcessPoolExecutor(crew, mp_context=context, initializer=_start,
                                initargs=(job, str(run_dir), source, leash, context.Barrier(crew)))
+    # a handler, not KeyboardInterrupt: an interrupt in the middle of a write would tear the bundle. After the pool, which
+    # can fail: only the `finally` below takes it away
+    main = threading.current_thread() is threading.main_thread()
+    previous = signal.signal(signal.SIGINT, pressed) if main else None
     starting: Any = []
     flying: Dict[Any, int] = {}
     early: Dict[int, bytes] = dict.fromkeys(waiting, b"")        # finished before their turn; empty: the line is on disk
