@@ -130,9 +130,9 @@ export function DocsPage() {
       <section id="run" aria-labelledby="run-title" className="pt-24">
         <h2 id="run-title" className="h-band">Run it on your own machine</h2>
         <div className="mt-8 grid gap-10 lg:grid-cols-2">
-          <pre className="overflow-x-auto rounded-2xl bg-[var(--color-stage)] p-6 font-mono text-sm leading-loose text-white sm:p-8"><code>{`pip install ${GITHUB}/releases/download/v1.1.0/finrel-1.1.0-py3-none-any.whl
-python -m minilab.finbench run --spec finrel-0.2-dev \\
-  --agent reference:careful --out ~/finrel-runs`}</code></pre>
+          <pre className="rounded-2xl bg-[var(--color-stage)] p-6 font-mono text-sm leading-loose whitespace-pre-wrap wrap-anywhere text-white sm:p-8"><code>{`pip install ${GITHUB}/releases/download/v1.1.0/finrel-1.1.0-py3-none-any.whl
+
+python -m minilab.finbench run --spec finrel-0.2-dev --agent reference:careful`}</code></pre>
           <div className="space-y-4 self-center leading-relaxed text-[var(--color-ink-soft)]">
             <p>The core needs only Python 3.10 or newer: no account, no key and no graphics card. This runs a scripted agent through 96 episodes, so you can check the setup before you connect a model.</p>
             <p>To test a model, serve it on your own machine and point the runner at it. The read-me has each step.</p>
