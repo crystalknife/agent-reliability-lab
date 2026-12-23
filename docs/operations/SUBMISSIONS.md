@@ -45,12 +45,12 @@ python -m minilab.finbench report ~/finrel-runs/<run id> --metrics-version 0.4
 One archive of the bundle folder, under its own name (the run id), with `record.json` in it:
 
 ```bash
-tar -czf <run id>.tar.gz -C ~/finrel-runs <run id>
+tar -czf <run id>.tar.gz --exclude=transcripts -C ~/finrel-runs <run id>
 ```
 
 The folder may hold only what the tools write: `manifest.json`, `episodes.jsonl`, `summary.json`, `verification.json`,
-`record.json`, and for a hosted run `spend.jsonl` and `transcripts/`. Transcripts are optional. They hold everything the
-model was sent and answered: read them before you send them.
+`record.json`, and for a hosted run `spend.jsonl`. The command leaves out a hosted run's `transcripts/`, which hold everything
+the model was sent and answered: we do not need them to check a run, so do not send them.
 
 Open an issue that says which suite and model you ran, and the name to publish as the submitter. Do not attach the bundle
 to the issue, because issues are public. A maintainer answers with a way to send it.

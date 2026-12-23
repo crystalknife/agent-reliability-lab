@@ -246,16 +246,18 @@ def play(run_dir: Path, plan: List[Dict[str, Any]], recorded: int, waiting: List
             closing.join(0.5)                            # in steps: Windows shows a Ctrl-C only between them
         held.close()
         leash.close()
-        if main:
-            signal.signal(signal.SIGINT, previous)
+        try:
+            for index, line in early.items():
+                if line:                                 # a scripted episode, or one that could not be written before
+                    try:
+                        _publish(pending / f"{index:05d}.json", line)
+                    except OSError as e:                 # this one is played again; the others are still kept
+                        stop = f"error:{type(e).__name__}"
+        finally:                                         # not before: a Ctrl-C would lose an episode that was paid for
+            if main:
+                signal.signal(signal.SIGINT, previous)
     if presses and not stop.startswith("error"):
         stop = "stopped:interrupted"                     # also after a provider stop, which a study would go on from
-    for index, line in early.items():
-        if line:                                         # a scripted episode, or one that could not be written before
-            try:
-                _publish(pending / f"{index:05d}.json", line)
-            except OSError as e:                         # this one is played again; the others are still kept
-                stop = f"error:{type(e).__name__}"
     if not stop or not any(pending.iterdir()):
         shutil.rmtree(pending, ignore_errors=True)       # after a finished run at most what a kill during a write left
     return stop or "completed"
