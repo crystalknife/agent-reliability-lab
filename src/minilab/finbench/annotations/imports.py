@@ -21,7 +21,7 @@ from .. import verify as V
 from ..baseline import store as B
 from ..compare import _label
 from ..report import _agent_identity
-from ..spec import Spec, canonical_sha256, load_spec
+from ..spec import Spec, canonical_sha256, is_published, load_spec
 from .store import RecordError, transaction, utc_now
 
 # What the agent saw and wrote, by type of event. Only these fields are stored for the annotator: a fault that was
@@ -70,6 +70,9 @@ def import_bundle(bundle: Path, store: Path, spec: Optional[Spec] = None) -> Dic
     if spec.sha256 != verification["spec"]["sha256"]:
         raise RecordError(f"{bundle}: the spec changed after the bundle was verified")
     digest, model = verification["bundle_sha256"], _model(manifest["agent"])
+    split = spec.raw["split"]
+    if split == "public" and not is_published(spec):         # a file of its own that calls itself public
+        split = "unpublished"
     records, _ = R.parse_persisted(files["episodes.jsonl"])
     with transaction(store) as conn:
         if conn.execute("SELECT 1 FROM runs WHERE bundle_sha256 = ?", (digest,)).fetchone():
@@ -79,7 +82,7 @@ def import_bundle(bundle: Path, store: Path, spec: Optional[Spec] = None) -> Dic
             raise RecordError(f"{bundle}: run {verification['run_id']} is already in the store, from a bundle with "
                               "other bytes: nothing was imported")
         conn.execute("INSERT INTO runs VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                     (digest, verification["run_id"], spec.spec_id, spec.sha256, spec.raw["split"],
+                     (digest, verification["run_id"], spec.spec_id, spec.sha256, split,
                       manifest["agent"]["kind"], model, json.dumps(_agent_identity(manifest["agent"]), sort_keys=True),
                       json.dumps(manifest["pins"], sort_keys=True), verification["oracle_version"],
                       R.manifest_claims_notice(manifest), utc_now()))

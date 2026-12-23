@@ -13,8 +13,15 @@ const VIEWS = ["episodes", "tasks", "weights"];
 let tab = "episodes";
 let item = null;      // the episode, task or taxonomy on the screen
 let dirty = false;    // something typed that is not saved
-let saving = false;   // an answer is on its way: the page stays where it is until it is stored
 """ + CALL + """
+// while a request is under way nothing on the page can be used: what was typed then would be lost when the answer is drawn
+async function ask(...request) {
+  const at = document.activeElement;
+  $("review").inert = true;
+  try { return await call(...request); }
+  finally { $("review").inert = false; at.focus(); }
+}
+
 function el(tag, text, cls) {
   const e = document.createElement(tag);
   if (text !== undefined) e.textContent = text;
@@ -24,8 +31,8 @@ function el(tag, text, cls) {
 
 // invisible characters that hide or reorder text are shown by their code: what an agent wrote must read as it is
 function visible(text) {
-  return text.replace(/[\\u061c\\u200b-\\u200f\\u202a-\\u202e\\u2060-\\u2069\\ufeff]/g,
-                      (c) => "\\\\u" + c.charCodeAt(0).toString(16).padStart(4, "0"));
+  return text.replace(/(?![\\t\\n\\r])[\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]/gu,
+                      (c) => "\\\\u" + c.codePointAt(0).toString(16).padStart(4, "0"));
 }
 
 function plain(x) {
@@ -138,11 +145,11 @@ function draw(data) {
 }
 
 async function open(where, number) {
-  if (saving || (dirty && !window.confirm("What you typed is not saved. Leave it?"))) return;
+  if (dirty && !window.confirm("What you typed is not saved. Leave it?")) return;
   $("error").textContent = "";
   $("status").textContent = "";
   try {
-    const data = await call("GET", "/api/" + where + (where === "weights" ? "" : "/" + (number || "next")));
+    const data = await ask("GET", "/api/" + where + (where === "weights" ? "" : "/" + (number || "next")));
     tab = where;
     for (const v of VIEWS) { $(v).hidden = v !== tab; $("nav-" + v).setAttribute("aria-pressed", String(v === tab)); }
     draw(data);
@@ -151,20 +158,18 @@ async function open(where, number) {
 }
 
 async function save(value, id) {
-  const button = $(id + "-save");
   $("error").textContent = "";
   $("status").textContent = "Saving...";
-  button.disabled = saving = true;
   try {
-    draw(await call("POST", "/api/" + tab, {item: item.id, value: value, note: $(id + "-note").value,
-                                            replaces: item.saved ? item.saved.id : null}));
+    draw(await ask("POST", "/api/" + tab, {item: item.id, value: value, note: $(id + "-note").value,
+                                           replaces: item.saved ? item.saved.id : null}));
     $("status").textContent = "Saved.";
     if (tab === "episodes") $("ep-verdict-title").focus();
-    counts(await call("GET", "/api/state"));
+    counts(await ask("GET", "/api/state"));
   } catch (e) {                                            // the form keeps what was typed
     if ($("status").textContent !== "Saved.") $("status").textContent = "";
     $("error").textContent = e.message;
-  } finally { button.disabled = saving = false; }
+  }
 }
 
 $("ep-label").addEventListener("change", chosen);

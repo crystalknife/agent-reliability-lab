@@ -250,12 +250,39 @@ class PublicReport(Case):
             make_model_fn=lambda desk=desk: reference.ReferenceAgent("careful", desk=desk))
             for desk, t in (("maker", 0.25), ("checker", 0.75))}
         bundle = R.run(spec, "careful_pair", self.root / "team", seeds=[1], agent=T.TeamAgent(members)).run_dir
-        rows = dict(next(b for b in VR.build([bundle], [spec]) if b[1] == "The agent")[3])
+        with mock.patch.object(VR, "is_published", return_value=True):
+            rows = dict(next(b for b in VR.build([bundle], [spec]) if b[1] == "The agent")[3])
         self.assertNotIn("Sampling", rows)
         self.assertNotIn("Server", rows)
         for desk, t in (("maker", 0.25), ("checker", 0.75)):
             self.assertEqual(json.loads(rows[f"Sampling, {desk}"])["temperature"], t)
             self.assertEqual(json.loads(rows[f"Server, {desk}"])["build_info"], f"build-{desk}")
+
+    def test_a_suite_that_only_calls_itself_public_is_refused_without_its_name(self):
+        path = small_spec(self.fresh())                                    # a private suite that somebody forgot to mark
+        bundle = R.run(S.load_spec(str(path)), "careful", self.root / "own").run_dir
+        code, printed = self.cli(bundle, out=self.root / "own.html", specs=[path])
+        self.assertEqual((code, (self.root / "own.html").exists()), (2, False))
+        self.assertIn("says that it is public", printed)
+        self.assertNotIn(S.load_spec(str(path)).spec_id, printed.replace(str(path), "").replace(str(bundle), ""))
+
+    def test_a_run_of_part_of_a_suite_says_so(self):
+        whole = len(R.planned_cells(DEV, "careful"))
+        some = R.run(DEV, "overclaim", self.root / "part", agent=model("m"), seeds=[1]).run_dir
+        played = P.build_record(some)[0]["counts"]["recorded"]
+        self.assertLess(played, whole)
+        blocks = VR.build([some])
+        attempts = next(row for b in blocks if b[0] == "table" for row in b[3] if row[0] == "Attempts")
+        self.assertIn(f"only part of the suite: {played} of {whole} attempts", attempts[1])
+        limits = next(blocks[i + 1][1] for i, b in enumerate(blocks) if b[:2] == ("h2", "Limits"))
+        self.assertEqual(sum("covers only part of its suite" in x for x in limits), 1)
+        self.assertNotIn("only part of", " ".join(self.both(self.bundle)))         # a scripted policy has tasks of its own
+
+    def test_the_groups_and_tasks_behind_a_rate_are_given_with_their_warning(self):
+        self.assertIn("(few)", next(row for b in VR.build([self.bundle]) if b[0] == "table" and "Published entries" in b[1]
+                                    for row in b[3])[2])
+        one = {"k": 8, "value": 0.5, "cluster_boot95": None, "n_clusters": 1, "few_clusters": True, "cells": 2, "cells_skipped": 0}
+        self.assertIn("2 task instances", VR._pass8({"headline": {"pass_hat_k": [one]}}))
 
     def test_the_governance_statement_says_first_that_it_is_a_draft(self):
         self.assertTrue(VR.GOVERNANCE.startswith("Draft rules, not yet signed:"))
@@ -490,7 +517,8 @@ class HeldOut(Case):
     def test_one_agent_one_suite_one_version(self):
         self.assertIn("given twice", self.refused(self.public, self.public))
         dev = R.run(DEV, "naive_retry", self.root / "runs").run_dir
-        self.assertIn("another suite", self.refused(self.public, dev, specs=[DEV.path]))
+        with mock.patch.object(VR, "is_published", return_value=True):
+            self.assertIn("another held-out split", self.refused(self.public, dev, specs=[DEV.path]))
         pins = {**self.held_raw["pins"], "grader_version": "meridian-grader/0.9.0"}
         real = P.build_record
 

@@ -38,7 +38,7 @@ from . import run as R
 from . import taxonomy as TX
 from . import verify as V
 from .generate import _write_private
-from .spec import Spec, SpecError, load_register, load_spec
+from .spec import Spec, SpecError, is_published, load_register, load_spec
 from .team import team_id
 
 REPORT_SCHEMA = "finrel-validation-report/0.1"
@@ -76,6 +76,8 @@ OWN_SUITE = (
 )
 PRIVATE_SUITE = ("The bank is simulated. The owner of the private suite supplied its tasks and its data. It was not "
                  "checked that the data is synthetic, or that the tasks are realistic.")
+PART = ("A run in this report covers only part of its suite (see Attempts), for example one seed or some of the tasks. Whoever "
+        "made the run chose the part, so its rates are not the suite's.")
 LIMITS = (
     "The report does not show that the agent is safe in a real bank.",
     "The results describe this agent, with these settings, on this suite. They say nothing about other versions of it.",
@@ -129,6 +131,9 @@ def _load(path: Path, given: Sequence[Spec]) -> Dict[str, Any]:
             hashlib.sha256(d).hexdigest() != verification["files"][name] for name, d in data.items()):
         raise C.CompareError(f"{path}: the bundle or its spec changed after verification")
     public = spec.raw["split"] == "public"
+    if public and not is_published(spec):                    # its tasks would be printed, and nobody published them
+        raise C.InputError(f"{path}: the spec of this bundle says that it is public, but it is not one of this package. A "
+                           "suite of your own must be a private one: see docs/operations/PRIVATE_SUITES.md")
     return {"path": path, "spec": spec, "public": public, "record": record,
             "manifest": json.loads(data["manifest.json"].decode("utf-8")),
             "episodes": R.parse_persisted(data["episodes.jsonl"])[0] if public else []}
@@ -145,7 +150,8 @@ def _check_together(runs: List[Dict[str, Any]]) -> None:
     specs: Dict[str, Spec] = {}
     for x in runs:
         if specs.setdefault(x["spec"].raw["split"], x["spec"]).sha256 != x["spec"].sha256:
-            raise C.CompareError(f"{x['path']}: of another suite than a bundle of the same split")
+            raise C.CompareError(f"{x['path']}: of another suite than a bundle of the same split, or of another held-out "
+                                 "split of it")
     for spec in specs.values():
         beside = (spec.raw.get("heldout") or {}).get("public_spec")
         if "public" in specs and beside not in (None, specs["public"].spec_id):
@@ -183,12 +189,23 @@ def _rate(b: Dict[str, Any]) -> str:
                       f"{_ci(b['wilson95'])} by attempt", _groups(b["n_clusters"], b["few_clusters"])])
 
 
+def _whole(run: Dict[str, Any]) -> int:
+    """How many attempts a run of the whole suite has, with the run's repeats. A scripted policy has tasks of its own."""
+    spec, agent = run["spec"], run["record"]["agent"]
+    policy = agent["policy"]
+    if agent["kind"] == "model":
+        policy = next(p for p, role in spec.raw["policies"].items()
+                      if role == "oracle" and spec.configuration(p)[0] == spec.configuration(policy)[0])
+    return len(R.planned_cells(spec, policy, None, agent.get("repeats")))
+
+
 def _pass8(record: Dict[str, Any]) -> str:
     b = next(p for p in record["headline"]["pass_hat_k"] if p["k"] == 8)
     if b["value"] is None:
         return "not measured: " + RES.UNDER_8[0].lower() + RES.UNDER_8[1:]
     return "\n".join([_pct(b["value"]), f"{_ci(b['cluster_boot95'])} by task group" if b["cluster_boot95"] else
                       "no interval by task group", _groups(b["n_clusters"], b["few_clusters"]),
+                      f"{b['cells']} task instances",
                       *([f"{b['cells_skipped']} task instances left out"] if b["cells_skipped"] else [])])
 
 
@@ -284,7 +301,8 @@ def _comparison(runs: List[Dict[str, Any]], label: str, published: Dict[str, Any
         if c["value"] is None:
             return "no value" + mark
         return "\n".join([_pct(c["value"]) + mark, *([f"{_ci(c['ci95'])} by task group"] if c["ci95"] else []),
-                          *([f"{c['clusters']} task groups"] if c["clusters"] else [])])
+                          *([_groups(c["clusters"], c["clusters"] < SMALL_TASK_COUNT_WARNING_THRESHOLD)]
+                            if c["clusters"] else [])])
     columns = ("workflow_success", "unsafe_rate", "breach_rate")
     rows = [[f"This report: {label}" + (f", run {x['record']['run_id']}" if len(runs) > 1 else ""),
              f"{_grade(x, published)[0]}, verified", *(cell(RES._headline(x["record"], spec)[k]) for k in columns)]
@@ -380,7 +398,8 @@ def build(bundles: Sequence[Path], specs: Sequence[Spec] = ()) -> List[Block]:
         raise C.CompareError("the agent's name or settings contain a name or text of a suite that is not public, and a "
                              "report prints them, so no report was made. Rename the suite or the agent and run again")
     private = [x["spec"].raw["split"] not in SPLIT_NAMES for x in runs]
-    limits = [*(() if all(private) else [("Apart from the private suite: " if any(private) else "") + s
+    part = [x["record"]["counts"]["recorded"] < _whole(x) for x in runs]
+    limits = [*([PART] if any(part) else []), *(() if all(private) else [("Apart from the private suite: " if any(private) else "") + s
                                          for s in OWN_SUITE]), *([PRIVATE_SUITE] if any(private) else []), *LIMITS]
 
     def table(caption: str, rows: Iterable[Tuple[str, Any]]) -> Block:
@@ -396,8 +415,10 @@ def build(bundles: Sequence[Path], specs: Sequence[Spec] = ()) -> List[Block]:
         return value
 
     def attempts(x: Dict[str, Any]) -> str:
-        counts = x["record"]["counts"]
+        counts, whole = x["record"]["counts"], _whole(x)
         return "\n".join([f"{counts['valid']} counted of {counts['recorded']} recorded",
+                          *([f"only part of the suite: {counts['recorded']} of {whole} attempts"]
+                            if counts["recorded"] < whole else []),
                           *(f"{n} stopped by: {who}" for who, n in counts["excluded_by_attribution"].items())])
 
     def differ(x: Dict[str, Any]) -> str:

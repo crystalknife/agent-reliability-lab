@@ -260,6 +260,13 @@ class Baselines(StoreCase):
         self.assertEqual(len(self.rows("SELECT * FROM baselines")), 1)
 
 
+class Unpublished(StoreCase):
+    def test_a_suite_that_only_calls_itself_public_is_stored_as_not_public(self):
+        self.path = store.prepare(self.path, create=True)
+        imports.import_bundle(self.bundle, self.path, S.load_spec(str(shutil.copy(self.spec.path, self.dir))))
+        self.assertEqual(self.rows("SELECT split FROM runs"), [{"split": "unpublished"}])
+
+
 class People(StoreCase):
     def test_a_correction_is_a_new_row_that_names_the_one_it_replaces(self):
         self.imported()
@@ -277,9 +284,10 @@ class People(StoreCase):
         with self.assertRaises(store.Conflict):                   # another annotator's row cannot be replaced
             self.label(who=("A-008", WHO[1]), replaces=second)
         self.label(who=("A-008", WHO[1]))
+        self.judge("task_validity", 1, "yes", "as a clerk would")
         with store.transaction(self.path) as conn:                # and the database itself refuses an edit
             for sql in ("UPDATE annotations SET label = 'no_failure'", "UPDATE judgments SET note = ''"):
-                with contextlib.suppress(sqlite3.IntegrityError):
+                with self.subTest(sql), self.assertRaises(sqlite3.IntegrityError):
                     conn.execute(sql)
         self.assertEqual(self.rows("SELECT * FROM annotations WHERE annotator = 'A-007' ORDER BY id"), rows)
 

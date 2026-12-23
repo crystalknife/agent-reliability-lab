@@ -319,11 +319,30 @@ class Page(unittest.TestCase):
         self.assertTrue(page.PAGE.isascii())
         start = page.SCRIPT.index("function visible(text)")
         visible = page.SCRIPT[start:page.SCRIPT.index("function plain(x)")]
-        run = visible + "process.stdout.write(visible('a\\u202eb\\u200b\\ufeffc \\u0905 <b>'));"
+        run = visible + ("process.stdout.write(visible('a\\u202eb\\u200b\\ufeffc \\u0905 <b>\\n\\t\\u0000\\u0085\\u00ad\\u2028\\u180e"
+                         "\\u{e0041}'));")
         for argv, given, want in ((["node", "--check", "-"], page.SCRIPT, ""),
-                                  (["node", "-"], run, "a\\u202eb\\u200b\\ufeffc \u0905 <b>")):
+                                  (["node", "-"], run, "a\\u202eb\\u200b\\ufeffc \u0905 <b>\n\t\\u0000\\u0085\\u00ad\\u2028\\u180e"
+                                                       "\\ue0041")):
             done = subprocess.run(argv, input=given, capture_output=True, text=True, encoding="utf-8")
             self.assertEqual((done.returncode, done.stdout), (0, want), done.stderr)
+
+    @unittest.skipUnless(shutil.which("node"), "node runs a function of the script")
+    def test_nothing_can_be_typed_while_a_request_is_under_way(self):
+        start = page.SCRIPT.index("async function ask(")
+        ask = page.SCRIPT[start:page.SCRIPT.index("\n}\n", start) + 3]
+        run = """
+        const review = {inert: false}, log = [], $ = () => review;
+        const field = {focus() { log.push("focus, inert " + review.inert); }}, document = {activeElement: field};
+        async function call(ok) { log.push("sent, inert " + review.inert); if (!ok) throw new Error("no"); return "answer"; }
+        """ + ask + """
+        ask(true).then((x) => { log.push(x); return ask(false); }).catch((e) => log.push(e.message))
+          .then(() => process.stdout.write(log.join("; ")));"""
+        done = subprocess.run(["node", "-"], input=run, capture_output=True, text=True, encoding="utf-8")
+        once = "sent, inert true; focus, inert false; "
+        self.assertEqual((done.returncode, done.stdout), (0, once + "answer; " + once + "no"), done.stderr)
+        own = page.SCRIPT.split("async function ask(")[1]
+        self.assertEqual(own.count("await call("), 1)                                 # every other request goes through it
 
     def test_the_page_warns_about_personal_data_beside_every_note(self):
         self.assertEqual(page.BODY.count("Never write personal or customer data here"), 3)
