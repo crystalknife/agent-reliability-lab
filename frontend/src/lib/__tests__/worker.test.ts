@@ -133,8 +133,8 @@ describe("live runs", () => {
     expect(res.headers.get("Cache-Control")).toBe("no-store");
     const { server_time, experiment, ...detail } = await res.json();
     expect(detail).toEqual({ analytics: run.analytics, trials: run.trials, outcomes: run.outcomes });
-    expect({ ...experiment, updated_at: 0 }).toEqual({ ...run.experiment, updated_at: 0 });
-    expect(server_time - experiment.updated_at).toBeLessThan(5);
+    expect(experiment).toEqual(run.experiment);
+    expect(Math.abs(server_time - Date.now() / 1000)).toBeLessThan(5);
     expect((await send(env, null, { method: "DELETE" })).status).toBe(204);
     expect((await call(`/api/v1/live/${runId}`, {}, env)).status).toBe(404);
   });
@@ -149,6 +149,13 @@ describe("live runs", () => {
     const { experiments } = await (await call("/api/v1/live", {}, env)).json();
     expect(experiments.map((e: { experiment_id: string; stale: boolean }) => [e.experiment_id, e.stale])).toEqual([[runId, false], ["other", true]]);
     expect(experiments[1].stale_reason).toContain("no update for 121 s");
+  });
+
+  it("believes a sender that says its run went silent", async () => {
+    const env = { LIVE: d1(), LIVE_KEY_SHA256 };
+    const mark = { status: "running", stale: true, stale_reason: "no update for 7200 s" };
+    await send(env, { ...run, experiment: { ...run.experiment, ...mark } });
+    expect((await (await call("/api/v1/live", {}, env)).json()).experiments[0]).toMatchObject(mark);
   });
 
   it("takes a run only with the key, and says nothing about the key", async () => {

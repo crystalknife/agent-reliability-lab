@@ -172,6 +172,20 @@ class LivePublish(unittest.TestCase):
                 store.create_experiment({**config, "experiment_id": "new"}, status="running")
         self.assertEqual(publish.going(store, 5, sleep=start_after_three), "new")
 
+    def test_provenance_that_was_not_recorded_is_not_sent(self):
+        manifest = self.snapshot["experiment"]["config"]["manifest"]
+        self.assertEqual({f.get("status", "available") for f in manifest.values() if isinstance(f, dict)}, {"available"})
+        self.assertIn("git_commit", manifest)
+
+    def test_a_killed_run_is_not_sent_for_ever(self):
+        store, now = RunStore(self.dir / "killed.sqlite"), [publish.time.time()]
+        store.create_experiment({**self.snapshot["experiment"]["config"], "experiment_id": "killed"}, status="running")
+        with self.assertRaisesRegex(publish.PublishRefused, "recorded nothing for an hour"):
+            publish.follow(store, "killed", self.url, KEY, 5, clock=lambda: now[0], out=io.StringIO(),
+                           sleep=lambda _: now.__setitem__(0, now[0] + 600))
+        self.assertLess(len(self.site.seen), 10)
+        self.assertIs(json.loads(self.site.seen[-1][-1])["experiment"]["stale"], True)      # what the readers are left with
+
     def test_it_is_sent_until_the_last_state_has_arrived(self):
         self.site.answers = [503, 429]
         self.assertEqual(self.follow(), 1)

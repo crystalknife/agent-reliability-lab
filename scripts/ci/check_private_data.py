@@ -89,6 +89,8 @@ def _reason(data: bytes, doc: Any, known: set, public: Dict[str, Any], hashes: s
         about = x["spec"] if isinstance(x.get("spec"), dict) else {}
         if x.get("instance") is not None and x.get("spec_sha256") is not None:       # an attempt of a person, or its judgment
             about = {"sha256": x["spec_sha256"]}
+        if x.get("suite_sha256") is not None:                                        # a run as the live pages show it
+            about = {"sha256": x["suite_sha256"]}
         if "sha256" in about and str(about["sha256"]) not in public:
             return "about a suite that is not public (its digest is no committed public spec's)"
         if str(x.get("schema")).startswith("finrel-study/") and isinstance(x.get("specs"), list) and not (

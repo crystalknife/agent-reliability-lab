@@ -50,5 +50,7 @@ GET /api/v1/live, /live/{id}      open to everyone; the /live pages ask again ev
 
 - `resume` does not record: a run that is stopped and finished later is shown as stopped.
 - An episode is recorded when it ends, so a slow model's page can stand still for minutes.
+- A run that is killed cannot say so. After two minutes without news its page says "no recent update", and the publisher stops after an
+  hour.
 - Not checked: the hosted D1 database itself, before the owner has set it up, and `live-run.yml` on GitHub, which can be started only
   from `main`. No model has been run with `--live-db`; only scripted policies have.

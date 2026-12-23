@@ -28,46 +28,11 @@
       "value": null
      }
     },
-    "config": {
-     "reason": "not recorded",
-     "status": "unavailable",
-     "value": null
-    },
-    "exec_mode": {
-     "reason": "not recorded",
-     "status": "unavailable",
-     "value": null
-    },
-    "fixture": {
-     "reason": "not recorded",
-     "status": "unavailable",
-     "value": null
-    },
     "git_commit": {
      "status": "available",
      "value": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
     },
-    "manifest_sha256": {
-     "reason": "malformed value",
-     "status": "unavailable",
-     "value": null
-    },
     "manifest_version": null,
-    "platform": {
-     "reason": "not recorded",
-     "status": "unavailable",
-     "value": null
-    },
-    "protocol": {
-     "reason": "not recorded",
-     "status": "unavailable",
-     "value": null
-    },
-    "python": {
-     "reason": "not recorded",
-     "status": "unavailable",
-     "value": null
-    },
     "source": {
      "status": "available",
      "value": {
@@ -75,22 +40,7 @@
       "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
      }
     },
-    "source_is_exact_commit": {
-     "reason": "not recorded",
-     "status": "unavailable",
-     "value": null
-    },
-    "source_ref": {
-     "reason": "not recorded",
-     "status": "unavailable",
-     "value": null
-    },
     "status": "available",
-    "tasks": {
-     "reason": "not recorded",
-     "status": "unavailable",
-     "value": null
-    },
     "worktree": {
      "status": "available",
      "value": {

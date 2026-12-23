@@ -36,6 +36,7 @@ TRIAL_FIELDS = ("run_id", "task_id", "seq", "state", "trial_status", "passed", "
 TASK_FIELDS = ("task_id", "family", "declared_depth", "depth_status", "candidate_depths", "trials", "valid", "excluded",
                "passed", "rate")
 GIVE_UP_AFTER = 24                              # failed attempts in a row
+SILENT_S = 3600                                 # a killed run says "running" for ever; one episode of a slow model takes minutes
 
 
 class PublishRefused(Exception):
@@ -60,10 +61,13 @@ def snapshot(store, experiment_id, now):
     detail = run_detail(store, experiment_id, now)
     if detail is None:
         raise PublishRefused("no recorded run has this id")
-    check_public(detail["experiment"]["config"])
+    config = detail["experiment"]["config"]
+    check_public(config)
     trials = detail["trials"]
     analytics = detail["analytics"]
-    out = {"experiment": detail["experiment"],
+    manifest = {k: v for k, v in (config.get("manifest") or {}).items()     # a field that says "not recorded" says nothing
+                if not (isinstance(v, dict) and v.get("status") == "unavailable")}
+    out = {"experiment": {**detail["experiment"], "config": {**config, "manifest": manifest}},
            "analytics": {**analytics, "by_task": [{k: t[k] for k in TASK_FIELDS} for t in analytics["by_task"]]},
            "trials": [{k: t[k] for k in TRIAL_FIELDS if t.get(k) is not None} for t in trials[-LATEST:]]}
     # the analytics are counts over records that were checked when they were stored; a counter may be named after a
@@ -107,6 +111,8 @@ def follow(store, experiment_id, site, key, every, *, sleep=time.sleep, clock=ti
                 raise PublishRefused(f"{failed} attempts in a row failed") from None
         if not failed and doc["experiment"]["status"] in ("completed", "failed"):
             return sent
+        if clock() - doc["experiment"]["updated_at"] > SILENT_S:
+            raise PublishRefused("the run has recorded nothing for an hour; if it is still going, start this again with --run")
         sleep(every)
 
 

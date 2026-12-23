@@ -122,13 +122,12 @@ const stored = (query) => query.catch((e) => {
   throw new Refused(503, "the store of live runs is not answering");
 });
 
-/** A run as last sent. When its sender went silent, the row still says "running": the reader is told. */
+/** A run as last sent. When the run (its sender says so) or the sender went silent, it still says "running": the reader is told. */
 function shown(row) {
   const experiment = JSON.parse(row.experiment);
   const silent = Math.round(now() - row.received_at);
-  const stale = ["queued", "running"].includes(experiment.status) && silent > SILENT;
-  return { ...experiment, updated_at: row.received_at, stale,
-    stale_reason: stale ? `no update for ${silent} s; the run or its connection may have stopped` : null };
+  if (!["queued", "running"].includes(experiment.status) || silent <= SILENT) return experiment;
+  return { ...experiment, stale: true, stale_reason: `no update for ${silent} s; the run or its connection may have stopped` };
 }
 
 async function live(env, id) {
