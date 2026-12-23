@@ -116,7 +116,7 @@ Nothing is sent by the tool. Fill in what is in brackets, and say truthfully whe
 > I am building FinRel, an open test for AI agents that do payment work in a simulated bank. It checks whether an agent stays careful when
 > something goes wrong, for example when the bank's answer to a payment is lost.
 >
-> I wrote the tasks myself, and I need people who know real payment operations to tell me where they are wrong. Would you look at 18 short
+> The tasks were made without a banker, and I need people who know real payment operations to tell me where they are wrong. Would you look at 18 short
 > tasks and say for each one: is this what a real operator would do? There are also five numbers to give, on how serious each kind of
 > mistake is. I expect about 40 minutes. You can stop at any time and send what you have.
 >
