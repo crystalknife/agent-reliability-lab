@@ -12,6 +12,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import tracemalloc
 import unittest
@@ -78,6 +79,19 @@ class LoadsSlowly(Scripted):
         while time.time() < deadline and not list(Path(self.folder).glob("*.start")):
             time.sleep(0.02)
         if self.dies:
+            os._exit(3)
+
+
+class LastOneDiesLoading(Scripted):
+    """Of two workers, the one that was started last ends while it loads, when the other has loaded."""
+
+    def __setstate__(self, state):
+        self.__dict__.update(state)
+        me, loads = mp.current_process().name.rsplit("-", 1)[1], Path(self.folder)
+        (loads / f"{me}.loads").touch()
+        while len(started := [int(p.stem) for p in loads.glob("*.loads")]) < 2:
+            time.sleep(0.02)
+        if int(me) == max(started):
             os._exit(3)
 
 
@@ -218,6 +232,15 @@ class Stops(Case):
         self.assertEqual(list(self.marks.glob("*.start")), [])
         self.assertEqual(R.resume(out.run_dir, local(self.marks), workers=2).stop_reason, "completed")
         self.verified(out.run_dir)
+
+    def test_the_last_worker_dies_while_it_loads(self):
+        """The pool's own thread does not watch a worker that was started after it last looked: the run hung."""
+        agent = R.ModelAgent("scripted", "http://127.0.0.1:9/v1", make_model_fn=LastOneDiesLoading(self.marks))
+        too_long = threading.Timer(60, signal.raise_signal, [signal.SIGINT])         # ends a run that hangs
+        too_long.start()
+        self.addCleanup(too_long.cancel)
+        out = R.run(SPEC, "careful", self.root / "runs", agent=agent, seeds=[1], workers=2)
+        self.assertEqual((out.stop_reason, out.episodes_recorded), ("stopped:worker_died", 0))
 
     def test_ctrl_c_while_the_workers_start_ends_the_run_at_once(self):
         real, pressed = PAR.wait, []
