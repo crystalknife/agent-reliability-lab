@@ -680,8 +680,7 @@ def _live_recorder(a: argparse.Namespace, spec: Any, policy: str, agent: Any, se
     try:
         from ..live.finrel import FinRelRecorder
         from ..live.store import RunStore
-        return FinRelRecorder(RunStore(a.live_db), spec, scripted=agent is None, workers=a.workers,
-                              agent=(a.team or a.agent).replace("=", " ").replace(",", " + "),
+        return FinRelRecorder(RunStore(a.live_db), spec, scripted=agent is None, workers=a.workers, agent=a.team or a.agent,
                               episodes=len(planned_cells(spec, policy, seeds, a.repeats, a.templates)))
     except Exception as e:  # noqa: BLE001 - another error is named by its class only, as in minilab.runner
         print(f"LIVE RECORDING DISABLED: {e if isinstance(e, ValueError) else type(e).__name__}. The run is not affected.",

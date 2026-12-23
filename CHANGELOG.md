@@ -8,6 +8,9 @@
   `verify`, kept by `resume` and shown in the record, and such a run is never taken for a run of the whole suite.
 - **Local models, `bankops-adapter/0.6.0`:** every episode starts with an empty prompt cache on llama-server, so its cache can stay on
   within an episode without one episode influencing the next. A model run started with v1.1.0 has to be finished with v1.1.0.
+- **`python -m minilab.live.publish --bundle FOLDER`** shows a finished run on the live pages from its verified bundle, also one that was
+  interrupted and resumed. The site is sent what the live recorder would have sent. A finished run that is older than an hour is now tried
+  again after a failed upload, as a new one is.
 
 ## v1.1.0: rails, long tasks, teams, studies, and a live website
 

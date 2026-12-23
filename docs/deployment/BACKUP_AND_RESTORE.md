@@ -60,7 +60,7 @@ npx wrangler@4.172.1 d1 execute arl-live --remote --file=<export>.sql          #
 
 **Restore from an export, not by publishing the runs again.** The export also holds the empty rows of the runs that were taken down. A
 database without them would accept such a run again. Also, a run played by the workflow `Live run` leaves no copy outside the database when it
-succeeds, and publishing needs the run's live record (`--live-db`), not its bundle.
+succeeds: neither its live record (`--live-db`) nor its bundle, and publishing needs one of them.
 
 ## Encrypted off-platform copy of the repository (tested)
 
