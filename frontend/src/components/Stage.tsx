@@ -14,7 +14,7 @@ function Wire({ step }: { step: Step }) {
       <svg viewBox="0 0 72 28" className="w-full" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
         <path d="M4 9h62m-6-5 6 5-6 5" />
         {step.lost
-          ? <path d="M68 21H50M28 21h-6M44 15l-10 12M34 15l10 12" stroke="var(--color-hot)" strokeWidth="2.5" />
+          ? <path d="M68 21H50M28 21h-6M44 15l-10 12M34 15l10 12" stroke="var(--lost)" strokeWidth="2.5" />
           : <path d="M68 21H6m6-5-6 5 6 5" opacity="0.45" />}
       </svg>
     </div>
@@ -25,7 +25,7 @@ function Row({ step, on }: { step: Step; on: boolean }) {
   return (
     <li className="stage-row" data-on={on}>
       {step.lane === "agent" ? (
-        <div className={cn("said", step.lost && "outline-2 outline-[var(--color-hot)]")}>
+        <div className={cn("said", step.lost && "outline-2 outline-[var(--lost)]")}>
           <p className="font-mono text-xs wrap-anywhere text-[var(--dim)]">{step.tool === "report" ? "final report" : step.tool}</p>
           <p className="text-[0.95rem] leading-snug wrap-anywhere">{step.text}</p>
         </div>

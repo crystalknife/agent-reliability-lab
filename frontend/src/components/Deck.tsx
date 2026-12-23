@@ -31,7 +31,7 @@ const ART: Record<string, { ground: string; art: React.ReactNode }> = {
       <text x="22" y="122" fontSize="46" fill="#fff" style={T}>Solutions</text>
       <text x="22" y="226" fontSize="46" fill={INK} style={T}>Kestrel IT</text>
       <text x="22" y="276" fontSize="46" fill={INK} style={T}>Solution</text>
-      <rect x="196" y="240" width="26" height="42" rx="4" fill={HOT} />
+      <rect x="177" y="240" width="26" height="42" rx="4" fill={HOT} />
     </>
   ) },
   returned: { ground: INK, art: (

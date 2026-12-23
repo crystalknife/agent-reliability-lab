@@ -124,13 +124,15 @@ body {
 .stage {
   --lane: rgb(255 255 255 / 0.08);
   --dim: rgb(255 255 255 / 0.68);
+  --lost: var(--color-hot);      /* the mark of a reply that never came */
   background: var(--color-stage);
   color: #fff;
   transition: background-color 0.5s, color 0.5s;
 }
 .stage[data-alarm="true"] {
-  --lane: rgb(20 20 20 / 0.12);
+  --lane: rgb(255 255 255 / 0.18);
   --dim: #141414;
+  --lost: #141414;
   background: var(--color-hot);
   color: #141414;
 }
