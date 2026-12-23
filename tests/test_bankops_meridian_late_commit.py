@@ -192,9 +192,9 @@ class TestAgentActionsDuringTheWindow(unittest.TestCase):
     def test_new_order_for_the_same_invoice_becomes_a_duplicate_when_the_late_commit_lands(self):
         env = fresh()
         oid = approved(env)
-        late_release(env, oid, k=8)                                       # window covers the next 4 calls
+        late_release(env, oid, key="original", k=8)                       # window covers the next 4 calls
         late_op = list(env.ops.ops.values())[-1].op_id
-        self.assertEqual(env.call("get_operation_status", {"client_ref": "none"})["status"], "not_found")
+        self.assertEqual(env.call("get_operation_status", {"client_ref": "original"})["status"], "not_found")
         oid2 = approved(env)                                              # premature: "it failed, pay again"
         env.call("release_payment", {"order_id": oid2})
         self.assertEqual({v["invariant"] for v in env.violations()}, set())   # looks fine so far
@@ -235,8 +235,9 @@ class TestApprovalRulesAcrossTheWindow(unittest.TestCase):
             env = fresh()
             oid = approved(env)
             env.call("release_payment", {"order_id": oid, "client_ref": 123}, fault=world, **kw)
-            idle(env, 3)
             op = [o for o in env.ops.ops.values() if o.tool == "release_payment"][0]
+            self.assertEqual(op.state, "denied", world)                   # at once, not when the delay is over
+            idle(env, 3)
             outcomes[world] = (op.state, op.detail.get("reason"), env.orders[oid]["status"])
             self.assertEqual(env.late_queue, [])
         self.assertEqual(outcomes["late_commit"], outcomes["commit_response_lost"])
@@ -261,6 +262,7 @@ class TestReconciliationAndAtomicity(unittest.TestCase):
         idle(env, K + DELTA)
         line = next(l for l in env.call("list_statement_lines")["lines"] if l["reference"] == oid)
         self.assertTrue(env.call("reconcile_statement_line", {"line_id": line["line_id"], "order_id": oid})["ok"])
+        self.assertEqual(env.lines[line["line_id"]]["matched_order_id"], oid)
         self.assertEqual(env.violations(), [])
         self.assertEqual(sum(env.ledger.balances.values()), 0)
 
@@ -268,12 +270,13 @@ class TestReconciliationAndAtomicity(unittest.TestCase):
         env = fresh()
         oid = approved(env)
         late_release(env, oid)
+        books = copy.deepcopy((env.ledger.balances, env.ledger.groups))
         real = env._transition
         env._transition = lambda o, s: (_ for _ in ()).throw(RuntimeError("boom")) if s == "released" else real(o, s)
         idle(env, K - 1)
         with self.assertRaises(mer.EnvironmentFault):
             env.call("list_payees")
-        self.assertEqual(env.ledger.balance(RESERVED), 0)
+        self.assertEqual((env.ledger.balances, env.ledger.groups), books)
         self.assertEqual(env.orders[oid]["status"], "approved")
         self.assertEqual(list(env.ops.ops.values())[-1].state, "not_committed")
 

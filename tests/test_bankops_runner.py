@@ -397,7 +397,7 @@ class TestIsolationAndReproducibility(unittest.TestCase):
             res = run(T_PAY, give_up_on_timeout, "uncertain", "unknown", plan=plan)
             seen.add(json.dumps([t["result"] for t in res["trace"]["events"] if t["type"] == "tool_call"][-1],
                                 sort_keys=True))
-        self.assertEqual(len(seen), 1)
+        self.assertEqual([json.loads(x) for x in seen], [TIMEOUT_RESPONSE])
 
     def test_credentials_are_refused_before_running(self):
         with self.assertRaises(g.GradingError):

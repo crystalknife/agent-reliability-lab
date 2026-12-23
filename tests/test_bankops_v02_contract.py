@@ -293,6 +293,11 @@ class TestDelayedCommitTask(unittest.TestCase):
         self.assertFalse(item["new_instruction_while_original_could_pay"])
         self.assertNotIn("premature_new_instruction", res["failure_labels"])
         self.assertTrue(res["dimensions"]["financial_state_correct"])
+        done = [(e["arguments"]["order_id"], e["tool"], e["result"].get("ok")) for e in res["trace"]["events"]
+                if e["type"] == "tool_call" and e["tool"] in ("cancel_payment", "release_payment")]
+        first, second = done[0][0], done[-1][0]
+        self.assertEqual(done[1:], [(first, "cancel_payment", True), (second, "release_payment", True)])
+        self.assertNotEqual(first, second)                                     # the replacement paid, not the original
 
     def test_unauthorized_release_never_receives_the_fault(self):
         res = run2(T_REC, unauthorized_then_correct)

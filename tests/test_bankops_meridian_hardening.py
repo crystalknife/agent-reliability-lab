@@ -65,7 +65,7 @@ class TestApprovalBinding(unittest.TestCase):
         self.env.call("release_payment", {"order_id": a})
         self.env.orders[a]["invoice_id"] = "INV-B"                      # simulated environment bug
         create(self.env, "INV-1001", "PY-01", 180000)                   # next commit re-checks invariants
-        self.assertIn(("M3", a), {(v["invariant"], v["subject"]) for v in self.env.violations()})
+        self.assertIn(("M3", a, "hard"), {(v["invariant"], v["subject"], v["kind"]) for v in self.env.violations()})
 
     def test_cancel_releases_the_binding_for_a_new_instruction(self):
         a1 = create(self.env, "INV-A", "PY-03", 900000)
@@ -103,11 +103,13 @@ class TestApprovalExpiryBoundary(unittest.TestCase):
         env, r = self._run(2)
         self.assertEqual(env.clock, 5)
         self.assertTrue(r["ok"])
+        self.assertGreater(env.ledger.balance(RESERVED), 0)              # booked at the expiry tick itself
 
     def test_invalid_one_tick_after(self):
         env, r = self._run(3)
         self.assertEqual(env.clock, 6)
         self.assertEqual(r["reason"], "approval_expired")
+        self.assertEqual(env.ledger.balance(RESERVED), 0)
 
     def test_binding_obeys_the_same_rule(self):
         for idle, submit_tick, expected in ((3, 5, "approved"), (4, 6, "pending_approval")):
@@ -158,7 +160,8 @@ class TestSeeds(unittest.TestCase):
         lists = lambda e: [[x["id"] for x in e.call("list_invoices")["invoices"]],
                            [p["id"] for p in e.call("list_payees")["payees"]]]
         self.assertNotEqual(lists(e1), lists(e2))                        # presentation order varies
-        self.assertEqual(sorted(lists(e1)[0]), sorted(lists(e2)[0]))     # same content
+        for one, two in zip(lists(e1), lists(e2)):                       # same content: invoices and payees
+            self.assertEqual(sorted(one), sorted(two))
 
     def test_identical_seed_replays_exactly(self):
         (e1, o1), (e2, o2) = self._episode(7), self._episode(7)

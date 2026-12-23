@@ -181,13 +181,13 @@ def capture_server_props(base_url: str, timeout: float = 5.0) -> Dict[str, Any]:
     try:
         # fetched like the adapter talks to the server: no redirect, and no proxy for loopback
         with m._opener_for(root).open(urllib.request.Request(root + "/props"), timeout=timeout) as resp:
-            props = json.loads(resp.read())
-        if not isinstance(props, dict):
-            raise ValueError("props is not an object")
-    except (OSError, ValueError) as e:
+            props = json.loads(resp.read(m.MAX_RESPONSE_BYTES))
+        gen = isinstance(props, dict) and (props.get("default_generation_settings") or {})
+        params = isinstance(gen, dict) and (gen.get("params") or {})
+        if not isinstance(params, dict):
+            raise ValueError("props, its generation settings and their params must be objects")
+    except (OSError, ValueError, RecursionError) as e:
         return {"available": False, "error": type(e).__name__}
-    gen = props.get("default_generation_settings") or {}
-    params = gen.get("params") or {}
     template = props.get("chat_template")
     return {
         "available": True, "endpoint": "/props",

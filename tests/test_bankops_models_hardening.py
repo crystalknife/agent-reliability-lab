@@ -6,11 +6,14 @@ import http.client
 import io
 import json
 import os
+import subprocess
+import sys
 import unittest
 import urllib.error
 import urllib.request
 from unittest import mock
 
+from minilab.bankops import cli
 from minilab.bankops import models as m
 
 KEY = "sk-hardening-" + "x" * 32          # a fake key, built at runtime
@@ -60,6 +63,31 @@ class TestProfiles(unittest.TestCase):
             with self.assertRaises(m.ConfigError) as ctx:
                 m.api_profile("x", base_url=url, credential_ref="env:K")
             self.assertNotIn("pass", str(ctx.exception))
+
+
+    def test_an_empty_query_or_fragment_is_refused_too(self):
+        # issue #25: "https://host/v1?" has an empty query, so the path would be appended behind the "?"
+        for url in ("https://provider.example/v1?", "https://provider.example/v1#"):
+            with self.assertRaises(m.ConfigError, msg=url):
+                m.api_profile("x", base_url=url, credential_ref="env:K")
+
+
+class TestServerProps(unittest.TestCase):
+    def test_a_malformed_description_is_unavailable_and_stops_no_run(self):
+        # issue #25: these raised AttributeError or RecursionError before the first episode
+        class Raw:
+            def __init__(self, raw):
+                self.raw = raw
+
+            def open(self, req, timeout=None):
+                return FakeResponse(self.raw)
+        for raw in (b'{"default_generation_settings": [1]}', b'{"default_generation_settings": {"params": [1]}}',
+                    b"[" * 100_000, b"[]", b"not json"):
+            with self.subTest(raw[:60]), mock.patch.object(m, "_DIRECT_OPENER", Raw(raw)):
+                self.assertIs(cli.capture_server_props("http://127.0.0.1:1/v1")["available"], False)
+        with mock.patch.object(m, "_DIRECT_OPENER", Raw(b'{"build_info": "b1", "default_generation_settings": null}')):
+            props = cli.capture_server_props("http://127.0.0.1:1/v1")
+        self.assertEqual((props["available"], props["build_info"], props["n_ctx"]), (True, "b1", None))
 
 
 class TestTransport(unittest.TestCase):
@@ -118,11 +146,13 @@ class TestFindingsOnTheHardening(unittest.TestCase):
         # the explicit empty ProxyHandler replaces the default (environment) one, so no handler can proxy
         self.assertEqual([h.proxies for h in m._DIRECT_OPENER.handlers
                           if isinstance(h, urllib.request.ProxyHandler) and h.proxies], [])
-        with mock.patch.dict(os.environ, {"http_proxy": "http://proxy.example:8080"}):
-            same = urllib.request.build_opener(m._NoRedirect, urllib.request.ProxyHandler({}))
-            default = urllib.request.build_opener(m._NoRedirect)
-        self.assertFalse(any(isinstance(h, urllib.request.ProxyHandler) and h.proxies for h in same.handlers))
-        self.assertTrue(any(isinstance(h, urllib.request.ProxyHandler) and h.proxies for h in default.handlers))
+        # the module's own openers, made while a proxy is configured (they are made at import, hence a new process)
+        code = ("from minilab.bankops import models as m\n"
+                "for url in ('http://127.0.0.1:1/v1', 'http://api.example.test/v1'):\n"
+                "    print(any(getattr(h, 'proxies', None) for h in m._opener_for(url).handlers))")
+        env = {**os.environ, "http_proxy": "http://proxy.example:8080", "PYTHONPATH": os.pathsep.join(sys.path)}
+        out = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True, timeout=60)
+        self.assertEqual(out.stdout.split(), ["False", "True"], out.stderr)
 
     def complete(self, body):
         with mock.patch.object(m, "_OPENER", FakeOpener(body=body)):
@@ -143,6 +173,14 @@ class TestFindingsOnTheHardening(unittest.TestCase):
             with mock.patch.dict(os.environ, {"ARL_TEST_KEY": "1234"}):
                 with self.assertRaises(m.MalformedResponseError, msg=args):
                     self.complete({"choices": [{"message": {"tool_calls": [call]}, "finish_reason": "tool_calls"}]})
+
+    def test_numbers_that_are_not_json_and_an_empty_tool_name_are_invalid_output(self):
+        # issue #25: Python's decoder also reads NaN, Infinity and 1e999, which no bank tool and no bundle can hold
+        for name, raw in (("create_payment", '{"amount": NaN}'), ("create_payment", '{"a": [{"b": -Infinity}]}'),
+                          ("create_payment", '{"amount": 1e999}'), ("", "{}")):
+            call = {"function": {"name": name, "arguments": raw}}
+            with self.subTest(raw=raw), self.assertRaises(m.InvalidToolCallError):
+                self.complete({"choices": [{"message": {"tool_calls": [call]}, "finish_reason": "tool_calls"}]})
 
     def test_an_echoed_key_in_the_tool_name_is_refused_and_a_non_string_name_is_invalid(self):
         # CodeRabbit (PR #23, models.py:352): the name reaches the trace and, as an unknown tool, the audit log.

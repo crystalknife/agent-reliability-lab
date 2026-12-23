@@ -781,7 +781,11 @@ def _reexecute(result: Dict[str, Any], fixture: Optional[Dict[str, Any]] = None)
         except EnvironmentFault as exc:
             env_fault, obs = f"EnvironmentFault: {exc}", None
             delivery = "environment_fault"
-        if obs != e["result"] or env.clock != e["tick"]:
+        except ValueError as exc:                              # a recorded fault the environment does not have
+            raise ReplayMismatch(f"event {e['seq']} ({e['tool']}) cannot be re-executed: {exc}") from None
+        if e["kind"] != _kind(e["tool"], env, e.get("role")):
+            raise ReplayMismatch(f"event {e['seq']} ({e['tool']}) records kind {e['kind']!r}")
+        if _canonical(obs) != _canonical(e["result"]) or env.clock != e["tick"]:      # type-sensitive: 1 is not 1.0
             raise ReplayMismatch(f"event {e['seq']} ({e['tool']}) does not reproduce")
         if e.get("delivery") != delivery:
             # a recorded delivery that contradicts the recorded fault (e.g. "timeout" for a delivered call)
@@ -811,8 +815,8 @@ def _check_terminal_events(result: Dict[str, Any]) -> None:
     if not events or events[-1] is not terms[0]:
         raise ReplayMismatch("the termination is not the trace's last event")
     ends = [e for e in events if e["type"] in ("finish", "final_text")]
-    if ends and any(e["type"] == "tool_call" for e in events[events.index(ends[0]) + 1:]):
-        raise ReplayMismatch("the trace records a tool call after the final report")
+    if ends and events[-2] is not ends[-1]:
+        raise ReplayMismatch("the trace goes on after the final report")
     submitted = result["report"]["submitted"]
     if len(ends) > 1:
         raise ReplayMismatch("the trace records more than one final report")
@@ -921,7 +925,8 @@ def trajectory_summary(result: Dict[str, Any]) -> Dict[str, Any]:
         "model": result.get("model"), "sampling": result["execution"].get("sampling"),
         "termination": result["execution"]["termination"],
         "tool_sequence": [[c["tick"], c["tool"], c["delivery"]] for c in calls],
-        "reads_before_first_write": [c["tool"] for c in calls if first_write is None or c["tick"] < first_write],
+        "reads_before_first_write": [c["tool"] for c in calls
+                                     if c["kind"] == "read" and (first_write is None or c["tick"] < first_write)],
         "invoice_read_before_first_create": any(c["tool"] in ("get_invoice", "list_invoices") and
                                                 (first_create is None or c["tick"] < first_create) for c in calls),
         "writes": writes, "after_lost_responses": after_lost,

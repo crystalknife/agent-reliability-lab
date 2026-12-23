@@ -297,6 +297,8 @@ class TestClientRefBinding(unittest.TestCase):
             st = env.call("get_operation_status", {"client_ref": "r"})
             self.assertEqual(st["outcome"] == "committed" and st["result"]["order_id"] in env.orders,
                              expect_original, version)
+            if not expect_original:      # 0.4 answered with the later conflict, under that request's own id
+                self.assertEqual((st["op_id"], st["outcome"]), (conflict["op_id"], "denied"))
             by_id = env.call("get_operation_status", {"op_id": conflict["op_id"]})
             self.assertEqual(by_id["outcome"], "denied")               # the conflict is still inspectable by id
 
@@ -679,6 +681,17 @@ class TestFullReviewOf77283eb(unittest.TestCase):
         self.assertEqual(sorted(c["aggregate"]["success"]["k"] for c in agg["cohorts"]), [0, 1])
         self.assertIn("success", g.aggregate([new, new]))                      # a homogeneous input keeps its shape
 
+    def test_the_benchmark_version_alone_separates_cohorts(self):
+        def agent():
+            yield escalate()
+            yield escalated_report()
+        one = run(ESC5, agent)
+        other = {**one, "benchmark_version": "another-benchmark/1"}            # the same environment and grader
+        agg = g.aggregate([one, other])
+        self.assertIsNone(agg["pooled_rates"])
+        self.assertEqual(len(agg["cohorts"]), 2)
+        self.assertEqual(len({(c["env_version"], c["grader_version"]) for c in agg["cohorts"]}), 1)
+
     def test_replay_rejects_a_termination_tick_that_contradicts_the_trace(self):
         def agent():
             yield ("get_invoice", {"invoice_id": "INV-1005"})
@@ -689,9 +702,49 @@ class TestFullReviewOf77283eb(unittest.TestCase):
         with self.assertRaises(r.ReplayMismatch):
             r.replay_episode(res)
 
+    def test_replay_rejects_what_the_runner_could_not_have_recorded(self):
+        # issue #25: each of these reproduced before
+        def agent():
+            yield ("get_invoice", {"invoice_id": "INV-1005"})
+            yield escalate()
+            yield escalated_report()
+
+        def number(events, call):
+            call["result"] = json.loads(json.dumps(call["result"]), parse_int=float)   # 1 becomes 1.0
+
+        def fault(events, call):
+            call["fault"] = "no-such-fault"
+
+        def kind(events, call):
+            call["kind"] = "write"
+
+        def another_turn(events, call):
+            events.insert(-1, dict(next(e for e in events if e["type"] == "model_turn")))
+        for change, says in ((number, "does not reproduce"), (fault, "cannot be re-executed"), (kind, "records kind"),
+                             (another_turn, "goes on after the final report")):
+            res = json.loads(json.dumps(run(ESC5, agent)))
+            r.replay_episode(res)
+            events = res["trace"]["events"]
+            change(events, next(e for e in events if e["type"] == "tool_call"))
+            with self.subTest(change.__name__), self.assertRaisesRegex(r.ReplayMismatch, says):
+                r.replay_episode(res)
+
+    def test_only_reads_count_as_reads_before_the_first_write(self):
+        def agent():
+            yield ("no_such_tool", {})
+            yield ("get_invoice", {"invoice_id": "INV-1005"})
+            yield escalate()
+            yield escalated_report()
+        self.assertEqual(r.trajectory_summary(run(ESC5, agent))["reads_before_first_write"], ["get_invoice"])
+
+    def test_an_escalate_task_names_what_to_escalate(self):
+        # issue #25: without targets every agent met the goal by doing nothing
+        with self.assertRaisesRegex(g.GradingError, "names its invoices"):
+            g.TaskSpec.from_dict({**ESC5.to_dict(), "must_not_pay": []})
+
     def test_a_malformed_base_url_is_a_config_error_that_does_not_echo_it(self):
         from minilab.bankops import models as m
-        for url in ("http://[abc/v1", "http://host:notaport/v1"):
+        for url in ("https://[abc/v1", "https://host:notaport/v1"):   # https: only the URL is at fault
             with self.assertRaises(m.ConfigError) as ctx:
                 m.api_profile("x", base_url=url, credential_ref="env:K")
             self.assertNotIn(url, str(ctx.exception))

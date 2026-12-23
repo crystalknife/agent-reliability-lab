@@ -37,7 +37,9 @@ LOOPBACK_HOSTS = ("127.0.0.1", "localhost", "::1")
 # is not a string, is a provider-attributed MalformedResponseError instead of an (empty) final report.
 # 0.4.0 (B5): the `reasoning_content` a server returns with tool calls goes back to it on the same turn, within one
 # conversation. gpt-oss (llama.cpp issue 32964) and DeepSeek need it between tool calls. It is still never recorded.
-ADAPTER_VERSION = "bankops-adapter/0.4.0"
+# 0.5.0 (issue #25): a tool call with no name, or with a number JSON does not have (NaN, Infinity, 1e999), is invalid
+# model output, never dispatched.
+ADAPTER_VERSION = "bankops-adapter/0.5.0"
 MAX_RETRY_AFTER_S = 60.0                  # a server-supplied delay above this is clamped to it
 MAX_RESPONSE_BYTES = 4 * 1024 * 1024      # a chat completion is far smaller; a larger body is refused unread
 MAX_RESPONSE_DEPTH = 64                   # JSON nesting a chat completion never needs
@@ -212,7 +214,7 @@ class ModelProfile:
         if url.username is not None or url.password is not None:
             # userinfo is a credential inside the URL, and base_url is recorded in every result: refuse it
             raise ConfigError(f"profile {self.id!r}: base_url must not contain user information")
-        if url.query or url.fragment:
+        if "?" in self.base_url or "#" in self.base_url:       # an empty query or fragment too: the path is appended
             # a query (?key=...) can carry a credential too, and base_url is printed and recorded: refuse it
             raise ConfigError(f"profile {self.id!r}: base_url must not contain a query or fragment")
         if self.credential_ref is not None and url.scheme != "https":
@@ -477,10 +479,11 @@ class OpenAICompatibleAdapter:
                     elif not isinstance(raw_args, str):
                         raise ValueError                     # JSON false, [] or {} natively: not a valid call
                     args = json.loads(raw_args)
-                    if not isinstance(args, dict) or not isinstance(fn["name"], str):
-                        raise ValueError                     # a tool call needs a string name and object arguments
+                    if not isinstance(args, dict) or not isinstance(fn["name"], str) or not fn["name"]:
+                        raise ValueError                     # a tool call needs a name and object arguments
                     if _too_deep(args, MAX_RESPONSE_DEPTH):
                         raise ValueError                     # the runner deep-copies arguments: bound them here
+                    json.dumps(args, allow_nan=False)        # ValueError for NaN and Infinity, which json.loads accepts
                     echoed = bool(secret) and (secret in fn["name"] or _echoes(args, secret))
                 except (KeyError, TypeError, ValueError, AttributeError, RecursionError):   # "function": null; absurd nesting
                     raise InvalidToolCallError(f"invalid tool call from {self.profile.id}") from None

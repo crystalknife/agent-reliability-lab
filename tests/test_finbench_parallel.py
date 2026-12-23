@@ -268,8 +268,8 @@ class Stops(Case):
         """What the adapter sends to a model differs between its versions, and the bundle names only one."""
         agent = local(self.marks)
         out = R.run(SPEC, "careful", self.root / "runs", agent=agent, seeds=[1], workers=1, progress=self.stopped_after(3))
-        with mock.patch.object(m, "ADAPTER_VERSION", "bankops-adapter/9.9"), \
-                self.assertRaisesRegex(R.RunRefused, "bankops-adapter/0.4.0.*bankops-adapter/9.9"):
+        with self.assertRaisesRegex(R.RunRefused, m.ADAPTER_VERSION + ".*bankops-adapter/9.9"), \
+                mock.patch.object(m, "ADAPTER_VERSION", "bankops-adapter/9.9"):
             R.resume(out.run_dir, agent)
         self.assertEqual(R.resume(out.run_dir, agent).stop_reason, "completed")
 
