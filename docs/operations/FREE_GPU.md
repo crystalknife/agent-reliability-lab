@@ -58,7 +58,7 @@ again if the machine is lost.
 | The machine is gone, without the file | Run all cells: it starts from the beginning |
 
 **Different runs:** if the saved copies and the machine hold more than one run of the model, the notebook stops and names them instead of choosing
-one. Keep the one to go on with and remove the other.
+one. Keep the one to go on with and remove the other. Of several copies of the same run it takes the one with the most episodes.
 
 Go on with the same model and an unchanged notebook: a run that is finished with other settings is refused. To start a new run on
 purpose, delete the `.saved` file and the folder `/tmp/finrel/runs`.

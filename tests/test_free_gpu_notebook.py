@@ -5,10 +5,12 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tarfile
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -86,20 +88,32 @@ class FreeGpuNotebook(unittest.TestCase):
                     return SimpleNamespace(returncode=code)
                 save = function("save", SAVED=saved, WORK=Path(tmp), NAME="m", subprocess=SimpleNamespace(run=tar))
                 self.assertEqual((save(), saved.read_text()), ("saved" if code in (0, 1) else "NOT SAVED", kept))
+            ran = mock.Mock(side_effect=tar)
+            function("save", SAVED=saved, WORK=Path(tmp), NAME="m", subprocess=SimpleNamespace(run=ran))("--exclude=summary.json")
+            self.assertIn("--exclude=summary.json", ran.call_args.args[0])
 
     def test_a_copy_of_a_run_that_still_plays_is_not_marked_as_finished(self):
         play = next(c for c in CELLS if '"resume"' in c)
         self.assertRegex(play, r'(?s)while play\.poll\(\) is None:.*save\("--exclude=summary\.json"\).*finally:.*save\(\)')
 
-    def test_it_knows_which_run_a_copy_holds(self):
+    @unittest.skipUnless(hasattr(tarfile, "data_filter"), "as in the Python of Kaggle and Colab")
+    def test_it_takes_one_run_out_of_a_copy(self):
         with tempfile.TemporaryDirectory() as tmp:
-            for run in ("20261223T1-a", "20261223T2-b"):
-                (Path(tmp) / "m" / run).mkdir(parents=True)
-                (Path(tmp) / "m" / run / "manifest.json").write_text("{}")
-                (Path(tmp) / "m" / f"{run}.lock").write_text("")
-                with tarfile.open(Path(tmp) / f"{run}.saved", "w:gz") as tar:
-                    tar.add(Path(tmp) / "m", "m", filter=lambda f, run=run: f if "/" not in f.name or run in f.name else None)
-                self.assertEqual(function("runs_in", tarfile=tarfile)(Path(tmp) / f"{run}.saved"), {run})
+            work, run = Path(tmp) / "work", "20261223T1-a"
+            source = Path(tmp) / "m"
+            (source / run).mkdir(parents=True)
+            (source / run / "episodes.jsonl").write_bytes(b"{}\n{}\n{half")
+            (source / f"{run}.lock").write_text("")
+            (source / "other.txt").write_text("")
+            with tarfile.open(Path(tmp) / "m.saved", "w:gz") as tar:
+                tar.add(source, "m")
+            self.assertEqual(function("look", tarfile=tarfile)(Path(tmp) / "m.saved"), ({run}, 2))
+            (work / "runs" / "m" / run).mkdir(parents=True)
+            (work / "runs" / "m" / run / "older").write_text("")
+            restore = function("restore", tarfile=tarfile, shutil=shutil, time=time, WORK=work, RUNS=work / "runs" / "m", NAME="m")
+            restore(Path(tmp) / "m.saved", run)
+            self.assertEqual([p.name for p in (work / "runs" / "m").rglob("*")], [run, "episodes.jsonl"])
+            self.assertEqual(len(list(work.glob(f"{run}.shorter-*/older"))), 1)          # set aside, not deleted
 
     @unittest.skipUnless(os.path.isdir("/proc/self"), "Linux only, as the notebook")
     def test_it_ends_only_a_process_that_names_its_folder(self):
