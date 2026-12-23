@@ -54,6 +54,7 @@ MAX_EXTERNAL_BYTES = 256 * 1024 * 1024       # one file of a bundle from outside
 # each. A scripted one takes 50 to 65 kB on average, a model's several times that
 MAX_EXTERNAL_EPISODES = 4 * 1024 ** 3
 MAX_EXTERNAL_JSON = 4 * 1024 * 1024          # one of its JSON documents or lines, which can take 50 times as much memory
+MAX_EXTERNAL_LINES = {"episodes.jsonl": R.MAX_EPISODES, "spend.jsonl": 2_000_000}     # the ledger: 60 requests an episode, twice
 MIN_VALID = 0.95     # share of an outside model's attempts that must count: the others can hide at most 5 points of its success
 MAX_TEXT = 2000                              # characters of a published text: the patterns take long on a very long one
 # what `run`, `hosted`, `verify` and `report` write into a bundle that is finished, and the folders they make
@@ -172,16 +173,19 @@ def _refuse_unknown_files(bundle: Path) -> None:
 
 
 def _refuse_a_bomb(bundle: Path) -> None:
-    """Refuse an episodes file whose lines are too many or too long to be parsed safely."""
-    try:
-        with open(bundle / "episodes.jsonl", "rb") as fh:
-            for n, line in enumerate(iter(lambda: fh.readline(MAX_EXTERNAL_JSON + 1), b"")):
-                if n >= R.MAX_EPISODES:
-                    raise SubmissionRefused(f"episodes.jsonl has more than {R.MAX_EPISODES} lines")
-                if len(line) > MAX_EXTERNAL_JSON:
-                    raise SubmissionRefused(f"episodes.jsonl has a line of more than {MAX_EXTERNAL_JSON} bytes")
-    except OSError as e:
-        raise SubmissionRefused(f"episodes.jsonl cannot be read ({type(e).__name__})") from None
+    """Refuse a file whose lines are too many or too long to be parsed safely."""
+    for name, most in MAX_EXTERNAL_LINES.items():
+        if name == "spend.jsonl" and not (bundle / name).exists():
+            continue                                 # only a hosted run has one; the record says when it is missing
+        try:
+            with open(bundle / name, "rb") as fh:
+                for n, line in enumerate(iter(lambda: fh.readline(MAX_EXTERNAL_JSON + 1), b"")):
+                    if n >= most:
+                        raise SubmissionRefused(f"{name} has more than {most} lines")
+                    if len(line) > MAX_EXTERNAL_JSON:
+                        raise SubmissionRefused(f"{name} has a line of more than {MAX_EXTERNAL_JSON} bytes")
+        except OSError as e:
+            raise SubmissionRefused(f"{name} cannot be read ({type(e).__name__})") from None
 
 
 def whole_suite(record: Dict[str, Any], spec: Spec, seeds: Optional[Sequence[int]] = None) -> bool:
