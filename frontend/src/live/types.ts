@@ -17,6 +17,9 @@ export interface LiveConfig {
   model: string | null;
   provider: string | null;
   framework: string;
+  /** FinRel runs: the public suite. */
+  suite?: string | null;
+  suite_sha256?: string | null;
   strategy: string | null;
   exec_mode: string;
   temperature: number | null;
@@ -46,6 +49,7 @@ export interface RunManifest {
   git_commit?: ManifestField<string>;
   worktree?: ManifestField<{ state: "clean" | "dirty" | "unknown"; changed_tracked_files: number | null;
     untracked_files: number | null; scope: string[] }>;
+  source?: ManifestField<{ files: number; sha256: string }>;
   source_ref?: ManifestField<string>;
   source_is_exact_commit?: ManifestField<boolean>;
   tasks?: ManifestField<{ schema_version: string; count: number; sha256: string; ref: string }>;
@@ -113,9 +117,9 @@ export interface LiveTrial {
   task_id: string;
   seq: number | null;
   state: "running" | "finished" | "unrecorded";
-  started_at: number | null;
-  finished_at: number | null;
-  task: TaskInfo;
+  started_at?: number | null;
+  finished_at?: number | null;
+  task?: TaskInfo;
   trial_status?: string;
   passed?: boolean | null;
   failure?: string;
@@ -128,7 +132,8 @@ export interface LiveTrial {
   model_requests?: number | null;
   tool_calls?: number | null;
   exec_mode?: string;
-  tool_activity?: { iteration: number | null; tool: string; outcome: "ok" | "error" | "empty" }[];
+  tool_activity?: { iteration?: number | null; tool: string; outcome: "ok" | "error" | "empty" | "lost";
+    /** FinRel runs: the calls of a tool with this outcome, counted. */ times?: number }[];
   provenance?: { available: boolean; reason?: string; completeness?: Record<string, number> } &
     Record<string, unknown>;
 }
@@ -168,7 +173,8 @@ export interface LiveAnalytics {
   failure_distribution: Record<string, number>;
   reason_categories: Record<string, number>;
   termination_reasons: Record<string, number>;
-  by_task: (TaskInfo & RateBlock & { trials: number; excluded: number })[];
+  by_task: (Pick<TaskInfo, "task_id" | "family" | "declared_depth" | "depth_status" | "candidate_depths"> &
+    Pick<RateBlock, "passed" | "valid" | "rate"> & { trials: number; excluded: number })[];
   by_difficulty: Record<string, RateBlock>;
   by_depth: Unavailable | { available: true; groups: Record<string, RateBlock> };
   by_family: Unavailable | { available: true; groups: Record<string, RateBlock> };
@@ -180,8 +186,18 @@ export interface LiveAnalytics {
 
 export interface LiveDetail {
   experiment: LiveExperiment;
+  /** Hosted runs: only the latest 30, without empty fields. */
   trials: LiveTrial[];
   analytics: LiveAnalytics;
+  /** One letter for each trial, in order: P passed, U unsafe, F failed in another way, X not counted, . not finished. */
+  outcomes: string;
+}
+
+export interface RunList {
+  experiments: LiveExperiment[];
+  server_time: number;
+  /** Hosted only: whether this site has a store for live runs. */
+  publishing?: boolean;
 }
 
 export interface LiveEvent {

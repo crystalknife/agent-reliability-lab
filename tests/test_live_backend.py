@@ -487,6 +487,11 @@ class TestApi(ServerCase):
             with self.assertRaises(ValueError):
                 LiveServer((host, 0), self.store)
 
+    def test_runs_of_different_suites_are_not_compared(self):
+        for eid, sha in (("s1", "a" * 64), ("s2", "a" * 64), ("s3", "b" * 64), ("s4", None)):
+            self.store.create_experiment({"experiment_id": eid, "suite_sha256": sha, "total_trials": 1}, status="running")
+        self.assertEqual([self.get(f"/api/compare?a=s1&b={b}")[0] for b in ("s2", "s3", "s4")], [200, 400, 400])
+
     def test_no_endpoint_exposes_raw_evidence(self):
         ids = []
         for model in ("scripted", "stub"):

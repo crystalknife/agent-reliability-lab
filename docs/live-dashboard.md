@@ -1,7 +1,7 @@
 # Live runs dashboard (local)
 
-Status: working vertical slice, local and private only. Added 2026-11-16.
-Not deployed. Not part of the published static site's data.
+Status: local and private. Added 2026-11-16. This service is never deployed. A run can be shown on the public site by publishing it,
+which is a separate program with its own key and checks: [PUBLIC_API.md](deployment/PUBLIC_API.md#live-runs).
 
 ## What it is
 
@@ -32,6 +32,8 @@ cd frontend; npm run dev        # open http://localhost:5173/live
 
 # 3. Record a real run into the same database (adds no scoring change)
 python -m minilab.runner --model scripted --live-db $env:USERPROFILE\.arl\live\runs.sqlite
+# or a FinRel run of a public suite; each episode is recorded when it ends
+python -m minilab.finbench run --spec finrel-0.7-dev --agent reference:careful --live-db $env:USERPROFILE\.arl\live\runs.sqlite
 ```
 
 Single process alternative: `npm run build`, then
@@ -61,7 +63,7 @@ Run status: `queued`, `running`, `completed`, `failed`. A running run with no up
    category, termination reason, evaluator reason *categories*, counts, tool *names* with outcome,
    provenance counts and statuses.
 3. Aggregated analytics (`live/analytics.py`).
-4. Public material: not decided here (owner decision U9).
+4. Public material: a part of 2 and 3, of public tasks only, for the runs the maintainer publishes (`live/publish.py`).
 
 Never crosses the boundary: prompts, model messages, tool arguments, observations, final answers,
 raw provider errors, evaluator reason strings, file paths, exception messages. `assert_safe`
@@ -74,8 +76,8 @@ frontend containing the legacy exports is served through `--static`.
 - `Host` must be a loopback name (DNS rebinding); no CORS headers are sent; the one POST needs a
   custom header.
 - **Do not deploy or expose this service until authentication and an access policy exist.**
-  The published site has only the read-only [public API](deployment/PUBLIC_API.md) on `/api/v1`, and none of
-  this service's addresses; there `/live` reports "backend not reachable".
+  The published site has only the [public API](deployment/PUBLIC_API.md) on `/api/v1`, and none of this service's addresses; there
+  `/live` shows the published runs. The pages use this service when it answers, and the public API otherwise.
 
 ## Recording integrity (added in the hardening pass)
 

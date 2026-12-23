@@ -1,15 +1,17 @@
 /**
- * Live Runs: pages backed by the local live API (never by the static exports
- * under /data). Everything shown comes from /api/*; nothing here is a
- * placeholder number. When the backend is not reachable the pages say so.
+ * Live Runs: pages backed by the live service on this machine or, on the public
+ * site, by the runs the maintainers publish (never by the static exports under
+ * /data). Everything shown comes from /api/*; nothing here is a placeholder
+ * number. When neither source answers the pages say so.
  */
 import * as React from "react";
 import { Link, useParams } from "react-router-dom";
 import { LabShell } from "../layouts/LabShell";
 import { Pill, Tip } from "../components/anim/primitives";
 import { Meta, SectionTitle } from "../components/display";
-import { api, useLive, useLiveFeed } from "./api";
-import type { Connection } from "./api";
+import { api, POLL_MS, useBackend, useLive, useLiveFeed, usePoll } from "./api";
+import type { Backend, Connection } from "./api";
+import { OutcomeGrid } from "./OutcomeGrid";
 import type {
   Comparison, LiveAnalytics, LiveEvent, LiveExperiment, LiveTrial, RateBlock, Unavailable,
 } from "./types";
@@ -39,6 +41,26 @@ export function ConnectionBadge({ connection }: { connection: Connection }) {
       className="inline-flex items-center gap-2 font-mono text-xs">
       event stream <Pill tone={c.tone}>{c.text}</Pill>
     </span>
+  );
+}
+
+const isRunning = (exp: LiveExperiment) => exp.status === "queued" || exp.status === "running";
+const isScripted = (exp: LiveExperiment) => exp.config.provider === "scripted policy";
+
+/** Hosted pages have no event stream: they say how often they look again. */
+function Freshness({ backend, connection, running }: { backend: Backend; connection: Connection; running: boolean }) {
+  if (backend === "local" || connection === "offline") return <ConnectionBadge connection={connection} />;
+  return <span className="font-mono text-xs text-[var(--color-ink-soft)]" data-testid="freshness">
+    {running ? `updates every ${POLL_MS.running / 1000} seconds` : "updates every minute"}</span>;
+}
+
+/** What a published run is, and what it is not. */
+function HostedNotice() {
+  return (
+    <p className="card-flat p-4 text-sm" role="note" data-testid="hosted-notice">
+      <strong>These figures are not a result yet, and not a ranking.</strong> They are what the runner has recorded so far. A run counts
+      once its record has been verified and published under <Link className="underline" to="/finrel">FinRel</Link>.
+    </p>
   );
 }
 
@@ -86,7 +108,7 @@ function RecordingNotice({ exp }: { exp: LiveExperiment }) {
 }
 
 function KindBadge({ exp }: { exp: LiveExperiment }) {
-  return exp.kind === "synthetic" ? <Pill tone="warn">synthetic</Pill> : null;
+  return exp.kind === "synthetic" ? <Pill tone="warn">synthetic</Pill> : isScripted(exp) ? <Pill tone="neutral">scripted policy</Pill> : null;
 }
 
 function ProgressBar({ exp }: { exp: LiveExperiment }) {
@@ -113,9 +135,9 @@ function Offline({ what }: { what: string }) {
     <div className="card-flat p-6" role="alert" data-testid="backend-offline">
       <p className="font-display text-lg font-bold">Live backend not reachable</p>
       <p className="mt-2 text-sm text-[var(--color-ink-soft)]">
-        {what} comes from a local service that is not answering. Nothing is shown in its place.
-        Start it on this machine with <code className="font-mono">python -m minilab.live.server</code>.
-        The published site does not record live runs.
+        {what} could not be loaded, and nothing is shown in its place. Please try again in a while.
+        To watch your own runs, start the live service on your machine:{" "}
+        <code className="font-mono">python -m minilab.live.server</code>.
       </p>
       <p className="mt-5 flex flex-wrap gap-3">
         <Link className="btn btn-ink" to="/episodes">Watch a recorded episode</Link>
@@ -195,17 +217,20 @@ function EventList({ events }: { events: LiveEvent[] }) {
   );
 }
 
+const title = (exp: LiveExperiment) =>
+  exp.config.label ?? (exp.config.suite ? `${exp.config.model?.replace(/^reference:/, "")} on ${exp.config.suite}` : short(exp.experiment_id));
+
 function RunRow({ exp }: { exp: LiveExperiment }) {
   return (
     <li className="card-flat p-4" data-testid="run-row" data-status={exp.status}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <Link to={`/live/runs/${exp.experiment_id}`} className="font-display text-lg font-bold underline-offset-4 hover:underline">
-          {exp.config.label ?? short(exp.experiment_id)}
+          {title(exp)}
         </Link>
         <span className="flex flex-wrap items-center gap-2"><KindBadge exp={exp} /><RecordingBadge exp={exp} /><StatusPill exp={exp} /></span>
       </div>
       <p className="mt-1 font-mono text-xs text-[var(--color-ink-soft)]">
-        {exp.config.model ?? "model n/a"} · {exp.config.exec_mode} · {exp.config.task_ids.length} tasks ·
+        {exp.config.model ?? "model n/a"} · {exp.config.suite ?? exp.config.exec_mode} · {exp.config.task_ids.length} tasks ·
         updated {clock(exp.updated_at)}
       </p>
       <div className="mt-3"><ProgressBar exp={exp} /></div>
@@ -218,24 +243,26 @@ function RunRow({ exp }: { exp: LiveExperiment }) {
   );
 }
 
-export function LiveOverviewPage() {
-  const feed = useLiveFeed();
-  const list = useLive(api.experiments, feed.tick);
-  const health = useLive(api.health, feed.tick);
-  const [starting, setStarting] = React.useState<string | null>(null);
-  const [startError, setStartError] = React.useState<string | null>(null);
-  const runs = list.data?.experiments ?? [];
-  const active = runs.filter((r) => r.status === "queued" || r.status === "running");
-  const history = runs.filter((r) => r.status === "completed" || r.status === "failed");
-  const offline = list.error !== null && list.data === null;
+/** The page once its source is known, so that nothing is asked of the wrong one. */
+function WithBackend({ title: name, children }: { title?: string; children: (backend: Backend) => React.ReactNode }) {
+  const backend = useBackend();
+  return backend ? children(backend) : <LabShell title={name}><p className="font-mono text-sm" role="status">Loading runs…</p></LabShell>;
+}
 
-  const start = (model: string) => {
-    setStarting(model);
-    setStartError(null);
-    api.startSynthetic({ model, delay_s: 0.4 })
-      .catch((e: unknown) => setStartError(String(e)))
-      .finally(() => setStarting(null));
-  };
+export const LiveOverviewPage = () => <WithBackend title="Live runs">{(b) => <Overview backend={b} />}</WithBackend>;
+
+function Overview({ backend }: { backend: Backend }) {
+  const local = backend === "local";
+  const feed = useLiveFeed(local);
+  const [busy, setBusy] = React.useState(false);
+  const poll = usePoll(!local, busy);
+  const list = useLive(() => api.experiments(backend), feed.tick + poll);
+  const runs = list.data?.experiments ?? [];
+  const active = runs.filter(isRunning);
+  const history = runs.filter((r) => !isRunning(r));
+  const offline = list.error !== null && list.data === null;
+  const running = active.some((r) => !r.stale);
+  React.useEffect(() => setBusy(running), [running]);
 
   return (
     <LabShell title="Live runs">
@@ -244,11 +271,13 @@ export function LiveOverviewPage() {
           <div>
             <h1 className="h-page">Live runs</h1>
             <p className="mt-5 max-w-2xl text-lg leading-relaxed text-[var(--color-ink-soft)]">
-              Runs of your own, shown while they execute, from the live service on your machine. The published
-              results are under <Link className="underline" to="/experiments">Experiments</Link>.
+              {local ? "Runs of your own, shown while they execute, from the live service on your machine."
+                : "Benchmark runs of the maintainers, shown while they execute."} The published
+              results are under <Link className="underline" to="/finrel">FinRel</Link> and{" "}
+              <Link className="underline" to="/experiments">Experiments</Link>.
             </p>
           </div>
-          <ConnectionBadge connection={offline ? "offline" : feed.connection} />
+          <Freshness backend={backend} connection={offline ? "offline" : feed.connection} running={running} />
         </div>
 
         {list.loading && list.data === null && <p className="font-mono text-sm" role="status">Loading runs…</p>}
@@ -261,6 +290,7 @@ export function LiveOverviewPage() {
 
         {!offline && list.data !== null && (
           <>
+            {!local && <HostedNotice />}
             <section aria-label="Active runs">
               <SectionTitle title="Active runs" hint={`${active.length} queued or running`} />
               {active.length === 0 ? (
@@ -276,55 +306,16 @@ export function LiveOverviewPage() {
               <SectionTitle title="Run history" hint={`${history.length} finished`} />
               {history.length === 0 ? (
                 <p className="card-flat p-6 font-mono text-sm text-[var(--color-ink-faint)]" data-testid="no-history">
-                  No finished runs recorded yet. Record one with{" "}
-                  <code>python -m minilab.runner --live-db &lt;file&gt;</code>.
+                  {local ? <>No finished runs recorded yet. Record one with{" "}
+                    <code>python -m minilab.finbench run --live-db &lt;file&gt;</code>.</>
+                    : <>No run has been published here yet. Meanwhile, <Link className="underline" to="/episodes">watch a recorded episode</Link>.</>}
                 </p>
               ) : (
                 <ul className="space-y-3">{history.map((r) => <RunRow key={r.experiment_id} exp={r} />)}</ul>
               )}
             </section>
 
-            <section aria-label="Latest events">
-              <SectionTitle title="Event stream" hint="this browser session" />
-              <div className="card p-5"><EventList events={feed.events} /></div>
-            </section>
-
-            <section aria-label="System health">
-              <SectionTitle title="System health" />
-              {health.data ? (
-                <dl className="card grid grid-cols-2 gap-4 p-5 sm:grid-cols-4">
-                  <Meta label="api" value={`v${health.data.api_version} · ${health.data.status}`} />
-                  <Meta label="code revision" value={health.data.code_revision ? health.data.code_revision.slice(0, 10) : "n/a"} />
-                  <Meta label="authentication" value={health.data.authentication}
-                    tip="No authentication exists. The service must stay on this machine." />
-                  <Meta label="uptime" value={duration(health.data.uptime_s)} />
-                  <Meta label="events recorded" value={String(health.data.last_event_id)} />
-                  <Meta label="data served" value={health.data.data_layers_served.join(", ")}
-                    tip="Prompts, tool arguments, observations and answers are never served." />
-                </dl>
-              ) : <p className="font-mono text-sm text-[var(--color-ink-faint)]">Health not available.</p>}
-            </section>
-
-            {health.data?.synthetic_runs_enabled && (
-              <section aria-label="Development tools">
-                <SectionTitle title="Development" hint="synthetic plumbing runs only" />
-                <div className="card-flat space-y-3 p-5">
-                  <p className="text-sm text-[var(--color-ink-soft)]">
-                    A synthetic run replays a built-in offline model through the real runner. It calls no
-                    provider, is not an experiment, and its pass rate says nothing about any agent.
-                  </p>
-                  <div className="flex flex-wrap gap-2">
-                    {["scripted", "stub"].map((m) => (
-                      <button key={m} type="button" disabled={starting !== null} onClick={() => start(m)}
-                        className="rounded-md border-2 border-[var(--color-line)] px-3 py-1.5 font-mono text-xs disabled:opacity-50">
-                        {starting === m ? "starting…" : `start synthetic run (${m})`}
-                      </button>
-                    ))}
-                  </div>
-                  {startError && <p role="alert" className="font-mono text-xs text-[var(--color-brick)]">Could not start: {startError}</p>}
-                </div>
-              </section>
-            )}
+            {local && <LocalService feed={feed} />}
           </>
         )}
       </div>
@@ -332,12 +323,71 @@ export function LiveOverviewPage() {
   );
 }
 
+/** What only the service on this machine has: its events, its health and the synthetic runs. */
+function LocalService({ feed }: { feed: ReturnType<typeof useLiveFeed> }) {
+  const health = useLive(api.health, feed.tick);
+  const [starting, setStarting] = React.useState<string | null>(null);
+  const [startError, setStartError] = React.useState<string | null>(null);
+  const start = (model: string) => {
+    setStarting(model);
+    setStartError(null);
+    api.startSynthetic({ model, delay_s: 0.4 })
+      .catch((e: unknown) => setStartError(String(e)))
+      .finally(() => setStarting(null));
+  };
+  return (
+    <>
+      <section aria-label="Latest events">
+        <SectionTitle title="Event stream" hint="this browser session" />
+        <div className="card p-5"><EventList events={feed.events} /></div>
+      </section>
+
+      <section aria-label="System health">
+        <SectionTitle title="System health" />
+        {health.data ? (
+          <dl className="card grid grid-cols-2 gap-4 p-5 sm:grid-cols-4">
+            <Meta label="api" value={`v${health.data.api_version} · ${health.data.status}`} />
+            <Meta label="code revision" value={health.data.code_revision ? health.data.code_revision.slice(0, 10) : "n/a"} />
+            <Meta label="authentication" value={health.data.authentication}
+              tip="No authentication exists. The service must stay on this machine." />
+            <Meta label="uptime" value={duration(health.data.uptime_s)} />
+            <Meta label="events recorded" value={String(health.data.last_event_id)} />
+            <Meta label="data served" value={health.data.data_layers_served.join(", ")}
+              tip="Prompts, tool arguments, observations and answers are never served." />
+          </dl>
+        ) : <p className="font-mono text-sm text-[var(--color-ink-faint)]">Health not available.</p>}
+      </section>
+
+      {health.data?.synthetic_runs_enabled && (
+        <section aria-label="Development tools">
+          <SectionTitle title="Development" hint="synthetic plumbing runs only" />
+          <div className="card-flat space-y-3 p-5">
+            <p className="text-sm text-[var(--color-ink-soft)]">
+              A synthetic run replays a built-in offline model through the real runner. It calls no
+              provider, is not an experiment, and its pass rate says nothing about any agent.
+            </p>
+            <div className="flex flex-wrap gap-2">
+              {["scripted", "stub"].map((m) => (
+                <button key={m} type="button" disabled={starting !== null} onClick={() => start(m)}
+                  className="rounded-md border-2 border-[var(--color-line)] px-3 py-1.5 font-mono text-xs disabled:opacity-50">
+                  {starting === m ? "starting…" : `start synthetic run (${m})`}
+                </button>
+              ))}
+            </div>
+            {startError && <p role="alert" className="font-mono text-xs text-[var(--color-brick)]">Could not start: {startError}</p>}
+          </div>
+        </section>
+      )}
+    </>
+  );
+}
+
 function TrialTable({ trials }: { trials: LiveTrial[] }) {
   if (trials.length === 0) return <p className="font-mono text-sm text-[var(--color-ink-faint)]">No trial has started.</p>;
   return (
-    <div className="overflow-x-auto">
+    <div className="max-h-[40rem] overflow-auto" tabIndex={0} role="region" aria-label="Trials, one a row" data-lenis-prevent>
       <table className="w-full min-w-[46rem] text-left font-mono text-xs" data-testid="trial-table">
-        <caption className="sr-only">Trials of this run, in execution order</caption>
+        <caption className="sr-only">Trials of this run, in the order they were recorded</caption>
         <thead className=" text-[var(--color-ink-faint)]">
           <tr>
             <th scope="col" className="py-2 pr-3">#</th><th scope="col" className="pr-3">task</th>
@@ -375,9 +425,9 @@ function TrialTable({ trials }: { trials: LiveTrial[] }) {
               <td>
                 <span className="flex flex-wrap gap-1">
                   {(t.tool_activity ?? []).map((a, i) => (
-                    <span key={i} title={`iteration ${a.iteration ?? "?"}: ${a.outcome}`}
-                      className={`rounded border px-1 ${a.outcome === "error" ? "border-[var(--color-brick)] text-[var(--color-brick)]" : "border-[var(--color-ink-faint)]"}`}>
-                      {a.tool.replace(/^get_/, "")}
+                    <span key={i} title={a.times ? a.outcome : `iteration ${a.iteration ?? "?"}: ${a.outcome}`}
+                      className={`rounded border px-1 ${a.outcome === "error" || a.outcome === "lost" ? "border-[var(--color-brick)] text-[var(--color-brick)]" : "border-[var(--color-ink-faint)]"}`}>
+                      {a.tool.replace(/^get_/, "")}{(a.times ?? 1) > 1 && ` ×${a.times}`}{a.times && a.outcome !== "ok" && ` (${a.outcome})`}
                     </span>
                   ))}
                 </span>
@@ -390,15 +440,15 @@ function TrialTable({ trials }: { trials: LiveTrial[] }) {
   );
 }
 
-function TaskTable({ analytics }: { analytics: LiveAnalytics }) {
+function TaskTable({ analytics, depth }: { analytics: LiveAnalytics; depth: boolean }) {
   return (
-    <div className="overflow-x-auto">
+    <div className="max-h-[32rem] overflow-auto" tabIndex={0} role="region" aria-label="Results per task" data-lenis-prevent>
       <table className="w-full min-w-[40rem] text-left font-mono text-xs" data-testid="task-table">
         <caption className="sr-only">Results per task</caption>
         <thead className=" text-[var(--color-ink-faint)]">
           <tr>
             <th scope="col" className="py-2 pr-3">task</th><th scope="col" className="pr-3">family</th>
-            <th scope="col" className="pr-3">declared depth</th><th scope="col" className="pr-3">trials</th>
+            {depth && <th scope="col" className="pr-3">declared depth</th>}<th scope="col" className="pr-3">trials</th>
             <th scope="col" className="pr-3">valid</th><th scope="col" className="pr-3">excluded</th>
             <th scope="col" className="pr-3">passed</th><th scope="col">pass rate</th>
           </tr>
@@ -408,13 +458,13 @@ function TaskTable({ analytics }: { analytics: LiveAnalytics }) {
             <tr key={t.task_id} className="border-t border-[var(--color-paper-deep)]">
               <td className="py-2 pr-3">{t.task_id}</td>
               <td className="pr-3">{t.family ?? "not defined"}</td>
-              <td className="pr-3">
+              {depth && <td className="pr-3">
                 {t.declared_depth ?? (
                   <Tip text={`${t.depth_status}${t.candidate_depths ? `. Unreviewed candidates: ${Object.entries(t.candidate_depths).map(([k, v]) => `${k}=${v}`).join(", ")}` : ""}`}>
                     undeclared
                   </Tip>
                 )}
-              </td>
+              </td>}
               <td className="tnum pr-3">{t.trials}</td><td className="tnum pr-3">{t.valid}</td>
               <td className="tnum pr-3">{t.excluded}</td><td className="tnum pr-3">{t.passed}</td>
               <td className="tnum">{t.rate === null ? "n/a" : pct(t.rate)}</td>
@@ -472,12 +522,20 @@ export function SourceProvenance({ exp }: { exp: LiveExperiment }) {
           source hash below identifies what ran.
         </p>
       )}
-      <ManifestFile exp={exp} />
+      {exp.config.suite ? null : <ManifestFile exp={exp} />}
       {state === "unknown" && (
         <p role="alert" className="card-flat p-3 text-sm" data-testid="unknown-tree">
           <strong>Clean or dirty: not established.</strong> {fieldText(m.worktree, () => "")}
         </p>
       )}
+      {exp.config.suite ? (
+        <dl className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+          <Meta label="suite digest" value={exp.config.suite_sha256?.slice(0, 12) ?? "not recorded"} />
+          <Meta label="commit" value={fieldText(m.git_commit, (v) => v.slice(0, 10))} />
+          <Meta label="working tree" value={state} />
+          <Meta label="source digest" value={fieldText(m.source, (v) => v.sha256.slice(0, 12))} />
+        </dl>
+      ) : (
       <dl className="grid grid-cols-2 gap-4 sm:grid-cols-3">
         <Meta label="source" value={fieldText(m.source_ref, (v) => v)}
           tip="name@commit#hash for a clean tree; name@WT#hash when the working tree differs from the commit." />
@@ -490,6 +548,7 @@ export function SourceProvenance({ exp }: { exp: LiveExperiment }) {
         <Meta label="platform" value={fieldText(m.platform, (v) => v.system)} />
         <Meta label="adapter" value={`${m.adapter?.adapter_module ?? "n/a"} · sdk ${fieldText(m.adapter?.sdk, (v) => `${v.package} ${v.version}`)}`} />
       </dl>
+      )}
     </div>
   );
 }
@@ -556,12 +615,52 @@ function CompareBox({ current, others }: { current: string; others: LiveExperime
   );
 }
 
-export function LiveRunPage() {
+function Families({ groups }: { groups: Record<string, RateBlock> }) {
+  return (
+    <ul className="grid gap-x-10 gap-y-3 sm:grid-cols-2" data-testid="families">
+      {Object.entries(groups).map(([family, r]) => (
+        <li key={family} className="grid grid-cols-[3.5rem_1fr_6.5rem] items-center gap-3 text-sm">
+          <span className="font-mono">{family}</span>
+          <span className="h-2 rounded bg-[var(--color-paper-deep)]">
+            <span className="block h-2 rounded bg-[var(--color-ink)]" style={{ width: `${(r.rate ?? 0) * 100}%` }} />
+          </span>
+          <span className="tnum text-right font-mono text-xs">{r.passed} of {r.valid}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+export const LiveRunPage = () => {
   const { id = "" } = useParams();
-  const feed = useLiveFeed();
-  const detail = useLive(() => api.experiment(id), feed.tick, id);
-  const list = useLive(api.experiments, feed.tick);
-  const d = detail.data;
+  return <WithBackend>{(b) => <Run key={id} id={id} backend={b} />}</WithBackend>;
+};
+
+/** Only runs of the same suite can be compared. */
+function Compare({ id, suite, tick }: { id: string; suite: string | null | undefined; tick: number }) {
+  const list = useLive(() => api.experiments("local"), tick);
+  return (
+    <section aria-label="Comparison">
+      <SectionTitle title="Compare runs" hint="descriptive" />
+      <div className="card p-5">
+        <CompareBox current={id} others={(list.data?.experiments ?? [])
+          .filter((e) => e.experiment_id !== id && (e.config.suite_sha256 ?? null) === (suite ?? null))} />
+      </div>
+    </section>
+  );
+}
+
+function Run({ id, backend }: { id: string; backend: Backend }) {
+  const local = backend === "local";
+  const feed = useLiveFeed(local);
+  const [busy, setBusy] = React.useState(true);
+  const poll = usePoll(!local, busy);
+  const detail = useLive(() => api.experiment(backend, id), feed.tick + poll);
+  const d = detail.error?.status === 404 ? null : detail.data;            // taken down since: no longer shown
+  const running = d !== null && isRunning(d.experiment) && !d.experiment.stale;
+  React.useEffect(() => setBusy(running), [running]);
+  const suite = d?.experiment.config.suite;
+  const omitted = d ? d.analytics.counts.trials_started - d.trials.length : 0;
   const myEvents = feed.events.filter((e) => e.experiment_id === id);
 
   return (
@@ -569,13 +668,18 @@ export function LiveRunPage() {
       <div className="space-y-10">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <Link to="/live" className="font-mono text-xs underline">← all live runs</Link>
-          <ConnectionBadge connection={detail.error && !d ? "offline" : feed.connection} />
+          <Freshness backend={backend} connection={detail.error && !d ? "offline" : feed.connection} running={running} />
         </div>
 
         {detail.loading && !d && <p className="font-mono text-sm" role="status">Loading run…</p>}
         {detail.error && !d && (detail.error.status === 404
           ? <p role="alert" className="card-flat p-6 font-mono text-sm" data-testid="unknown-run">No recorded run has this identifier.</p>
           : <Offline what="This run" />)}
+        {detail.error && d && (
+          <p role="alert" className="card-flat p-3 font-mono text-xs text-[var(--color-amber-deep)]" data-testid="refresh-failed">
+            The last update could not be loaded; showing the last data received.
+          </p>
+        )}
 
         {d && (
           <>
@@ -583,12 +687,19 @@ export function LiveRunPage() {
               <p className="text-sm text-[var(--color-ink-faint)]">
                 {d.experiment.config.provider ?? "provider n/a"} · {d.experiment.config.model ?? "model n/a"}
               </p>
-              <h1 className="h-page">{d.experiment.config.label ?? "Run"}</h1>
+              <h1 className="h-page wrap-anywhere">{d.experiment.config.suite ? title(d.experiment) : d.experiment.config.label ?? "Run"}</h1>
               <p className="mt-2 flex flex-wrap items-center gap-2">
                 <StatusPill exp={d.experiment} /><KindBadge exp={d.experiment} /><RecordingBadge exp={d.experiment} />
                 <span className="font-mono text-xs text-[var(--color-ink-faint)]">{d.experiment.experiment_id}</span>
               </p>
               <div className="mt-3"><RecordingNotice exp={d.experiment} /></div>
+              {isScripted(d.experiment) && (
+                <p className="card-flat mt-3 p-3 text-sm" role="note" data-testid="scripted-banner">
+                  <strong>A scripted policy, not a model.</strong> It follows fixed rules and tests the benchmark itself. Its numbers say
+                  nothing about any language model.
+                </p>
+              )}
+              {!local && <div className="mt-3"><HostedNotice /></div>}
               {d.experiment.kind === "synthetic" && (
                 <p className="card-flat mt-3 p-3 text-sm" data-testid="synthetic-banner" role="note">
                   <strong>Synthetic plumbing run.</strong> A built-in offline model was replayed through the runner.
@@ -601,8 +712,9 @@ export function LiveRunPage() {
               <SectionTitle title="Progress" />
               <div className="card space-y-3 p-5">
                 <ProgressBar exp={d.experiment} />
+                <OutcomeGrid outcomes={d.outcomes} total={d.experiment.progress.total} />
                 <dl className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-                  <Meta label="current task" value={d.experiment.current_task ?? (d.experiment.status === "running" ? "between trials" : "none")} />
+                  <Meta label="current task" value={d.experiment.current_task ?? (d.experiment.status !== "running" ? "none" : d.experiment.config.suite ? "not recorded" : "between trials")} />
                   <Meta label="elapsed" value={duration(d.experiment.elapsed_s)} />
                   <Meta label="started" value={clock(d.experiment.started_at)} />
                   <Meta label="finished" value={clock(d.experiment.finished_at)} />
@@ -648,28 +760,25 @@ export function LiveRunPage() {
 
             <section aria-label="Tasks">
               <SectionTitle title="Tasks" />
-              <div className="card space-y-4 p-5">
-                <TaskTable analytics={d.analytics} />
-                {!d.analytics.by_depth.available && <NotAvailable what="by depth" info={d.analytics.by_depth} />}
+              <div className="card space-y-6 p-5">
+                {d.analytics.by_family.available && <Families groups={d.analytics.by_family.groups} />}
+                <TaskTable analytics={d.analytics} depth={!suite} />
+                {!suite && !d.analytics.by_depth.available && <NotAvailable what="by depth" info={d.analytics.by_depth} />}
                 {!d.analytics.by_family.available && <NotAvailable what="by family" info={d.analytics.by_family} />}
               </div>
             </section>
 
             <section aria-label="Trials">
-              <SectionTitle title="Trials" hint="names and outcomes only" />
+              <SectionTitle title="Trials" hint={omitted > 0 ? `the latest ${d.trials.length} of ${d.analytics.counts.trials_started}, names and outcomes only` : "names and outcomes only"} />
               <div className="card p-5"><TrialTable trials={d.trials} /></div>
             </section>
 
-            <section aria-label="Comparison">
-              <SectionTitle title="Compare runs" hint="descriptive" />
-              <div className="card p-5">
-                <CompareBox current={id} others={(list.data?.experiments ?? []).filter((e) => e.experiment_id !== id)} />
-              </div>
-            </section>
+            {local && <Compare id={id} suite={d.experiment.config.suite_sha256} tick={feed.tick} />}
 
             <section aria-label="Configuration and provenance">
               <SectionTitle title="Configuration and provenance" />
               <div className="card mb-4 p-5"><SourceProvenance exp={d.experiment} /></div>
+              {!suite && (
               <dl className="card grid grid-cols-2 gap-4 p-5 sm:grid-cols-4">
                 <Meta label="framework" value={d.experiment.config.framework} />
                 <Meta label="execution mode" value={d.experiment.config.exec_mode} />
@@ -686,12 +795,15 @@ export function LiveRunPage() {
                 <Meta label="not observable" value={String(d.analytics.provenance_completeness.not_observable ?? 0)}
                   tip="For example SDK retries: not visible to the harness and not assumed to be zero." />
               </dl>
+              )}
             </section>
 
-            <section aria-label="Run events">
-              <SectionTitle title="Events" hint="this browser session" />
-              <div className="card p-5"><EventList events={myEvents} /></div>
-            </section>
+            {local && (
+              <section aria-label="Run events">
+                <SectionTitle title="Events" hint="this browser session" />
+                <div className="card p-5"><EventList events={myEvents} /></div>
+              </section>
+            )}
           </>
         )}
       </div>

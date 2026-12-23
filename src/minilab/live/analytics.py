@@ -108,6 +108,13 @@ def _tally(items, key):
     return dict(sorted(out.items()))
 
 
+def _by_group(valid, group_of):
+    """A rate block for each group of valid trials."""
+    return {str(g): rate_block(sum(1 for t in vs if t.get("passed") is True), len(vs), n_tasks=len({t["task_id"] for t in vs}))
+            for g in sorted({group_of(t) for t in valid} - {None})
+            for vs in [[t for t in valid if group_of(t) == g]]}
+
+
 def experiment_analytics(trials, recording=None):
     caveat = recording_caveat(recording)
     finished = [t for t in trials if t.get("state") == "finished"]
@@ -119,11 +126,14 @@ def experiment_analytics(trials, recording=None):
         by_task.setdefault(t["task_id"], []).append(t)
     tasks_seen = sorted({t["task_id"] for t in trials})
 
+    family_of = {t["task_id"]: t.get("family") for t in trials}
     per_task = []
     for tid in tasks_seen:
         vs = by_task.get(tid, [])
         k = sum(1 for t in vs if t.get("passed") is True)
         info = task_info(tid)
+        if family_of.get(tid):              # a FinRel template: its suite names its family, and no depth
+            info.update(family=family_of[tid], depth_status="not defined for this suite")
         per_task.append({**info, "trials": sum(1 for t in trials if t["task_id"] == tid),
                          "excluded": sum(1 for t in finished if t["task_id"] == tid
                                          and t.get("trial_status") != "valid"),
@@ -137,17 +147,13 @@ def experiment_analytics(trials, recording=None):
 
     declared = {tid: task_info(tid)["declared_depth"] for tid in tasks_seen}
     if any(d is not None for d in declared.values()):
-        by_depth = {"available": True, "groups": {}}
-        for depth in sorted({d for d in declared.values() if d is not None}):
-            vs = [t for t in valid if declared[t["task_id"]] == depth]
-            by_depth["groups"][str(depth)] = rate_block(
-                sum(1 for t in vs if t.get("passed") is True), len(vs),
-                n_tasks=len({t["task_id"] for t in vs}))
+        by_depth = {"available": True, "groups": _by_group(valid, lambda t: declared[t["task_id"]])}
     else:
         by_depth = {"available": False,
                     "reason": "no task in this run has a declared depth (legacy schema-1 tasks carry "
                               "none; the candidate graphs are unreviewed and not used for grouping)"}
-    by_family = {"available": False, "reason": "no task family is defined for the tasks in this run"}
+    by_family = ({"available": True, "groups": _by_group(valid, lambda t: t.get("family"))} if any(family_of.values()) else
+                 {"available": False, "reason": "no task family is defined for the tasks in this run"})
 
     prov = {"verified": 0, "indeterminate": 0, "not_observable": 0, "unavailable_trials": 0}
     for t in finished:

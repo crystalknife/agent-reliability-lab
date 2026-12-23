@@ -1,10 +1,11 @@
 /**
- * Client for the live backend. Same-origin `/api/*` only: in development Vite
- * proxies it to the local Python server; on the public static site there is
- * no backend and every call fails, which the UI reports as "offline".
+ * Client for the live runs. Two sources with the same shapes, both same-origin:
+ *   local   the Python service on this machine (`/api/*`, proxied by Vite in development): every run, as events
+ *   hosted  the public API (`/api/v1/live`): the runs the maintainers publish, read again every few seconds
+ * The local service wins when it answers. On the public site it never does: its host answers with a page.
  */
 import * as React from "react";
-import type { Comparison, Health, LiveDetail, LiveEvent, LiveExperiment } from "./types";
+import type { Comparison, Health, LiveDetail, LiveEvent, RunList } from "./types";
 import { EVENT_TYPES } from "./types";
 
 export type Connection = "connecting" | "live" | "reconnecting" | "offline";
@@ -32,10 +33,13 @@ async function getJson<T>(path: string): Promise<T> {
   return (await res.json()) as T;
 }
 
+export type Backend = "local" | "hosted";
+const RUNS: Record<Backend, string> = { local: "/api/experiments", hosted: "/api/v1/live" };
+
 export const api = {
   health: () => getJson<Health>("/api/health"),
-  experiments: () => getJson<{ experiments: LiveExperiment[]; server_time: number }>("/api/experiments"),
-  experiment: (id: string) => getJson<LiveDetail>(`/api/experiments/${encodeURIComponent(id)}`),
+  experiments: (from: Backend) => getJson<RunList>(RUNS[from]),
+  experiment: (from: Backend, id: string) => getJson<LiveDetail>(`${RUNS[from]}/${encodeURIComponent(id)}`),
   events: (after: number) => getJson<{ events: LiveEvent[] }>(`/api/events?after=${after}`),
   compare: (a: string, b: string) =>
     getJson<{ comparison: Comparison }>(`/api/compare?a=${encodeURIComponent(a)}&b=${encodeURIComponent(b)}`),
@@ -49,6 +53,32 @@ export const api = {
     return (await res.json()) as { experiment_id: string };
   },
 };
+
+/** Which source this page reads; null until that is known. */
+export function useBackend(): Backend | null {
+  const [backend, setBackend] = React.useState<Backend | null>(null);
+  React.useEffect(() => {
+    let alive = true;
+    api.health().then(() => "local" as const, () => "hosted" as const).then((b) => alive && setBackend(b));
+    return () => { alive = false; };
+  }, []);
+  return backend;
+}
+
+export const POLL_MS = { running: 5_000, idle: 60_000 };
+
+/** A counter that goes up when the hosted runs should be read again. A hidden tab asks for nothing: the free plan has a daily limit. */
+export function usePoll(enabled: boolean, running: boolean): number {
+  const [tick, setTick] = React.useState(0);
+  React.useEffect(() => {
+    if (!enabled) return;
+    const again = () => { if (!document.hidden) setTick((n) => n + 1); };
+    const timer = setInterval(again, running ? POLL_MS.running : POLL_MS.idle);
+    document.addEventListener("visibilitychange", again);
+    return () => { clearInterval(timer); document.removeEventListener("visibilitychange", again); };
+  }, [enabled, running]);
+  return tick;
+}
 
 export const RETRY_DELAYS_MS = [1000, 2000, 5000, 10000];
 const MAX_EVENTS = 200;
@@ -68,7 +98,7 @@ interface FeedState {
  * reopen with `?after=<last id>` so the status shown to the user is accurate
  * and no event is skipped or replayed.
  */
-export function useLiveFeed(enabled = true): FeedState {
+export function useLiveFeed(enabled: boolean): FeedState {
   const [state, setState] = React.useState<FeedState>({
     connection: "connecting", events: [], lastEventId: 0, tick: 0, attempts: 0,
   });
@@ -141,22 +171,28 @@ export interface Loaded<T> {
   loading: boolean;
 }
 
-/** Fetch on mount and whenever `tick` changes. Keeps the last good data on a failed refresh. */
+/** Fetch on mount and whenever `tick` changes. Keeps the last good data on a failed refresh. An answer that is overtaken by the next
+ *  question still counts, unless a newer answer is already shown: a slow connection would never see an update otherwise. */
 export function useLive<T>(load: () => Promise<T>, tick: number, key = ""): Loaded<T> {
   const [state, setState] = React.useState<Loaded<T>>({ data: null, error: null, loading: true });
   const loadRef = React.useRef(load);
   loadRef.current = load;
+  const asked = React.useRef(0);
+  const shown = React.useRef(0);
+  React.useEffect(() => () => { shown.current = asked.current; }, [key]);      // gone, or about something else: drop what is under way
   React.useEffect(() => {
-    let alive = true;
+    const n = ++asked.current;
+    const newest = () => {
+      if (n <= shown.current) return false;
+      shown.current = n;
+      return true;
+    };
     loadRef.current()
-      .then((data) => alive && setState({ data, error: null, loading: false }))
+      .then((data) => newest() && setState({ data, error: null, loading: false }))
       .catch((e: unknown) => {
         const error = e instanceof ApiError ? e : new ApiError(0, String(e));
-        if (alive) setState((s) => ({ data: s.data, error, loading: false }));
+        if (newest()) setState((s) => ({ data: s.data, error, loading: false }));
       });
-    return () => {
-      alive = false;
-    };
   }, [tick, key]);
   return state;
 }

@@ -5,7 +5,7 @@ import { GITHUB, LabShell } from "../layouts/LabShell";
 import { REPO } from "../lib/finrel";
 
 /** The same list as in public/_worker.js (a test compares them), with an address to try. */
-export const API: { path: string; what: string; example: string }[] = [
+export const API: { path: string; what: string; example?: string }[] = [
   { path: "/api/v1/health", what: "Is the API up, and which commit is it", example: "/api/v1/health" },
   { path: "/api/v1/suites", what: "The public task suites, with their digests", example: "/api/v1/suites" },
   { path: "/api/v1/leaderboard", what: "Published entries with their headline numbers. Filters: suite, evidence, agent",
@@ -17,6 +17,9 @@ export const API: { path: string; what: string; example: string }[] = [
   { path: "/api/v1/episodes/{id}", what: "One episode: what the agent was told, and what the bank did", example: "/api/v1/episodes/lost-reply.careful" },
   { path: "/api/v1/episodes/{id}/stream", what: "The same episode as server-sent events. Option: pace, in milliseconds",
     example: "/api/v1/episodes/lookalike.careful/stream?pace=200" },
+  { path: "/api/v1/live", what: "The newest runs the maintainers have published, also while they execute", example: "/api/v1/live" },
+  // no example: no run is there for ever
+  { path: "/api/v1/live/{id}", what: "One of them, by an id from that list: progress, totals, and its latest trials" },
 ];
 
 export const GUIDES: { title: string; docs: [string, string, string][] }[] = [
@@ -28,7 +31,7 @@ export const GUIDES: { title: string; docs: [string, string, string][] }[] = [
   { title: "Work with it", docs: [
     ["Read me first", "Install, run, and test in a few minutes", "README.md"],
     ["Contributing", "How changes are made and reviewed", "CONTRIBUTING.md"],
-    ["Local live dashboard", "Watch your own runs while they happen", "docs/live-dashboard.md"],
+    ["Live runs", "Watch your own runs while they happen, on your machine", "docs/live-dashboard.md"],
   ] },
   { title: "See how it is run", docs: [
     ["The public API", "How it works, its limits, and what it costs: nothing", "docs/deployment/PUBLIC_API.md"],
@@ -39,7 +42,7 @@ export const GUIDES: { title: string; docs: [string, string, string][] }[] = [
 ];
 
 function Try() {
-  const [at, setAt] = React.useState(API[2].example);
+  const [at, setAt] = React.useState(API[2].example!);
   const [reply, setReply] = React.useState("Press Send to call the API from your browser.");
   const [busy, setBusy] = React.useState(false);
   const send = async () => {
@@ -67,7 +70,7 @@ function Try() {
       <div className="mt-3 flex flex-wrap gap-2">
         <select id="try" value={at} onChange={(e) => setAt(e.target.value)}
           className="min-h-11 min-w-0 flex-1 rounded-[10px] border border-white/60 bg-[var(--color-ink)] px-3 font-mono text-sm">
-          {API.map((e) => <option key={e.path} value={e.example}>{e.example.replace("/api/v1", "")}</option>)}
+          {API.flatMap((e) => e.example ?? []).map((at) => <option key={at} value={at}>{at.replace("/api/v1", "")}</option>)}
         </select>
         <button type="button" className="btn btn-ink" onClick={send} disabled={busy}>{busy ? "Waiting…" : "Send"}</button>
       </div>
@@ -141,14 +144,16 @@ python -m minilab.finbench run --help`}</code></pre>
       <section id="api" aria-labelledby="api-title" className="pt-24">
         <h2 id="api-title" className="h-band">The public API</h2>
         <p className="mt-5 max-w-2xl text-lg leading-relaxed text-[var(--color-ink-soft)]">
-          Read-only, free, no key, open to any website. Answers are JSON; an episode can also be streamed one step at a time. It runs on a
+          Free, no key, open to any website. Answers are JSON; an episode can also be streamed one step at a time. It runs on a
           free plan with a daily limit, so keep a copy of what you fetch.
         </p>
         <div className="mt-10 grid items-start gap-10 lg:grid-cols-2">
           <ul className="border-t border-[var(--color-line)]">
             {API.map((e) => (
               <li key={e.path} className="border-b border-[var(--color-line)] py-4">
-                <a href={e.example} target="_blank" rel="noreferrer" className="font-mono text-[0.95rem] font-medium wrap-anywhere underline decoration-[var(--color-line)] underline-offset-4 hover:decoration-current">{e.path}</a>
+                {e.example ? (
+                  <a href={e.example} target="_blank" rel="noreferrer" className="font-mono text-[0.95rem] font-medium wrap-anywhere underline decoration-[var(--color-line)] underline-offset-4 hover:decoration-current">{e.path}</a>
+                ) : <span className="font-mono text-[0.95rem] font-medium wrap-anywhere">{e.path}</span>}
                 <p className="mt-1 text-[0.95rem] text-[var(--color-ink-soft)]">{e.what}</p>
               </li>
             ))}

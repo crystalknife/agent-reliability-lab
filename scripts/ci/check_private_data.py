@@ -86,10 +86,12 @@ def _reason(data: bytes, doc: Any, known: set, public: Dict[str, Any], hashes: s
     for x in _objects(doc):
         if x.get("split") in HIDDEN:
             return f"a {x['split']} spec, or about a run of one"
-        about = x["spec"] if isinstance(x.get("spec"), dict) else {}
+        about = [x["spec"]["sha256"]] if isinstance(x.get("spec"), dict) and "sha256" in x["spec"] else []
         if x.get("instance") is not None and x.get("spec_sha256") is not None:       # an attempt of a person, or its judgment
-            about = {"sha256": x["spec_sha256"]}
-        if "sha256" in about and str(about["sha256"]) not in public:
+            about.append(x["spec_sha256"])
+        if x.get("suite_sha256") is not None:                                        # a run as the live pages show it
+            about.append(x["suite_sha256"])
+        if any(str(sha) not in public for sha in about):
             return "about a suite that is not public (its digest is no committed public spec's)"
         if str(x.get("schema")).startswith("finrel-study/") and isinstance(x.get("specs"), list) and not (
                 {str(s) for s in x["specs"]} <= set(public.values())):

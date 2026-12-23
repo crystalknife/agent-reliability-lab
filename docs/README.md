@@ -49,6 +49,7 @@ Start with the [project README](../README.md). This index lists every document, 
 | [B5](roadmap/B5.md) | Studies, parallel runs and the ranked leaderboard: interfaces, decisions and review |
 | [B6](roadmap/B6.md) | The private tier: private suites, held-out rotation, annotations, validation report: decisions, checks and what the owner must decide |
 | [Website 2](roadmap/WEBSITE_V2.md) | The redesigned site: what was built, what came from where, decisions and checks |
+| [Live runs](roadmap/LIVE_RUNS.md) | Live runs on the site and submissions: how they work, decisions and checks |
 | [M9](roadmap/M9.md) | Metrics 0.2, paired comparisons, rank bands and the confirmatory plan: decisions |
 | [M2](roadmap/M2.md) | The validity fixes under new versions |
 | [Decision register](roadmap/DECISIONS.md) | Project-level decisions (R1–R11) |
@@ -87,7 +88,7 @@ Start with the [project README](../README.md). This index lists every document, 
 | [Annotating runs](operations/ANNOTATIONS.md) | The private annotation store and the local review page |
 | [CI/CD and staging](operations/CI_CD_AND_STAGING.md) | Pipeline jobs, Docker, staging, secrets and rollback |
 | [Releasing](operations/RELEASE.md) | How a release is cut and checked |
-| [Public API](deployment/PUBLIC_API.md) | The website's read-only API: endpoints, how it works, limits, decisions |
+| [Public API](deployment/PUBLIC_API.md) | The website's API: endpoints, live runs and their setup, limits, decisions |
 | [Zero-cost deployment](deployment/ZERO_COST_TARGET_ARCHITECTURE.md) | Cloudflare Pages + GitHub Actions: [audit](deployment/ZERO_COST_INFRASTRUCTURE_AUDIT.md), [setup](deployment/CLOUDFLARE_SETUP.md), [deployment guide](deployment/DEPLOYMENT_GUIDE.md), [variables](deployment/ENVIRONMENT_VARIABLES.md), [backup](deployment/BACKUP_AND_RESTORE.md), [rollback](deployment/ROLLBACK_PROCEDURE.md), [security](deployment/SECURITY_CHECKLIST.md), [cost](deployment/COST_AND_FREE_TIER_LIMITS.md), [runbook](deployment/OPERATIONS_RUNBOOK.md), [Oracle (not used)](deployment/ORACLE_CLOUD_SETUP.md) |
 | [PR completion report](operations/PR_COMPLETION_REPORT.md) | A historical report (2026-12-01 to 2026-12-02) |
 | [Contributing](../CONTRIBUTING.md) | Setup, checks and the rules that keep results valid |

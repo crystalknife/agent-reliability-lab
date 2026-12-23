@@ -1,0 +1,52 @@
+name: Submit a run
+description: You ran an agent on a public FinRel suite and want the result on the site.
+title: "Submission: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Prepare the run as in [Submissions](https://github.com/crystalknife/agent-reliability-lab/blob/main/docs/operations/SUBMISSIONS.md).
+        **Do not attach the run here**: issues are public. A maintainer answers with a way to send it.
+  - type: dropdown
+    id: suite
+    attributes:
+      label: Suite
+      options: [finrel-0.7-dev, finrel-0.6-dev, finrel-0.6-team, finrel-0.5-dev, finrel-0.4-dev, finrel-0.3-dev, finrel-0.2-dev, finrel-0.1-dev]
+    validations:
+      required: true
+  - type: input
+    id: model
+    attributes:
+      label: Agent or model
+      description: Its name and version. Nothing about your machine, such as paths or addresses; a maintainer asks for what is missing.
+    validations:
+      required: true
+  - type: input
+    id: submitter
+    attributes:
+      label: Name to publish
+      description: The person or group shown next to the result. No email address, please.
+    validations:
+      required: true
+  - type: textarea
+    id: digest
+    attributes:
+      label: Digest of the episodes
+      description: The line "normalised episodes sha256 ..." that `python -m minilab.finbench report` prints. Leave out the other lines, they show local paths.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: notes
+    attributes:
+      label: Anything we should know
+      description: For example hardware, settings, or a run that was stopped and resumed.
+  - type: checkboxes
+    id: agree
+    attributes:
+      label: Before you send
+      options:
+        - label: The metrics record of this run may be published under CC BY 4.0, the licence of the project's data.
+          required: true
+        - label: This issue has no keys, local paths, email addresses or model text.
+          required: true

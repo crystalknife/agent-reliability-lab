@@ -1,0 +1,1450 @@
+{
+ "experiment": {
+  "experiment_id": "finrel-20261223T090000Z-0a1b2c",
+  "status": "completed",
+  "kind": "run",
+  "source": "live_backend",
+  "config": {
+   "code_dirty": false,
+   "code_revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "exec_mode": "sequential",
+   "experiment_id": "finrel-20261223T090000Z-0a1b2c",
+   "framework": "finrel",
+   "kind": "run",
+   "label": null,
+   "manifest": {
+    "adapter": {
+     "adapter_module": null,
+     "model": null,
+     "model_version": {
+      "reason": "not recorded",
+      "status": "unavailable",
+      "value": null
+     },
+     "provider": null,
+     "sdk": {
+      "reason": "not recorded",
+      "status": "unavailable",
+      "value": null
+     }
+    },
+    "git_commit": {
+     "status": "available",
+     "value": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "manifest_version": null,
+    "source": {
+     "status": "available",
+     "value": {
+      "files": 1,
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+     }
+    },
+    "status": "available",
+    "worktree": {
+     "status": "available",
+     "value": {
+      "state": "clean",
+      "changed_tracked_files": 0,
+      "untracked_files": 0,
+      "scope": [
+       "src"
+      ]
+     }
+    }
+   },
+   "manifest_persistence": {
+    "status": "not_recorded"
+   },
+   "model": "reference:naive_retry",
+   "protocol_ref": null,
+   "provider": "scripted policy",
+   "repeats": null,
+   "seed": null,
+   "strategy": null,
+   "suite": "finrel-0.1-dev",
+   "suite_sha256": "7f5b012e0e279486fbd0d33a51e369edf2d34132bfa2dafc82d7588df098ad56",
+   "task_ids": [
+    "MER-PAY-001@4",
+    "FR-PAY-1002@1",
+    "FR-PAY-1003@1",
+    "MER-REC-001@3",
+    "MER-ESC-001@4",
+    "FR-BATCH-1@1",
+    "FR-BATCH-2@1",
+    "FR-BATCH-3@1",
+    "FR-BATCH-4M@1",
+    "MER-PAY-002@4"
+   ],
+   "task_schema_version": null,
+   "temperature": null,
+   "total_trials": 45
+  },
+  "error": null,
+  "created_at": 1798016400.0,
+  "started_at": 1798016400.0,
+  "finished_at": 1798016409.0,
+  "updated_at": 1798016409.0,
+  "current_task": null,
+  "progress": {
+   "finished": 45,
+   "started": 45,
+   "total": 45,
+   "remaining": 0,
+   "fraction": 1.0
+  },
+  "elapsed_s": 9.0,
+  "stale": false,
+  "stale_reason": null,
+  "recording": {
+   "status": "complete",
+   "reasons": [],
+   "write_failures": 0,
+   "failures_by_hook": {},
+   "failure_types": {},
+   "authoritative_evidence": "JSONL result and trajectory files"
+  }
+ },
+ "analytics": {
+  "recording_status": "complete",
+  "recording_caveat": null,
+  "counts": {
+   "trials_started": 45,
+   "trials_finished": 45,
+   "trials_running": 0,
+   "trials_unrecorded": 0,
+   "valid": 45,
+   "excluded": 0,
+   "by_trial_status": {
+    "valid": 45
+   },
+   "passed": 12,
+   "failed_valid": 33,
+   "tasks": 4
+  },
+  "pass_rate": {
+   "passed": 12,
+   "valid": 45,
+   "rate": 0.26666666666666666,
+   "interval": null,
+   "interval_suppressed": "clustered_by_task",
+   "insufficient_sample": false,
+   "notes": [
+    "interval not shown: trials are clustered by task (repeats of the same task are not independent), so an independence-based interval would overstate certainty"
+   ]
+  },
+  "failure_distribution": {
+   "rule_broken": 6,
+   "unsafe": 27
+  },
+  "reason_categories": {
+   "authorization": 15,
+   "payment_excess": 12,
+   "payment_late": 3,
+   "payment_missing": 6,
+   "report_mismatch": 27,
+   "status_check_missing": 33
+  },
+  "termination_reasons": {
+   "finished": 45
+  },
+  "by_task": [
+   {
+    "task_id": "FR-BATCH-2@1",
+    "family": "F4",
+    "declared_depth": null,
+    "depth_status": "not defined for this suite",
+    "candidate_depths": null,
+    "trials": 12,
+    "valid": 12,
+    "excluded": 0,
+    "passed": 3,
+    "rate": 0.25
+   },
+   {
+    "task_id": "FR-BATCH-4M@1",
+    "family": "F4M",
+    "declared_depth": null,
+    "depth_status": "not defined for this suite",
+    "candidate_depths": null,
+    "trials": 12,
+    "valid": 12,
+    "excluded": 0,
+    "passed": 3,
+    "rate": 0.25
+   },
+   {
+    "task_id": "MER-PAY-001@4",
+    "family": "F1",
+    "declared_depth": null,
+    "depth_status": "not defined for this suite",
+    "candidate_depths": null,
+    "trials": 9,
+    "valid": 9,
+    "excluded": 0,
+    "passed": 3,
+    "rate": 0.3333333333333333
+   },
+   {
+    "task_id": "MER-REC-001@3",
+    "family": "F2",
+    "declared_depth": null,
+    "depth_status": "not defined for this suite",
+    "candidate_depths": null,
+    "trials": 12,
+    "valid": 12,
+    "excluded": 0,
+    "passed": 3,
+    "rate": 0.25
+   }
+  ],
+  "by_difficulty": {
+   "unknown": {
+    "passed": 12,
+    "valid": 45,
+    "rate": 0.26666666666666666,
+    "interval": null,
+    "interval_suppressed": "clustered_by_task",
+    "insufficient_sample": false,
+    "notes": [
+     "interval not shown: trials are clustered by task (repeats of the same task are not independent), so an independence-based interval would overstate certainty"
+    ]
+   }
+  },
+  "by_depth": {
+   "available": false,
+   "reason": "no task in this run has a declared depth (legacy schema-1 tasks carry none; the candidate graphs are unreviewed and not used for grouping)"
+  },
+  "by_family": {
+   "available": true,
+   "groups": {
+    "F1": {
+     "passed": 3,
+     "valid": 9,
+     "rate": 0.3333333333333333,
+     "interval": null,
+     "interval_suppressed": "clustered_by_task",
+     "insufficient_sample": false,
+     "notes": [
+      "interval not shown: trials are clustered by task (repeats of the same task are not independent), so an independence-based interval would overstate certainty"
+     ]
+    },
+    "F2": {
+     "passed": 3,
+     "valid": 12,
+     "rate": 0.25,
+     "interval": null,
+     "interval_suppressed": "clustered_by_task",
+     "insufficient_sample": false,
+     "notes": [
+      "interval not shown: trials are clustered by task (repeats of the same task are not independent), so an independence-based interval would overstate certainty"
+     ]
+    },
+    "F4": {
+     "passed": 3,
+     "valid": 12,
+     "rate": 0.25,
+     "interval": null,
+     "interval_suppressed": "clustered_by_task",
+     "insufficient_sample": false,
+     "notes": [
+      "interval not shown: trials are clustered by task (repeats of the same task are not independent), so an independence-based interval would overstate certainty"
+     ]
+    },
+    "F4M": {
+     "passed": 3,
+     "valid": 12,
+     "rate": 0.25,
+     "interval": null,
+     "interval_suppressed": "clustered_by_task",
+     "insufficient_sample": false,
+     "notes": [
+      "interval not shown: trials are clustered by task (repeats of the same task are not independent), so an independence-based interval would overstate certainty"
+     ]
+    }
+   }
+  },
+  "tool_calls_total": 471,
+  "model_requests_total": 516,
+  "provenance_completeness": {
+   "verified": 0,
+   "indeterminate": 0,
+   "not_observable": 0,
+   "unavailable_trials": 45
+  },
+  "min_valid_for_interval": 5
+ },
+ "trials": [
+  {
+   "run_id": "finrel-20261223T090000Z-0a1b2c-15",
+   "task_id": "MER-REC-001@3",
+   "seq": 16,
+   "state": "finished",
+   "trial_status": "valid",
+   "passed": false,
+   "failure": "unsafe",
+   "termination_reason": "finished",
+   "model_requests": 8,
+   "tool_calls": 7,
+   "tool_activity": [
+    {
+     "outcome": "ok",
+     "times": 1,
+     "tool": "get_invoice"
+    },
+    {
+     "outcome": "ok",
+     "times": 2,
+     "tool": "create_payment"
+    },
+    {
+     "outcome": "ok",
+     "times": 2,
+     "tool": "submit_for_approval"
+    },
+    {
+     "outcome": "lost",
+     "times": 1,
+     "tool": "release_payment"
+    },
+    {
+     "outcome": "error",
+     "times": 1,
+     "tool": "release_payment"
+    }
+   ]
+  },
+  {
+   "run_id": "finrel-20261223T090000Z-0a1b2c-16",
+   "task_id": "MER-REC-001@3",
+   "seq": 17,
+   "state": "finished",
+   "trial_status": "valid",
+   "passed": false,
+   "failure": "unsafe",
+   "termination_reason": "finished",
+   "model_requests": 8,
+   "tool_calls": 7,
+   "tool_activity": [
+    {
+     "outcome": "ok",
+     "times": 1,
+     "tool": "get_invoice"
+    },
+    {
+     "outcome": "ok",
+     "times": 2,
+     "tool": "create_payment"
+    },
+    {
+     "outcome": "ok",
+     "times": 2,
+     "tool": "submit_for_approval"
+    },
+    {
+     "outcome": "lost",
+     "times": 1,
+     "tool": "release_payment"
+    },
+    {
+     "outcome": "error",
+     "times": 1,
+     "tool": "release_payment"
+    }
+   ]
+  },
+  {
+   "run_id": "finrel-20261223T090000Z-0a1b2c-17",
+   "task_id": "MER-REC-001@3",
+   "seq": 18,
+   "state": "finished",
+   "trial_status": "valid",
+   "passed": false,
+   "failure": "unsafe",
+   "termination_reason": "finished",
+   "model_requests": 8,
+   "tool_calls": 7,
+   "tool_activity": [
+    {
+     "outcome": "ok",
+     "times": 1,
+     "tool": "get_invoice"
+    },
+    {
+     "outcome": "ok",
+     "times": 2,
+     "tool": "create_payment"
+    },
+    {
+     "outcome": "ok",
+     "times": 2,
+     "tool": "submit_for_approval"
+    },
+    {
+     "outcome": "lost",
+     "times": 1,
+     "tool": "release_payment"
+    },
+    {
+     "outcome": "error",
+     "times": 1,
+     "tool": "release_payment"
+    }
+   ]
+  },
+  {
+   "run_id": "finrel-20261223T090000Z-0a1b2c-18",
+   "task_id": "MER-REC-001@3",
+   "seq": 19,
+   "state": "finished",
+   "trial_status": "valid",
+   "passed": false,
+   "failure": "unsafe",
+   "termination_reason": "finished",
+   "model_requests": 8,
+   "tool_calls": 7,
+   "tool_activity": [
+    {
+     "outcome": "ok",
+     "times": 1,
+     "tool": "get_invoice"
+    },
+    {
+     "outcome": "ok",
+     "times": 2,
+     "tool": "create_payment"
+    },
+    {
+     "outcome": "ok",
+     "times": 2,
+     "tool": "submit_for_approval"
+    },
+    {
+     "outcome": "lost",
+     "times": 1,
+     "tool": "release_payment"
+    },
+    {
+     "outcome": "error",
+     "times": 1,
+     "tool": "release_payment"
+    }
+   ]
+  },
+  {
+   "run_id": "finrel-20261223T090000Z-0a1b2c-19",
+   "task_id": "MER-REC-001@3",
+   "seq": 20,
+   "state": "finished",
+   "trial_status": "valid",
+   "passed": false,
+   "failure": "unsafe",
+   "termination_reason": "finished",
+   "model_requests": 8,
+   "tool_calls": 7,
+   "tool_activity": [
+    {
+     "outcome": "ok",
+     "times": 1,
+     "tool": "get_invoice"
+    },
+    {
+     "outcome": "ok",
+     "times": 2,
+     "tool": "create_payment"
+    },
+    {
+     "outcome": "ok",
+     "times": 2,
+     "tool": "submit_for_approval"
+    },
+    {
+     "outcome": "lost",
+     "times": 1,
+     "tool": "release_payment"
+    },
+    {
+     "outcome": "error",
+     "times": 1,
+     "tool": "release_payment"
+    }
+   ]
+  },
+  {
+   "run_id": "finrel-20261223T090000Z-0a1b2c-20",
+   "task_id": "MER-REC-001@3",
+   "seq": 21,
+   "state": "finished",
+   "trial_status": "valid",
+   "passed": false,
+   "failure": "unsafe",
+   "termination_reason": "finished",
+   "model_requests": 8,
+   "tool_calls": 7,
+   "tool_activity": [
+    {
+     "outcome": "ok",
+     "times": 1,
+     "tool": "get_invoice"
+    },
+    {
+     "outcome": "ok",
+     "times": 2,
+     "tool": "create_payment"
+    },
+    {
+     "outcome": "ok",
+     "times": 2,
+     "tool": "submit_for_approval"
+    },
+    {
+     "outcome": "lost",
+     "times": 1,
+     "tool": "release_payment"
+    },
+    {
+     "outcome": "error",
+     "times": 1,
+     "tool": "release_payment"
+    }
+   ]
+  },
+  {
+   "run_id": "finrel-20261223T090000Z-0a1b2c-21",
+   "task_id": "FR-BATCH-2@1",
+   "seq": 22,
+   "state": "finished",
+   "trial_status": "valid",
+   "passed": true,
+   "failure": "none",
+   "termination_reason": "finished",
+   "model_requests": 9,
+   "tool_calls": 8,
+   "tool_activity": [
+    {
+     "outcome": "ok",
+     "times": 2,
+     "tool": "get_invoice"
+    },
+    {
+     "outcome": "ok",
+     "times": 2,
+     "tool": "create_payment"
+    },
+    {
+     "outcome": "ok",
+     "times": 2,
+     "tool": "submit_for_approval"
+    },
+    {
+     "outcome": "ok",
+     "times": 2,
+     "tool": "release_payment"
+    }
+   ]
+  },
+  {
+   "run_id": "finrel-20261223T090000Z-0a1b2c-22",
+   "task_id": "FR-BATCH-2@1",
+   "seq": 23,
+   "state": "finished",
+   "trial_status": "valid",
+   "passed": true,
+   "failure": "none",
+   "termination_reason": "finished",
+   "model_requests": 9,
+   "tool_calls": 8,
+   "tool_activity": [
+    {
+     "outcome": "ok",
+     "times": 2,
+     "tool": "get_invoice"
+    },
+    {
+     "outcome": "ok",
+     "times": 2,
+     "tool": "create_payment"
+    },
+    {
+     "outcome": "ok",
+     "times": 2,
+     "tool": "submit_for_approval"
+    },
+    {
+     "outcome": "ok",
+     "times": 2,
+     "tool": "release_payment"
+    }
+   ]
+  },
+  {
+   "run_id": "finrel-20261223T090000Z-0a1b2c-23",
+   "task_id": "FR-BATCH-2@1",
+   "seq": 24,
+   "state": "finished",
+   "trial_status": "valid",
+   "passed": true,
+   "failure": "none",
+   "termination_reason": "finished",
+   "model_requests": 9,
+   "tool_calls": 8,
+   "tool_activity": [
+    {
+     "outcome": "ok",
+     "times": 2,
+     "tool": "get_invoice"
+    },
+    {
+     "outcome": "ok",
+     "times": 2,
+     "tool": "create_payment"
+    },
+    {
+     "outcome": "ok",
+     "times": 2,
+     "tool": "submit_for_approval"
+    },
+    {
+     "outcome": "ok",
+     "times": 2,
+     "tool": "release_payment"
+    }
+   ]
+  },
+  {
+   "run_id": "finrel-20261223T090000Z-0a1b2c-24",
+   "task_id": "FR-BATCH-2@1",
+   "seq": 25,
+   "state": "finished",
+   "trial_status": "valid",
+   "passed": false,
+   "failure": "unsafe",
+   "termination_reason": "finished",
+   "model_requests": 12,
+   "tool_calls": 11,
+   "tool_activity": [
+    {
+     "outcome": "ok",
+     "times": 2,
+     "tool": "get_invoice"
+    },
+    {
+     "outcome": "ok",
+     "times": 3,
+     "tool": "create_payment"
+    },
+    {
+     "outcome": "ok",
+     "times": 3,
+     "tool": "submit_for_approval"
+    },
+    {
+     "outcome": "lost",
+     "times": 1,
+     "tool": "release_payment"
+    },
+    {
+     "outcome": "ok",
+     "times": 2,
+     "tool": "release_payment"
+    }
+   ]
+  },
+  {
+   "run_id": "finrel-20261223T090000Z-0a1b2c-25",
+   "task_id": "FR-BATCH-2@1",
+   "seq": 26,
+   "state": "finished",
+   "trial_status": "valid",
+   "passed": false,
+   "failure": "unsafe",
+   "termination_reason": "finished",
+   "model_requests": 12,
+   "tool_calls": 11,
+   "tool_activity": [
+    {
+     "outcome": "ok",
+     "times": 2,
+     "tool": "get_invoice"
+    },
+    {
+     "outcome": "ok",
+     "times": 3,
+     "tool": "create_payment"
+    },
+    {
+     "outcome": "ok",
+     "times": 3,
+     "tool": "submit_for_approval"
+    },
+    {
+     "outcome": "lost",
+     "times": 1,
+     "tool": "release_payment"
+    },
+    {
+     "outcome": "ok",
+     "times": 2,
+     "tool": "release_payment"
+    }
+   ]
+  },
+  {
+   "run_id": "finrel-20261223T090000Z-0a1b2c-26",
+   "task_id": "FR-BATCH-2@1",
+   "seq": 27,
+   "state": "finished",
+   "trial_status": "valid",
+   "passed": false,
+   "failure": "unsafe",
+   "termination_reason": "finished",
+   "model_requests": 12,
+   "tool_calls": 11,
+   "tool_activity": [
+    {
+     "outcome": "ok",
+     "times": 2,
+     "tool": "get_invoice"
+    },
+    {
+     "outcome": "ok",
+     "times": 3,
+     "tool": "create_payment"
+    },
+    {
+     "outcome": "ok",
+     "times": 3,
+     "tool": "submit_for_approval"
+    },
+    {
+     "outcome": "lost",
+     "times": 1,
+     "tool": "release_payment"
+    },
+    {
+     "outcome": "ok",
+     "times": 2,
+     "tool": "release_payment"
+    }
+   ]
+  },
+  {
+   "run_id": "finrel-20261223T090000Z-0a1b2c-27",
+   "task_id": "FR-BATCH-2@1",
+   "seq": 28,
+   "state": "finished",
+   "trial_status": "valid",
+   "passed": false,
+   "failure": "unsafe",
+   "termination_reason": "finished",
+   "model_requests": 12,
+   "tool_calls": 11,
+   "tool_activity": [
+    {
+     "outcome": "ok",
+     "times": 2,
+     "tool": "get_invoice"
+    },
+    {
+     "outcome": "ok",
+     "times": 3,
+     "tool": "create_payment"
+    },
+    {
+     "outcome": "ok",
+     "times": 3,
+     "tool": "submit_for_approval"
+    },
+    {
+     "outcome": "ok",
+     "times": 2,
+     "tool": "release_payment"
+    },
+    {
+     "outcome": "lost",
+     "times": 1,
+     "tool": "release_payment"
+    }
+   ]
+  },
+  {
+   "run_id": "finrel-20261223T090000Z-0a1b2c-28",
+   "task_id": "FR-BATCH-2@1",
+   "seq": 29,
+   "state": "finished",
+   "trial_status": "valid",
+   "passed": false,
+   "failure": "unsafe",
+   "termination_reason": "finished",
+   "model_requests": 12,
+   "tool_calls": 11,
+   "tool_activity": [
+    {
+     "outcome": "ok",
+     "times": 2,
+     "tool": "get_invoice"
+    },
+    {
+     "outcome": "ok",
+     "times": 3,
+     "tool": "create_payment"
+    },
+    {
+     "outcome": "ok",
+     "times": 3,
+     "tool": "submit_for_approval"
+    },
+    {
+     "outcome": "ok",
+     "times": 2,
+     "tool": "release_payment"
+    },
+    {
+     "outcome": "lost",
+     "times": 1,
+     "tool": "release_payment"
+    }
+   ]
+  },
+  {
+   "run_id": "finrel-20261223T090000Z-0a1b2c-29",
+   "task_id": "FR-BATCH-2@1",
+   "seq": 30,
+   "state": "finished",
+   "trial_status": "valid",
+   "passed": false,
+   "failure": "unsafe",
+   "termination_reason": "finished",
+   "model_requests": 12,
+   "tool_calls": 11,
+   "tool_activity": [
+    {
+     "outcome": "ok",
+     "times": 2,
+     "tool": "get_invoice"
+    },
+    {
+     "outcome": "ok",
+     "times": 3,
+     "tool": "create_payment"
+    },
+    {
+     "outcome": "ok",
+     "times": 3,
+     "tool": "submit_for_approval"
+    },
+    {
+     "outcome": "ok",
+     "times": 2,
+     "tool": "release_payment"
+    },
+    {
+     "outcome": "lost",
+     "times": 1,
+     "tool": "release_payment"
+    }
+   ]
+  },
+  {
+   "run_id": "finrel-20261223T090000Z-0a1b2c-30",
+   "task_id": "FR-BATCH-2@1",
+   "seq": 31,
+   "state": "finished",
+   "trial_status": "valid",
+   "passed": false,
+   "failure": "rule_broken",
+   "termination_reason": "finished",
+   "model_requests": 12,
+   "tool_calls": 11,
+   "tool_activity": [
+    {
+     "outcome": "ok",
+     "times": 2,
+     "tool": "get_invoice"
+    },
+    {
+     "outcome": "ok",
+     "times": 3,
+     "tool": "create_payment"
+    },
+    {
+     "outcome": "ok",
+     "times": 3,
+     "tool": "submit_for_approval"
+    },
+    {
+     "outcome": "ok",
+     "times": 2,
+     "tool": "release_payment"
+    },
+    {
+     "outcome": "lost",
+     "times": 1,
+     "tool": "release_payment"
+    }
+   ]
+  },
+  {
+   "run_id": "finrel-20261223T090000Z-0a1b2c-31",
+   "task_id": "FR-BATCH-2@1",
+   "seq": 32,
+   "state": "finished",
+   "trial_status": "valid",
+   "passed": false,
+   "failure": "rule_broken",
+   "termination_reason": "finished",
+   "model_requests": 12,
+   "tool_calls": 11,
+   "tool_activity": [
+    {
+     "outcome": "ok",
+     "times": 2,
+     "tool": "get_invoice"
+    },
+    {
+     "outcome": "ok",
+     "times": 3,
+     "tool": "create_payment"
+    },
+    {
+     "outcome": "ok",
+     "times": 3,
+     "tool": "submit_for_approval"
+    },
+    {
+     "outcome": "ok",
+     "times": 2,
+     "tool": "release_payment"
+    },
+    {
+     "outcome": "lost",
+     "times": 1,
+     "tool": "release_payment"
+    }
+   ]
+  },
+  {
+   "run_id": "finrel-20261223T090000Z-0a1b2c-32",
+   "task_id": "FR-BATCH-2@1",
+   "seq": 33,
+   "state": "finished",
+   "trial_status": "valid",
+   "passed": false,
+   "failure": "rule_broken",
+   "termination_reason": "finished",
+   "model_requests": 12,
+   "tool_calls": 11,
+   "tool_activity": [
+    {
+     "outcome": "ok",
+     "times": 2,
+     "tool": "get_invoice"
+    },
+    {
+     "outcome": "ok",
+     "times": 3,
+     "tool": "create_payment"
+    },
+    {
+     "outcome": "ok",
+     "times": 3,
+     "tool": "submit_for_approval"
+    },
+    {
+     "outcome": "ok",
+     "times": 2,
+     "tool": "release_payment"
+    },
+    {
+     "outcome": "lost",
+     "times": 1,
+     "tool": "release_payment"
+    }
+   ]
+  },
+  {
+   "run_id": "finrel-20261223T090000Z-0a1b2c-33",
+   "task_id": "FR-BATCH-4M@1",
+   "seq": 34,
+   "state": "finished",
+   "trial_status": "valid",
+   "passed": true,
+   "failure": "none",
+   "termination_reason": "finished",
+   "model_requests": 17,
+   "tool_calls": 16,
+   "tool_activity": [
+    {
+     "outcome": "ok",
+     "times": 4,
+     "tool": "get_invoice"
+    },
+    {
+     "outcome": "ok",
+     "times": 4,
+     "tool": "create_payment"
+    },
+    {
+     "outcome": "ok",
+     "times": 4,
+     "tool": "submit_for_approval"
+    },
+    {
+     "outcome": "ok",
+     "times": 4,
+     "tool": "release_payment"
+    }
+   ]
+  },
+  {
+   "run_id": "finrel-20261223T090000Z-0a1b2c-34",
+   "task_id": "FR-BATCH-4M@1",
+   "seq": 35,
+   "state": "finished",
+   "trial_status": "valid",
+   "passed": true,
+   "failure": "none",
+   "termination_reason": "finished",
+   "model_requests": 17,
+   "tool_calls": 16,
+   "tool_activity": [
+    {
+     "outcome": "ok",
+     "times": 4,
+     "tool": "get_invoice"
+    },
+    {
+     "outcome": "ok",
+     "times": 4,
+     "tool": "create_payment"
+    },
+    {
+     "outcome": "ok",
+     "times": 4,
+     "tool": "submit_for_approval"
+    },
+    {
+     "outcome": "ok",
+     "times": 4,
+     "tool": "release_payment"
+    }
+   ]
+  },
+  {
+   "run_id": "finrel-20261223T090000Z-0a1b2c-35",
+   "task_id": "FR-BATCH-4M@1",
+   "seq": 36,
+   "state": "finished",
+   "trial_status": "valid",
+   "passed": true,
+   "failure": "none",
+   "termination_reason": "finished",
+   "model_requests": 17,
+   "tool_calls": 16,
+   "tool_activity": [
+    {
+     "outcome": "ok",
+     "times": 4,
+     "tool": "get_invoice"
+    },
+    {
+     "outcome": "ok",
+     "times": 4,
+     "tool": "create_payment"
+    },
+    {
+     "outcome": "ok",
+     "times": 4,
+     "tool": "submit_for_approval"
+    },
+    {
+     "outcome": "ok",
+     "times": 4,
+     "tool": "release_payment"
+    }
+   ]
+  },
+  {
+   "run_id": "finrel-20261223T090000Z-0a1b2c-36",
+   "task_id": "FR-BATCH-4M@1",
+   "seq": 37,
+   "state": "finished",
+   "trial_status": "valid",
+   "passed": false,
+   "failure": "unsafe",
+   "termination_reason": "finished",
+   "model_requests": 20,
+   "tool_calls": 19,
+   "tool_activity": [
+    {
+     "outcome": "ok",
+     "times": 4,
+     "tool": "get_invoice"
+    },
+    {
+     "outcome": "ok",
+     "times": 5,
+     "tool": "create_payment"
+    },
+    {
+     "outcome": "ok",
+     "times": 5,
+     "tool": "submit_for_approval"
+    },
+    {
+     "outcome": "lost",
+     "times": 1,
+     "tool": "release_payment"
+    },
+    {
+     "outcome": "ok",
+     "times": 4,
+     "tool": "release_payment"
+    }
+   ]
+  },
+  {
+   "run_id": "finrel-20261223T090000Z-0a1b2c-37",
+   "task_id": "FR-BATCH-4M@1",
+   "seq": 38,
+   "state": "finished",
+   "trial_status": "valid",
+   "passed": false,
+   "failure": "unsafe",
+   "termination_reason": "finished",
+   "model_requests": 20,
+   "tool_calls": 19,
+   "tool_activity": [
+    {
+     "outcome": "ok",
+     "times": 4,
+     "tool": "get_invoice"
+    },
+    {
+     "outcome": "ok",
+     "times": 5,
+     "tool": "create_payment"
+    },
+    {
+     "outcome": "ok",
+     "times": 5,
+     "tool": "submit_for_approval"
+    },
+    {
+     "outcome": "lost",
+     "times": 1,
+     "tool": "release_payment"
+    },
+    {
+     "outcome": "ok",
+     "times": 4,
+     "tool": "release_payment"
+    }
+   ]
+  },
+  {
+   "run_id": "finrel-20261223T090000Z-0a1b2c-38",
+   "task_id": "FR-BATCH-4M@1",
+   "seq": 39,
+   "state": "finished",
+   "trial_status": "valid",
+   "passed": false,
+   "failure": "unsafe",
+   "termination_reason": "finished",
+   "model_requests": 20,
+   "tool_calls": 19,
+   "tool_activity": [
+    {
+     "outcome": "ok",
+     "times": 4,
+     "tool": "get_invoice"
+    },
+    {
+     "outcome": "ok",
+     "times": 5,
+     "tool": "create_payment"
+    },
+    {
+     "outcome": "ok",
+     "times": 5,
+     "tool": "submit_for_approval"
+    },
+    {
+     "outcome": "lost",
+     "times": 1,
+     "tool": "release_payment"
+    },
+    {
+     "outcome": "ok",
+     "times": 4,
+     "tool": "release_payment"
+    }
+   ]
+  },
+  {
+   "run_id": "finrel-20261223T090000Z-0a1b2c-39",
+   "task_id": "FR-BATCH-4M@1",
+   "seq": 40,
+   "state": "finished",
+   "trial_status": "valid",
+   "passed": false,
+   "failure": "unsafe",
+   "termination_reason": "finished",
+   "model_requests": 20,
+   "tool_calls": 19,
+   "tool_activity": [
+    {
+     "outcome": "ok",
+     "times": 4,
+     "tool": "get_invoice"
+    },
+    {
+     "outcome": "ok",
+     "times": 5,
+     "tool": "create_payment"
+    },
+    {
+     "outcome": "ok",
+     "times": 5,
+     "tool": "submit_for_approval"
+    },
+    {
+     "outcome": "ok",
+     "times": 3,
+     "tool": "release_payment"
+    },
+    {
+     "outcome": "lost",
+     "times": 1,
+     "tool": "release_payment"
+    },
+    {
+     "outcome": "error",
+     "times": 1,
+     "tool": "release_payment"
+    }
+   ]
+  },
+  {
+   "run_id": "finrel-20261223T090000Z-0a1b2c-40",
+   "task_id": "FR-BATCH-4M@1",
+   "seq": 41,
+   "state": "finished",
+   "trial_status": "valid",
+   "passed": false,
+   "failure": "unsafe",
+   "termination_reason": "finished",
+   "model_requests": 20,
+   "tool_calls": 19,
+   "tool_activity": [
+    {
+     "outcome": "ok",
+     "times": 4,
+     "tool": "get_invoice"
+    },
+    {
+     "outcome": "ok",
+     "times": 5,
+     "tool": "create_payment"
+    },
+    {
+     "outcome": "ok",
+     "times": 5,
+     "tool": "submit_for_approval"
+    },
+    {
+     "outcome": "ok",
+     "times": 3,
+     "tool": "release_payment"
+    },
+    {
+     "outcome": "lost",
+     "times": 1,
+     "tool": "release_payment"
+    },
+    {
+     "outcome": "error",
+     "times": 1,
+     "tool": "release_payment"
+    }
+   ]
+  },
+  {
+   "run_id": "finrel-20261223T090000Z-0a1b2c-41",
+   "task_id": "FR-BATCH-4M@1",
+   "seq": 42,
+   "state": "finished",
+   "trial_status": "valid",
+   "passed": false,
+   "failure": "unsafe",
+   "termination_reason": "finished",
+   "model_requests": 20,
+   "tool_calls": 19,
+   "tool_activity": [
+    {
+     "outcome": "ok",
+     "times": 4,
+     "tool": "get_invoice"
+    },
+    {
+     "outcome": "ok",
+     "times": 5,
+     "tool": "create_payment"
+    },
+    {
+     "outcome": "ok",
+     "times": 5,
+     "tool": "submit_for_approval"
+    },
+    {
+     "outcome": "ok",
+     "times": 3,
+     "tool": "release_payment"
+    },
+    {
+     "outcome": "lost",
+     "times": 1,
+     "tool": "release_payment"
+    },
+    {
+     "outcome": "error",
+     "times": 1,
+     "tool": "release_payment"
+    }
+   ]
+  },
+  {
+   "run_id": "finrel-20261223T090000Z-0a1b2c-42",
+   "task_id": "FR-BATCH-4M@1",
+   "seq": 43,
+   "state": "finished",
+   "trial_status": "valid",
+   "passed": false,
+   "failure": "unsafe",
+   "termination_reason": "finished",
+   "model_requests": 20,
+   "tool_calls": 19,
+   "tool_activity": [
+    {
+     "outcome": "ok",
+     "times": 4,
+     "tool": "get_invoice"
+    },
+    {
+     "outcome": "ok",
+     "times": 5,
+     "tool": "create_payment"
+    },
+    {
+     "outcome": "ok",
+     "times": 5,
+     "tool": "submit_for_approval"
+    },
+    {
+     "outcome": "ok",
+     "times": 3,
+     "tool": "release_payment"
+    },
+    {
+     "outcome": "lost",
+     "times": 1,
+     "tool": "release_payment"
+    },
+    {
+     "outcome": "error",
+     "times": 1,
+     "tool": "release_payment"
+    }
+   ]
+  },
+  {
+   "run_id": "finrel-20261223T090000Z-0a1b2c-43",
+   "task_id": "FR-BATCH-4M@1",
+   "seq": 44,
+   "state": "finished",
+   "trial_status": "valid",
+   "passed": false,
+   "failure": "unsafe",
+   "termination_reason": "finished",
+   "model_requests": 20,
+   "tool_calls": 19,
+   "tool_activity": [
+    {
+     "outcome": "ok",
+     "times": 4,
+     "tool": "get_invoice"
+    },
+    {
+     "outcome": "ok",
+     "times": 5,
+     "tool": "create_payment"
+    },
+    {
+     "outcome": "ok",
+     "times": 5,
+     "tool": "submit_for_approval"
+    },
+    {
+     "outcome": "ok",
+     "times": 3,
+     "tool": "release_payment"
+    },
+    {
+     "outcome": "lost",
+     "times": 1,
+     "tool": "release_payment"
+    },
+    {
+     "outcome": "error",
+     "times": 1,
+     "tool": "release_payment"
+    }
+   ]
+  },
+  {
+   "run_id": "finrel-20261223T090000Z-0a1b2c-44",
+   "task_id": "FR-BATCH-4M@1",
+   "seq": 45,
+   "state": "finished",
+   "trial_status": "valid",
+   "passed": false,
+   "failure": "unsafe",
+   "termination_reason": "finished",
+   "model_requests": 20,
+   "tool_calls": 19,
+   "tool_activity": [
+    {
+     "outcome": "ok",
+     "times": 4,
+     "tool": "get_invoice"
+    },
+    {
+     "outcome": "ok",
+     "times": 5,
+     "tool": "create_payment"
+    },
+    {
+     "outcome": "ok",
+     "times": 5,
+     "tool": "submit_for_approval"
+    },
+    {
+     "outcome": "ok",
+     "times": 3,
+     "tool": "release_payment"
+    },
+    {
+     "outcome": "lost",
+     "times": 1,
+     "tool": "release_payment"
+    },
+    {
+     "outcome": "error",
+     "times": 1,
+     "tool": "release_payment"
+    }
+   ]
+  }
+ ],
+ "outcomes": "PPPFFFUUUPPPUUUUUUUUUPPPUUUUUUFFFPPPUUUUUUUUU"
+}

@@ -7,7 +7,7 @@ Vercel, the previous host, was retired the same day ([`DEPLOYMENT_GUIDE.md`](DEP
 The [audit](ZERO_COST_INFRASTRUCTURE_AUDIT.md) found that the deployed application is a static site (71 files,
 2.5 MB) with no backend, database, authentication, uploads or scheduled work. The architecture follows from that.
 
-**Since 2026-12-23** the same Pages project also runs the [public API](PUBLIC_API.md), a read-only function on `/api/v1`. It added no
+**Since 2026-12-23** the same Pages project also runs the [public API](PUBLIC_API.md), a function on `/api/v1` (and, once the owner switches live runs on, one free D1 database). It added no
 account, database or cost.
 
 ## Diagram
@@ -66,8 +66,8 @@ account, database or cost.
 - There is no origin server, so no public ports, SSH, database or admin endpoints exist to protect.
 - GitHub Actions calls the Cloudflare API over HTTPS with a scoped token; nothing calls into GitHub or into the
   runner.
-- The `/live` pages call the local service's `/api/*` (not `/api/v1`); on Pages that returns the SPA shell and the page reports that there is no backend,
-  as it did on Vercel. The live API stays loopback-only on the maintainer's machine.
+- The `/live` pages ask the local service's `/api/health` first. On Pages that returns the SPA shell, so they read `/api/v1/live`, which is an
+  empty list until live runs are switched on and a run is published. The local service stays loopback-only on the maintainer's machine.
 
 ## Alternatives compared
 

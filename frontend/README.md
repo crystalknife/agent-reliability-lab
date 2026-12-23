@@ -25,7 +25,7 @@ exports are the complete set. `episodes.json` has its own script: `python ../scr
 ## Routes
 
 `/` home · `/finrel` benchmark, task families and leaderboard · `/episodes?run=<id>` recorded episodes · `/docs` ·
-`/live`, `/live/runs/:id` local live runs · `/dashboard` the baseline experiment ·
+`/live`, `/live/runs/:id` live runs: yours from the local service, or the ones published on the site · `/dashboard` the baseline experiment ·
 `/experiments` list · `/experiments/:id` detail ·
 `/experiments/:id/tasks/:taskId` · `/experiments/:id/trials` ·
 `/experiments/:id/trials/:runId` trajectory inspector. Any other address

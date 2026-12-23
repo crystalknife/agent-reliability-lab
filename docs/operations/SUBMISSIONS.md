@@ -52,8 +52,9 @@ The folder may hold only what the tools write: `manifest.json`, `episodes.jsonl`
 `record.json`, and for a hosted run `spend.jsonl`. The command leaves out a hosted run's `transcripts/`, which hold everything
 the model was sent and answered: we do not need them to check a run, so do not send them.
 
-Open an issue that says which suite and model you ran, and the name to publish as the submitter. Do not attach the bundle
-to the issue, because issues are public. A maintainer answers with a way to send it.
+Open an issue with the form [Submit a run](https://github.com/crystalknife/agent-reliability-lab/issues/new?template=submission.yml):
+the suite, the model, and the name to publish as the submitter. A GitHub account is all you need. Do not attach the bundle to the issue,
+because issues are public. A maintainer answers with a way to send it.
 
 ## 4. What maintainers do
 
