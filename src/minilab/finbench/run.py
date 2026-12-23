@@ -126,6 +126,8 @@ def attested(spec: Spec, agent: Any, attestations: Sequence[Dict[str, Any]]) -> 
     if spec.raw["split"] == "public":
         return []
     from .hosted import PROVIDERS
+    if not isinstance(attestations, (list, tuple)) or not all(isinstance(a, dict) for a in attestations):
+        raise RunRefused("the attestations must be a list of objects")      # a manifest that was changed
     used: List[Dict[str, Any]] = []
     for profile in (x.profile for x in getattr(agent, "models", [agent]) if _is_hosted(x)):
         found = [a for a in attestations if (a.get("provider"), a.get("model_id"), a.get("spec_sha256")) == (

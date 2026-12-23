@@ -22,9 +22,11 @@ MARKER = "private-suite.json"
 MARKER_SCHEMA = "finrel-private-suite/0.1"
 REGISTER = "src/minilab/finbench/register.json"
 HIDDEN = ("held-out", "private")
-# the whole file (after its byte order mark), or beside the word: seed=..., "seed": "...", a comment and then the seed
+TOO_DEEP = object()
+# the whole file (after its byte order mark), or beside the word: seed=..., "seed": "...", seed-2: 0x..., a comment and then the
+# seed. Not NAME_SEED1 = "...": the digest of a public seed's state is written like this
 SEED = re.compile(rb"\A(\xef\xbb\xbf|\xff\xfe|\xfe\xff)?\s*[0-9a-f]{64}\s*\Z"
-                  rb"|seed[a-z_]{0,16}\W{1,16}[0-9a-f]{64}(?![0-9a-f])", re.I)
+                  rb"|seed[a-z_]{0,16}(?:[-_ ]\d{1,3})?\W{1,16}(?:0x|b['\"])?[0-9a-f]{64}(?![0-9a-f])", re.I)
 
 
 # shortcut: only the files of HEAD, not a file an earlier commit added and a later one removed; walk `git rev-list --objects`
@@ -51,11 +53,13 @@ def digest(doc: Any) -> str:
 
 
 def _json(data: bytes) -> Any:
-    """The file as JSON, whatever it is called, in any encoding of Unicode; None: it is not JSON."""
+    """The file as JSON, whatever it is called, in any encoding of Unicode; None: it is not JSON; `TOO_DEEP`: nobody can tell."""
     try:
         return json.loads(data)
-    except (ValueError, RecursionError):
+    except ValueError:
         return None
+    except RecursionError:
+        return TOO_DEEP
 
 
 def _objects(doc: Any) -> Iterator[Dict[str, Any]]:
@@ -75,6 +79,8 @@ def _reason(data: bytes, doc: Any, known: set, public: Dict[str, Any], hashes: s
     committed files."""
     if SEED.search(data.replace(b"\0", b"")):                         # UTF-16 has a zero byte between the digits
         return "a held-out seed (64 hex digits, alone or beside the word seed)"
+    if doc is TOO_DEEP:
+        return "JSON that is nested too deeply to be checked"
     if digest(doc) in known:
         return "its digest is registered as not public"
     for x in _objects(doc):
@@ -96,10 +102,10 @@ def problems(root: Path) -> List[str]:
     docs = {name: _json(data) for name, data in files.items()}
     known, marked = set(), set()
     for name, doc in docs.items():
+        if name.rsplit("/", 1)[-1] == MARKER or isinstance(doc, dict) and doc.get("schema") == MARKER_SCHEMA:
+            marked.add(name.rpartition("/")[0])
         if not isinstance(doc, dict):
             continue
-        if name.rsplit("/", 1)[-1] == MARKER or doc.get("schema") == MARKER_SCHEMA:
-            marked.add(name.rpartition("/")[0])
         registered: List[Any] = [doc.get("heldout")]                          # a public spec's
         if name == REGISTER:
             registered = [*doc["heldout"], *doc["private"]]

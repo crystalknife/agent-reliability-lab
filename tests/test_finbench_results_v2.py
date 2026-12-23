@@ -507,6 +507,8 @@ class Ranking(Temp):
                 (COMPARE, json.dumps({**json.loads(good), "plan": None}).encode(), "malformed"),
                 ("plan.json", b'{"schema": "finrel-confirmatory-plan/0.1"}', "plan_id must be"),
                 ("study.json", b'{"schema": "finrel-study/0.1", "id": "another"}', "no study.json with this id"),
+                ("study.json", b'{"schema": "finrel-study/0.2", "id": "%s", "attestations": [{"by": "x"}]}' % STUDY.encode(),
+                 "attestations are for suites that are not public"),
                 ("study.json", b'{"schema": "finrel-study/9"}', "schema must be finrel-study/0.1")):
             with self.subTest(name=name, data=data[:40]):
                 self.setUp()

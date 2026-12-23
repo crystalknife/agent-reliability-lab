@@ -20,6 +20,7 @@ from __future__ import annotations
 import argparse
 import datetime
 import gzip
+import itertools
 import json
 import os
 import re
@@ -36,10 +37,10 @@ from .run import RunRefused
 
 HELDOUT_DIR = Path.home() / ".arl" / "finrel"
 COMMANDS = ("private", "heldout", "canary-scan")
-PACKED = (".zst", ".zip", ".bz2", ".xz", ".7z", ".parquet", ".br", ".lzma")          # a canary inside would not be seen
+PACKED = (".zst", ".zip", ".bz2", ".xz", ".7z", ".parquet", ".br", ".lzma", ".tar")  # a canary inside would not be seen
 _GZIP = b"\x1f\x8b"
 _PACKED_START = (_GZIP, b"PK\3\4", b"7z\xbc\xaf", b"\xfd7zXZ", b"BZh", b"\x28\xb5\x2f\xfd", b"\x04\x22\x4d\x18", b"Rar!",
-                 b"PAR1", b"%PDF")                                   # .docx and .xlsx are zip files
+                 b"PAR1", b"\x5d\0\0", b"x\x9c", b"x\xda")            # .docx and .xlsx are zip files; then lzma and zlib
 _CANARY = re.compile(r"[A-Za-z0-9._-]{16,}")                         # other letters change with the case, encoding or JSON
 _CHUNK = 1 << 20
 
@@ -62,8 +63,11 @@ def seal(ref: str) -> S.Spec:
             f"{k} pinned {want!r}, installed {have!r}" for k, want, have in spec.pin_mismatches))
     if not _CANARY.fullmatch(spec.raw["canary"]):
         raise PrivateError("the canary must be at least 16 ASCII letters, digits, '.', '_' or '-', or a scan could miss it")
-    if spec.raw["canary"].casefold() in _canaries([]):
+    known = _canaries([])
+    if spec.raw["canary"].casefold() in known:
         raise PrivateError("the suite needs a canary of its own: this one belongs to a public suite")
+    if spec.spec_id.casefold() in {name.casefold() for names in known.values() for name in names}:
+        raise PrivateError(f"{spec.spec_id} is the id of a public or held-out suite: give the private one another")
     marker = S.private_marker(spec.raw, spec.sha256, spec.path)
     V.publish(spec.path.parent / S.PRIVATE_MARKER, (json.dumps(marker, indent=2) + "\n").encode("utf-8"))
     return S.load_spec(str(spec.path))
@@ -154,8 +158,12 @@ def rotate(public_id: str, folder: Path, say: Callable[[str], None] = print) -> 
         {"public_spec": public_id, "spec_id": new_id, "spec_sha256": new.sha256, "templates": len(new.templates),
          "generator": G.GENERATOR, "registered": today, "state": "active", "retired": None}]
     data = json.dumps(register, indent=2) + "\n"
+    # shortcut: no lock, so of two rotations that write in the same few milliseconds one entry is lost (git shows it, and the
+    # printed split is not in the register); lock the file when several owners share one installation
     try:
-        V.publish(S.REGISTER, data.encode("utf-8"))
+        mode = S.REGISTER.stat().st_mode
+        V.publish(S.REGISTER, data.encode("utf-8"))                  # through a file only this user can read
+        os.chmod(S.REGISTER, mode)
     except OSError as e:
         raise PrivateError(f"{path} is ready, but {S.REGISTER} cannot be written ({type(e).__name__}). Put this in it:\n"
                            + data) from None
@@ -183,9 +191,16 @@ def _canaries(private: Iterable[S.Spec]) -> Dict[str, List[str]]:
 
 
 def canaries(paths: Iterable[Path] = ()) -> Dict[str, List[str]]:
-    """Of the package's suites, of every private suite in `PRIVATE_DIR` and of those at `paths`. SpecError if one of them cannot
-    be read: a scan that leaves out a suite would call its leak clean."""
-    own = [p for p in sorted(S.PRIVATE_DIR.glob("*/*.json")) if p.stem == p.parent.name]
+    """Of the package's suites, of every private suite in a folder of `PRIVATE_DIR`, whatever its file is called, and of those
+    at `paths`. SpecError if one of them cannot be read: a scan that leaves out a suite would call its leak clean."""
+    own = []
+    for path in sorted(S.PRIVATE_DIR.glob("*/*.json")):
+        try:
+            raw = json.loads(path.read_bytes())
+        except (OSError, ValueError, RecursionError) as e:
+            raise S.SpecError(f"{path} cannot be read ({type(e).__name__}), and it could be a private suite") from None
+        if isinstance(raw, dict) and str(raw.get("schema")).startswith("finbench-spec/"):
+            own.append(path)
     return _canaries(S.load_spec(str(p)) for p in [*own, *paths])
 
 
@@ -194,17 +209,19 @@ def scan(path: Path, known: Dict[str, List[str]]) -> Iterator[Tuple[int, List[st
     have lines longer than the memory. PrivateError for what would look clean because it is not text."""
     if path.is_dir():
         raise PrivateError("a link to a folder: name its target to check it")
-    # a UTF-16 text (Windows tools write it) has a zero byte between the letters. The longest first: one can begin another
-    pattern = re.compile(b"|".join(b"\0?".join(re.escape(bytes([b])) for b in c.encode("utf-8"))
+    # a UTF-16 text (Windows tools write it) has a zero byte between the letters, UTF-32 has three. The longest first: one can
+    # begin another
+    pattern = re.compile(b"|".join(b"\0{0,3}".join(re.escape(bytes([b])) for b in c.encode("utf-8"))
                                    for c in sorted(known, key=len, reverse=True)), re.I)
-    keep = 2 * max(len(c.encode("utf-8")) for c in known)
+    keep = 4 * max(len(c.encode("utf-8")) for c in known)
     suffix = path.suffix.lower()
     with open(path, "rb") as plain, (
             gzip.GzipFile(fileobj=plain) if suffix == ".gz" or plain.peek(2)[:2] == _GZIP else plain) as fh:
-        seen, line, rest = set(), 1, fh.read(8)
-        if suffix in PACKED or rest.startswith(_PACKED_START):
+        seen, line, rest = set(), 1, fh.read(1024)
+        if (suffix in PACKED or rest.startswith(_PACKED_START) or rest[257:262] == b"ustar"            # a tar's first header
+                or b"%PDF-" in rest):                                # a reader accepts it anywhere in the first 1,024 bytes
             raise PrivateError("a packed file: unpack it first")
-        for part in iter(lambda: fh.read(_CHUNK), b""):
+        for part in itertools.chain([b""], iter(lambda: fh.read(_CHUNK), b"")):          # a small file is in `rest` already
             data = rest + part
             for m in pattern.finditer(data):
                 hit = (line + data.count(b"\n", 0, m.start()), m.group().replace(b"\0", b"").decode("utf-8").casefold())
@@ -215,14 +232,12 @@ def scan(path: Path, known: Dict[str, List[str]]) -> Iterator[Tuple[int, List[st
             line, rest = line + data.count(b"\n", 0, cut), data[cut:]
 
 
-def _files(path: Path) -> Iterator[Path]:
+def _files(path: Path, unread: List[OSError]) -> Iterator[Path]:
+    """`unread` gets the error of every folder that cannot be listed."""
     if not path.is_dir():
         yield path
         return
-
-    def stop(e: OSError) -> None:
-        raise e
-    for folder, inside, names in os.walk(path, onerror=stop):
+    for folder, inside, names in os.walk(path, onerror=unread.append):
         inside.sort()
         linked = [n for n in inside if os.path.islink(os.path.join(folder, n))]        # which os.walk does not enter
         yield from (Path(folder) / n for n in sorted(names + linked))
@@ -230,20 +245,22 @@ def _files(path: Path) -> Iterator[Path]:
 
 def scan_main(a: argparse.Namespace) -> int:
     """Exit codes: 0 no canary, 1 found, 2 something could not be checked."""
+    if hasattr(sys.stdout, "reconfigure"):                           # a path the console has no letters for is a finding too
+        sys.stdout.reconfigure(errors="backslashreplace")
     known, found, unread = canaries(a.spec or ()), 0, 0
+    folders: List[OSError] = []
     for root in a.paths:
-        try:
-            for path in _files(root):
-                try:
-                    for line, suites in scan(path, known):
-                        print(f"{path}:{line}: canary of {', '.join(suites)}")
-                        found += 1
-                except (OSError, EOFError, ValueError, zlib.error) as e:
-                    print(f"not checked: {path}: {e if isinstance(e, PrivateError) else type(e).__name__}", file=sys.stderr)
-                    unread += 1
-        except OSError as e:
-            print(f"not checked: {root}: {type(e).__name__}", file=sys.stderr)
-            unread += 1
+        for path in _files(root, folders):
+            try:
+                for line, suites in scan(path, known):
+                    print(f"{path}:{line}: canary of {', '.join(suites)}")
+                    found += 1
+            except (OSError, EOFError, ValueError, zlib.error) as e:
+                print(f"not checked: {path}: {e if isinstance(e, PrivateError) else type(e).__name__}", file=sys.stderr)
+                unread += 1
+    for error in folders:
+        print(f"not checked: {error.filename}: {type(error).__name__}", file=sys.stderr)
+    unread += len(folders)
     print(f"{found} canary line(s) found; {len(known)} canaries of {len({n for names in known.values() for n in names})} suites"
           + (f"; {unread} file(s) or folder(s) NOT checked" if unread else ""))
     return 2 if unread else 1 if found else 0

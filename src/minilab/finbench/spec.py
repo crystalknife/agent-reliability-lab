@@ -697,9 +697,11 @@ def load_spec(ref: str, *, candidate: bool = False) -> Spec:
         raw = json.loads(text, object_pairs_hook=_object_without_duplicates, parse_constant=_no_constant)
     except (ValueError, RecursionError) as e:            # includes SpecError from the two hooks
         raise SpecError(f"spec {path} is not valid JSON: {e}") from None
-    # a private suite starts as a copy of a public one: until it says `private`, nothing would protect it (B6)
-    if path.resolve().is_relative_to(PRIVATE_DIR.resolve()) and not (
-            isinstance(raw, dict) and raw.get("schema") == SPEC_SCHEMA_V6):
+    # a private suite starts as a copy of a public one: until it says `private`, nothing would protect it (B6). A folder in
+    # PRIVATE_DIR can be a link to another place, and so can PRIVATE_DIR
+    inside = any(p.is_relative_to(d) for p in (path.resolve(), Path(os.path.abspath(path)))
+                 for d in (PRIVATE_DIR.resolve(), Path(os.path.abspath(PRIVATE_DIR))))
+    if inside and not (isinstance(raw, dict) and raw.get("schema") == SPEC_SCHEMA_V6):
         raise SpecError(f"spec {path}: a suite in {PRIVATE_DIR} must be {SPEC_SCHEMA_V6} with the split private")
     return validate(raw, path, candidate=candidate)
 
@@ -1250,6 +1252,9 @@ def load_register() -> Dict[str, Any]:
         _keys(e, ("spec_sha256", "fixture_sha256", "templates", "registered"), "register.private[]")
         if not (_sha256_hex(e["spec_sha256"]) and _sha256_hex(e["fixture_sha256"]) and counted(e)):
             _fail("register.private[]", "a private suite has digests, a count and a date")
+    active = [e["public_spec"] for e in raw["heldout"] if e["state"] == "active"]
+    if len({e["spec_id"] for e in raw["heldout"]}) < len(raw["heldout"]) or len(set(active)) < len(active):
+        _fail("register.heldout[]", "each split is listed once, and a public suite has at most one active split")
     return raw
 
 

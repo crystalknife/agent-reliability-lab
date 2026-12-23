@@ -11,12 +11,14 @@ import importlib.util
 import io
 import json
 import lzma
+import os
 import shutil
 import subprocess
 import tarfile
 import tempfile
 import unittest
 import zipfile
+import zlib
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
@@ -59,6 +61,13 @@ def private_suite(folder: Path, spec_id=SUITE, canary=CANARY) -> Path:
 def tree(folder: Path):
     return {p.relative_to(folder).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
             for p in sorted(folder.rglob("*")) if p.is_file() and "__pycache__" not in p.parts}
+
+
+def link_folder(link: Path, target: Path) -> None:
+    if os.name == "nt":                                                     # a symbolic link needs a right there, a junction none
+        subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(target)], check=True, capture_output=True)
+    else:
+        link.symlink_to(target, target_is_directory=True)
 
 
 def cli(*args):
@@ -177,7 +186,10 @@ class PrivateSuite(Case):
     def test_a_suite_in_the_private_folder_that_still_says_public_is_refused(self):
         (self.private / SUITE).mkdir(parents=True)
         path = write(self.private / SUITE, v2(SUITE))
-        for ref in (SUITE, path):
+        (self.root / "elsewhere").mkdir()                                   # the owner's folder can be a link to another drive
+        write(self.root / "elsewhere", v2("linked-ops"))
+        link_folder(self.private / "linked-ops", self.root / "elsewhere")
+        for ref in (SUITE, path, "linked-ops"):
             for command in (("run", "--spec", ref, "--agent", "reference:careful", "--out", self.root / "runs"),
                             ("private", "seal", ref)):
                 code, _, err = cli(*command)
@@ -247,6 +259,13 @@ class PrivateSuite(Case):
             PRV.seal(str(path))
         for ref in ("../private/" + SUITE, "no-such-suite"):
             self.assertEqual(S.resolve(ref).parent.resolve(), (S.SPEC_DIR / ref).parent.resolve())
+        entry = {"public_spec": "finrel-0.6-dev", "spec_id": "finrel-0.6-heldout-2", "spec_sha256": "0" * 64, "templates": 1,
+                 "generator": "g", "registered": "2026-12-22", "state": "active", "retired": None}
+        self.register.write_text(json.dumps({"schema": S.REGISTER_SCHEMA, "heldout": [entry], "private": []}), encoding="utf-8")
+        for taken in ("FinRel-0.1-Dev", "finrel-0.6-heldout", "finrel-0.6-heldout-2"):         # reports would mix them up
+            path = private_suite(self.root / taken, spec_id=taken)
+            with self.subTest(taken), self.assertRaisesRegex((S.SpecError, PRV.PrivateError), "the id of a"):
+                PRV.seal(str(path))
 
     def test_private_is_the_split_of_schema_0_6_only(self):
         path = private_suite(self.private / SUITE)
@@ -449,6 +468,12 @@ class Rotation(Case):
                                      encoding="utf-8")
             with self.subTest(bad), self.assertRaisesRegex(S.SpecError, "register"):
                 S.load_register()
+        retired = {"state": "retired", "retired": "2026-12-22"}
+        for second, ok in (({"spec_id": "y"}, False), ({**retired}, False), ({"spec_id": "y", **retired}, True)):
+            self.register.write_text(json.dumps({"schema": S.REGISTER_SCHEMA, "heldout": [good, {**good, **second}],
+                                                 "private": []}), encoding="utf-8")
+            with self.subTest(second), contextlib.nullcontext() if ok else self.assertRaisesRegex(S.SpecError, "one active"):
+                S.load_register()
 
 
 class Contamination(Case):
@@ -479,8 +504,40 @@ class Contamination(Case):
             self.assertEqual(code, 2)
             self.assertIn(name, err)
         path = self.sealed()
+        renamed = path.rename(path.with_name("Acme (final).json"))           # its canary counts under any file name
+        self.assertEqual(cli("canary-scan", self.root / "register.json")[0], 2)
+        renamed.rename(path)
+        self.assertEqual(cli("canary-scan", self.root / "register.json")[0], 0)
+        (path.parent / "old.json").write_text("{", encoding="utf-8")                 # it could be a suite
+        self.assertEqual(cli("canary-scan", self.root / "register.json")[0], 2)
+        (path.parent / "old.json").unlink()
         (path.parent / "acme-fixture.json").unlink()                       # a private suite that cannot be read
         self.assertEqual(cli("canary-scan", self.root / "register.json")[0], 2)
+
+    def test_one_folder_that_cannot_be_read_does_not_end_the_scan(self):
+        self.sealed()
+        for name in ("a", "b"):
+            (self.root / "corpus" / name).mkdir(parents=True)
+            (self.root / "corpus" / name / "t.txt").write_text(CANARY, encoding="utf-8")
+        real = os.scandir
+
+        def scandir(path):
+            if Path(path).name == "a":
+                raise PermissionError(13, "no", str(path))
+            return real(path)
+        with mock.patch.object(os, "scandir", scandir):
+            code, text, err = cli("canary-scan", self.root / "corpus")
+        self.assertEqual((code, text.count("canary of " + SUITE), err.count("not checked")), (2, 1, 1))
+        self.assertRegex(err, r"corpus.a: PermissionError")
+
+    def test_a_path_the_console_cannot_print_is_still_counted(self):
+        self.sealed()
+        (self.root / "\u0c95.txt").write_text(CANARY, encoding="utf-8")
+        console = io.TextIOWrapper(io.BytesIO(), encoding="ascii")
+        with contextlib.redirect_stdout(console):
+            self.assertEqual(CLI.main(["canary-scan", str(self.root / "\u0c95.txt")]), 1)
+            console.flush()
+        self.assertIn(b"\\u0c95.txt:1: canary of " + SUITE.encode(), console.buffer.getvalue())
 
     def test_a_packed_file_is_known_by_its_first_bytes(self):
         text, known = CANARY.encode(), {CANARY.casefold(): [SUITE]}
@@ -488,13 +545,21 @@ class Contamination(Case):
             z.writestr("word/document.xml", text * 3)
         (self.root / "data.bin").write_bytes(lzma.compress(text))
         (self.root / "page.dat").write_bytes(b"%PDF-1.7\n" + text)
+        (self.root / "mail.eml").write_bytes(b"header\n" * 100 + b"%PDF-1.7\n" + text)       # readers accept it so far down
+        (self.root / "old.bin").write_bytes(lzma.compress(text, format=lzma.FORMAT_ALONE))
+        (self.root / "stream.bin").write_bytes(zlib.compress(text))
+        with tarfile.open(self.root / "corpus.tar", "w") as t:                               # what is in it can be packed again
+            t.add(self.root / "data.bin", "a.txt")
+        (self.root / "corpus.tgz").write_bytes(gzip.compress((self.root / "corpus.tar").read_bytes()))
         (self.root / "twice.gz").write_bytes(gzip.compress(gzip.compress(text)))
-        for name in ("letter.docx", "data.bin", "page.dat", "twice.gz"):
+        for name in ("letter.docx", "data.bin", "page.dat", "twice.gz", "mail.eml", "old.bin", "stream.bin", "corpus.tar",
+                     "corpus.tgz"):
             with self.subTest(name), self.assertRaisesRegex(PRV.PrivateError, "packed"):
                 list(PRV.scan(self.root / name, known))
-        with tarfile.open(self.root / "corpus.tgz", "w:gz") as t:
-            t.add(self.root / "page.dat", "a.txt")
-        self.assertEqual([suites for _, suites in PRV.scan(self.root / "corpus.tgz", known)], [[SUITE]])
+        for encoding in ("utf-8", "utf-16-le", "utf-16-be", "utf-32-le", "utf-32"):
+            (self.root / "t.txt").write_bytes(b"a" * (1 << 20) + ("\n" + CANARY).encode(encoding))
+            with self.subTest(encoding):
+                self.assertEqual(list(PRV.scan(self.root / "t.txt", known)), [(2, [SUITE])])
 
     def test_a_linked_folder_is_reported_as_not_checked(self):
         (self.root / "corpus" / "linked").mkdir(parents=True)
@@ -534,7 +599,8 @@ class HostedAttestation(Folders, HostedCase):
         good = attestation(self.profile, self.spec)
         for given in ((), [{**good, "model_id": "another"}], [{**good, "spec_sha256": "0" * 64}],
                       [{**good, "provider": "openai"}], [{**good, "base_url": "https://third-party.example/v1"}],
-                      [{k: v for k, v in good.items() if k != "base_url"}]):       # the profile sends them somewhere else
+                      [{k: v for k, v in good.items() if k != "base_url"}],         # the profile sends them somewhere else
+                      "x", {"a": good}, [good, "x"]):                               # a manifest somebody edited
             with self.assertRaisesRegex(R.RunRefused, "attestation"):
                 R.run(self.spec, "careful", self.root / "runs", agent=self.agent(), seeds=[1], attestations=given)
         self.assertEqual(self.srv.requests, [])
@@ -604,6 +670,13 @@ class StudyAttestation(Folders, studies.PaidStudy):
             with self.subTest(bad), self.assertRaisesRegex(ST.StudyError, "attestations"):
                 self.study(**new, attestations=bad)
 
+    def test_only_a_hidden_suite_is_named_by_its_file(self):
+        path = str(self.private / SUITE / f"{SUITE}.json")
+        ST.planned_runs(self.study(**{**self.paid, "specs": [path]}))
+        for specs, pattern in (([SUITE, path], "distinct suites"), ([str(S.SPEC_DIR / f"{studies.SMALL}.json")], "by its id")):
+            with self.subTest(specs), self.assertRaisesRegex(ST.StudyError, pattern):
+                ST.planned_runs(self.study(**{**self.paid, "specs": specs}))
+
     def test_an_attestation_that_belongs_to_no_hidden_suite_of_the_study_is_refused(self):
         good = attestation(self.profiles["p1"], S.load_spec(SUITE))
         ST.planned_runs(self.study(**self.paid, attestations=[good]))
@@ -646,6 +719,10 @@ class CommittedFiles(Case):
              "registered": "2026-12-22"}]}
         public = {**v2("t"), "heldout": {"spec_id": "t-heldout", "spec_sha256": S.canonical_sha256(heldout)}}
         for files, paths, reason in (
+                ({"a/private-suite.json": b"[]", "a/x": b"x"}, ["a/private-suite.json", "a/x"], "marker"),
+                ({"deep.json": b"[" * 200_000 + b"]" * 200_000}, ["deep.json"], "nested too deeply"),
+                ({"a": f"seed-2: {seed}".encode(), "b": f"heldout seed 12 = 0x{seed}".encode(), "c.py": f"seed=b'{seed}'".encode(),
+                  "ok.py": f"V01_INITIAL_STATE_SEED1 = '{seed}'".encode()}, ["a", "b", "c.py"], "seed"),
                 ({"a/private-suite.json": (path.parent / S.PRIVATE_MARKER).read_bytes(), "a/b/notes.txt": b"x"},
                  ["a/b/notes.txt", "a/private-suite.json"], "marker"),
                 ({"a/renamed.json": (path.parent / S.PRIVATE_MARKER).read_bytes()}, ["a/renamed.json"], "marker"),

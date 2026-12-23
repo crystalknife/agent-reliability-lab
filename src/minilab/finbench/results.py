@@ -323,6 +323,8 @@ def _load_studies(root: Path, specs: Dict[str, Any]) -> Dict[str, Dict[str, Any]
             files[path.stem] = raw = _json(path.read_bytes(), where)
             if raw.get("schema") not in schemas[kind]:
                 raise ResultsError(f"{where}: schema must be {' or '.join(schemas[kind])}")
+            if raw.get("attestations"):
+                raise ResultsError(f"{where}: attestations are for suites that are not public, and are never published")
             if kind in ("compare", "multiagent") and raw.get("spec") not in shipped:
                 raise ResultsError(f"{where}: its spec (id and digest) is not one shipped in this package")
             if kind == "compare" and raw["spec"]["spec_id"] != suite:
