@@ -238,15 +238,18 @@ def play(run_dir: Path, plan: List[Dict[str, Any]], recorded: int, waiting: List
     except Exception as e:  # noqa: BLE001 - recorded by class only, as a serial run does
         stop = stop or f"error:{type(e).__name__}"
     finally:
-        closing = threading.Thread(target=pool.shutdown, kwargs={"cancel_futures": True})
-        closing.start()
-        while closing.is_alive():
-            if starting or flying or presses > 1:        # nothing was paid for yet, or a second Ctrl-C: do not wait
-                held.close()
-            closing.join(0.5)                            # in steps: Windows shows a Ctrl-C only between them
-        held.close()
-        leash.close()
         try:
+            closing = threading.Thread(target=pool.shutdown, kwargs={"cancel_futures": True})
+            closing.start()
+            while closing.is_alive():
+                if starting or flying or presses > 1:    # nothing was paid for yet, or a second Ctrl-C: do not wait
+                    held.close()
+                closing.join(0.5)                        # in steps: Windows shows a Ctrl-C only between them
+            held.close()
+            leash.close()
+            for future, index in flying.items():         # finished just before a second Ctrl-C, and not looked at any more
+                if future.done() and not future.cancelled() and not future.exception():
+                    early[index] = future.result()[0]
             for index, line in early.items():
                 if line:                                 # a scripted episode, or one that could not be written before
                     try:

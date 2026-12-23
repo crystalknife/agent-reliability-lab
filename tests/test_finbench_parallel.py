@@ -311,6 +311,22 @@ class Stops(Case):
             signal.raise_signal(signal.SIGINT)
         self.assertEqual(self.play({0: self.good()}, progress=twice), ("stopped:interrupted", [], 1))
 
+    def test_a_second_ctrl_c_keeps_what_was_finished_but_not_yet_seen(self):
+        late, good = Future(), self.good()
+
+        def twice(*a):
+            signal.raise_signal(signal.SIGINT)
+            signal.raise_signal(signal.SIGINT)
+            late.set_result(good)
+        self.assertEqual(self.play({0: good, 1: late}, progress=twice), ("stopped:interrupted", ["00001.json"], 1))
+
+    def test_ctrl_c_works_again_when_the_pool_cannot_be_closed(self):
+        before = signal.getsignal(signal.SIGINT)
+        with mock.patch.object(PAR.threading, "Thread", side_effect=RuntimeError("can't start new thread")):
+            with self.assertRaises(RuntimeError):
+                self.play({i: self.good() for i in range(9)})
+        self.assertIs(signal.getsignal(signal.SIGINT), before)
+
     def test_ctrl_c_while_the_workers_end_is_not_lost(self):
         """All episodes are there, and a study must still not go on with its next run."""
         good = self.good()

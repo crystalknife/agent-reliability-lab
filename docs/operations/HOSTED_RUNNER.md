@@ -151,7 +151,8 @@ request when a provider bills beyond its own output cap.
 - **Workers (B5).** With `--workers N`, N processes play episodes at the same time and charge the same ledger. A cell starts only
   if the budget left covers its worst case beside those of the cells in flight, so the run may play fewer at once near the
   end of its budget. A stop for the budget, provider failures or Ctrl-C lets the cells in flight finish and leaves the bundle
-  resumable. A second Ctrl-C ends them at once; what they had sent stays charged. If a worker dies, the other workers end with it:
+  resumable. A second Ctrl-C ends them at once; what they had sent stays charged. After a crash of the run itself its workers end within
+  moments: resume only when no `python` process of it is left. If a worker dies, the other workers end with it:
   what they had finished is kept, the bundle is resumable, and the cells in flight are lost and stay charged. Each worker counts the
   provider's failures in a row by itself, so an outage stops the run after up to five failed requests per worker.
 - **Teams (B4).** All hosted desks of a team charge the same budgets: `--budget-usd`, the pilot ledger and

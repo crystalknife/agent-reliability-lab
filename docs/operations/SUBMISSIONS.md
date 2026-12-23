@@ -57,8 +57,11 @@ to the issue, because issues are public. A maintainer answers with a way to send
 
 ## 4. What maintainers do
 
-Unpack the archive into a new, empty folder outside every git working tree. Look for links in it before unpacking
-(`tar -tvzf`). Never run anything from it. Then:
+List the archive before you unpack it: `tar -tvzf <archive> | head -20`. It must show one folder, named like the run, and in it at
+most the six files of section 3 and `spend.jsonl.lock`, together under 5 GB. If it shows anything else, do not unpack it: a link, a path
+that starts with `/` or holds `..`, a longer list or a larger file.
+
+Then unpack it into a new, empty folder outside every git working tree. Never run anything from it:
 
 ```bash
 export PYTHONPATH=src
@@ -85,7 +88,7 @@ text, and the checks below know only common forms of private data.
 - a model's run of a part of the suite, one in which a cap per episode ended an attempt, or one in which fewer than 95% of the
   attempts count;
 - any other file or folder in the bundle, any link, an `episodes.jsonl` over 4 GiB, any other file over 256 MiB, any JSON file or
-  line of one over 4 MiB, more than 20,000 episodes;
+  line of one over 4 MiB, more than 20,000 episodes, more than 2,000,000 lines in the spend ledger;
 - a hosted run whose spend ledger can be read, but lacks a request that the episodes show: each reply of a paid model needs at least one, in its
   episode and at its desk;
 - a submitter who is not named;

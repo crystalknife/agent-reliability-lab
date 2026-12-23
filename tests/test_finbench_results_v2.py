@@ -797,6 +797,14 @@ class External(Temp):
         for spec in (S.load_spec("finrel-0.6-dev"), S.load_spec("finrel-0.7-dev")):
             self.assertLess(len(R.planned_cells(spec, "careful", None, 8)) * model_episode, SUB.MAX_EXTERNAL_EPISODES)
 
+    def test_a_ledger_made_to_fill_the_memory_is_refused_before_it_is_read(self):
+        entry = b'{"id": "a", "op": "reserve", "usd": 0}\n'
+        for data, why in ((entry * 11, "spend.jsonl has more than 10 lines"), (entry[:-1] + b" " * 5 * 10 ** 6, "spend.jsonl has a line of more")):
+            with self.subTest(why), mock.patch.dict(SUB.MAX_EXTERNAL_LINES, {"spend.jsonl": 10}):
+                bundle = self.copy()
+                (bundle / "spend.jsonl").write_bytes(data)
+                self.refused(why, bundle)
+
     def test_a_file_made_to_fill_the_memory_is_refused_before_it_is_read(self):
         bomb = b"[" + b"[]," * 10 + b"[]]"
         for name in ("record.json", "manifest.json", "summary.json", "verification.json"):
