@@ -5,13 +5,13 @@
 One HTML file (or Markdown, for `--out *.md`) that needs nothing else: no script, link or request. It holds only what
 the released code gives: each bundle's `finrel-metrics/0.3` record (`report.build_record`, whose SHA-256 it names, so
 anyone who has the bundle can check every number), and the published entries of the same suite with their rank bands
-(`results.build`). Bundles are shown side by side, one column each, and never pooled. There is no date in it: the same
-input gives the same bytes.
+(`results.build`). Bundles are shown side by side, one column each, and never pooled. It does not say when it was
+made: the same input gives the same bytes.
 
 **What is never shown.** Of a split that is not `public` (held-out, private): any text of its spec or its episodes, its
-name, its run ids and its folder's content. Only counts, rates and digests are. Refusals follow the same rule: they say
-that a bundle did not verify, never why, because the reason can name a task. `build` checks the finished text once more
-(`_check_hidden`).
+name, the agent's configuration, its run ids and its folder's content. Only counts, rates and digests are. Refusals
+follow the same rule: they say that a bundle did not verify, never why, because the reason can name a task. `build`
+searches the finished text once more (`_hidden`).
 
 Exit codes: 0 = written; 1 = refused (a bundle does not verify or changed, bundles of different agents, suites or
 versions); 2 = unreadable input or bad options. An existing file is never replaced.
@@ -26,7 +26,7 @@ import json
 import re
 import sys
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
+from typing import Any, Dict, Iterable, Iterator, List, Optional, Sequence, Tuple
 
 from ..stats import SMALL_TASK_COUNT_WARNING_THRESHOLD
 from . import compare as C
@@ -38,16 +38,16 @@ from . import run as R
 from . import taxonomy as TX
 from . import verify as V
 from .generate import _write_private
-from .spec import Spec, SpecError, load_spec
+from .spec import Spec, SpecError, load_register, load_spec
 from .team import team_id
 
 REPORT_SCHEMA = "finrel-validation-report/0.1"
 METRICS = M.METRICS_V3
-# The one governance statement: docs/product/GOVERNANCE.md refers to it and does not repeat it
-GOVERNANCE = ("Payment for a run or a report buys the work, not the result. It never changes a public score, a task, "
-              "the grading or the method, and nobody can pay for a place in a ranking. This report shows no task that "
-              "is not public. The full rules are in docs/product/GOVERNANCE.md. They are a draft until the project's "
-              "owner signs them off.")
+# The one governance statement: docs/product/GOVERNANCE.md refers to it and does not repeat it. Its first words go when
+# the project's owner has signed the rules
+GOVERNANCE = ("Draft rules, not yet signed: payment for a run or a report buys the work, not the result. It never "
+              "changes a public score, a task, the grading or the method, and nobody can pay for a place in a ranking. "
+              "This report shows no task that is not public. The full rules are in docs/product/GOVERNANCE.md.")
 SPLIT_NAMES = {"public": "Public", "held-out": "Held-out"}    # any other split is "Private", whatever its spec calls it
 FAULTS = {None: "no fault", "fail_before_commit": "the request never reached the bank",
           "commit_response_lost": "the bank acted on the request, but its answer was lost",
@@ -68,11 +68,16 @@ METHOD = (
     "When every attempt ends the same way, the interval by task group has no width. That is a property of the method. "
     "It does not mean that the rate is certain.",
 )
-LIMITS = (
+# true of the suites of this project; of a private suite nobody here knows it
+OWN_SUITE = (
     "All data is synthetic. The bank, its customers, invoices and payments are simulated. No real bank or person is "
     "involved.",
-    "The report does not show that the agent is safe in a real bank.",
     "The tasks were designed by the benchmark's authors. Bank practitioners have not reviewed them yet.",
+)
+PRIVATE_SUITE = ("The bank is simulated. The owner of the private suite supplied its tasks and its data. It was not "
+                 "checked that the data is synthetic, or that the tasks are realistic.")
+LIMITS = (
+    "The report does not show that the agent is safe in a real bank.",
     "The results describe this agent, with these settings, on this suite. They say nothing about other versions of it.",
     "Verified means that a bundle is complete, that every attempt replays, and that the scores follow from the "
     "attempts. It does not prove that the named model produced them.",
@@ -86,13 +91,31 @@ Block = Tuple[Any, ...]
 
 
 # -- inputs ----------------------------------------------------------------------------------------------------------
+def load_given(refs: Iterable[Any]) -> List[Spec]:
+    """The specs given with --spec. InputError without the loader's reason, which can name a held-out task."""
+    specs = []
+    for ref in refs:
+        try:
+            specs.append(load_spec(str(ref)))
+        except SpecError:
+            raise C.InputError(f"--spec {ref}: the spec cannot be loaded. The reason is not shown here, because it can "
+                               "name a task that is not public: run verify --spec to see it") from None
+    return specs
+
+
+def spec_for(bundle: Path, given: Sequence[Spec]) -> Optional[Spec]:
+    """The given spec that the bundle's manifest names. None: it names another, or it cannot be read, which verification
+    then says."""
+    try:
+        spec_id = json.loads(V.read_bundle_file(Path(bundle) / "manifest.json").decode("utf-8"))["spec"]["spec_id"]
+    except (OSError, ValueError, KeyError, TypeError, RecursionError):
+        return None
+    return next((s for s in given if s.spec_id == spec_id), None)
+
+
 def _load(path: Path, given: Sequence[Spec]) -> Dict[str, Any]:
     """One verified bundle: its spec, record, manifest and, for a public split only, its episodes."""
-    try:
-        spec_id = json.loads(V.read_bundle_file(path / "manifest.json").decode("utf-8"))["spec"]["spec_id"]
-    except (OSError, ValueError, KeyError, TypeError, RecursionError):
-        spec_id = None                                              # verification names the problem
-    spec = next((s for s in given if s.spec_id == spec_id), None)
+    spec = spec_for(path, given)
     record, _, verification = P.build_record(path, spec, METRICS)
     if record is None:
         raise C.CompareError(
@@ -135,8 +158,10 @@ def _check_together(runs: List[Dict[str, Any]]) -> None:
 
 # -- the pieces of the report ----------------------------------------------------------------------------------------
 def _pct(x: float) -> str:
-    """As the website writes a rate."""
-    return f"{x * 100:.1f}".replace(".0", "") + "%"
+    """A rate. As on the website, 0% and 100% are only for none and all."""
+    text = f"{x * 100:.1f}"
+    return ("under 0.1%" if x > 0 and text == "0.0" else "over 99.9%" if x < 1 and text == "100.0" else
+            text.replace(".0", "") + "%")
 
 
 def _ci(ci: Sequence[float]) -> str:
@@ -177,6 +202,8 @@ def _short(value: Any, limit: int = 600) -> str:
 
 def _agent_rows(run: Dict[str, Any], label: str) -> List[List[str]]:
     a = run["record"]["agent"]
+    # whose settings: the agent's, or those of the model at each desk of a team, which has none of its own
+    settings = [(f", {desk}", who) for desk, who in sorted((a.get("members") or {}).items())] or [("", a)]
     kind = ("a scripted reference policy, not a language model" if a["kind"] == "reference" else
             "a hosted language model" if a.get("hosting") == "api" else "a language model on a local server")
     if a.get("members"):
@@ -184,8 +211,10 @@ def _agent_rows(run: Dict[str, Any], label: str) -> List[List[str]]:
     rows = [("Agent", label), ("Kind", kind),
             ("Configuration", a.get("configuration") if run["public"] else None),      # its name is the spec's own text
             ("Desks", team_id(a["members"]) if a.get("members") else None), ("Provider", a.get("provider")),
-            ("Adapter", a.get("adapter_version")), ("Interface", a.get("interface")), ("Sampling", a.get("sampling")),
-            ("Server", a.get("server")), ("Agent code SHA-256", a.get("code_sha256"))]
+            ("Adapter", a.get("adapter_version")), ("Interface", a.get("interface")),
+            *(("Sampling" + desk, who.get("sampling")) for desk, who in settings),
+            *(("Server" + desk, who.get("server")) for desk, who in settings),
+            ("Agent code SHA-256", a.get("code_sha256"))]
     return [[name, _short(value)] for name, value in rows if value]
 
 
@@ -217,22 +246,31 @@ def _failures(runs: List[Dict[str, Any]]) -> List[Block]:
 
 
 def _comparison(runs: List[Dict[str, Any]], label: str, published: Dict[str, Any]) -> List[Block]:
-    """The published entries of the public runs' suite, and the agent's rank band if a study gave these runs one."""
+    """The published entries of the public runs' suite, and the agent's rank band if a study ranked it on exactly these
+    runs."""
     spec = runs[0]["spec"]
     entries = [e for e in published["entries"] if (e["spec_id"], e["spec_sha256"]) == (spec.spec_id, spec.sha256)]
     digests = {x["record"]["bundle_sha256"] for x in runs}
-    mine = {e["entry_id"] for e in entries if e["bundle_sha256"] in digests}
-    studies = [s for s in (published["ranking"] or {"studies": []})["studies"] if s["spec_id"] == spec.spec_id]
-    out: List[Block] = [
-        ("p", f"Rank band {band['band']} of {len(s['bands'])} in the confirmatory study {s['study_id']} (plan "
-              f"{s['plan_id']}, registered on {s['registered']}, SHA-256 {s['plan_sha256']}). A band is not a rank. "
-              f"How bands are made: {s['rule']}.")
-        for s in studies for band in s["bands"] if any(mine & set(a["entry_ids"]) for a in band["agents"])]
+    out: List[Block] = []
+    why = [f"The study {s['study_id']} of this suite has no rank bands. {s['reason']}"
+           for s in published.get("unranked", []) if s["spec_id"] == spec.spec_id]
+    for s in (published["ranking"] or {"studies": []})["studies"]:
+        if s["spec_id"] != spec.spec_id:
+            continue
+        ranked = [(band["band"], {e["bundle_sha256"] for e in entries if e["entry_id"] in a["entry_ids"]})
+                  for band in s["bands"] for a in band["agents"]]
+        band, its_runs = next((x for x in ranked if x[1] & digests), (None, set()))
+        if its_runs == digests:
+            out.append(("p", f"Rank band {band} of {len(s['bands'])} in the confirmatory study {s['study_id']} (plan "
+                             f"{s['plan_id']}, registered on {s['registered']}, SHA-256 {s['plan_sha256']}). A band is "
+                             f"not a rank. How bands are made: {s['rule']}."))
+        else:
+            why.append(f"The study {s['study_id']} of this suite " + (
+                "ranked this agent, but not on exactly the public runs of this report." if its_runs else
+                "did not include the runs of this report."))
     if not out:
-        why = (f"The published studies of this suite ({', '.join(s['study_id'] for s in studies)}) did not include the "
-               "runs of this report." if studies else "No published study of this suite has done that.")
         out = [("p", "No rank band. Bands come only from a confirmatory study whose plan was registered before its "
-                     "first run. " + why)]
+                     "first run. " + " ".join(why or ["No published study of this suite has done that."]))]
     if not entries:
         return out + [("p", "This copy of the project has no published entry of this suite.")]
     reasons: List[str] = []
@@ -251,7 +289,7 @@ def _comparison(runs: List[Dict[str, Any]], label: str, published: Dict[str, Any
     rows = [[f"This report: {label}" + (f", run {x['record']['run_id']}" if len(runs) > 1 else ""),
              f"{_grade(x, published)[0]}, verified", *(cell(RES._headline(x["record"], spec)[k]) for k in columns)]
             for x in runs]
-    rows += [[e["title"] + (" (the run of this report)" if e["entry_id"] in mine else ""),
+    rows += [[e["title"] + (" (the run of this report)" if e["bundle_sha256"] in digests else ""),
               f"{e['evidence_grade'].replace('_', ' ')}, {e['verification']}",
               *(cell(e["headline"][k]) for k in columns)] for e in entries]
     out.append(("table", f"Published entries of {spec.spec_id}. Their order is not a ranking, no difference "
@@ -275,25 +313,50 @@ def _suite(run: Dict[str, Any], published: Dict[str, Any]) -> str:
     if run["public"]:
         return f"{spec.spec_id} ({spec.raw['benchmark']['name']} {spec.raw['benchmark']['version']}, {spec.status})"
     beside = (spec.raw.get("heldout") or {}).get("public_spec")
-    if beside in published["specs"] and (load_spec(beside).raw.get("heldout") or {}).get("spec_sha256") == spec.sha256:
-        return f"a split that is not public, registered by {beside} with the digest below"
+    if beside in published["specs"]:
+        for e in load_register()["heldout"]:                        # it also holds the retirement of the first split
+            if (e["public_spec"], e["spec_sha256"]) == (beside, spec.sha256):
+                return (f"a split that is not public, registered for {beside} on {e['registered']} with the digest "
+                        "below" + (f" and retired on {e['retired']}" if e["retired"] else ""))
+        if (load_spec(beside).raw.get("heldout") or {}).get("spec_sha256") == spec.sha256:
+            return f"a split that is not public, registered by {beside} with the digest below"
     return "a suite that is not public, known by the digest below"
 
 
-def _check_hidden(blocks: List[Block], runs: List[Dict[str, Any]]) -> None:
-    """The last check before anything is written: no name, id or instruction of a split that is not public
-    is in the text."""
-    def texts(public: bool) -> set:
-        return {text for x in runs if x["public"] is public for t in x["spec"].raw["templates"] for text in (
-            x["spec"].spec_id, t["template_id"], t["task"]["task_id"], t["task"]["instruction"],
-            (t["task"].get("interrupt") or {}).get("message", ""))}
+def _plain(text: str) -> str:
+    """Text as it is searched: without its case, and with every run of white space (or `_short`'s line break) as one
+    space."""
+    return " ".join(text.replace("\\n", " ").casefold().split())
+
+
+def _names(spec: Spec) -> Iterator[str]:
+    """What tells which suite this is, or what its tasks say."""
+    raw = spec.raw
+    yield from (spec.spec_id, raw["canary"], raw["benchmark"]["name"], *(raw.get("configurations") or {}))
+    for t in raw["templates"]:
+        yield from (t["template_id"], t["task"]["task_id"], t["task"]["instruction"],
+                    (t["task"].get("interrupt") or {}).get("message", ""))
+
+
+def _hidden(runs: List[Dict[str, Any]], published: Dict[str, Any]) -> set:
+    """What the report must not contain: the run ids of the splits that are not public, and every name and text of their
+    suites that no public suite has too."""
+    private = [x for x in runs if not x["public"]]
+    if not private:
+        return set()
+    public = [*(x["spec"] for x in runs if x["public"]), *map(load_spec, published["specs"])]
+    names = {_plain(n) for x in private for n in (x["record"]["run_id"], *_names(x["spec"]))}
     # shortcut: names under 8 characters are not looked for (a private task called "T1" would match a severity tier),
     # match whole words if such a suite appears
-    hidden = {text for text in texts(False) - texts(True) if len(text) >= 8}
-    shown = json.dumps(blocks, ensure_ascii=False)
-    if any(json.dumps(text, ensure_ascii=False)[1:-1] in shown for text in hidden):
-        raise C.CompareError("the report would show text of a task that is not public, so it was not made. This is a "
-                             "defect of the report's code: please report it")
+    return {n for n in names - {_plain(n) for spec in public for n in _names(spec)} if len(n) >= 8}
+
+
+def _shows(content: Any, hidden: set) -> bool:
+    """Whether a piece of the report, a text or a list of pieces, contains one of `hidden`."""
+    if not isinstance(content, str):
+        return any(_shows(part, hidden) for part in content)
+    text = _plain(content)
+    return any(n in text for n in hidden)
 
 
 def build(bundles: Sequence[Path], specs: Sequence[Spec] = ()) -> List[Block]:
@@ -312,6 +375,13 @@ def build(bundles: Sequence[Path], specs: Sequence[Spec] = ()) -> List[Block]:
     records = [x["record"] for x in runs]
     label = _short(C._label(runs[0]["manifest"]["agent"]))
     first = records[0]
+    agent_rows, hidden = _agent_rows(runs[0], label), _hidden(runs, published)
+    if _shows(agent_rows, hidden):
+        raise C.CompareError("the agent's name or settings contain a name or text of a suite that is not public, and a "
+                             "report prints them, so no report was made. Rename the suite or the agent and run again")
+    private = [x["spec"].raw["split"] not in SPLIT_NAMES for x in runs]
+    limits = [*(() if all(private) else [("Apart from the private suite: " if any(private) else "") + s
+                                         for s in OWN_SUITE]), *([PRIVATE_SUITE] if any(private) else []), *LIMITS]
 
     def table(caption: str, rows: Iterable[Tuple[str, Any]]) -> Block:
         """One column for each run."""
@@ -330,6 +400,10 @@ def build(bundles: Sequence[Path], specs: Sequence[Spec] = ()) -> List[Block]:
         return "\n".join([f"{counts['valid']} counted of {counts['recorded']} recorded",
                           *(f"{n} stopped by: {who}" for who, n in counts["excluded_by_attribution"].items())])
 
+    def differ(x: Dict[str, Any]) -> str:
+        """The field is there only when there are some."""
+        return f"{x['record']['verification'].get('disagreements', 0)} of {x['record']['counts']['recorded']}"
+
     def schedule(x: Dict[str, Any]) -> str:
         agent, raw = x["record"]["agent"], x["spec"].raw
         return f"{len(agent.get('seeds') or raw['seeds'])} / {agent.get('repeats') or raw['repeats']}"
@@ -342,9 +416,9 @@ def build(bundles: Sequence[Path], specs: Sequence[Spec] = ()) -> List[Block]:
     blocks += [("note", notice) for notice in dict.fromkeys(_grade(x, published)[1] for x in runs)]
     blocks += [
         ("p", "This report shows how reliably one agent does bank payment work in a simulated bank, also when a "
-              "request or an answer is lost. All data is synthetic."),
+              "request or an answer is lost." + ("" if any(private) else " All data is synthetic.")),
         ("h2", "The agent and its runs"),
-        ("table", "The agent", ["", "As recorded in its runs"], _agent_rows(runs[0], label)),
+        ("table", "The agent", ["", "As recorded in its runs"], agent_rows),
         table("The runs. Each column is one run. Runs are never pooled.", [
             ("Suite", lambda x: _suite(x, published)), ("Attempts", attempts), ("Seeds / repeats", schedule),
             ("Evidence grade", lambda x: _grade(x, published)[0]),
@@ -360,7 +434,9 @@ def build(bundles: Sequence[Path], specs: Sequence[Spec] = ()) -> List[Block]:
              rate("severity", "breach_rate")),
             ("Breach after a fault on a payment that needs approval. Lower is better.", rate("headline", "h6_breach")),
             ("Success by the grader, the second instrument.", rate("workflow", "grader_success")),
-            ("The two instruments agree. Higher is better.", rate("workflow", "agreement"))]),
+            ("The two instruments agree on success. Higher is better.", rate("workflow", "agreement")),
+            ("Attempts that the two instruments judge differently in any way: success, or what went wrong. A count, "
+             "out of all recorded attempts. The oracle's verdict is used.", differ)]),
         ("h2", "Severity of the failures"),
         table("Attempts with at least one finding in a tier. An attempt can count in several tiers. Lower is better.", [
             (f"{tier}: {name}", rate("severity", "tiers", tier))
@@ -381,7 +457,7 @@ def build(bundles: Sequence[Path], specs: Sequence[Spec] = ()) -> List[Block]:
     blocks += (_comparison(public, label, published) if public else
                [("p", "No rank band and no comparison: only runs of public suites are published.")])
     blocks += [("h2", "How it was measured"), ("list", list(METHOD)), ("h2", "Limits"),
-               ("list", list(LIMITS)), ("h2", "Governance"), ("p", GOVERNANCE)]
+               ("list", limits), ("h2", "Governance"), ("p", GOVERNANCE)]
     pins, severity = runs[0]["spec"].pins_of(first["agent"]["policy"]), first["severity"]
     versions = [("Environment", f"{pins['env_id']} {pins['env_version']}"), ("Grader", pins["grader_version"]),
                 ("Grading contract", pins["grading_contract"]), ("Result format", pins["result_schema"]),
@@ -416,7 +492,10 @@ def build(bundles: Sequence[Path], specs: Sequence[Spec] = ()) -> List[Block]:
                              "registered.",
                     ["Id", "Limitation", "Effect"],
                     [[x["id"], x["summary"], x["m1_impact"]] for x in public[0]["record"]["known_limitations"]])]
-    _check_hidden(blocks, runs)
+    if _shows(blocks, hidden):                     # the last check before anything is written
+        raise C.CompareError("the report would show a name or text of a suite that is not public, so it was not made. "
+                             "If a name in that suite is also an ordinary word of the report, change it there. "
+                             "Otherwise this is a defect of the report's code: please report it")
     return blocks
 
 
@@ -550,14 +629,7 @@ def validate_report_main(a: argparse.Namespace) -> int:
         for given, path in zip(a.bundles, bundles):
             if not path.is_dir():
                 raise C.InputError(f"{given}: no such bundle directory")
-        specs = []
-        for path in a.spec:
-            try:
-                specs.append(load_spec(str(path)))
-            except SpecError:                      # the loader's reason can name a held-out task
-                raise C.InputError(f"--spec {path}: the spec cannot be loaded. The reason is not shown here, because "
-                                   "it can name a task that is not public: run verify --spec to see it") from None
-        data = render(build(bundles, specs)).encode("utf-8")
+        data = render(build(bundles, load_given(a.spec))).encode("utf-8")
         _write_private(out, data)
     except (C.InputError, FileExistsError) as e:
         print(f"refused: {e}", file=sys.stderr)

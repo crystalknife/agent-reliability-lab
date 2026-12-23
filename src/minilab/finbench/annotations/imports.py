@@ -74,6 +74,10 @@ def import_bundle(bundle: Path, store: Path, spec: Optional[Spec] = None) -> Dic
     with transaction(store) as conn:
         if conn.execute("SELECT 1 FROM runs WHERE bundle_sha256 = ?", (digest,)).fetchone():
             return {"bundle_sha256": digest, "episodes": 0}
+        if conn.execute("SELECT 1 FROM runs WHERE run_id = ?", (verification["run_id"],)).fetchone():
+            # what a model wrote is not covered by verification, so two bundles of one run can both be verified
+            raise RecordError(f"{bundle}: run {verification['run_id']} is already in the store, from a bundle with "
+                              "other bytes: nothing was imported")
         conn.execute("INSERT INTO runs VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                      (digest, verification["run_id"], spec.spec_id, spec.sha256, spec.raw["split"],
                       manifest["agent"]["kind"], model, json.dumps(_agent_identity(manifest["agent"]), sort_keys=True),

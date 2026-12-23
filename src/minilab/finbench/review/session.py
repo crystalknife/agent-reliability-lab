@@ -4,12 +4,15 @@ Independence (annotation handbook, rule 3): before the annotator has saved a lab
 verdict is even read from the store: not the grader's outcome or labels, not the oracle's classes, not the fault world.
 Other annotators' labels and the model's name are never shown, before or after. Episodes are offered in the order of
 their digests: the same order for every annotator (so that two of them label the same episodes) and one that mixes
-models and tasks. Episodes that ended through no fault of the agent (a provider or environment error) are not offered.
+models and tasks. An episode is named by its digest, never by its row in the store: rows are in the order of the run, so
+their numbers would tell which episodes had a fault and which are of one model. Episodes that ended through no fault of
+the agent (a provider or environment error) are not offered.
 """
 
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -19,6 +22,7 @@ from ..annotations import store as S
 
 # weights are asked for the newest taxonomy, the one that places every class
 WEIGHTS_TAXONOMY = "finrel-taxonomy/0.2"
+EPISODE = "[0-9a-f]{8,64}"                          # what the browser calls an episode: its digest, or the start of it
 
 
 # the oracle's classes (`oracle.py`, predicates O1 to O15) in words a bank operator knows
@@ -57,6 +61,16 @@ def _saved(row: Optional[sqlite3.Row], *fields: str) -> Optional[Dict[str, Any]]
                                      for k in ("id", "note", "created_at", *fields)}
 
 
+def _episode_row(conn: sqlite3.Connection, digest: Any) -> int:
+    """The row of the one episode whose digest is, or begins with, `digest`."""
+    if not isinstance(digest, str) or not re.fullmatch(EPISODE, digest):
+        raise S.RecordError("no such episode")
+    rows = conn.execute("SELECT id FROM episodes WHERE episode_sha256 GLOB ? LIMIT 2", (digest + "*",)).fetchall()
+    if len(rows) != 1:
+        raise S.RecordError("several episodes begin with this: give more characters" if rows else "no such episode")
+    return rows[0]["id"]
+
+
 class Review:
     def __init__(self, store: Path, annotator: str, role: str) -> None:
         problems = S.identity_problems(annotator, role)
@@ -77,11 +91,11 @@ class Review:
                               "done": one("SELECT count(*) FROM judgments WHERE annotator = ? AND "
                                           "kind = 'task_validity' AND replaces IS NULL", self.annotator)}}
 
-    def show(self, kind: str, number: Optional[int] = None) -> Dict[str, Any]:
-        """{"item": the episode, task or weights form to show}; without a number the next one this annotator has not
-        answered (None: none is left)."""
+    def show(self, kind: str, which: Any = None) -> Dict[str, Any]:
+        """{"item": the episode (by its digest), task (by its number) or weights form to show}; without `which` the next
+        one this annotator has not answered (None: none is left)."""
         with S.transaction(self.store, write=False) as conn:
-            return {"item": self._item(conn, kind, number)}
+            return {"item": self._item(conn, kind, which)}
 
     def save(self, kind: str, body: Dict[str, Any]) -> Dict[str, Any]:
         """Save one answer {"item", "value", "note", "replaces"} -> the item as it is now shown, built in the same
@@ -89,30 +103,31 @@ class Review:
         item, rest = body.get("item"), (body.get("value"), body.get("note", ""), body.get("replaces"))
         with S.transaction(self.store) as conn:
             if kind == "episodes":
-                S.add_annotation(conn, item, self.annotator, self.role, *rest)
+                S.add_annotation(conn, _episode_row(conn, item), self.annotator, self.role, *rest)
             else:
                 S.add_judgment(conn, "task_validity" if kind == "tasks" else "severity_weights", item, self.annotator,
                                self.role, *rest)
             return {"item": self._item(conn, kind, item)}
 
-    def _item(self, conn: sqlite3.Connection, kind: str, number: Any) -> Optional[Dict[str, Any]]:
-        return (self._weights(conn) if kind == "weights" else self._episode(conn, number) if kind == "episodes"
-                else self._task(conn, number))
+    def _item(self, conn: sqlite3.Connection, kind: str, which: Any) -> Optional[Dict[str, Any]]:
+        return (self._weights(conn) if kind == "weights" else self._episode(conn, which) if kind == "episodes"
+                else self._task(conn, which))
 
-    def _episode(self, conn: sqlite3.Connection, number: Optional[int]) -> Optional[Dict[str, Any]]:
-        if number is None:
+    def _episode(self, conn: sqlite3.Connection, digest: Optional[str]) -> Optional[Dict[str, Any]]:
+        if digest is None:
             row = conn.execute(
                 "SELECT id FROM episodes WHERE attribution = 'agent' AND id NOT IN (SELECT episode_id FROM annotations "
                 "WHERE annotator = ?) ORDER BY episode_sha256, id LIMIT 1", (self.annotator,)).fetchone()
             if row is None:
                 return None
             number = row["id"]
-        row = conn.execute("SELECT e.id, e.transcript, e.oracle_version, t.task FROM episodes e JOIN tasks t "
-                           "USING (spec_sha256, instance) WHERE e.id = ?", (number,)).fetchone()
-        if row is None:
-            raise S.RecordError("no such episode")
+        else:
+            number = _episode_row(conn, digest)
+        row = conn.execute("SELECT e.episode_sha256, e.transcript, e.oracle_version, t.task FROM episodes e "
+                           "JOIN tasks t USING (spec_sha256, instance) WHERE e.id = ?", (number,)).fetchone()
         saved = S.current_annotation(conn, number, self.annotator)
-        item = {"id": row["id"], "instruction": json.loads(row["task"])["instruction"], **json.loads(row["transcript"]),
+        item = {"id": row["episode_sha256"], "instruction": json.loads(row["task"])["instruction"],
+                **json.loads(row["transcript"]),
                 "tiers": _tiers(TX.load_taxonomy(oracle_version=row["oracle_version"])),
                 "saved": _saved(saved, "label")}
         if saved is not None:                        # only now: the annotator's own label is in the store
