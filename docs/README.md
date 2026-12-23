@@ -27,6 +27,7 @@ Start with the [project README](../README.md). This index lists every document, 
 | [FinRel on Google Colab](experiments/FINREL-COLAB-RUNBOOK.md) | Running gpt-oss-20b on Colab's free GPU: the cells, the choices, what happened |
 | [FinRel pilot: gpt-oss-20b](experiments/FINREL-PILOT-GPT-OSS-20B.md) | Its results on `finrel-0.2-dev`, how much they vary, and their limits |
 | [FinRel pilot: Gemma 4 26B](experiments/FINREL-PILOT-GEMMA-4-26B.md) | Its results on the same tasks, and their limits. Not a ranking |
+| [Plan: four open models on `finrel-0.7-dev`](experiments/FINREL-OPEN-MODELS-0.7-PLAN.md) | Which models, episodes and settings, fixed before the first run |
 | [EXP-001](experiments/EXP-001-local-qwen3-baseline.md) | MiniLab baseline, local Qwen3-4B |
 | [EXP-002](experiments/EXP-002-langchain-framework-pilot.md) | LangChain framework pilot and confound controls |
 | [EXP-003 protocol](experiments/EXP-003-protocol.md) · [results](experiments/EXP-003-controlled-replication.md) | Controlled framework replication |

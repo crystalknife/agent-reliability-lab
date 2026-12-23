@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **Four open models on `finrel-0.7-dev`:** the plan is fixed before the first run (`docs/experiments/FINREL-OPEN-MODELS-0.7-PLAN.md`).
+  `scripts/gpu_pilot.sh` now takes the model as its third argument and plays the plan's 148 episodes.
+- **`run --templates`:** a local model that is too slow for a whole suite plays some of its templates. The choice is recorded, checked by
+  `verify`, kept by `resume` and shown in the record, and such a run is never taken for a run of the whole suite.
+
 ## v1.1.0: rails, long tasks, teams, studies, and a live website
 
 The first release since the Stage 0 pilot. In short:

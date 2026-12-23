@@ -61,7 +61,7 @@ PYTHONPATH=src python -m minilab.finbench run --spec finrel-0.2-dev --agent loca
 ```
 
 - **What runs:** the model runs a policy's cell grid (`--cells`; default the oracle policy's, which covers every
-  template and world), optionally restricted to some seeds (`--seeds`). Every episode goes through the same runner
+  template and world), optionally restricted to some seeds (`--seeds`) or templates (`--templates`). Every episode goes through the same runner
   and grader as a reference run.
 - **Local only:** the server must be on this machine (a loopback `--base-url`: 127.0.0.1, localhost or ::1; anything
   else is refused before a bundle exists), so prompts and observations never leave it, and the local profile sends
