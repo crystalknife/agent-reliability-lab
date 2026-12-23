@@ -6,6 +6,8 @@
   `scripts/gpu_pilot.sh` now takes the model as its third argument and plays the plan's 148 episodes.
 - **`run --templates`:** a local model that is too slow for a whole suite plays some of its templates. The choice is recorded, checked by
   `verify`, kept by `resume` and shown in the record, and such a run is never taken for a run of the whole suite.
+- **Local models, `bankops-adapter/0.6.0`:** every episode starts with an empty prompt cache on llama-server, so its cache can stay on
+  within an episode without one episode influencing the next. A model run started with v1.1.0 has to be finished with v1.1.0.
 
 ## v1.1.0: rails, long tasks, teams, studies, and a live website
 
