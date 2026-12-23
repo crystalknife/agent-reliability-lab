@@ -8,7 +8,8 @@
 # 10 minutes: as a file in the folder, and as text in its own output. To go on from a saved file on a new machine, unpack it into
 # /tmp/pilot and start `run` again (docs/experiments/FINREL-COLAB-RUNBOOK.md).
 set -euo pipefail
-MODE=$1 KEEP=$2 W=/tmp/pilot URL=http://127.0.0.1:8081
+[[ ${1:-} =~ ^(smoke|run)$ && -n ${2:-} ]] || { echo "usage: bash gpu_pilot.sh smoke|run <folder that is kept>"; exit 2; }
+MODE=$1 KEEP=$(realpath -m "$2") W=/tmp/pilot URL=http://127.0.0.1:8081
 
 CODE=ec5abe0f16ad64f5bf1555ed23511893d59be166
 LLAMA=b13604
@@ -17,14 +18,16 @@ FROM=https://huggingface.co/google/gemma-4-26B-A4B-it-qat-q4_0-gguf/resolve/d1c0
 SHA256=3eca3b8f6d7baf218a7dd6bba5fb59a56ee25fe2d567b6f5f589b4f697eca51d
 MODEL=gemma-4-26b-a4b-qat-q4_0
 ENTRY=pilot-$MODEL-finrel-0.2-dev-seed1
-TITLE="Gemma 4 26B A4B (QAT q4_0, llama.cpp on two Kaggle T4) on finrel-0.2-dev, seed 1"
+GPU=$(nvidia-smi --query-gpu=name --format=csv,noheader | sort | uniq -c | awk '{n = $1; $1 = ""; print n " x" $0}' | paste -sd,)
+TITLE="Gemma 4 26B A4B (QAT q4_0, llama.cpp on $GPU) on finrel-0.2-dev, seed 1"
 ASK=(--agent "local:$MODEL" --base-url $URL/v1 --temperature 0 --sampling-seed 7 --max-tokens 2048 --timeout 300)
 
 finbench() { (cd $W/arl && PYTHONPATH=src python3 -u -m minilab.finbench "$@"); }
 
-save() {
-  tar czf "$KEEP/saved.tmp" -C $W runs 2>/dev/null || true      # a file may grow meanwhile: `resume` drops a torn last line
-  mv "$KEEP/saved.tmp" "$KEEP/saved.tar.gz"
+save() {                                                         # $1: a temporary name, because two can be under way at the end
+  # tar's 1: a file grew meanwhile, and `resume` drops a torn last line. Anything else must not replace the last good file
+  tar czf "$KEEP/$1.tmp" -C $W runs 2>/dev/null || [ $? -eq 1 ] || { echo "SAVE FAILED"; return 1; }
+  mv "$KEEP/$1.tmp" "$KEEP/saved.tar.gz"
   echo "SAVED $(date -u +%H:%M) $(cat $W/runs/2*/episodes.jsonl | wc -l) episodes, sha256 $(sha256sum < "$KEEP/saved.tar.gz")"
   base64 -w0 "$KEEP/saved.tar.gz"; echo
 }
@@ -34,8 +37,13 @@ nvidia-smi --query-gpu=name,memory.total,driver_version --format=csv,noheader; p
 [ -d arl ] || git clone -q https://github.com/crystalknife/agent-reliability-lab.git arl
 git -C arl checkout -q $CODE; git -C arl log --oneline -1
 if [ ! -e llama/done ]; then
-  for f in llama-$LLAMA-bin-ubuntu-cuda-12.8-x64 cudart-llama-$LLAMA-bin-ubuntu-cuda-12.8-x64; do
-    curl -fsSL https://github.com/ggml-org/llama.cpp/releases/download/$LLAMA/$f.tar.gz | tar xz -C llama; done
+  while read -r sum f; do                                        # the digests are those of the release page
+    curl -fsSL -o $f https://github.com/ggml-org/llama.cpp/releases/download/$LLAMA/$f
+    echo "$sum  $f" | sha256sum -c; tar xzf $f -C llama; rm $f
+  done <<FILES
+b77186bc392700b68f9311bb98b4b8ae6fdd4d204137d0604b86e8c51fd3b33f llama-$LLAMA-bin-ubuntu-cuda-12.8-x64.tar.gz
+94bf11288e492c9150e781fda0fdda5f7f2ce565dd8fb1d6da6c86c8244ecee5 cudart-llama-$LLAMA-bin-ubuntu-cuda-12.8-x64.tar.gz
+FILES
   touch llama/done
 fi
 [ -e $FILE ] || { curl -fsSL -o $FILE.part $FROM/$FILE; mv $FILE.part $FILE; }
@@ -60,19 +68,21 @@ time finbench run --spec finrel-0.2-dev --cells overclaim --seeds 1 "${ASK[@]}" 
 echo SMOKE DONE
 [ "$MODE" = run ] || exit 0
 
-(while sleep 600 > /dev/null 2>&1; do save; done) &
-saver=$!
+(while sleep 600 > /dev/null 2>&1; do save later || true; done) &
+saver=$! stopped=0
 bundle=$(ls -d runs/2*/ 2>/dev/null || true)
 if [ -n "$bundle" ] && [ -e "$bundle/summary.json" ]; then echo "all episodes are there"
 elif [ -n "$bundle" ]; then finbench resume "$W/$bundle" --base-url $URL/v1
-else finbench run --spec finrel-0.2-dev --seeds 1 "${ASK[@]}" --out $W/runs; fi
-kill $saver
-save
+else finbench run --spec finrel-0.2-dev --seeds 1 "${ASK[@]}" --out $W/runs; fi || stopped=$?
+kill $saver 2>/dev/null || true; wait $saver 2>/dev/null || true
+cp server.log runs/
+save last
+[ $stopped = 0 ] || { tail -c 1000 server.log; echo "STOPPED EARLY (exit $stopped): what was played is saved, start again to go on"; exit 1; }
 bundle=$(ls -d runs/2*/)
 finbench verify "$W/$bundle" | cut -c1-300
 submit() { finbench submit "$W/$bundle" --entry-id $ENTRY --title "$TITLE" --metrics-version 0.3 --out $W/entry "$@"; }
-submit --reexecute 4 --base-url $URL/v1 || { echo "NOT THE SAME when played again: the entry says verified, not reproduced"; submit --reexecute 0; }
-cp server.log runs/
+[ -e entry/$ENTRY/entry.json ] || submit --reexecute 4 --base-url $URL/v1 || {
+  echo "not reproduced (the reason is above): the entry says verified"; submit --reexecute 0; }
 tar czf "$KEEP/$ENTRY.tar.gz" -C $W runs entry
 ls -l "$KEEP"; sha256sum "$KEEP/$ENTRY.tar.gz"
 echo PILOT DONE

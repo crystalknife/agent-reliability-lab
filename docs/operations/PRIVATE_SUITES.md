@@ -42,7 +42,8 @@ python -m minilab.finbench report <bundle>
 suite must cover more kinds of tasks and faults than yours may have. The verdicts still count, and `run` does not need the slice.
 
 If the folder is somewhere else, give the path of the `.json` file instead of the id, to every command
-(`--spec D:/private/acme-ops/acme-ops.json`), also to `verify`, `report` and `resume`. A suite cannot have the id of a public one.
+(`--spec D:/private/acme-ops/acme-ops.json`), also to `verify`, `report` and `resume`. A suite cannot have the id of a public or held-out one,
+in any mix of capital and small letters.
 
 Its results are never published: `submit`, the results page and `study publish` refuse them, and `study register-plan` writes no plan for
 it. For a client, use the
@@ -92,7 +93,7 @@ new runs. Its earlier runs can still be resumed, verified and reported.
 ## Hidden suites and hosted models
 
 A hosted provider sees every task you send. So a held-out or private suite goes to a hosted model only if the vendor has stated that the
-model has not trained on or seen these tasks. Write the statement into the [study](STUDIES.md) manifest:
+model has not trained on or seen these tasks, and that the vendor will not train on them or keep them for that. Write the statement into the [study](STUDIES.md) manifest:
 
 ```json
 {
@@ -105,7 +106,7 @@ model has not trained on or seen these tasks. Write the statement into the [stud
     "provider": "openai", "model_id": "model-name",
     "spec_sha256": "<the digest that `private seal` printed>",
     "by": "Name, role, company", "date": "2026-12-20",
-    "text": "This model has not trained on or seen these items."
+    "text": "This model has not trained on or seen these items. We will not train on them or keep them for that purpose."
   }]
 }
 ```
@@ -116,7 +117,8 @@ model has not trained on or seen these tasks. Write the statement into the [stud
 - Without a matching statement the study is refused before anything is sent, and so is `run --agent api:...`. `study plan` warns about it. The
   same holds for a retired held-out split.
 - A statement for a suite that is public or not in the study is refused, so that no name is published by mistake.
-- Each run's manifest keeps the statement. Nobody can check from here that it is true.
+- Each run's manifest keeps the statement. The tool checks only that there is one with these fields. It does not read the text, and nobody can
+  check from here that it is true.
 
 A model on your own PC needs no statement. Do not use a local proxy that forwards to a hosted provider: it cannot be recognised.
 
@@ -129,8 +131,12 @@ python -m minilab.finbench canary-scan corpus/ runs/<bundle>
 python -m minilab.finbench canary-scan corpus/ --spec D:/private/acme-ops/acme-ops.json
 ```
 
-It prints file, line number and suite, never the text. Exit code 0: none found. 1: found. 2: something could not be checked: a packed file
-(zip, 7z, Word, Excel, PDF and so on, whatever its name is), an unreadable one, or a link to a folder. Files packed with gzip are read.
+It prints file, line number and suite, never the text. Exit code 0: none found. 1: found. 2: something could not be checked: a packed file or an
+archive (zip, tar, 7z, Word, Excel, PDF and so on, whatever its name is), an unreadable file or folder, or a link to a folder. The rest is
+still checked. A text packed with gzip is read. Texts may be in UTF-8, UTF-16 or UTF-32.
+
+It knows every private suite that lies directly in a folder of `~/.arl/private`, whatever the file is called, and says so if one cannot be read.
+Name a suite that is anywhere else, also one folder deeper, with `--spec`.
 
 - "None found" does not prove that a model never saw a suite. A copy without its canary leaves no trace here, and neither does one that
   spells the canary another way, such as base64.
@@ -148,7 +154,8 @@ It prints paths and reasons only. It fails if a committed file
 - holds a held-out or private spec, at any depth of a JSON file,
 - is a JSON file about a suite that is not a committed public one: a run's manifest, a record, an admission, a comparison, a study,
   or the summary of a run whose manifest is not committed,
-- holds a held-out seed: 64 hex digits, alone or beside the word "seed",
+- holds a held-out seed: 64 hex digits, alone or beside the word "seed" (also `seed-2: 0x...` or `seed=b'...'`),
+- is JSON that is nested too deeply to be read,
 - has a digest that is registered as not public.
 
 It does **not** find:
@@ -157,7 +164,8 @@ It does **not** find:
 - what is inside a packed file or a picture;
 - tasks without the spec around them: an `episodes.jsonl` alone, a list of templates, a quoted instruction;
 - a fixture alone, unless its digest is registered;
-- a spec that still says `public`;
-- a seed that stands beside another word, or in another form than hex.
+- a spec that still says `public`, or one in another form than a JSON file: JSON lines, JSON with comments, YAML;
+- a seed that stands beside another word, in another form than hex, split into groups, or after a name that ends in a number
+  (`SEED1 = "..."`, because the digests of public states are written like that).
 
 If it ever fails, the content is already in the git history: remove it there, and treat it as public.

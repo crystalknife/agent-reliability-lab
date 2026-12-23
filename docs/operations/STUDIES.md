@@ -33,7 +33,7 @@ the first estimate to a published confirmatory result. The runner itself, its bu
 | `budget_usd` | The most the whole study may spend. Required with a profile | none |
 | `max_usd_per_episode` | The most one episode may spend | none |
 | `workers` | Processes that play episodes at the same time | 1 |
-| `attestations` | Only with `"schema": "finrel-study/0.2"`, which is otherwise the same as 0.1. A vendor's statement that its model has not trained on or seen a suite. A hosted model gets a held-out or private suite only with one ([how](PRIVATE_SUITES.md#hidden-suites-and-hosted-models)) | none |
+| `attestations` | Only with `"schema": "finrel-study/0.2"`, which is otherwise the same as 0.1. A vendor's statement that its model has not trained on or seen a suite, and will not be trained on it. A hosted model gets a held-out or private suite only with one ([how](PRIVATE_SUITES.md#hidden-suites-and-hosted-models)) | none |
 
 A scripted policy plays its whole grid once, whatever `seeds` and `repeats` say: it does the same thing every time, so repeats
 of it say nothing about reliability. The file never holds a key; profiles name an environment variable.

@@ -290,7 +290,7 @@ an earlier held-out one, admits it, and registers its digest in `register.json` 
 allow this once for each suite. For part of the generator templates the second split is all that is left, so someone who knows the
 public and the retired split can work out those instances. A **private suite** has its own spec and bank data, which stay with its
 owner. A held-out or private suite goes to a hosted model only after the vendor has stated that the model has not trained on or seen its
-items. The statement names the address the tasks go to if it is not the provider's own. It is recorded, but it cannot be checked. `canary-scan` looks for the canaries in a text: finding one shows a leak,
+items, and that the vendor will not train on them or keep them for that. The statement names the address the tasks go to if it is not the provider's own. It is recorded, but it cannot be checked. `canary-scan` looks for the canaries in a text: finding one shows a leak,
 finding none proves nothing. No held-out split has been rotated yet. Guide: [PRIVATE_SUITES.md](../operations/PRIVATE_SUITES.md).
 
 ## 9. Evidence grades and claims

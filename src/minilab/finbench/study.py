@@ -14,7 +14,7 @@ and number of workers may be changed between two `study run`s; nothing else may.
 
 **Suites that are not public.** `specs` also takes the path of a held-out or private suite. A paid model gets its items only
 if `attestations` (a field of 0.2) holds the vendor's statement for that model and exactly those items ("has not trained on or
-seen these items": who said it, when, and the text). Such a study is never published.
+seen these items, and we will not train on them or keep them for that": who said it, when, and the text). Such a study is never published.
 
 **Confirmatory studies.** `register-plan` turns a finished pilot into a plan (`finrel-confirmatory-plan/0.1`) and prints the
 SHA-256 to publish. `study run --plan` starts only if the file has that digest, the digest is in

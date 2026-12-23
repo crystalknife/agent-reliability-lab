@@ -13,6 +13,8 @@
   - **Annotations** (`finrel-annotations/0.1`): a private store (`annotations import|export|withdraw`) and a local page (`review`) to
     label episodes, review tasks and submit severity weights.
   - **`validate-report`** (`finrel-validation-report/0.1`): one agent's public and held-out results as one HTML or Markdown file.
+  - **Pilot:** Gemma 4 26B on Kaggle's free GPUs, the same 32 episodes as gpt-oss-20b: `docs/experiments/FINREL-PILOT-GEMMA-4-26B.md`.
+    `scripts/gpu_pilot.sh` plays such a pilot with one command.
   - **Governance:** draft rules for paid work, not signed by the owner yet (`docs/product/GOVERNANCE.md`).
 
   No suite, environment, grader, oracle or metrics version changes. `docs/roadmap/B6.md`.
