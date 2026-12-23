@@ -36,14 +36,17 @@ What worked at once: the reference run, `verify`, `report`, the archive (also wi
 | OUT-7 | The saved copy has no archive ending | Kaggle unpacks archives in an uploaded dataset |
 | OUT-8 | A path that starts with `~` means the home folder in every `finbench` command | A folder named `~` is also dangerous: who deletes it in a careless way deletes the home folder |
 | OUT-9 | **OWNER:** how a sender hands over the archive | The page promises "a maintainer answers with a way to send it", but none is written down. It must be private: the archive holds the model's text |
-| OUT-10 | A run of a local model stops at the second failed connection in a row, unfinished, and `resume` goes on | Hosted runs do this after five failures. Here a refused connection means that no server is there. The first one is still recorded: if one episode makes the server crash, the run must be able to get past it. A reply with an error (a 500 of the server) does not count |
+| OUT-10 | A run of a local model stops at the second failed connection in a row, unfinished, and `resume` goes on | Hosted runs do this after five failures. Here a refused connection means that no server is there. The first one is still recorded: if one episode makes the server crash, the run must be able to get past it. A reply with an error (a 500 of the server) does not count. Each worker counts for itself, as in hosted runs, so with several workers one episode per worker can be lost |
+| OUT-11 | With two saved copies or two runs of one model, the notebook stops and names them | It cannot know which one is meant, and a wrong choice looks like success |
+| OUT-12 | The notebook ends a process that an earlier start left only if its command line names the notebook's folder | The system gives the number of an ended process out again |
 
 ## Checks
 - `tests/test_free_gpu_notebook.py`: a valid notebook without outputs, every download pinned, the shared pins equal to those of `scripts/gpu_pilot.sh`, the
   whole suite, resumable.
 - All cells were run on Linux (Python 3.14) against a stand-in for `llama-server`, `nvidia-smi` and the downloads, with the real wheel of version 1.1.0:
   a whole run; everything started again; the machine lost in the middle, with the saved copy in the folder and as an attached input; the server killed;
-  the stop button; a file with another sha256; no GPU; a model that needs layers on the CPU; a change of the model; a server that never starts.
+  the stop button; a file with another sha256; no GPU; a model that needs layers on the CPU; a change of the model; a server that never starts;
+  a wrong file in the cache; two saved copies; the process number of another program.
 - Two of the archives, one from a resumed run, were taken with `submit --external` in a throwaway copy.
 
 ## Not checked

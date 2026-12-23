@@ -65,7 +65,7 @@ and no baselines: we could not rebuild that record. Keep `--metrics-version 0.4`
   `python -m minilab.finbench resume ~/finrel-runs/<run id> --base-url http://127.0.0.1:8080/v1`. Without it, Ctrl-C ends the run for good.
   This works only with llama.cpp's `llama-server`, which describes itself. With another server, such as Ollama, start the run again.
 - **If lines end in `(model_error)`,** the server does not answer. Version 1.1.0 does not stop by itself: it goes through the remaining episodes, and none
-  of them counts. Stop the run at once and check the address and the server. A later version stops at the second failed connection in a row; start the
+  of them counts. Stop the run at once and check the address and the server. A later version stops at the second failed connection in a row (each worker counts its own); start the
   server again and use `resume`.
 
 ## 3. What to send

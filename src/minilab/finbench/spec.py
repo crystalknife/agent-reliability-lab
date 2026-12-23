@@ -676,7 +676,7 @@ def _check_fixture_rules(env: MeridianEnv, tid: str, task: g.TaskSpec, gated: An
 def resolve(ref: str) -> Path:
     """A spec id (e.g. `finrel-0.1-dev`, resolved in the package's specs directory; an id the package does not have may be a
     private suite's, in `PRIVATE_DIR`) or a path to a .json file."""
-    p = Path(ref)
+    p = Path(os.path.expanduser(ref))
     if p.suffix == ".json":
         return p
     packaged, private = SPEC_DIR / f"{ref}.json", PRIVATE_DIR / ref / f"{ref}.json"

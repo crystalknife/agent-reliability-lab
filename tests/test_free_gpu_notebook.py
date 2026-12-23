@@ -1,9 +1,14 @@
 """notebooks/finrel_free_gpu.ipynb stays valid and pinned. It is not executed here: it needs a GPU and downloads gigabytes."""
 
+import ast
+import hashlib
 import json
 import re
+import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
 
 from minilab.finbench import admission
 from minilab.finbench import run as R
@@ -14,6 +19,13 @@ NOTEBOOK = json.loads((ROOT / "notebooks" / "finrel_free_gpu.ipynb").read_text(e
 CELLS = ["".join(c["source"]) for c in NOTEBOOK["cells"] if c["cell_type"] == "code"]
 CODE = "\n".join(CELLS)
 PINS = {name: digest for digest, name in re.findall(r'"([0-9a-f]{64})",\s*"([^"]+)"', CODE)}
+
+
+def function(name, **names):
+    """One function of the notebook, with stand-ins for what it uses."""
+    node = next(n for c in CELLS for n in ast.parse(c).body if isinstance(n, ast.FunctionDef) and n.name == name)
+    exec(compile(ast.Module([node], []), name, "exec"), names)
+    return names[name]
 
 
 class FreeGpuNotebook(unittest.TestCase):
@@ -47,6 +59,29 @@ class FreeGpuNotebook(unittest.TestCase):
         self.assertIn('"--workers", "1"', play)
         for part in ("--seeds", "--cells"):          # a part of a suite is refused as a submission
             self.assertNotIn(part, play)
+
+    @unittest.skipUnless(hasattr(hashlib, "file_digest"), "the notebook needs Python 3.11, as Kaggle and Colab have")
+    def test_a_file_that_is_already_there_is_checked_too(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            curl = mock.Mock(side_effect=lambda cmd, check: Path(cmd[cmd.index("-o") + 1]).write_bytes(b"right"))
+            fetch = function("fetch", WORK=Path(tmp), hashlib=hashlib, subprocess=SimpleNamespace(run=curl), print=lambda *a: None)
+            pin = hashlib.sha256(b"right").hexdigest()
+            (Path(tmp) / "model.gguf").write_bytes(b"wrong")
+            for _ in range(2):                       # replaced once, then kept
+                self.assertEqual(fetch("https://x", pin, "model.gguf").read_bytes(), b"right")
+            self.assertEqual(curl.call_count, 1)
+            with self.assertRaises(AssertionError):
+                fetch("https://x", "0" * 64, "model.gguf")
+
+    def test_a_copy_that_was_cut_off_does_not_replace_the_last_good_one(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            saved = Path(tmp) / "finrel-m.saved"
+            for code, kept in ((0, "0"), (1, "1"), (2, "1"), (-9, "1")):          # -9: tar was killed
+                def tar(cmd, code=code):
+                    Path(cmd[2]).write_text(str(code))
+                    return SimpleNamespace(returncode=code)
+                save = function("save", SAVED=saved, WORK=Path(tmp), NAME="m", subprocess=SimpleNamespace(run=tar))
+                self.assertEqual((save(), saved.read_text()), ("saved" if code in (0, 1) else "NOT SAVED", kept))
 
 
 if __name__ == "__main__":

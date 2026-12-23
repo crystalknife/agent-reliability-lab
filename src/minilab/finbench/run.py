@@ -214,6 +214,26 @@ def _local_health() -> Any:
     return Health(2)
 
 
+class _LocalAdapter(m.OpenAICompatibleAdapter):
+    """The adapter of a local model. A server that is gone stops the run (ProviderOutage), or every episode left would fail."""
+
+    def __init__(self, profile: "m.ModelProfile", health: Any):
+        super().__init__(profile)
+        self.health = health
+
+    def complete(self, *args: Any) -> Any:
+        try:
+            reply = super().complete(*args)
+        except m.TransportError as e:
+            self.health.failed(e.kind)
+            raise
+        except m.ModelError:
+            self.health.ok()                                 # it answered, or was only slow
+            raise
+        self.health.ok()
+        return reply
+
+
 @dataclass(frozen=True)
 class ModelAgent:
     """A language model behind an OpenAI-compatible endpoint with a local profile: no credential is ever sent, so no
@@ -235,21 +255,7 @@ class ModelAgent:
     def model_fn(self) -> Callable:
         if self.make_model_fn is not None:
             return self.make_model_fn()
-        adapter = m.OpenAICompatibleAdapter(self.profile())
-
-        def ask(*args: Any) -> Any:
-            """The adapter's call. A server that is gone stops the run (ProviderOutage), or every episode left would fail."""
-            try:
-                reply = adapter.complete(*args)
-            except m.TransportError as e:
-                self.health.failed(e.kind)
-                raise
-            except m.ModelError:
-                self.health.ok()                             # it answered, or was only slow
-                raise
-            self.health.ok()
-            return reply
-        return ask
+        return _LocalAdapter(self.profile(), self.health).as_model_fn()
 
     def config(self, env_version: str, grader_version: Optional[str] = None) -> Dict[str, Any]:
         """The model identity every episode records (the bankops CLI's fields)."""

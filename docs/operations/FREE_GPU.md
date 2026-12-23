@@ -12,6 +12,8 @@ run on these GPUs. If a cell fails, please [open an issue](https://github.com/cr
 - **Free GPUs only.** Nothing in the notebook costs money. Do not buy anything for it.
 - **One account per person.** [Kaggle's terms](https://www.kaggle.com/terms) forbid a second account and sharing one.
   [Colab](https://research.google.com/colaboratory/faq.html) forbids several accounts to get around its limits.
+- **Keep the notebook and its files private.** The run, the saved copy and the archive hold everything that the model wrote. Before the first
+  run, check that the notebook (Kaggle: **Share**) or the Drive folder (Colab) is not public and not shared. Keep it so afterwards.
 - **A result describes one model on one setup.** It is not a ranking. Ranks come only from a study registered before its first run.
 
 ## How long it takes
@@ -44,7 +46,9 @@ Running the cells one by one works too, but Kaggle ends an open notebook after 2
 4. Choose **Runtime → Run all** and keep the tab open. At the end download `<run id>.tar.gz` before the session ends.
 
 ## If it stops
-The notebook saves the run each time episodes have finished, as `finrel-<model>.saved` in the folder `KEEP`.
+The notebook saves the run each time episodes have finished, and once more when the run ends or stops, as `finrel-<model>.saved` in the folder
+`KEEP`. A line that ends in `saved` means that those episodes are in the copy. An episode that finished after the last such line is played
+again if the machine is lost.
 
 | What happened | What to do |
 |---|---|
@@ -52,6 +56,8 @@ The notebook saves the run each time episodes have finished, as `finrel-<model>.
 | The notebook was restarted, the machine is still there | Run all cells again. Nothing is downloaded or played twice |
 | The machine is gone, and you have the `.saved` file | Put it where `KEEP` points (Colab: upload it, or use Drive). On Kaggle choose **Add Input** and pick the notebook's earlier output, or a private dataset with the file. Run all cells |
 | The machine is gone, without the file | Run all cells: it starts from the beginning |
+
+**Two saved copies, or two runs:** the notebook stops and names them instead of choosing one. Keep the one to go on from and remove the other.
 
 Go on with the same model and an unchanged notebook: a run that is finished with other settings is refused. To start a new run on
 purpose, delete the `.saved` file and the folder `/tmp/finrel/runs`.
