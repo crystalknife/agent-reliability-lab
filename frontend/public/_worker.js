@@ -180,7 +180,7 @@ async function publish(request, env, id) {
     if (Number(request.headers.get("Content-Length")) > 4 * MAX_RUN) throw new Refused(413, `a run may have ${MAX_RUN} characters`);
     const run = checked(await request.text(), id);
     await stored(env.LIVE.prepare(`INSERT INTO live_runs (id, created_at, received_at, experiment, detail) VALUES (?1, ?2, ?3, ?4, ?5)
-      ON CONFLICT (id) DO UPDATE SET created_at = ?2, received_at = ?3, experiment = ?4, detail = ?5`)
+      ON CONFLICT (id) DO UPDATE SET received_at = ?3, experiment = ?4, detail = ?5`)
       .bind(id, run.created_at, now(), run.experiment, run.detail).run());
   }
   return new Response(null, { status: 204, headers: { ...HEADERS, "Cache-Control": "no-store" } });

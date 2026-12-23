@@ -6,4 +6,6 @@ CREATE TABLE IF NOT EXISTS live_runs (
   received_at REAL NOT NULL,
   experiment TEXT NOT NULL,
   detail TEXT NOT NULL
-) WITHOUT ROWID;
+);
+-- the list reads the newest 50 only: without this, each look at the page counts every row against the free daily limit
+CREATE INDEX IF NOT EXISTS live_runs_newest ON live_runs (created_at);

@@ -1,6 +1,6 @@
 name: Submit a run
 description: You ran an agent on a public FinRel suite and want the result on the site.
-labels: [submission]
+title: "Submission: "
 body:
   - type: markdown
     attributes:
