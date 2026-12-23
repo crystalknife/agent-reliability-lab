@@ -181,7 +181,7 @@ def build_parser() -> argparse.ArgumentParser:
     _workers_arg(up)
     _hosted_args(up, run_args=False)
     ST.add_arguments(sub.add_parser("study", help="several agents on one or more suites: plan, run, compare, publish "
-                                                  "(finrel-study/0.1)"))
+                                                  "(finrel-study/0.1, 0.2)"))
     PRV.add_arguments(sub)
     qp = sub.add_parser("probe", help="send one small paid tool-call request to check a hosted profile")
     qp.add_argument("profile", help="the profile id")

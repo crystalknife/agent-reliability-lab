@@ -629,7 +629,7 @@ class Headline(Temp):
         SUB.submit(team, "team", "x", reexecute_n=0, out=root / "finrel", metrics_version=V3, study_id="teams")
         study = root / RES.STUDIES / "teams"
         study.mkdir(parents=True)
-        write(study / "study.json", {"schema": RES.STUDY_SCHEMA, "id": "teams"})
+        write(study / "study.json", {"schema": "finrel-study/0.2", "id": "teams"})
 
         def loss():
             return RES.build(root / "finrel")["entries"][0]["headline"]["multiagent_loss"]

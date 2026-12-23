@@ -9,12 +9,16 @@ A private suite is a spec and a fixture (the bank's data) in a folder of yours.
 
 1. Make the folder `~/.arl/private/acme-ops/`. Any other folder works too, but not one inside a git repository.
 2. Put the fixture there, for example `acme-fixture.json`. It needs a `canary` at its top level: a text that
-   appears nowhere else, such as a random id.
+   appears nowhere else, such as a random id. Use at least 16 plain letters (no accents), digits, `.`, `_` or `-`.
 3. Put the spec there as `acme-ops.json`. Start from a public spec and change these fields:
-   - `schema` to `finbench-spec/0.6` and `split` to `private`
+   - `schema` to `finbench-spec/0.6` and `split` to `private`. Do this first. Outside `~/.arl/private`, a file that still says `public`
+     is an ordinary public suite: nothing stops it from going to a hosted model
    - `spec_id`, `canary` (the same text as in the fixture), `fixture` (the file's name) and `pins.fixture_sha256`
      (if it is wrong, `seal` refuses the suite and names the right one)
-   - the tasks. `provenance.origin` of every task template that is not `sourced` is the new `spec_id`
+   - the tasks. `provenance.origin` of every task template that is not `sourced` is the new `spec_id`. Copied tasks keep
+     `state: admitted`, although nobody has admitted them in your suite: run `admit` before you trust a result
+   - `pre_registration.expectations_sha256`, if tasks were added, removed or renamed, or have other expectations (`seal` names the right
+     one here too), and `expectation_changes` to `[]`
    - remove `heldout`
 4. Seal it. Do this again after every change:
 
@@ -34,10 +38,14 @@ python -m minilab.finbench verify <bundle>
 python -m minilab.finbench report <bundle>
 ```
 
+`admit` prints a verdict for every task. With a small suite it then says `minimum slice: NOT met` and ends with exit code 1, because a public
+suite must cover more kinds of tasks and faults than yours may have. The verdicts still count, and `run` does not need the slice.
+
 If the folder is somewhere else, give the path of the `.json` file instead of the id, to every command
 (`--spec D:/private/acme-ops/acme-ops.json`), also to `verify`, `report` and `resume`. A suite cannot have the id of a public one.
 
-Its results are never published: `submit`, the results page and `study publish` refuse them. For a client, use the
+Its results are never published: `submit`, the results page and `study publish` refuse them, and `study register-plan` writes no plan for
+it. For a client, use the
 [validation report](../product/VALIDATION_REPORT.md), which shows only counts, rates and digests of a private suite.
 
 ### Publishing only the digest
@@ -57,8 +65,9 @@ also recognises the spec and its fixture by their digests.
 python -m minilab.finbench heldout rotate --spec finrel-0.6-dev
 ```
 
-You need the spec files of all earlier held-out splits of this suite under `~/.arl/finrel/` (or the folder given with `--dir`). If only
-the seed and the admission record are left, write the spec again first with `python -m minilab.finbench.generate heldout`.
+You need the spec files of all earlier held-out splits of this suite under `~/.arl/finrel/` (or the folder given with `--dir`). A
+suite's first split can be written again from its seed and admission record with `python -m minilab.finbench.generate heldout`. A
+split made by `rotate` cannot: take its file from the backup.
 
 The command makes a new secret seed, builds a split that shares no task with the public split or an earlier held-out split, and runs
 admission, which can take many minutes. Only if every task is admitted, it writes to `register.json`: the new split is active, and the old one is
@@ -66,10 +75,12 @@ retired with the date. The public spec does not change.
 
 Afterwards:
 
-1. Back up the new folder, `~/.arl/finrel/finrel-0.6-heldout-2/`. Nobody can make its seed again.
+1. Back up the whole new folder, `~/.arl/finrel/finrel-0.6-heldout-2/`. The seed alone does not bring the split back, so the spec file must
+   be in the backup too.
 2. Commit `register.json`. Say in the commit message why the old split was retired.
 
-If admission fails or is stopped, nothing is registered. Move the new folder away and run the command again. A retired split takes no
+If admission fails or is stopped, nothing is registered. The same holds if somebody else changed this suite's entries in `register.json`
+in the meantime. Move the new folder away and run the command again. A retired split takes no
 new runs. Its earlier runs can still be resumed, verified and reported.
 
 **Two limits.**
@@ -85,7 +96,7 @@ model has not trained on or seen these tasks. Write the statement into the [stud
 
 ```json
 {
-  "schema": "finrel-study/0.1",
+  "schema": "finrel-study/0.2",
   "id": "acme-pilot",
   "specs": ["acme-ops"],
   "agents": [{"profile": "my-model"}],
@@ -99,8 +110,13 @@ model has not trained on or seen these tasks. Write the statement into the [stud
 }
 ```
 
-`provider` and `model_id` are the ones in the hosted profile. Without a matching statement the study is refused before anything is sent, and
-so is `run --agent api:...`. Each run's manifest keeps the statement. Nobody can check from here that it is true.
+- `provider` and `model_id` are the ones in the hosted profile. If the profile has a `base_url` of its own, the tasks go to that address and not
+  to the provider's. The statement must then name the same `base_url`, and it must come from whoever runs that address.
+- `attestations` needs `finrel-study/0.2`, which is otherwise the same as 0.1.
+- Without a matching statement the study is refused before anything is sent, and so is `run --agent api:...`. `study plan` warns about it. The
+  same holds for a retired held-out split.
+- A statement for a suite that is public or not in the study is refused, so that no name is published by mistake.
+- Each run's manifest keeps the statement. Nobody can check from here that it is true.
 
 A model on your own PC needs no statement. Do not use a local proxy that forwards to a hosted provider: it cannot be recognised.
 
@@ -113,10 +129,11 @@ python -m minilab.finbench canary-scan corpus/ runs/<bundle>
 python -m minilab.finbench canary-scan corpus/ --spec D:/private/acme-ops/acme-ops.json
 ```
 
-It prints file, line number and suite, never the text. Exit code 0: none found. 1: found. 2: some file could not be checked, for example a
-packed one (`.gz` files are read).
+It prints file, line number and suite, never the text. Exit code 0: none found. 1: found. 2: something could not be checked: a packed file
+(zip, 7z, Word, Excel, PDF and so on, whatever its name is), an unreadable one, or a link to a folder. Files packed with gzip are read.
 
-- "None found" does not prove that a model never saw a suite. A copy without its canary leaves no trace here.
+- "None found" does not prove that a model never saw a suite. A copy without its canary leaves no trace here, and neither does one that
+  spells the canary another way, such as base64.
 - A held-out split has the canary of its public suite, so the scan names both.
 
 ## The CI check
@@ -125,8 +142,22 @@ packed one (`.gz` files are read).
 python scripts/ci/check_private_data.py
 ```
 
-It fails if a committed file lies in a private suite's folder, is a held-out or private spec, describes a run of one, holds a held-out
-seed, or has a digest that is registered as not public. It prints paths and reasons only.
+It prints paths and reasons only. It fails if a committed file
 
-It reads the files of the last commit. It does not find a file that an earlier commit added and a later one removed, or one inside a packed
-file. If it ever fails, the content is already in the git history: remove it there, and treat it as public.
+- lies in a private suite's folder,
+- holds a held-out or private spec, at any depth of a JSON file,
+- is a JSON file about a suite that is not a committed public one: a run's manifest, a record, an admission, a comparison, a study,
+  or the summary of a run whose manifest is not committed,
+- holds a held-out seed: 64 hex digits, alone or beside the word "seed",
+- has a digest that is registered as not public.
+
+It does **not** find:
+
+- a file that an earlier commit added and a later one removed, or anything in the text of a commit message;
+- what is inside a packed file or a picture;
+- tasks without the spec around them: an `episodes.jsonl` alone, a list of templates, a quoted instruction;
+- a fixture alone, unless its digest is registered;
+- a spec that still says `public`;
+- a seed that stands beside another word, or in another form than hex.
+
+If it ever fails, the content is already in the git history: remove it there, and treat it as public.

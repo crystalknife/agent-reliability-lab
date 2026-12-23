@@ -357,7 +357,7 @@ python -m minilab.finbench study plan|run|status|compare|plan-size|register-plan
   stop or Ctrl-C lets the episodes in flight finish; a kill or a worker that dies loses them.
 - `--repeats N` (models only) plays every cell N times. The manifest records it and `verify` rebuilds the plan from it. Every suite declares one
   repeat, so pass^8 needs `--repeats 8`.
-- `study` (`study.py`, `finrel-study/0.1`) runs several agents on several suites under one budget, compares them and publishes
+- `study` (`study.py`, `finrel-study/0.1`; 0.2 adds `attestations`) runs several agents on several suites under one budget, compares them and publishes
   them. Guide: [STUDIES.md](../../../docs/operations/STUDIES.md).
 
 ## The private tier (B6)
@@ -374,19 +374,22 @@ python -m minilab.finbench validate-report --bundles <bundle> ... --out <report.
 - **Private suites** (`private.py`, `finbench-spec/0.6`, split `private`): the spec and its fixture lie in one folder outside git and the
   package, `~/.arl/private/<suite>/` or any other. `private seal` writes their SHA-256 to `private-suite.json`; a suite that is
   not sealed, or was changed, does not load. The spec follows the rules of the schema its pins need. Its runs work like any
-  other's, and `submit`, `results` and `study publish` refuse them, as they refuse held-out runs.
+  other's, and `submit`, `results` and `study publish` refuse them, as they refuse held-out runs. In `~/.arl/private` nothing else
+  loads, so a copied suite that still says `public` is never run as one.
 - **Held-out rotation:** the new split shares no task with the public split or an earlier held-out one. It counts only if admission
   admits every instance; then `register.json` (`finrel-register/0.1`) gets its digest and the retirement date of the old one. The
   public spec does not change. A retired split takes no new runs. Each suite can be rotated once.
 - **Hidden suites and hosted models:** a run of a held-out or private suite on a hosted model needs a statement of the vendor in the
-  study manifest (`attestations`), for that provider, model and suite digest. `run --agent api:...` alone is refused.
+  study manifest (`attestations`, `finrel-study/0.2`), for that provider, model and suite digest, and for the profile's `base_url` if it has
+  its own. `run --agent api:...` alone is refused.
   Guide to all of this: [PRIVATE_SUITES.md](../../../docs/operations/PRIVATE_SUITES.md).
 - **Annotations** (`annotations/`, `review/`, `finrel-annotations/0.1`): one private SQLite file with runs, episodes, labels, task reviews
   and severity-weight submissions. The page shows the benchmark's verdict only after the annotator's own label is saved.
   Guide: [ANNOTATIONS.md](../../../docs/operations/ANNOTATIONS.md).
 - **Validation report** (`validation_report.py`, `finrel-validation-report/0.1`): one agent's public and hidden results in one file. Of a
   hidden split it shows only counts, rates and digests. Format: [VALIDATION_REPORT.md](../../../docs/product/VALIDATION_REPORT.md).
-- CI runs `scripts/ci/check_private_data.py`, which fails if private data, a held-out spec or a held-out seed is committed.
+- CI runs `scripts/ci/check_private_data.py`, which fails if private data, a held-out spec, a held-out seed or a JSON file about a suite
+  that is not public is committed.
 
 ## Metrics 0.2, comparisons and planning (M9)
 

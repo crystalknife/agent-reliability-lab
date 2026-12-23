@@ -119,20 +119,30 @@ def _is_hosted(agent: Any) -> bool:
 
 def attested(spec: Spec, agent: Any, attestations: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
     """The attestations under which the agent's hosted models may be sent this spec's items. A split that is not public is
-    given away by sending it, so without one for each model and exactly these items it is refused before any request (B6).
-    That the vendor's statement is true cannot be checked here."""
+    given away by sending it, so without one for each model, exactly these items and the address they go to, it is refused
+    before any request (B6). That the vendor's statement is true cannot be checked here."""
     if spec.raw["split"] == "public":
         return []
+    from .hosted import PROVIDERS
     used: List[Dict[str, Any]] = []
     for profile in (x.profile for x in getattr(agent, "models", [agent]) if _is_hosted(x)):
         found = [a for a in attestations if (a.get("provider"), a.get("model_id"), a.get("spec_sha256")) == (
-            profile.provider, profile.model_id, spec.sha256)]
+            profile.provider, profile.model_id, spec.sha256)
+            and a.get("base_url", PROVIDERS[profile.provider]["base_url"]) == profile.api_base_url]
         if not found:
             raise RunRefused(f"{spec.spec_id} is not public, and no attestation covers {profile.model_id} at "
-                             f"{profile.provider} for these items (sha256 {spec.sha256}): nothing is sent. Record the "
-                             "vendor's statement under `attestations` in a study manifest, and run the study")
+                             f"{profile.provider}" + (f" with the base_url {profile.base_url}" if profile.base_url else "") +
+                             f" for these items (sha256 {spec.sha256}): nothing is sent. Record the vendor's statement "
+                             "under `attestations` in a finrel-study/0.2 manifest, and run the study")
         used += [a for a in found if a not in used]
     return used
+
+
+def refuse_retired(spec: Spec) -> None:
+    if spec.raw["split"] == "held-out" and any(e["spec_sha256"] == spec.sha256 and e["state"] == "retired"
+                                               for e in load_register()["heldout"]):
+        raise RunRefused(f"the held-out split {spec.spec_id} was retired: run the split that replaced it. Its earlier runs "
+                         "can still be resumed, verified and reported")
 
 
 def _is_budget(e: BaseException) -> bool:
@@ -511,10 +521,7 @@ def run(spec: Spec, policy: str, out: Optional[Path] = None, *,
            for x in ([] if agent is None else getattr(agent, "models", [agent]))):
         raise RunRefused(LOOPBACK_ONLY)
     attestations = attested(spec, agent, attestations)
-    if spec.raw["split"] == "held-out" and any(e["spec_sha256"] == spec.sha256 and e["state"] == "retired"
-                                               for e in load_register()["heldout"]):
-        raise RunRefused(f"the held-out split {spec.spec_id} was retired: run the split that replaced it. Its earlier runs "
-                         "can still be resumed, verified and reported")
+    refuse_retired(spec)
     if seeds is not None:
         if agent is None:
             raise RunRefused("a seed selection is for model runs; a reference run covers its whole cell grid")

@@ -36,7 +36,11 @@ from .run import RunRefused
 
 HELDOUT_DIR = Path.home() / ".arl" / "finrel"
 COMMANDS = ("private", "heldout", "canary-scan")
-PACKED = (".zst", ".zip", ".bz2", ".xz", ".7z", ".parquet")          # a canary inside would not be seen
+PACKED = (".zst", ".zip", ".bz2", ".xz", ".7z", ".parquet", ".br", ".lzma")          # a canary inside would not be seen
+_GZIP = b"\x1f\x8b"
+_PACKED_START = (_GZIP, b"PK\3\4", b"7z\xbc\xaf", b"\xfd7zXZ", b"BZh", b"\x28\xb5\x2f\xfd", b"\x04\x22\x4d\x18", b"Rar!",
+                 b"PAR1", b"%PDF")                                   # .docx and .xlsx are zip files
+_CANARY = re.compile(r"[A-Za-z0-9._-]{16,}")                         # other letters change with the case, encoding or JSON
 _CHUNK = 1 << 20
 
 
@@ -56,6 +60,8 @@ def seal(ref: str) -> S.Spec:
     if spec.pin_mismatches:                                          # the fixture's own rules were then not checked
         raise PrivateError("the suite's pins do not match its fixture and the installed code: " + "; ".join(
             f"{k} pinned {want!r}, installed {have!r}" for k, want, have in spec.pin_mismatches))
+    if not _CANARY.fullmatch(spec.raw["canary"]):
+        raise PrivateError("the canary must be at least 16 ASCII letters, digits, '.', '_' or '-', or a scan could miss it")
     if spec.raw["canary"].casefold() in _canaries([]):
         raise PrivateError("the suite needs a canary of its own: this one belongs to a public suite")
     marker = S.private_marker(spec.raw, spec.sha256, spec.path)
@@ -67,8 +73,8 @@ def register_entry(spec: S.Spec) -> Dict[str, Any]:
     """Without the suite's name, which can say whose it is."""
     if spec.raw["split"] != "private":
         raise PrivateError(f"{spec.spec_id} is not a private suite")
-    return {"spec_sha256": spec.sha256, "fixture_sha256": spec.pins["fixture_sha256"] if spec.raw.get("fixture") else None,
-            "templates": len(spec.templates), "registered": _today()}
+    return {"spec_sha256": spec.sha256, "fixture_sha256": spec.pins["fixture_sha256"], "templates": len(spec.templates),
+            "registered": _today()}
 
 
 # -- held-out rotation -------------------------------------------------------------------------------------------------
@@ -82,8 +88,9 @@ def _earlier(folder: Path, split: Dict[str, Any]) -> List[Dict[str, Any]]:
         if spec.sha256 == split["spec_sha256"]:
             return S.thaw(spec.raw["templates"])
     raise PrivateError(f"{split['spec_id']} (sha256 {split['spec_sha256']}) is not found under {folder}: without every earlier "
-                       "split nobody can tell that the new one is disjoint. Write it again from its seed and its admission "
-                       "record (`python -m minilab.finbench.generate heldout`)")
+                       "split nobody can tell that the new one is disjoint. Take it from the backup. Only a suite's first split "
+                       "can also be written again from its seed and admission record (`python -m minilab.finbench.generate "
+                       "heldout`)")
 
 
 def rotate(public_id: str, folder: Path, say: Callable[[str], None] = print) -> Path:
@@ -95,9 +102,9 @@ def rotate(public_id: str, folder: Path, say: Callable[[str], None] = print) -> 
         raise PrivateError(f"{public_id} is not the id of a public suite with a held-out split")
     if public.pin_mismatches:
         raise PrivateError(f"the installed code does not match the pins of {public_id}: the split could not be admitted")
-    register, own, today = S.load_register(), S.thaw(public.raw["heldout"]), _today()
-    splits = [e for e in register["heldout"] if e["public_spec"] == public_id]
-    others = [e for e in register["heldout"] if e["public_spec"] != public_id]
+    own, today = S.thaw(public.raw["heldout"]), _today()
+    registered = [e for e in S.load_register()["heldout"] if e["public_spec"] == public_id]
+    splits = list(registered)
     if own["spec_id"] not in {e["spec_id"] for e in splits}:
         splits.insert(0, {"public_spec": public_id, **own, "registered": public.raw["pre_registration"]["registered"],
                           "state": "active", "retired": None})
@@ -139,7 +146,11 @@ def rotate(public_id: str, folder: Path, say: Callable[[str], None] = print) -> 
     new = S.validate(raw, path, candidate=True)
     G._write_private(path, G.spec_bytes(raw))
     retired = [e if e["state"] == "retired" else {**e, "state": "retired", "retired": today} for e in splits]
-    register["heldout"] = others + retired + [
+    register = S.load_register()                                     # again: admission took minutes, and others write it too
+    if [e for e in register["heldout"] if e["public_spec"] == public_id] != registered:
+        raise PrivateError(f"{new_id} is not registered: the entries of {public_id} in {S.REGISTER} changed during its "
+                           f"admission. Check them, move {home} away and rotate again if a new split is still wanted")
+    register["heldout"] = [e for e in register["heldout"] if e["public_spec"] != public_id] + retired + [
         {"public_spec": public_id, "spec_id": new_id, "spec_sha256": new.sha256, "templates": len(new.templates),
          "generator": G.GENERATOR, "registered": today, "state": "active", "retired": None}]
     data = json.dumps(register, indent=2) + "\n"
@@ -154,7 +165,7 @@ def rotate(public_id: str, folder: Path, say: Callable[[str], None] = print) -> 
     if whole:
         say(f"note: for {len(whole)} of {len(left)} generator templates this split is all that was left. Keep the earlier "
             "splits secret, because together with the public one they give these instances away. The suite cannot be rotated again")
-    say(f"back up {home} (its seed cannot be made again), and commit {S.REGISTER}")
+    say(f"back up the whole folder {home} (its seed alone does not bring the split back), and commit {S.REGISTER}")
     return path
 
 
@@ -180,12 +191,19 @@ def canaries(paths: Iterable[Path] = ()) -> Dict[str, List[str]]:
 
 def scan(path: Path, known: Dict[str, List[str]]) -> Iterator[Tuple[int, List[str]]]:
     """(line, suites) for every line of a text file (or a gzip of one) that holds a canary. Read in parts, because a corpus can
-    have lines longer than the memory."""
-    # a UTF-16 text (Windows tools write it) has a zero byte between the letters
-    pattern = re.compile(b"|".join(b"\0?".join(re.escape(bytes([b])) for b in c.encode("utf-8")) for c in known), re.I)
+    have lines longer than the memory. PrivateError for what would look clean because it is not text."""
+    if path.is_dir():
+        raise PrivateError("a link to a folder: name its target to check it")
+    # a UTF-16 text (Windows tools write it) has a zero byte between the letters. The longest first: one can begin another
+    pattern = re.compile(b"|".join(b"\0?".join(re.escape(bytes([b])) for b in c.encode("utf-8"))
+                                   for c in sorted(known, key=len, reverse=True)), re.I)
     keep = 2 * max(len(c.encode("utf-8")) for c in known)
-    seen, line, rest = set(), 1, b""
-    with (gzip.open if path.suffix.lower() == ".gz" else open)(path, "rb") as fh:
+    suffix = path.suffix.lower()
+    with open(path, "rb") as plain, (
+            gzip.GzipFile(fileobj=plain) if suffix == ".gz" or plain.peek(2)[:2] == _GZIP else plain) as fh:
+        seen, line, rest = set(), 1, fh.read(8)
+        if suffix in PACKED or rest.startswith(_PACKED_START):
+            raise PrivateError("a packed file: unpack it first")
         for part in iter(lambda: fh.read(_CHUNK), b""):
             data = rest + part
             for m in pattern.finditer(data):
@@ -206,7 +224,8 @@ def _files(path: Path) -> Iterator[Path]:
         raise e
     for folder, inside, names in os.walk(path, onerror=stop):
         inside.sort()
-        yield from (Path(folder) / n for n in sorted(names))
+        linked = [n for n in inside if os.path.islink(os.path.join(folder, n))]        # which os.walk does not enter
+        yield from (Path(folder) / n for n in sorted(names + linked))
 
 
 def scan_main(a: argparse.Namespace) -> int:
@@ -216,8 +235,6 @@ def scan_main(a: argparse.Namespace) -> int:
         try:
             for path in _files(root):
                 try:
-                    if path.suffix.lower() in PACKED:
-                        raise PrivateError("a packed file: unpack it first")
                     for line, suites in scan(path, known):
                         print(f"{path}:{line}: canary of {', '.join(suites)}")
                         found += 1

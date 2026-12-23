@@ -43,7 +43,7 @@ from . import metrics as M
 from . import report as P
 from . import run as R
 from . import verify as V
-from .spec import Spec, load_spec
+from .spec import Spec, is_published, load_spec
 
 ENTRY_SCHEMA = "finrel-entry/0.1"
 RESULTS_DIR = Path(__file__).resolve().parents[3] / "results" / "finrel"
@@ -322,8 +322,8 @@ def submit(bundle: Path, entry_id: str, title: str, *, reexecute_n: int = 5, bas
     spec = load_spec(record["spec"]["spec_id"])
     if spec.sha256 != record["spec"]["sha256"]:
         raise SubmissionRefused("the record's spec is not the spec shipped in this package")
-    if spec.raw["split"] != "public":
-        raise SubmissionRefused(f"{spec.spec_id} is not a public split: only runs of a public suite are taken")
+    if not is_published(spec):
+        raise SubmissionRefused(f"{spec.spec_id} is not a public split of this package: only runs of a public suite are taken")
     data = P.record_bytes(record)
     if external:
         if data != sent:

@@ -697,7 +697,16 @@ def load_spec(ref: str, *, candidate: bool = False) -> Spec:
         raw = json.loads(text, object_pairs_hook=_object_without_duplicates, parse_constant=_no_constant)
     except (ValueError, RecursionError) as e:            # includes SpecError from the two hooks
         raise SpecError(f"spec {path} is not valid JSON: {e}") from None
+    # a private suite starts as a copy of a public one: until it says `private`, nothing would protect it (B6)
+    if path.resolve().is_relative_to(PRIVATE_DIR.resolve()) and not (
+            isinstance(raw, dict) and raw.get("schema") == SPEC_SCHEMA_V6):
+        raise SpecError(f"spec {path}: a suite in {PRIVATE_DIR} must be {SPEC_SCHEMA_V6} with the split private")
     return validate(raw, path, candidate=candidate)
+
+
+def is_published(spec: Spec) -> bool:
+    """A public suite of this package. Only its runs are ever published: another file can call itself public."""
+    return spec.raw["split"] == "public" and spec.path.resolve().parent == SPEC_DIR.resolve()
 
 
 def _object_without_duplicates(pairs: List[Tuple[str, Any]]) -> Dict[str, Any]:
@@ -785,8 +794,8 @@ def _validate(raw: Any, path: Path, candidate: bool) -> Spec:
     v4 = rules == SPEC_SCHEMA_V4
     v3 = rules == SPEC_SCHEMA_V3 or v4 or v5                                      # 0.4 and 0.5 keep every 0.3 rule
     v2 = rules == SPEC_SCHEMA_V2 or v3                                            # 0.3 keeps every 0.2 rule
-    _keys(raw, _TOP_KEYS + (("configurations",) if v5 else ()), "spec",
-          optional=("fixture",) if private else ("fixture", "heldout") if v2 else ())
+    _keys(raw, _TOP_KEYS + (("configurations",) if v5 else ()) + (("fixture",) if private else ()), "spec",
+          optional=("fixture", "heldout") if v2 and not private else ())
     if raw["schema"] not in SPEC_SCHEMAS:
         _fail("schema", f"must be one of {', '.join(SPEC_SCHEMAS)}")
     if not _nonempty_str(raw["spec_id"]) or (path.suffix == ".json" and path.stem != raw["spec_id"]):
@@ -804,15 +813,16 @@ def _validate(raw: Any, path: Path, candidate: bool) -> Spec:
         _refuse_shared_place(path, "private")
         if not _PLAIN_ID.fullmatch(raw["spec_id"]) or (SPEC_DIR / f"{raw['spec_id']}.json").exists():
             _fail("spec_id", "must be letters, digits, '.', '_' or '-', and not the id of a spec in the package")
-        if PRIVATE_MARKER in (path.name.casefold(), str(raw.get("fixture")).casefold()):      # sealing would overwrite it
+        if PRIVATE_MARKER in (path.name.casefold(), str(raw["fixture"]).casefold()):      # sealing would overwrite it
             _fail("spec", f"{PRIVATE_MARKER} is the marker's name: give the suite and its fixture other names")
     elif raw["split"] not in SPLITS or (raw["split"] != "public" and not v2):
         _fail("split", f"must be public ({SPEC_SCHEMA} has no held-out split) or, in {SPEC_SCHEMA_V2}, one of "
                        f"{', '.join(SPLITS)}")
     fixture_file = raw.get("fixture")
-    if fixture_file is not None and not (isinstance(fixture_file, str)
-                                         and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*\.json", fixture_file)):
-        _fail("fixture", "must be the file name of a fixture in the package's fixtures directory (no path)")
+    if (private or fixture_file is not None) and not (
+            isinstance(fixture_file, str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*\.json", fixture_file)):
+        where = "the spec's folder" if private else "the package's fixtures directory"
+        _fail("fixture", f"must be the file name of a fixture in {where} (no path)")
     heldout = raw.get("heldout")
     if heldout is not None:
         if raw["split"] == "public":
@@ -1204,7 +1214,7 @@ def private_marker(raw: Mapping[str, Any], digest: str, path: Path) -> Dict[str,
     """What seals a private suite, from its files as they are now. OSError if one cannot be read."""
     return {"schema": MARKER_SCHEMA, "suite": raw["spec_id"], "spec_sha256": digest, "templates": len(raw["templates"]),
             "files": {name: hashlib.sha256((path.parent / name).read_bytes()).hexdigest()
-                      for name in (path.name, raw.get("fixture")) if name is not None}}
+                      for name in (path.name, raw["fixture"])}}
 
 
 def _check_marker(raw: Dict[str, Any], digest: str, path: Path) -> None:
@@ -1238,8 +1248,7 @@ def load_register() -> Dict[str, Any]:
             _fail("register.heldout[]", "ids, a digest, a count, a date and a state (active, or retired with its date) are needed")
     for e in raw["private"]:
         _keys(e, ("spec_sha256", "fixture_sha256", "templates", "registered"), "register.private[]")
-        if not (_sha256_hex(e["spec_sha256"]) and (e["fixture_sha256"] is None or _sha256_hex(e["fixture_sha256"]))
-                and counted(e)):
+        if not (_sha256_hex(e["spec_sha256"]) and _sha256_hex(e["fixture_sha256"]) and counted(e)):
             _fail("register.private[]", "a private suite has digests, a count and a date")
     return raw
 
@@ -1310,9 +1319,13 @@ def _check_registers(raw: Dict[str, Any], cells: Dict[str, set], states: Dict[st
             _fail(f"expectation_changes[{i}]", "cells must name distinct declared template/policy/world cells"
                                                + (f" (unknown: {', '.join(unknown)})" if unknown else ""))
         head = ch["to_sha256"]
-    if expectations_sha256(raw["templates"]) != head:
+    now = expectations_sha256(raw["templates"])
+    if now != head:
         _fail("expectations", "changed without a recorded expectation_changes entry "
-                              "(the expectations digest is not the head of the spec's change chain)")
+                              "(the expectations digest is not the head of the spec's change chain)" + (
+                                  f". For new tasks, set pre_registration.expectations_sha256 to {now} and "
+                                  "expectation_changes to []"
+                                  if raw["schema"] == SPEC_SCHEMA_V6 else ""))
 
     if not isinstance(raw["exclusions"], list):
         _fail("exclusions", "must be a list")

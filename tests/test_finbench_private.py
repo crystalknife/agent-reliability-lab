@@ -3,16 +3,20 @@ one: nothing here reads or writes the owner's ~/.arl. Hosted models are the fake
 
 import contextlib
 import copy
+import dataclasses
 import gzip
 import hashlib
 import html
 import importlib.util
 import io
 import json
+import lzma
 import shutil
 import subprocess
+import tarfile
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
@@ -166,6 +170,31 @@ class PrivateSuite(Case):
         with self.assertRaisesRegex(ST.StudyError, f"{SUITE} is not public"):
             ST.publish_study(self.root / "out" / "s", results, studies)
         self.assertFalse(results.parent.exists())
+        (self.root / "out" / "s" / f"compare-{SUITE}.json").write_text("{}", encoding="utf-8")
+        with self.assertRaisesRegex(ST.StudyError, f"{SUITE} is not public"):     # a registered plan names its suite
+            ST.make_plan(self.root / "out" / "s", SUITE, 0.1, 1, 0.8, 0.05, None)
+
+    def test_a_suite_in_the_private_folder_that_still_says_public_is_refused(self):
+        (self.private / SUITE).mkdir(parents=True)
+        path = write(self.private / SUITE, v2(SUITE))
+        for ref in (SUITE, path):
+            for command in (("run", "--spec", ref, "--agent", "reference:careful", "--out", self.root / "runs"),
+                            ("private", "seal", ref)):
+                code, _, err = cli(*command)
+                self.assertEqual(code, 2)
+                self.assertIn("must be finbench-spec/0.6 with the split private", err)
+
+    def test_only_runs_of_a_suite_in_the_package_are_published(self):
+        spec, results = S.load_spec("finrel-0.1-dev"), self.root / "results" / "finrel"
+        bundle = R.run(spec, "overclaim", self.root / "runs").run_dir
+        SUB.submit(bundle, "one", "x", reexecute_n=0, out=results)
+        RES.build(results)
+        copied = S.load_spec(str(shutil.copy(spec.path, self.root)))
+        with mock.patch.object(SUB, "load_spec", return_value=copied), \
+                self.assertRaisesRegex(SUB.SubmissionRefused, "not a public split"):
+            SUB.submit(bundle, "two", "x", reexecute_n=0, out=results)
+        with mock.patch.object(RES, "load_spec", return_value=copied), self.assertRaisesRegex(RES.ResultsError, "not public"):
+            RES.build(results)
 
     def test_it_loads_only_as_it_was_sealed(self):
         path = self.sealed()
@@ -191,6 +220,17 @@ class PrivateSuite(Case):
             PRV.seal(SUITE)
         self.assertFalse((path.parent / S.PRIVATE_MARKER).exists())
 
+    def test_after_a_change_of_the_tasks_the_right_expectations_digest_is_named(self):
+        path = private_suite(self.private / SUITE)
+        raw = json.loads(path.read_text(encoding="utf-8"))
+        right, raw["pre_registration"]["expectations_sha256"] = raw["pre_registration"]["expectations_sha256"], "0" * 64
+        write(path.parent, raw)
+        with self.assertRaisesRegex(S.SpecError, right):
+            PRV.seal(SUITE)
+        with self.assertRaises(S.SpecError) as public:                     # a released suite's digest is never just replaced
+            S.validate({**v2(), "pre_registration": raw["pre_registration"]}, Path("test-public.json"))
+        self.assertNotIn(right, str(public.exception))
+
     def test_it_is_refused_in_a_repository_and_in_the_package(self):
         path = private_suite(self.root / "work" / SUITE)
         (self.root / "work" / ".git").mkdir()
@@ -212,9 +252,13 @@ class PrivateSuite(Case):
         path = private_suite(self.private / SUITE)
         raw = json.loads(path.read_text(encoding="utf-8"))
         for change, pattern in (({"split": "public"}, "split"), ({"split": "held-out"}, "split"),
-                                ({"schema": S.SPEC_SCHEMA_V2}, "split"), ({"heldout": {"public_spec": "x"}}, "unknown heldout")):
+                                ({"schema": S.SPEC_SCHEMA_V2}, "split"), ({"heldout": {"public_spec": "x"}}, "unknown heldout"),
+                                ({"fixture": None}, "fixture")):
             with self.subTest(change), self.assertRaisesRegex(S.SpecError, pattern):
                 S.validate({**raw, **change}, path, candidate=True)
+        del raw["fixture"]                                                  # the bank of the package would be used
+        with self.assertRaisesRegex(S.SpecError, "missing fixture"):
+            S.validate(raw, path, candidate=True)
 
     def test_the_rules_are_those_of_the_schema_its_pins_need(self):
         for name in ("finrel-0.5-dev", "finrel-0.6-dev", "finrel-0.7-dev", "finrel-0.6-team"):
@@ -240,6 +284,10 @@ class PrivateSuite(Case):
             PRV.seal(str(path))
         with self.assertRaisesRegex(PRV.PrivateError, "not a private suite"):
             PRV.seal("finrel-0.1-dev")
+        for canary in ("too-short", "Stra\u00dfe-3b0f6a52-7f1e-4c55", "two words 3b0f6a52-7f1e"):        # a scan could miss it
+            path = private_suite(self.private / SUITE, canary=canary)
+            with self.subTest(canary), self.assertRaisesRegex(PRV.PrivateError, "at least 16"):
+                PRV.seal(str(path))
 
     def test_sealing_never_overwrites_the_suite(self):
         for spec_id, fixture in (("private-suite", "acme-fixture.json"), (SUITE, "Private-Suite.json")):
@@ -339,6 +387,46 @@ class Rotation(Case):
                 PRV.rotate(G.PUBLIC_SPEC_ID, self.heldout, say=lambda _: None)
             shutil.rmtree(folder)
 
+    def test_a_register_that_changed_during_admission_loses_nothing(self):
+        other = {"public_spec": G.BASE_SPEC, "spec_id": "x", "spec_sha256": "1" * 64, "templates": 1, "generator": "g",
+                 "registered": "2026-12-22", "state": "active", "retired": None}
+        private = {"spec_sha256": "2" * 64, "fixture_sha256": "3" * 64, "templates": 1, "registered": "2026-12-22"}
+        admit, new_id = PRV.A.admit, f"{G.HELDOUT_SPEC_ID}-2"
+
+        def meanwhile(entry):
+            def run(spec, out):
+                self.register.write_text(json.dumps({"schema": S.REGISTER_SCHEMA, "heldout": [entry], "private": [private]}),
+                                         encoding="utf-8")
+                return admit(spec, out)
+            return mock.patch.object(PRV.A, "admit", run)
+        with meanwhile({**other, "public_spec": G.PUBLIC_SPEC_ID}), self.assertRaisesRegex(PRV.PrivateError, "changed"):
+            PRV.rotate(G.PUBLIC_SPEC_ID, self.heldout, say=lambda _: None)
+        self.assertEqual([e["spec_id"] for e in S.load_register()["heldout"]], ["x"])
+        shutil.rmtree(self.heldout / new_id)
+        self.register.write_text(json.dumps({"schema": S.REGISTER_SCHEMA, "heldout": [], "private": []}), encoding="utf-8")
+        with meanwhile(other):
+            PRV.rotate(G.PUBLIC_SPEC_ID, self.heldout, say=lambda _: None)
+        register = S.load_register()
+        self.assertEqual([e["spec_id"] for e in register["heldout"]], ["x", G.HELDOUT_SPEC_ID, new_id])
+        self.assertEqual((register["heldout"][0], register["private"]), (other, [private]))
+
+    def test_a_study_with_a_retired_split_is_refused_before_its_first_run(self):
+        old = S.load_spec(str(self.first))
+        self.register.write_text(json.dumps({"schema": S.REGISTER_SCHEMA, "private": [], "heldout": [{
+            "public_spec": G.PUBLIC_SPEC_ID, "spec_id": old.spec_id, "spec_sha256": old.sha256, "templates": 5, "generator": "g",
+            "registered": "2026-12-01", "state": "retired", "retired": "2026-12-22"}]}), encoding="utf-8")
+        study = self.root / "study.json"
+        study.write_text(json.dumps({"schema": ST.STUDY_SCHEMA, "id": "s", "specs": [G.BASE_SPEC, str(self.first)],
+                                     "agents": [{"reference": "overclaim"}]}), encoding="utf-8")
+        code, _, err = cli("study", "run", study, "--out", self.root / "out")
+        self.assertEqual(code, 2)
+        self.assertIn("was retired", err)
+        self.assertFalse((self.root / "out").exists())
+        code, text, err = cli("study", "plan", study)
+        self.assertEqual(code, 0)
+        self.assertIn("total:", text)
+        self.assertRegex(err, "warning: .* was retired")
+
     def test_it_is_refused_without_every_earlier_split_or_in_a_repository(self):
         (self.heldout / ".git").mkdir()
         with self.assertRaisesRegex(PRV.PrivateError, "git working tree"):
@@ -394,6 +482,34 @@ class Contamination(Case):
         (path.parent / "acme-fixture.json").unlink()                       # a private suite that cannot be read
         self.assertEqual(cli("canary-scan", self.root / "register.json")[0], 2)
 
+    def test_a_packed_file_is_known_by_its_first_bytes(self):
+        text, known = CANARY.encode(), {CANARY.casefold(): [SUITE]}
+        with zipfile.ZipFile(self.root / "letter.docx", "w", zipfile.ZIP_DEFLATED) as z:
+            z.writestr("word/document.xml", text * 3)
+        (self.root / "data.bin").write_bytes(lzma.compress(text))
+        (self.root / "page.dat").write_bytes(b"%PDF-1.7\n" + text)
+        (self.root / "twice.gz").write_bytes(gzip.compress(gzip.compress(text)))
+        for name in ("letter.docx", "data.bin", "page.dat", "twice.gz"):
+            with self.subTest(name), self.assertRaisesRegex(PRV.PrivateError, "packed"):
+                list(PRV.scan(self.root / name, known))
+        with tarfile.open(self.root / "corpus.tgz", "w:gz") as t:
+            t.add(self.root / "page.dat", "a.txt")
+        self.assertEqual([suites for _, suites in PRV.scan(self.root / "corpus.tgz", known)], [[SUITE]])
+
+    def test_a_linked_folder_is_reported_as_not_checked(self):
+        (self.root / "corpus" / "linked").mkdir(parents=True)
+        (self.root / "corpus" / "a.txt").write_text("nothing here", encoding="utf-8")
+        with mock.patch.object(PRV.os.path, "islink", lambda p: Path(p).name == "linked"):
+            code, _, err = cli("canary-scan", self.root / "corpus")
+        self.assertEqual((code, err.count("not checked")), (2, 1))
+        self.assertIn("linked: a link to a folder", err)
+
+    def test_a_canary_that_begins_with_another_one_is_not_taken_for_it(self):
+        for spec_id, canary in ((SUITE, CANARY), (f"{SUITE}-2", CANARY + "-2")):
+            self.sealed(spec_id=spec_id, canary=canary)
+        (self.root / "t.txt").write_text(CANARY + "-2", encoding="utf-8")
+        self.assertIn(f"t.txt:1: canary of {SUITE}-2\n", cli("canary-scan", self.root / "t.txt")[1])
+
     def test_a_private_suite_elsewhere_is_named(self):
         path = private_suite(self.root / "elsewhere")
         PRV.seal(str(path))
@@ -404,7 +520,8 @@ class Contamination(Case):
 
 def attestation(profile, spec, **kw):
     return {"provider": profile.provider, "model_id": profile.model_id, "spec_sha256": spec.sha256, "by": "A. Vendor",
-            "date": "2026-12-20", "text": "This model has not trained on or seen these items.", **kw}
+            "date": "2026-12-20", "text": "This model has not trained on or seen these items.",
+            **({"base_url": profile.base_url} if profile.base_url else {}), **kw}
 
 
 class HostedAttestation(Folders, HostedCase):
@@ -416,7 +533,8 @@ class HostedAttestation(Folders, HostedCase):
     def test_no_request_is_sent_without_a_matching_attestation(self):
         good = attestation(self.profile, self.spec)
         for given in ((), [{**good, "model_id": "another"}], [{**good, "spec_sha256": "0" * 64}],
-                      [{**good, "provider": "openai"}]):
+                      [{**good, "provider": "openai"}], [{**good, "base_url": "https://third-party.example/v1"}],
+                      [{k: v for k, v in good.items() if k != "base_url"}]):       # the profile sends them somewhere else
             with self.assertRaisesRegex(R.RunRefused, "attestation"):
                 R.run(self.spec, "careful", self.root / "runs", agent=self.agent(), seeds=[1], attestations=given)
         self.assertEqual(self.srv.requests, [])
@@ -426,6 +544,12 @@ class HostedAttestation(Folders, HostedCase):
         with self.assertRaisesRegex(R.RunRefused, "attestation"):
             R.attested(self.spec, paid, [])
         self.assertEqual(R.attested(self.spec, paid, [good]), [good])
+        paid.models[0].profile = dataclasses.replace(self.profile, base_url=None)        # the provider's own address
+        with self.assertRaisesRegex(R.RunRefused, "attestation"):
+            R.attested(self.spec, paid, [good])
+        plain = attestation(paid.models[0].profile, self.spec)
+        self.assertNotIn("base_url", plain)
+        self.assertEqual(R.attested(self.spec, paid, [plain]), [plain])
         self.assertEqual(R.attested(S.load_spec("finrel-0.2-dev"), paid, []), [])
         self.assertEqual(R.attested(self.spec, None, []), [])
 
@@ -451,7 +575,7 @@ class StudyAttestation(Folders, studies.PaidStudy):
         super().setUp()
         self.use(self.root)
         self.sealed()
-        self.paid = {**self.paid, "specs": [SUITE]}
+        self.paid = {**self.paid, "schema": ST.STUDY_SCHEMA_V2, "specs": [SUITE]}
 
     def test_a_paid_study_needs_an_attestation_for_every_model(self):
         spec, (one, two) = S.load_spec(SUITE), self.profiles.values()
@@ -460,19 +584,33 @@ class StudyAttestation(Folders, studies.PaidStudy):
                 self.run_study(self.study(**self.paid, attestations=given))
         self.assertEqual(self.srv.requests, [])
         self.assertFalse(self.out.exists())
+        code, _, err = self.cli("plan", self.write(**self.paid), "--profiles", self.file)
+        self.assertEqual((code, err.count("warning: ")), (0, 2), err)
         both = [attestation(one, spec), attestation(two, spec)]
         folder, _ = self.run_study(self.study(**{**self.paid, "budget_usd": 1e-6}, attestations=both))     # stops at once
         started, = folder.glob("runs/*/*/manifest.json")
         self.assertEqual(json.loads(started.read_text(encoding="utf-8"))["attestations"], both[:1])
 
     def test_an_attestation_says_who_when_which_model_which_items_and_what(self):
-        good = attestation(self.profiles["p1"], S.load_spec(SUITE))
-        self.study(attestations=[good])
+        good, new = attestation(self.profiles["p1"], S.load_spec(SUITE)), {"schema": ST.STUDY_SCHEMA_V2}
+        self.study(**new, attestations=[good])
+        self.study(**new, attestations=[{k: v for k, v in good.items() if k != "base_url"}])
+        with self.assertRaisesRegex(ST.StudyError, "unknown: attestations"):            # 0.1 is released
+            self.study(attestations=[good])
         for bad in ("x", [good["text"]], [{**good, "by": " "}], [{**good, "date": "22.12.2026"}], [{**good, "text": ""}],
                     [{**good, "spec_sha256": "abc"}], [{**good, "provider": 1}], [{**good, "note": "x"}],
+                    [{**good, "base_url": ""}],
                     [{k: v for k, v in good.items() if k != "by"}]):
             with self.subTest(bad), self.assertRaisesRegex(ST.StudyError, "attestations"):
-                self.study(attestations=bad)
+                self.study(**new, attestations=bad)
+
+    def test_an_attestation_that_belongs_to_no_hidden_suite_of_the_study_is_refused(self):
+        good = attestation(self.profiles["p1"], S.load_spec(SUITE))
+        ST.planned_runs(self.study(**self.paid, attestations=[good]))
+        # `study publish` would copy it, with the name of the person and perhaps the client in it
+        for changes in ({"specs": [studies.SMALL]}, {"attestations": [good, {**good, "spec_sha256": "0" * 64}]}):
+            with self.subTest(changes), self.assertRaisesRegex(ST.StudyError, "attestation"):
+                ST.planned_runs(self.study(**{**self.paid, "attestations": [good], **changes}))
 
 
 def git(folder, *args):
@@ -517,7 +655,18 @@ class CommittedFiles(Case):
                 ({"keys/x": seed.encode() + b"\n"}, ["keys/x"], "seed"),
                 ({"data/book.json": fixture, "src/minilab/finbench/register.json": register}, ["data/book.json"], "digest"),
                 ({"p.json": public, "h2.json": {**heldout, "split": "public"}}, [], ""),       # another digest: not known
-                ({"p.json": public, "adm.json": {"spec": {"sha256": S.canonical_sha256(heldout)}}}, ["adm.json"], "digest")):
+                ({"p.json": public, "adm.json": {"spec": {"sha256": S.canonical_sha256(heldout)}}}, ["adm.json"], "digest"),
+                ({"list.json": [1, [raw]]}, ["list.json"], "private spec"),
+                ({"utf16.json": spec.decode("utf-8").encode("utf-16")}, ["utf16.json"], "private spec"),
+                ({"p.json": public, "compare.json": {"spec": {"spec_id": SUITE, "sha256": S.canonical_sha256(raw)}},
+                  "ok.json": {"spec": {"spec_id": "t", "sha256": S.canonical_sha256(public)}}}, ["compare.json"], "digest"),
+                ({"p.json": public, "study.json": {"schema": "finrel-study/0.1", "specs": ["t", SUITE]},
+                  "ok.json": {"schema": "finrel-study/0.2", "specs": ["t"]}}, ["study.json"], "study"),
+                ({"m.json": b"{}", "summary.json": {"manifest_sha256": "0" * 64},
+                  "ok.json": {"manifest_sha256": hashlib.sha256(b"{}").hexdigest()}}, ["summary.json"], "summary"),
+                ({"a": b"\xef\xbb\xbf" + seed.encode(), "b": f"{seed}\r\n".encode("utf-16"), "c.json": {"seed": seed},
+                  ".env": f"HELDOUT_SEED={seed}".encode(), "d": f"# the held-out seed\n{seed}\n".encode(),
+                  "ok.py": f'SEED = 1\nDIGEST = "{seed}"\n'.encode()}, [".env", "a", "b", "c.json", "d"], "seed")):
             with self.subTest(sorted(files)):
                 found = self.found({**files, "README.md": b"hello"})
                 self.assertEqual([line.split(": ")[0] for line in found], paths)

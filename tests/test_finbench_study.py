@@ -88,6 +88,9 @@ class ReferenceStudy(StudyCase):
         self.assertEqual(self.cli("compare", out / "s1")[0], 0)
         result = json.loads((out / "s1" / f"compare-{SMALL}.json").read_text(encoding="utf-8"))
         self.assertEqual((result["reference_policies_only"], result["evidence"]), (True, "exploratory"))
+        kept = json.loads((out / "s1" / "study.json").read_text(encoding="utf-8"))         # finrel-study/0.1 is released
+        self.assertEqual(set(kept), {"schema", "id", "specs", "agents", "seeds", "repeats", "configurations", "budget_usd",
+                                     "max_usd_per_episode", "workers"})
         changed = self.write(name="other.json", agents=[{"reference": "careful"}])
         code, _, err = self.cli("run", changed, "--out", out)
         self.assertEqual(code, 2)
