@@ -105,8 +105,10 @@ class FreeGpuNotebook(unittest.TestCase):
     def test_it_ends_only_a_process_that_names_its_folder(self):
         ours = function("ours", Path=Path, os=os, WORK=Path("/tmp/finrel"))
         for argument, expected in (("/tmp/finrel/runs/x", True), ("/tmp/finrel", True), ("/tmp/finrel-other/job.py", False)):
-            with subprocess.Popen([sys.executable, "-c", "input()", argument], stdin=subprocess.PIPE) as other:
+            with subprocess.Popen([sys.executable, "-c", "print(flush=True); input()", argument], stdin=subprocess.PIPE,
+                                  stdout=subprocess.PIPE) as other:
                 try:
+                    other.stdout.readline()          # a process that is only starting has no arguments in /proc yet
                     self.assertIs(ours(str(other.pid)), expected, argument)
                 finally:
                     other.kill()
