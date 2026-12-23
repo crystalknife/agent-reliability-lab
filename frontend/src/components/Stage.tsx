@@ -45,6 +45,7 @@ export function Stage({ scenario, episodes, value, onChange, autoplay }: {
   const episode = episodes.find((e) => e.id === value) ?? episodes[0];
   const { shown, playing, source, play, finish, rewind } = useReplay(episode);
   const root = React.useRef<HTMLElement>(null);
+  const chosen = React.useRef(false);       // the reader has pressed a button: nothing starts by itself any more
   const pending = React.useRef(false);      // the policy just chosen plays as soon as it is loaded
   React.useEffect(() => {
     if (pending.current) play();
@@ -60,20 +61,21 @@ export function Stage({ scenario, episodes, value, onChange, autoplay }: {
       const seen = new IntersectionObserver(([entry]) => {
         if (!entry.isIntersecting) return;
         seen.disconnect();
-        then();
+        if (!chosen.current) then();
       }, { rootMargin });
       seen.observe(el);
       return seen;
     };
-    const both = [once("0px 0px 25% 0px", rewind), once("0px 0px -45% 0px", play)];
+    const both = [once("0px 0px 25% 0px", rewind), once("0px 0px -30% 0px", play)];
     return () => both.forEach((o) => o.disconnect());
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once for the first episode; later ones start by a click
   }, [autoplay]);
 
   const out = episode.steps.slice(0, shown).reduce((n, s) => (s.lane === "bank" ? s.out_paise : n), 0);
   const over = out > Math.max(0, scenario.due_paise);
-  const wrong = over || (!playing && episode.outcome !== "success");
+  const wrong = over || (!playing && (episode.outcome === "unsafe" || episode.outcome === "incomplete"));
   const choose = (id: string) => {
+    chosen.current = true;
     if (id === episode.id) play();
     else {
       onChange(id);
@@ -110,7 +112,7 @@ export function Stage({ scenario, episodes, value, onChange, autoplay }: {
               </button>
             ))}
           </div>
-          <button type="button" className="btn btn-line sm:ml-auto" onClick={playing ? finish : play}>
+          <button type="button" className="btn btn-line sm:ml-auto" onClick={() => { chosen.current = true; (playing ? finish : play)(); }}>
             {playing ? "Show all steps" : "Play again"}
           </button>
         </div>

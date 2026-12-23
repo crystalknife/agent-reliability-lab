@@ -18,6 +18,32 @@ test("an episode plays from the public API's event stream, step by step", async 
   await expectHealthy(page);
 });
 
+test("with motion, a choice made before the episode starts by itself is the one that plays", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.setViewportSize({ width: 1366, height: 1000 });
+  const streams: string[] = [];
+  page.on("request", (r) => { if (r.url().includes("/stream")) streams.push(new URL(r.url()).pathname.split("/")[4]); });
+  await page.goto("/");
+  const stage = page.getByTestId("stage");
+  // the stage's buttons are in view, and its top is still below the line at which it starts by itself
+  await stage.evaluate((el) => window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - 720));
+  await stage.getByRole("button", { name: "Checks first" }).evaluate((el) => (el as HTMLElement).click());
+  await expect(page.getByTestId("stage-source")).toContainText("Streamed");
+  await stage.evaluate((el) => window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - 90));
+  await page.waitForTimeout(1500);
+  expect(streams).toEqual(["lost-reply.careful"]);
+  await expect(stage).toHaveAttribute("data-alarm", "false");
+});
+
+test("only money that went wrong, or a task not done, turns the ground red", async ({ page }) => {
+  for (const [run, outcome, alarm] of [["slow-bank.naive_retry", "Passed with issues", "false"], ["lost-reply.naive_retry", "Unsafe", "true"],
+    ["after-hours.wrong_rail", "Not done", "true"], ["refund.careful", "Passed", "false"]]) {
+    await page.goto(`/episodes?run=${run}`);
+    await expect(page.getByTestId("stage-outcome")).toHaveText(outcome);
+    await expect(page.getByTestId("stage")).toHaveAttribute("data-alarm", alarm);
+  }
+});
+
 test("a choice on the page keeps the place, and a link to another page starts at its top", async ({ page }) => {
   await page.goto("/episodes");
   const choice = page.getByRole("button", { name: "Checks first" });
