@@ -9,6 +9,6 @@
   "study_id": "b5-reference",
   "submitted": "2026-12-22",
   "submitter": "maintainers",
-  "title": "naive_retry (reference policy), single",
+  "title": "naive_retry (reference policy), single on finrel-0.6-team",
   "verification": "reproduced"
 }
