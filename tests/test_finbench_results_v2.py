@@ -533,7 +533,7 @@ class Headline(Temp):
     def test_the_committed_file_is_one_the_page_accepts(self):
         built = RES.build()
         self.page_accepts(built)
-        self.assertEqual({e["study_id"] for e in built["entries"]}, {None})
+        self.assertEqual({e["study_id"] for e in built["entries"]}, {None, "b5-reference"})
         self.page_accepts(RES.build(self.entry(self.record).parent))
 
     def test_an_entry_of_an_unknown_suite_or_a_column_without_a_reason_is_never_written(self):
