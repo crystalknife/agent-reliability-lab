@@ -343,6 +343,22 @@ class Stops(Case):
             self.assertEqual(self.play({0: BrokenProcessPool("gone"), 1: good, 2: good, 3: good}),
                              ("error:PermissionError", ["00002.json", "00003.json"], 0))
 
+    def test_ctrl_c_while_the_last_episodes_are_written_loses_none(self):
+        """An episode whose first write failed is only in memory until then, and may have been paid for."""
+        good, publish, tries = self.good(), V.publish, []
+
+        def busy(path, data):
+            tries.append(path.name)
+            if len(tries) <= PAR.WRITE_TRIES:
+                raise PermissionError("in use")
+            signal.raise_signal(signal.SIGINT)
+            publish(path, data)
+        before = signal.getsignal(signal.SIGINT)
+        with mock.patch.object(V, "publish", busy), mock.patch.object(PAR.time, "sleep", lambda s: None):
+            self.assertEqual(self.play({0: BrokenProcessPool("gone"), 1: good, 2: "refused"}),
+                             ("stopped:interrupted", ["00001.json"], 0))
+        self.assertIs(signal.getsignal(signal.SIGINT), before)
+
     def blocked(self, times):
         """`publish` fails so often (a virus scanner holds the file), and cell 0 is the last one to finish."""
         first, good, publish, left = Future(), self.good(), V.publish, [times]
