@@ -544,7 +544,8 @@ def publish_study(study_dir: Path, results_dir: Path = SUB.RESULTS_DIR, studies_
                 raise StudyError(f"{entry} exists and is not this study's run")
         else:
             who = f"{run.policy} (reference policy)" if run.profile is None else run.profile
-            entry = SUB.submit(done[run.name], entry_id, f"{who}, {run.configuration.replace('_', ' ')}",
+            entry = SUB.submit(done[run.name], entry_id,
+                               f"{who}, {run.configuration.replace('_', ' ')} on {run.spec.spec_id}",
                                reexecute_n=5 if run.profile is None else 0, submitter=submitter, date=date, out=results_dir,
                                metrics_version="finrel-metrics/0.4", study_id=study["id"])
         shutil.copyfile(entry / "record.json", done[run.name] / "record.json")       # the bundle's own report

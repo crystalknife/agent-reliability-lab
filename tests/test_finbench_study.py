@@ -139,6 +139,8 @@ class ReferenceStudy(StudyCase):
         built = RES.build(results)
         self.assertIsNone(built["ranking"])
         self.assertEqual({e["study_id"] for e in built["entries"]}, {"s1"})
+        self.assertEqual({e["title"] for e in built["entries"]},                         # a study can have several suites
+                         {f"{p} (reference policy), single on {SMALL}" for p in ("careful", "naive_retry")})
         self.assertEqual({(e["verification"], e["reexecuted"]["matched"], e["evidence_grade"]) for e in built["entries"]},
                          {("reproduced", 5, "harness_validation")})
         with self.assertRaisesRegex(ST.StudyError, "never replaced"):
