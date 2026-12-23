@@ -191,6 +191,8 @@ def play(run_dir: Path, plan: List[Dict[str, Any]], recorded: int, waiting: List
         try:
             for _ in range(crew if todo else 0):
                 starting.append(pool.submit(_ready))
+            if starting:                                 # nothing to do, but it wakes the pool's own thread, which does not
+                starting.append(pool.submit(int))        # watch a worker that was started after it last looked
             while starting and not stop:
                 done, starting = wait(starting, timeout=0.5)
                 for future in done:
