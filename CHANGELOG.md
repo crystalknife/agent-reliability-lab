@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- **Live runs on the site, and a form for submissions.**
+  - **`finbench run --live-db FILE`** records names, counts and outcomes of a run of a public suite for the live pages.
+  - **`python -m minilab.live.publish`** shows such a run on the site while it goes on, with the maintainer's key. `/api/v1/live` keeps one
+    row a run in Cloudflare's free database; everyone can read it. The local dashboard works as before and shows FinRel runs too.
+  - **`/live`** has a mark for each episode, in the order they finished, and says that live figures are not a result and not a ranking.
+  - **On GitHub:** `Live run`, a workflow started by hand that plays a scripted policy, and an issue form to submit a run.
+  - It is off until the owner has done the setup in `docs/deployment/PUBLIC_API.md`. No paid service, no accounts.
+
+  No suite, environment, grader, oracle or metrics version changes. `docs/roadmap/LIVE_RUNS.md`.
 - **Website 2 and the public API.**
   - **A new design** for every page, a home page built around one lost reply, `/episodes` (seven scenarios, each run by a script with a
     bad habit and by one that checks first), `/docs`, and a gallery of the task families on `/finrel`. An unknown address now says so

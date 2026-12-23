@@ -7,7 +7,7 @@ Vercel, the previous host, was retired the same day ([`DEPLOYMENT_GUIDE.md`](DEP
 The [audit](ZERO_COST_INFRASTRUCTURE_AUDIT.md) found that the deployed application is a static site (71 files,
 2.5 MB) with no backend, database, authentication, uploads or scheduled work. The architecture follows from that.
 
-**Since 2026-12-23** the same Pages project also runs the [public API](PUBLIC_API.md), a read-only function on `/api/v1`. It added no
+**Since 2026-12-23** the same Pages project also runs the [public API](PUBLIC_API.md), a function on `/api/v1` (and, once the owner switches live runs on, one free D1 database). It added no
 account, database or cost.
 
 ## Diagram

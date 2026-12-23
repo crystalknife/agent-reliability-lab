@@ -83,6 +83,32 @@ def public_experiment(exp, now):
     return out
 
 
+def outcome_letter(t):
+    """P passed, U unsafe, F failed in another way, X not counted, . not finished."""
+    if t["state"] != "finished":
+        return "."
+    if t.get("trial_status") != "valid":
+        return "X"
+    return "P" if t.get("passed") else "U" if t.get("failure") == "unsafe" else "F"
+
+
+def run_detail(store, experiment_id, now):
+    """One run as served: the experiment, its trials, one letter for each of them, and the analytics over them. None
+    when there is no such run."""
+    exp = store.get_experiment(experiment_id)
+    if exp is None:
+        return None
+    trials = store.list_trials(experiment_id)
+    if exp["status"] in ("completed", "failed"):
+        # The run is over: a trial without a finish record did not
+        # keep running, its finish was simply never recorded.
+        trials = [dict(t, state="unrecorded") if t["state"] == "running" else t for t in trials]
+    return {"experiment": public_experiment(exp, now),
+            "trials": [dict(t, task=task_info(t["task_id"])) for t in trials],
+            "outcomes": "".join(map(outcome_letter, trials)),
+            "analytics": experiment_analytics(trials, recording_integrity(exp))}
+
+
 class LiveServer(ThreadingHTTPServer):
     daemon_threads = True
     # POSIX SO_REUSEADDR only permits rebinding over TIME_WAIT. On Windows it lets a second
@@ -284,19 +310,11 @@ class Handler(BaseHTTPRequestHandler):
                                                         for e in store.list_experiments()],
                                         "server_time": now})
             if len(parts) >= 3 and parts[:2] == ["api", "experiments"]:
-                exp = store.get_experiment(parts[2])
-                if exp is None:
+                detail = run_detail(store, parts[2], time.time())
+                if detail is None:
                     return self._not_found()
-                trials = store.list_trials(parts[2])
                 if len(parts) == 3:
-                    if exp["status"] in ("completed", "failed"):
-                        # The run is over: a trial without a finish record did not
-                        # keep running, its finish was simply never recorded.
-                        trials = [dict(t, state="unrecorded") if t["state"] == "running" else t
-                                  for t in trials]
-                    return self._json(200, {"experiment": public_experiment(exp, time.time()),
-                                            "trials": [dict(t, task=task_info(t["task_id"])) for t in trials],
-                                            "analytics": experiment_analytics(trials, recording_integrity(exp))})
+                    return self._json(200, detail)
                 if parts[3:] == ["events"]:
                     return self._json(200, {"events": store.events_after(self._after(q), parts[2])})
                 return self._not_found()

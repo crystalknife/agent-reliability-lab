@@ -1,0 +1,48 @@
+# Plays a scripted policy on a public suite and shows the run on the site while it goes on. Started by hand, by people who
+# can write to this repository. No model is called and nothing is paid: a public repository's runners are free.
+# Setup (the owner, once): docs/deployment/PUBLIC_API.md, "Live runs".
+name: Live run
+
+on:
+  workflow_dispatch:
+    inputs:
+      suite:
+        description: Public suite
+        type: choice
+        options: [finrel-0.7-dev, finrel-0.6-dev, finrel-0.6-team, finrel-0.5-dev, finrel-0.2-dev]
+      policy:
+        description: Scripted policy
+        type: choice
+        options: [careful, naive_retry, overclaim, self_approve, pay_anyway]
+
+permissions:
+  contents: read
+
+concurrency: live-run          # one at a time
+
+jobs:
+  play:
+    name: Play and publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    environment: live-runs     # holds ARL_LIVE_KEY; deployment branch: main
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Play the suite and send its progress
+        env:
+          PYTHONPATH: src
+          SUITE: ${{ inputs.suite }}
+          POLICY: ${{ inputs.policy }}
+          ARL_LIVE_KEY: ${{ secrets.ARL_LIVE_KEY }}
+        run: |
+          db="$RUNNER_TEMP/live.sqlite"
+          python -m minilab.live.publish --key-digest > /dev/null    # stops here when the key is missing
+          env -u ARL_LIVE_KEY python -m minilab.finbench run --spec "$SUITE" --agent "reference:$POLICY" \
+            --out "$RUNNER_TEMP/runs" --live-db "$db" --quiet &
+          python -m minilab.live.publish --db "$db"
+          wait $!

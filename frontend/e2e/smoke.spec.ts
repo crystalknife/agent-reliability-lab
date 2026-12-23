@@ -1,4 +1,5 @@
 /** Smoke E2E of the built static site: routes, navigation, data rendering, layout and bundle hygiene. */
+import { readFileSync } from "node:fs";
 import { expect, expectHealthy, exportsOf, test } from "./fixtures";
 
 test("every route renders by direct entry and after a refresh", async ({ page, request }) => {
@@ -26,12 +27,30 @@ test("every route renders by direct entry and after a refresh", async ({ page, r
   }
 });
 
-test("the live pages say the local live backend is not reachable on the static site", async ({ page }) => {
-  for (const path of ["/live", "/live/runs/run-does-not-exist"]) {
-    await page.goto(path);
-    await expect(page.getByTestId("backend-offline").first(), path).toContainText("Live backend not reachable");
-    await expectHealthy(page);
-  }
+test("the live pages are truthful before any run was published", async ({ page }) => {
+  await page.goto("/live");                          // the built _worker.js answers, without a store for live runs
+  await expect(page.getByTestId("idle")).toBeVisible();
+  await expect(page.getByTestId("no-history")).toContainText("No run has been published here yet");
+  await expectHealthy(page);
+});
+
+test("a published run is shown as it goes on", async ({ page }) => {
+  const run = JSON.parse(readFileSync(new URL("../../tests/fixtures/live_run.json", import.meta.url), "utf-8"));
+  const id = run.experiment.experiment_id;
+  const running = { ...run, outcomes: run.outcomes.slice(0, 20), trials: run.trials.slice(0, 20), experiment: { ...run.experiment, status: "running",
+    finished_at: null, progress: { ...run.experiment.progress, finished: 20, remaining: 25, fraction: 20 / 45 } } };
+  let now = running;
+  await page.route("**/api/v1/live", (r) => r.fulfill({ json: { publishing: true, server_time: 1, experiments: [now.experiment] } }));
+  await page.route(`**/api/v1/live/${id}`, (r) => r.fulfill({ json: now }));
+  await page.goto("/live");
+  await page.getByRole("link", { name: "naive_retry on finrel-0.1-dev" }).click();
+  await expect(page.getByTestId("progress-text")).toContainText("20 / 45");
+  await expect(page.getByRole("img", { name: /45 trials: .*25 not finished/ })).toBeVisible();
+  await expectHealthy(page);
+  now = run;
+  await expect(page.getByTestId("progress-text")).toContainText("45 / 45", { timeout: 15_000 });
+  await page.setViewportSize({ width: 360, height: 800 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
 });
 
 test("primary navigation and every internal link lead to working pages", async ({ page }) => {

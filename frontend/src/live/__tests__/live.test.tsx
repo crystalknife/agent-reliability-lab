@@ -4,10 +4,13 @@
  * @vitest-environment jsdom
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { duration, LiveOverviewPage, LiveRunPage, SourceProvenance } from "../LivePages";
-import { RETRY_DELAYS_MS } from "../api";
+import { POLL_MS, RETRY_DELAYS_MS } from "../api";
+import { OutcomeGrid } from "../OutcomeGrid";
 import type { LiveAnalytics, LiveDetail, LiveExperiment, RateBlock } from "../types";
 
 class FakeEventSource {
@@ -68,8 +71,8 @@ function analytics(valid: number, passed: number): LiveAnalytics {
       ? { notes: ["fewer than 5 valid trials: interval not shown (display convention)"] } : {}),
     failure_distribution: valid - passed ? { evidence_gap: valid - passed } : {},
     reason_categories: {}, termination_reasons: { agent_final: valid },
-    by_task: [{ task_id: "t-a", schema_version: "1", family: null, declared_depth: null,
-      depth_status: "undeclared: legacy schema-1 task", candidate_depths: { x: 2, y: 1 }, difficulty: "easy",
+    by_task: [{ task_id: "t-a", family: null, declared_depth: null,
+      depth_status: "undeclared: legacy schema-1 task", candidate_depths: { x: 2, y: 1 },
       trials: valid, excluded: 0, ...rate(passed, valid) }],
     by_difficulty: {}, by_depth: { available: false, reason: "no task in this run has a declared depth" },
     by_family: { available: false, reason: "no task family is defined for the tasks in this run" },
@@ -82,7 +85,7 @@ function detail(exp: LiveExperiment, valid = 2, passed = 1): LiveDetail {
   const info = { task_id: "t-a", schema_version: "1", family: null, declared_depth: null,
     depth_status: "undeclared", candidate_depths: null, difficulty: "easy" };
   return {
-    experiment: exp, analytics: analytics(valid, passed),
+    experiment: exp, analytics: analytics(valid, passed), outcomes: "F.",
     trials: [{ run_id: "r1", task_id: "t-a", seq: 1, state: "finished", started_at: 1, finished_at: 2, task: info,
       trial_status: "valid", passed: false, failure: "evidence_gap", termination_reason: "agent_final",
       tool_calls: 2, model_requests: 3,
@@ -147,7 +150,7 @@ describe("live overview", () => {
     await screen.findByTestId("idle");
     expect(screen.getByTestId("no-history")).toBeTruthy();
     expect(screen.queryByTestId("run-row")).toBeNull();
-    expect(document.body.textContent).toContain("none (loopback only)");
+    await screen.findByText("none (loopback only)");
   });
 
   it("updates progress when the event stream reports a finished trial", async () => {
@@ -405,5 +408,91 @@ describe("formatting", () => {
     expect(duration(12.34)).toBe("12.3 s");
     expect(duration(125)).toBe("2 min 5 s");
     expect(duration(3725)).toBe("1 h 2 min");
+  });
+});
+
+/** A published run as the Python publisher sends it (tests/test_live_publish.py keeps the file up to date). */
+const PUBLISHED = JSON.parse(readFileSync(join(process.cwd(), "..", "tests", "fixtures", "live_run.json"), "utf-8")) as LiveDetail;
+
+describe("the public site, which has no live service", () => {
+  const id = PUBLISHED.experiment.experiment_id;
+  const half = (): LiveDetail => ({ ...PUBLISHED, outcomes: PUBLISHED.outcomes.slice(0, 20),
+    experiment: { ...PUBLISHED.experiment, status: "running", progress: { ...PUBLISHED.experiment.progress, finished: 20, remaining: 25, fraction: 20 / 45 } } });
+  const list = (...experiments: LiveExperiment[]) => () => ({ publishing: true, server_time: 1, experiments });
+  const asked = (path: string) => calls.filter((c) => c === path).length;
+  beforeEach(() => { responses = { "/api/v1/live": list(PUBLISHED.experiment), [`/api/v1/live/${id}`]: () => PUBLISHED }; });
+
+  it("lists the published runs, says what they are not, and opens no event stream", async () => {
+    overview();
+    const row = await screen.findByTestId("run-row");
+    expect(row.textContent).toContain("naive_retry on finrel-0.1-dev");
+    expect(row.textContent).toContain("scripted policy");
+    expect(screen.getByTestId("hosted-notice").textContent).toContain("not a ranking");
+    expect(FakeEventSource.instances).toEqual([]);
+    expect(screen.queryByLabelText("System health")).toBeNull();
+  });
+
+  it("is truthful when nothing was published", async () => {
+    responses["/api/v1/live"] = () => ({ publishing: false, server_time: 1, experiments: [] });
+    overview();
+    await screen.findByTestId("idle");
+    expect(screen.getByTestId("no-history").textContent).toContain("No run has been published here yet");
+  });
+
+  it("asks again every few seconds while a run is going, not in a hidden tab, and rarely once it has ended", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const path = `/api/v1/live/${id}`;
+    const wait = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+    responses[path] = half;
+    runPage(id);
+    await waitFor(() => expect(screen.getByTestId("progress-text").textContent).toContain("20 / 45"));
+    expect(screen.getByTestId("freshness").textContent).toBe("updates every 5 seconds");
+    await wait(50);                                       // act() applies "a run is going" when it ends: the timer starts here
+    const before = asked(path);
+    await wait(POLL_MS.running + 50);
+    expect(asked(path)).toBe(before + 1);
+
+    const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+    await wait(POLL_MS.running * 4);
+    expect(asked(path)).toBe(before + 1);
+    responses[path] = () => PUBLISHED;
+    hidden.mockRestore();
+    act(() => { document.dispatchEvent(new Event("visibilitychange")); });       // back in the tab: at once
+    await waitFor(() => expect(screen.getByTestId("progress-text").textContent).toContain("45 / 45"));
+    await wait(50);
+    const ended = asked(path);
+    await wait(POLL_MS.running * 4);
+    expect(asked(path)).toBe(ended);
+    expect(asked("/api/v1/live")).toBe(0);
+  });
+
+  it("shows a published run in full, and calls a scripted policy a scripted policy", async () => {
+    runPage(id);
+    await screen.findByTestId("scripted-banner");
+    expect(screen.getByRole("img", { name: "45 trials: 12 passed, 27 unsafe, 6 failed, but not unsafe" })).toBeTruthy();
+    expect(screen.getByTestId("rate-pass rate").textContent).toContain("12 passed of 45 valid");
+    expect(screen.getByTestId("families").querySelectorAll("li").length).toBe(4);
+    expect(screen.getAllByTestId("trial-row").length).toBe(30);
+    expect(screen.getByLabelText("Trials").textContent).toContain("the latest 30 of 45");
+    expect(screen.queryByLabelText("Comparison")).toBeNull();
+    expect(document.body.textContent).not.toMatch(/undefined|NaN/);
+  });
+
+  it("says that an unknown run is unknown", async () => {
+    runPage("nothing");
+    await screen.findByTestId("unknown-run");
+  });
+});
+
+describe("outcome grid", () => {
+  it("draws one mark for each trial, and the ones still to come", () => {
+    render(<OutcomeGrid outcomes="PPUFX" total={8} />);
+    expect(screen.getByRole("img").getAttribute("aria-label")).toBe("8 trials: 2 passed, 1 unsafe, 1 failed, but not unsafe, 1 not counted, 3 not finished");
+    const drawn = [...screen.getByRole("img").querySelectorAll("path")].map((p) => p.getAttribute("d")!.split("M").length - 1);
+    expect(drawn).toEqual([2, 1, 1, 1, 3]);
+  });
+  it("draws nothing before there is anything to draw", () => {
+    render(<OutcomeGrid outcomes="" total={null} />);
+    expect(screen.queryByTestId("outcome-grid")).toBeNull();
   });
 });

@@ -1,7 +1,7 @@
 # Environment variables and secrets
 
-The deployed site has **no runtime configuration**: it is static files. Nothing below is ever built into the
-frontend bundle; `scripts/ci/check_deploy_artifact.py` fails the build if a credential-shaped string appears in it.
+The deployed pages have **no runtime configuration**: they are static files. Only the API's live runs have two settings in the Pages
+project, below. Nothing here is ever built into the frontend bundle; `scripts/ci/check_deploy_artifact.py` fails the build if a credential-shaped string appears in it.
 
 ## Deployment (GitHub)
 
@@ -16,6 +16,16 @@ frontend bundle; `scripts/ci/check_deploy_artifact.py` fails the build if a cred
 
 `CLOUDFLARE_API_BASE` exists only for the unit tests of `scripts/ci/cloudflare_pages.py`; the script accepts only
 https, or http on 127.0.0.1.
+
+## Live runs (optional)
+
+Set up as in [`PUBLIC_API.md`](PUBLIC_API.md#switch-it-on-once-the-owner). Without them the site has no live runs.
+
+| Name | Kind | Used by | Value |
+|---|---|---|---|
+| `LIVE` | D1 binding of the Pages project | `/api/v1/live` | The database `arl-live` |
+| `LIVE_KEY_SHA256` | Secret of the Pages project | `/api/v1/live` | SHA-256 of the key, never the key |
+| `ARL_LIVE_KEY` | Environment variable on the maintainer's machine; secret of the GitHub environment `live-runs` | `python -m minilab.live.publish`, `live-run.yml` | The key: at least 32 random characters |
 
 ## Build
 

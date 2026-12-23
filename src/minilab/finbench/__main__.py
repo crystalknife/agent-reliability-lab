@@ -75,7 +75,7 @@ from . import hosted as H
 from . import private as PRV
 from . import study as ST
 from . import team as T
-from .run import DEFAULT_OUT, LOOPBACK_ONLY, ModelAgent, RunRefused, repeats_problem, run
+from .run import DEFAULT_OUT, LOOPBACK_ONLY, ModelAgent, RunRefused, planned_cells, repeats_problem, run
 from .spec import SpecError, load_spec
 
 
@@ -105,6 +105,9 @@ def build_parser() -> argparse.ArgumentParser:
                                                                 "(default 300)")
     rp.add_argument("--out", type=Path, default=None, help=f"output directory (default {DEFAULT_OUT})")
     rp.add_argument("--quiet", action="store_true", help="print only the final line")
+    rp.add_argument("--live-db", type=Path, default=None,
+                    help="also record names, counts and outcomes of the run in this SQLite file for the live pages (public "
+                         "suites only; docs/live-dashboard.md)")
     _workers_arg(rp)
     _hosted_args(rp, run_args=True)
     ap = sub.add_parser("admit", help="run every declared policy and judge every template (admission gate)")
@@ -664,11 +667,30 @@ def _paid_run(a: argparse.Namespace, spec: Any, policy: str, seeds: Optional[Lis
     return _play(a, spec, policy, agent, seeds)
 
 
+def _live_recorder(a: argparse.Namespace, spec: Any, policy: str, agent: Any, seeds: Optional[List[int]]) -> Any:
+    """The recorder of --live-db. A live file that cannot be used never stops a run: it only goes unrecorded."""
+    if a.live_db is None:
+        return None
+    try:
+        from ..live.finrel import FinRelRecorder
+        from ..live.store import RunStore
+        return FinRelRecorder(RunStore(a.live_db), spec, scripted=agent is None, workers=a.workers,
+                              agent=(a.team or a.agent).replace("=", " ").replace(",", " + "),
+                              episodes=len(planned_cells(spec, policy, seeds, a.repeats)))
+    except Exception as e:  # noqa: BLE001 - another error is named by its class only, as in minilab.runner
+        print(f"LIVE RECORDING DISABLED: {e if isinstance(e, ValueError) else type(e).__name__}. The run is not affected.",
+              file=sys.stderr)
+        return None
+
+
 def _play(a: argparse.Namespace, spec: Any, policy: str, agent: Any, seeds: Optional[List[int]]) -> int:
     """Run the cells and print each one, the outcome and, for a hosted agent, what was spent."""
     paid = getattr(agent, "hosted", False)
+    live = _live_recorder(a, spec, policy, agent, seeds)
 
     def progress(done, total, res):
+        if live is not None:
+            live.episode(done, total, res)
         if not a.quiet:
             f = res["finbench"]
             print(f"[{done}/{total}] {f['template_id']} {f['world']} seed={res['seed']}: {res['outcome']} "
@@ -678,8 +700,15 @@ def _play(a: argparse.Namespace, spec: Any, policy: str, agent: Any, seeds: Opti
         outcome = run(spec, policy, a.out, progress=progress, agent=agent, seeds=seeds, repeats=a.repeats,
                       workers=a.workers)
     except RunRefused as e:
+        if live is not None:
+            live.close("refused")
         print(f"refused: {e}", file=sys.stderr)
         return 2
+    if live is not None:
+        live.close("completed" if outcome.summary_written else "incomplete" if outcome.stop_reason == "completed"
+                   else outcome.stop_reason)
+        if live.failures:
+            print(f"live record: {live.failures} write(s) failed; the run itself is not affected", file=sys.stderr)
     recorded = "unknown" if outcome.episodes_recorded is None else outcome.episodes_recorded
     print(f"run {outcome.run_dir.name}: {outcome.stop_reason}; {recorded}/{outcome.episodes_planned} "
           f"episodes persisted; bundle {outcome.run_dir}"

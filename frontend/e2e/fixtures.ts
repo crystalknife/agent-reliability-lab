@@ -7,7 +7,7 @@ export const test = base.extend<{ watch: string[] }>({
     const problems: string[] = [];
     page.on("pageerror", (e) => problems.push(`pageerror: ${e.message}`));
     page.on("console", (m) => {
-      if (m.type() === "error" && !m.text().startsWith(STATIC_HOST_STREAM_REFUSAL)) problems.push(`console: ${m.text()}`);
+      if (m.type() === "error") problems.push(`console: ${m.text()}`);
     });
     page.on("requestfailed", (r) => {
       const err = r.failure()?.errorText ?? "";
@@ -27,11 +27,6 @@ export const test = base.extend<{ watch: string[] }>({
 export { expect };
 
 const STATIC_HOST_PAGE = "<!doctype html><title>ARL</title>";
-// shortcut: the /live feed opens /api/stream unconditionally, so on a static host Chrome logs this one error
-// (the page itself correctly shows "Live backend not reachable"). Drop this allowance if the feed is gated on
-// a reachable backend or the Live link is hidden on static deployments.
-const STATIC_HOST_STREAM_REFUSAL =
-  `EventSource's response has a MIME type ("text/html") that is not "text/event-stream".`;
 
 export const BROKEN = /Could not load|\bundefined\b|\bNaN\b|\[object Object\]/;
 

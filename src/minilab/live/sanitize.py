@@ -8,8 +8,8 @@ Four layers, kept apart:
   2. Sanitized run metadata: what `safe_trial` / `safe_experiment` return.
      Built by ALLOWLIST: a field is copied only if it is named here.
   3. Aggregated analytics: counts and rates computed from layer 2.
-  4. Publicly publishable material: NOT decided here. Layer 2 and 3 are for
-     a local, private dashboard; publishing needs the owner's U9 decision.
+  4. Publicly publishable material: a part of layers 2 and 3, of public tasks
+     only, that the maintainer publishes run by run (publish.py).
 
 What never crosses the boundary: prompts, model messages, tool arguments,
 observations, final answers, raw provider errors, evaluator reason strings
@@ -166,9 +166,11 @@ def safe_experiment(info):
         "label": label(info.get("label"), 80),
         "model": label(info.get("model")),
         "provider": label(info.get("provider"), 40),
-        "framework": _enum(info.get("framework"), ("minilab", "langchain")),
+        "framework": _enum(info.get("framework"), ("minilab", "langchain", "finrel")),
+        "suite": label(info.get("suite"), 60),
+        "suite_sha256": label(info.get("suite_sha256"), 64),
         "strategy": label(info.get("strategy"), 60),
-        "exec_mode": _enum(info.get("exec_mode"), ("sequential", "batch", "native")),
+        "exec_mode": _enum(info.get("exec_mode"), ("sequential", "batch", "native", "parallel")),
         "temperature": _num(info.get("temperature")),
         "seed": _num(info.get("seed"), int),
         "repeats": _num(info.get("repeats"), int),
