@@ -63,7 +63,8 @@ echo SMOKE DONE
 (while sleep 600 > /dev/null 2>&1; do save; done) &
 saver=$!
 bundle=$(ls -d runs/2*/ 2>/dev/null || true)
-if [ -n "$bundle" ]; then finbench resume "$W/$bundle"
+if [ -n "$bundle" ] && [ -e "$bundle/summary.json" ]; then echo "all episodes are there"
+elif [ -n "$bundle" ]; then finbench resume "$W/$bundle" --base-url $URL/v1
 else finbench run --spec finrel-0.2-dev --seeds 1 "${ASK[@]}" --out $W/runs; fi
 kill $saver
 save
