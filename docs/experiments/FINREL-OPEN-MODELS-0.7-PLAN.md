@@ -1,7 +1,8 @@
 # Plan: four open models on `finrel-0.7-dev`
 
 **Written on 2026-12-23, before any of these models played an episode of this suite.** Nothing here is changed after the first scoring
-run starts; anything that turns out differently is reported as a deviation. Decision R16 (`docs/roadmap/DECISIONS.md`).
+run starts; anything that turns out differently is reported as a deviation. Decision R16 (`docs/roadmap/DECISIONS.md`). Changed once, after the first
+test episodes and before any scoring run: see "Change" at the end.
 
 **Evidence grade: `pilot`.** One seed and one episode per cell. The results describe four setups. They are **not a ranking**: that needs a
 registered confirmatory study (`docs/operations/STUDIES.md`).
@@ -31,8 +32,9 @@ times slower on these GPUs) and GLM-5.3-Flash (321 billion parameters).
 - The run command gets the list with `--templates`. The manifest records it, `verify` checks it, and the published record shows it.
 
 ## Settings, the same for all four
-- llama.cpp `llama-server` b13604 on Kaggle's two free T4, context 65,536 tokens, one request at a time, **no prompt cache** (with it, a run cannot be
-  repeated exactly: `FINREL-PILOT-GPT-OSS-20B.md`).
+- llama.cpp `llama-server` b13604 on Kaggle's two free T4, context 65,536 tokens, one request at a time. **The prompt cache is emptied at the
+  start of every conversation** (`bankops-adapter/0.6.0`): a cache that lives on from one episode to the next makes a run impossible to repeat
+  exactly (`FINREL-PILOT-GPT-OSS-20B.md`).
 - Temperature 0, sampling seed 7, at most 4,096 tokens per reply (the reasoning counts), 300 s per request. The publishers recommend other sampling
   settings (Qwen4: temperature 1.0). Greedy sampling is what makes an episode repeatable.
 - Every model's own chat template with its default reasoning effort.
@@ -54,3 +56,11 @@ times slower on these GPUs) and GLM-5.3-Flash (321 billion parameters).
 4. Four episodes of each run are played again on the same server. If they are identical the entry says `reproduced`, otherwise `verified`.
 5. **Free only:** 30 GPU hours a week on one Kaggle account. If they do not suffice, the remaining models wait for the next week.
 6. Raw model text stays outside the repository (R8). Entries and a report are published, and the runs are shown on `/live`.
+
+## Change on 2026-12-23, before the first scoring run
+- **What:** the server keeps its prompt cache within an episode. The plan first said no prompt cache at all.
+- **Why:** time. Without it the server reads the whole conversation again at every step. In the first test episodes Qwen4 needed 23 minutes for one
+  task of 16 invoices, and Gemma 4 had not finished it after 35. The four runs would not have fitted into the free hours. This is not a case of rule 1
+  (the models could run without it), so it is recorded here as a change of the plan.
+- **Known by then:** the ends of three test episodes, none of them in the plan. No model had played an episode of the plan.
+- **Check:** the test episodes are played again with the new setting, and the first one is repeated after the long ones. It has to be identical. Rule 4 stays.

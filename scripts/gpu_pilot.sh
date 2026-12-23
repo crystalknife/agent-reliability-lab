@@ -2,7 +2,7 @@
 # A FinRel pilot with a free model, on a notebook machine with a GPU (Kaggle, Colab): set up, serve, play, check, pack.
 # The plan, with the reasons for the models and the settings: docs/experiments/FINREL-OPEN-MODELS-0.7-PLAN.md
 #
-#   bash gpu_pilot.sh smoke <folder that is kept> <model>     three test episodes that are not in the plan
+#   bash gpu_pilot.sh smoke <folder that is kept> <model>     test episodes that are not in the plan, one of them twice
 #   bash gpu_pilot.sh run   <folder that is kept> <model>     one test episode, then the 148 episodes of the plan
 #
 # Everything is pinned. Such a machine can end at any time and its files are gone then, so `run` saves what it has played every
@@ -13,7 +13,7 @@ usage() { echo "usage: bash gpu_pilot.sh smoke|run <folder that is kept> qwen4|n
 [[ ${1:-} =~ ^(smoke|run)$ && -n ${2:-} ]] || usage
 MODE=$1 KEEP=$(realpath -m "$2") W=/tmp/pilot URL=http://127.0.0.1:8081
 
-CODE=9332d44e8fdd7dd472786a881f040c2629c0cf01
+CODE=f464673a96fe7bf539b610e0f3de3e4b3ff3b340
 LLAMA=b13604
 SPEC=finrel-0.7-dev
 HF=https://huggingface.co
@@ -72,7 +72,7 @@ LIBS=$(find $W/llama -name '*.so*' -printf '%h\n' | sort -u | paste -sd:)
 trap 'kill $(jobs -p) 2>/dev/null || true' EXIT
 for on_cpu in 0 2 4 6; do                                        # expert layers on the CPU, only as many as the GPU has no room for
   LD_LIBRARY_PATH=$LIBS:${LD_LIBRARY_PATH:-} "$(find $W/llama -name llama-server -type f | head -1)" -m $FILE --host 127.0.0.1 --port 8081 \
-    -c 65536 -np 1 -ngl 999 --n-cpu-moe $on_cpu --jinja -n 4096 --cache-ram 0 --no-cache-prompt -fit off > server.log 2>&1 &
+    -c 65536 -np 1 -ngl 999 --n-cpu-moe $on_cpu --jinja -n 4096 --cache-ram 0 -fit off > server.log 2>&1 &
   server=$!
   until curl -fs $URL/health > /dev/null || ! kill -0 $server 2>/dev/null; do sleep 2; done
   kill -0 $server 2>/dev/null && break
@@ -87,11 +87,22 @@ speed() {                                                        # read and writ
     END {for (k in n) printf "%s: %d tokens, %.0f a second\n", k, n[k], n[k] / ms[k] * 1000}' server.log
 }
 
-rm -rf smoke
+rm -rf smoke long again
 time finbench run --spec finrel-0.2-dev --cells overclaim --seeds 1 "${ASK[@]}" --out $W/smoke
 if [ "$MODE" = smoke ]; then                                     # a long task the plan does not have: 16 invoices, an interruption
-  time finbench run --spec $SPEC --templates FR7-L3-INT-K16-02@1 --seeds 1 "${ASK[@]}" --out $W/smoke
-  speed; echo SMOKE DONE; exit 0
+  time finbench run --spec $SPEC --templates FR7-L3-INT-K16-02@1 --seeds 1 "${ASK[@]}" --out $W/long
+  speed
+  # the first episode again, now after others: the server's prompt cache must not change it
+  finbench run --spec finrel-0.2-dev --cells overclaim --seeds 1 "${ASK[@]}" --out $W/again
+  (cd arl && PYTHONPATH=src python3 - $W/smoke $W/again <<'P'
+import glob, json, sys
+from minilab.finbench.submit import comparable
+a, b = (json.loads(open(glob.glob(d + "/2*/episodes.jsonl")[0], encoding="utf-8").readline()) for d in sys.argv[1:])
+b["finbench"] = a["finbench"]                                      # the run id, as `submit --reexecute` does
+print("PLAYED AGAIN:", "identical" if comparable(a) == comparable(b) else "DIFFERENT")
+P
+  )
+  echo SMOKE DONE; exit 0
 fi
 
 # the first instance of every generator template, up to 17 invoices: 54 of 57 templates, 148 episodes
