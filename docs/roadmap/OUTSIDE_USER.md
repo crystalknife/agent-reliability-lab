@@ -37,8 +37,9 @@ What worked at once: the reference run, `verify`, `report`, the archive (also wi
 | OUT-8 | A path that starts with `~` means the home folder in every `finbench` command | A folder named `~` is also dangerous: who deletes it in a careless way deletes the home folder |
 | OUT-9 | **OWNER:** how a sender hands over the archive | The page promises "a maintainer answers with a way to send it", but none is written down. It must be private: the archive holds the model's text |
 | OUT-10 | A run of a local model stops at the second failed connection in a row, unfinished, and `resume` goes on | Hosted runs do this after five failures. Here a refused connection means that no server is there. The first one is still recorded: if one episode makes the server crash, the run must be able to get past it. A reply with an error (a 500 of the server) does not count. Each worker counts for itself, as in hosted runs, so with several workers one episode per worker can be lost |
-| OUT-11 | With two saved copies or two runs of one model, the notebook stops and names them | It cannot know which one is meant, and a wrong choice looks like success |
+| OUT-11 | If the saved copies and the machine hold different runs of one model, the notebook stops and names them. It prints the id of the run it goes on with | It cannot know which one is meant, and a wrong choice looks like success. A field for the expected id would be one more thing for a first-time user |
 | OUT-12 | The notebook ends a process that an earlier start left only if its command line names the notebook's folder | The system gives the number of an ended process out again |
+| OUT-13 | A copy taken while the run plays leaves out `summary.json`; the last copy has it | That file marks a finished run. Copied at the wrong moment, it would mark a copy that lacks the last episode, and the run could not go on |
 
 ## Checks
 - `tests/test_free_gpu_notebook.py`: a valid notebook without outputs, every download pinned, the shared pins equal to those of `scripts/gpu_pilot.sh`, the
@@ -46,7 +47,7 @@ What worked at once: the reference run, `verify`, `report`, the archive (also wi
 - All cells were run on Linux (Python 3.14) against a stand-in for `llama-server`, `nvidia-smi` and the downloads, with the real wheel of version 1.1.0:
   a whole run; everything started again; the machine lost in the middle, with the saved copy in the folder and as an attached input; the server killed;
   the stop button; a file with another sha256; no GPU; a model that needs layers on the CPU; a change of the model; a server that never starts;
-  a wrong file in the cache; two saved copies; the process number of another program.
+  a wrong file in the cache; copies of two runs; the process number of another program.
 - Two of the archives, one from a resumed run, were taken with `submit --external` in a throwaway copy.
 
 ## Not checked

@@ -3,7 +3,11 @@
 import ast
 import hashlib
 import json
+import os
 import re
+import subprocess
+import sys
+import tarfile
 import tempfile
 import unittest
 from pathlib import Path
@@ -82,6 +86,31 @@ class FreeGpuNotebook(unittest.TestCase):
                     return SimpleNamespace(returncode=code)
                 save = function("save", SAVED=saved, WORK=Path(tmp), NAME="m", subprocess=SimpleNamespace(run=tar))
                 self.assertEqual((save(), saved.read_text()), ("saved" if code in (0, 1) else "NOT SAVED", kept))
+
+    def test_a_copy_of_a_run_that_still_plays_is_not_marked_as_finished(self):
+        play = next(c for c in CELLS if '"resume"' in c)
+        self.assertRegex(play, r'(?s)while play\.poll\(\) is None:.*save\("--exclude=summary\.json"\).*finally:.*save\(\)')
+
+    def test_it_knows_which_run_a_copy_holds(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for run in ("20261223T1-a", "20261223T2-b"):
+                (Path(tmp) / "m" / run).mkdir(parents=True)
+                (Path(tmp) / "m" / run / "manifest.json").write_text("{}")
+                (Path(tmp) / "m" / f"{run}.lock").write_text("")
+                with tarfile.open(Path(tmp) / f"{run}.saved", "w:gz") as tar:
+                    tar.add(Path(tmp) / "m", "m", filter=lambda f, run=run: f if "/" not in f.name or run in f.name else None)
+                self.assertEqual(function("runs_in", tarfile=tarfile)(Path(tmp) / f"{run}.saved"), {run})
+
+    @unittest.skipUnless(os.path.isdir("/proc/self"), "Linux only, as the notebook")
+    def test_it_ends_only_a_process_that_names_its_folder(self):
+        ours = function("ours", Path=Path, os=os, WORK=Path("/tmp/finrel"))
+        for argument, expected in (("/tmp/finrel/runs/x", True), ("/tmp/finrel", True), ("/tmp/finrel-other/job.py", False)):
+            with subprocess.Popen([sys.executable, "-c", "input()", argument], stdin=subprocess.PIPE) as other:
+                try:
+                    self.assertIs(ours(str(other.pid)), expected, argument)
+                finally:
+                    other.kill()
+        self.assertFalse(ours("999999999"))
 
 
 if __name__ == "__main__":
