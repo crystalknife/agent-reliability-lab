@@ -19,12 +19,12 @@ The suite is 96 episodes: 32 combinations of a task and a fault, with 3 seeds ea
 
 | Model (cell 1) | Download | Kaggle, GPU T4 x2 | Colab, one T4 | Counted in the pilot |
 |---|---|---|---|---|
-| `gpt-oss-20b` (default) | 12 GB | about 1.5 hours, if as fast as on Colab | about 1.5 hours | 30 of 32 episodes |
-| `gemma-4-26b` | 14 GB | about 2.5 hours | about 3.5 hours, on the free tier perhaps too long | 32 of 32 episodes |
+| `gpt-oss-20b` | 12 GB | about 1.5 hours, if as fast as on Colab | about 1.5 hours | 30 of 32 episodes |
+| `gemma-4-26b` (default) | 14 GB | about 2.5 hours | about 3.5 hours, on the free tier perhaps too long | 32 of 32 episodes |
 
 **For a submission, at least 95% of the episodes must count:** 92 of 96. An episode that the model server broke off does not. In the pilot
-gpt-oss-20b reached 94%, because it sometimes writes a reply that the server cannot read. So its run may be refused. If you mainly want to
-send a result in, choose `gemma-4-26b` on Kaggle. The last cell says how many counted.
+gpt-oss-20b reached 94%, because it sometimes writes a reply that the server cannot read. So its run may be refused. That is why
+`gemma-4-26b` is the default, best on Kaggle. The last cell says how many counted.
 
 ## Kaggle (better: it runs without an open tab)
 1. [Open the notebook in Kaggle](https://kaggle.com/kernels/welcome?src=https://github.com/crystalknife/agent-reliability-lab/blob/main/notebooks/finrel_free_gpu.ipynb),

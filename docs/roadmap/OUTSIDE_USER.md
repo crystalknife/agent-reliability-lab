@@ -28,8 +28,8 @@ What worked at once: the reference run, `verify`, `report`, the archive (also wi
 | # | Decision | Why |
 |---|---|---|
 | OUT-1 | The notebook plays `finrel-0.2-dev` whole, 96 episodes | A part of a suite is refused. The pilots used this suite, so its time on a free GPU is known. The next larger one has 801 episodes |
-| OUT-2 | The default model is gpt-oss-20b; Gemma 4 26B is one word away in cell 1 | It fits one T4. But only 30 of 32 episodes counted in its pilot, and a submission needs 95%, so notebook, guide and last cell say so |
-| OUT-3 | **OWNER:** whether Gemma 4 26B should be the default | All its 32 episodes counted, so its run is more likely to be accepted. It takes about 2.5 hours instead of 1.5, and on Colab perhaps too long |
+| OUT-2 | The default model is Gemma 4 26B; gpt-oss-20b is one word away in cell 1 | A submission needs 95% of its episodes to count. In the pilots all 32 of Gemma counted, and 30 of 32 of gpt-oss-20b (94%) |
+| OUT-3 | The longer time is accepted: about 2.5 hours on Kaggle instead of 1.5 | A refused run costs a stranger more than an hour of waiting. On Colab 3.5 hours may be too long, so the guide recommends Kaggle |
 | OUT-4 | The cells are plain Python and use the released package, not `gpu_pilot.sh` | The script plays the project's own plans from a commit of the repository. A test compares the shared pins, so they cannot drift apart |
 | OUT-5 | The run is saved every time an episode has finished (looked at every 5 seconds), in one file | Machines end without warning. The file is small, and there is no timer to go wrong |
 | OUT-6 | The run is stopped at the moment the model server ends | In the test without it, 63 of 96 episodes were lost to one dead server. With it none were, and the run went on after a restart |
