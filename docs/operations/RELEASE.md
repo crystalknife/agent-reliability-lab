@@ -30,7 +30,7 @@ held-out spec. Held-out specs, their seed and their admission records never leav
 
 ## 3. The package
 ```bash
-git archive --prefix=src-tree/ <commit> | tar x -C <new empty folder>       # only committed files can get in
+git -c core.autocrlf=false archive --prefix=src-tree/ <commit> | tar x -C <new empty folder>   # the committed bytes, also on Windows
 pip wheel --no-deps -w dist/ <new empty folder>/src-tree
 ```
 It gives `finrel-X.Y.Z-py3-none-any.whl`: FinRel with every public suite, imported as `minilab`. Install it into a new environment outside
