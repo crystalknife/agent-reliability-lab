@@ -43,11 +43,11 @@ from . import metrics as M
 from . import report as P
 from . import run as R
 from . import verify as V
-from .spec import Spec, load_spec
+from .spec import Spec, is_published, load_spec
 
 ENTRY_SCHEMA = "finrel-entry/0.1"
 RESULTS_DIR = Path(__file__).resolve().parents[3] / "results" / "finrel"
-ENTRY_ID = "[a-z0-9][a-z0-9._-]*"
+ENTRY_ID = "[a-z0-9]([a-z0-9._-]*[a-z0-9_-])?"             # no "." at the end: Windows drops it from a folder's name
 MAINTAINERS = "maintainers"
 MAX_EXTERNAL_BYTES = 256 * 1024 * 1024       # one file of a bundle from outside; our own may be larger (`verify`)
 # its episodes.jsonl, which is never loaded whole: 8 repeats (pass^8) of the largest public suite are 16,272 episodes, so 264 kB
@@ -331,14 +331,14 @@ def submit(bundle: Path, entry_id: str, title: str, *, reexecute_n: int = 5, bas
     spec = load_spec(record["spec"]["spec_id"])
     if spec.sha256 != record["spec"]["sha256"]:
         raise SubmissionRefused("the record's spec is not the spec shipped in this package")
+    if not is_published(spec):
+        raise SubmissionRefused(f"{spec.spec_id} is not a public split of this package: only runs of a public suite are taken")
     data = P.record_bytes(record)
     try:
         json.dumps(record, allow_nan=False)
     except ValueError:
         raise SubmissionRefused("the record holds NaN or an infinity, which the results file cannot hold") from None
     if external:
-        if spec.raw["split"] != "public":
-            raise SubmissionRefused(f"{spec.spec_id} is not a public split: only runs of a public suite are taken")
         if data != sent:
             raise SubmissionRefused("the sender's record.json is not the record this bundle gives here (another version "
                                     "of the package, other weights or baselines, or an edited file)")

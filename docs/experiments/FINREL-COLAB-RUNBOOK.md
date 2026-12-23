@@ -1,15 +1,16 @@
-# FinRel on Google Colab's free GPU: gpt-oss-20b
+# FinRel on a free GPU: gpt-oss-20b on Google Colab, Gemma 4 26B on Kaggle
 
-**Status (2026-12-22): done.** The reported run used cell 2 without `--no-cache-prompt`; a later run with it could be repeated
-exactly. Results: `FINREL-PILOT-GPT-OSS-20B.md`. A run is pilot evidence about one
-model on one setup, not a ranking (`docs/methodology/FINREL.md`, section 9).
+**Status (2026-12-23): both done.** gpt-oss-20b on Colab (`FINREL-PILOT-GPT-OSS-20B.md`), Gemma 4 26B on Kaggle
+(`FINREL-PILOT-GEMMA-4-26B.md`), after Colab had ended a first attempt (last section). The reported gpt-oss run used cell 2 without
+`--no-cache-prompt`; a later run with it could be repeated exactly. A run is pilot evidence about one model on one setup, not a ranking
+(`docs/methodology/FINREL.md`, section 9).
 
 ## Choices
 | Choice | Why |
 |---|---|
 | Model: gpt-oss-20b, `ggml-org/gpt-oss-20b-GGUF`, file `gpt-oss-20b-MXFP4.gguf` (12,109,566,624 bytes) | It should fit a T4 (15,360 MiB) in the precision it was released in, supports tool calls, and is Apache 2.0. Qwen4-35B-A3B needs at least 22 GB |
 | The benchmark runs inside the notebook, beside the model | Colab's free tier forbids web services, proxies and remote access, so there is no tunnel. The runner accepts only a server on the same machine |
-| Everything is pinned: repository commit, llama.cpp `b13604`, model revision and sha256 | The run can be repeated, and a changed file is noticed |
+| Everything is pinned: repository commit, llama.cpp `b13604` (in `gpu_pilot.sh` with the sha256 of its files), model revision and sha256 | The run can be repeated, and a changed file is noticed |
 | 2,048 tokens per reply (Stage 0 had 512) | The model reasons before it answers, and the reasoning counts |
 | `finrel-0.2-dev`, seed 1, 32 episodes, temperature 0, sampling seed 7 | The same cells as Stage 0 with Qwen3-4B. Token limit and context differ, so it is not a controlled comparison |
 
@@ -94,6 +95,19 @@ tar czf /content/gpt-oss-20b-finrel-0.2-dev-seed1.tar.gz -C /content runs entry 
 server had the prompt cache on.
 In the file panel on the left, right-click the archive and choose **Download**.
 
+### All cells in one script, for Kaggle or Colab
+`scripts/gpu_pilot.sh` does the same for the model named at its top: setup, server, smoke test, the 32 episodes, `verify`, the entry and
+the archive. A notebook needs one cell (Kaggle: accelerator "GPU T4 x2", internet on):
+```bash
+!curl -fsSLo /tmp/p.sh https://raw.githubusercontent.com/crystalknife/agent-reliability-lab/<commit>/scripts/gpu_pilot.sh && bash /tmp/p.sh run /kaggle/working
+```
+- **Kaggle:** first try `smoke` instead of `run` in the editor. Then choose **Save Version**, **Save & Run All**: it runs without an open
+  tab, for up to 12 hours, and keeps `/kaggle/working`. Free: 30 GPU hours a week.
+- **It saves every 10 minutes**, as `saved.tar.gz` in the folder and as one long line of text under `SAVED` in the output (about 150,000
+  characters for 32 episodes), because a notebook's machine can end at any time and its files are gone then.
+- **To go on after that,** put the last saved state back on the new machine, then start the script again:
+  `mkdir -p /tmp/pilot && base64 -d saved.txt | tar xz -C /tmp/pilot`.
+
 ## After the download
 Compare its sha256 with the one the cell printed. Unpack it outside the repository, keep the bundle's folder name (`verify` checks it),
 and run `verify` and `report` again. `record.json` must be the same file, byte for byte. Raw bundles are never committed (R8), only
@@ -114,5 +128,24 @@ and run `verify` and `report` again. `record.json` must be the same file, byte f
 | Cell 4 again, into another folder | The same outcome, ending and labels in 32 of 32 episodes |
 | Cell 4 on a server with `--no-cache-prompt` | Six single episodes played again: all identical (`reproduced`). 13 of 32 episodes ended otherwise than in the first run, the rates hardly changed (oracle 12 of 30 instead of 11) |
 
-If another model does not fit in the GPU's memory, use a smaller `-c`, but at least 16,384: in Stage 0, four batch tasks did not fit into
-8,192.
+## What happened on 2026-12-23: a second model, lost on Colab, then played on Kaggle
+| Step | Result |
+|---|---|
+| Plan, fixed before the run | Gemma 4 26B A4B, `google/gemma-4-26B-A4B-it-qat-q4_0-gguf` revision `d1c082be9cf3c8a514acf63b8761f4b41935842e`, file `gemma-4-26B_q4_0-it.gguf` (14,439,363,584 bytes, sha256 `3eca3b8f6d7baf218a7dd6bba5fb59a56ee25fe2d567b6f5f589b4f697eca51d`), Apache 2.0. The same 32 cells and settings as above, with `--no-cache-prompt`. One run, reported whatever it shows |
+| Server, all layers on the GPU | Does not start: `failed to allocate compute pp buffers` |
+| Server with `--n-cpu-moe 2` (the expert weights of two layers on the CPU) | Runs: 14,319 of 15,360 MiB |
+| Smoke test | Success in 13 model calls. The first request took 97 seconds, later ones 6 to 9 seconds: about 690 prompt and 34 reply tokens per second |
+| Cell 4 | After 65 minutes, 31 of 32 episodes: 30 finished, 1 out of its time budget, no server error. Then Colab ended the session, and the files were gone. A new GPU was refused ("usage limits") |
+
+| `gpu_pilot.sh smoke` on Kaggle, GPU T4 x2 | Success, 2 minutes with the first load. All layers fit on the two GPUs: 7,863 + 7,663 MiB |
+| `gpu_pilot.sh run`, as "Save & Run All" | 32 of 32 episodes in 43 minutes, 57 minutes with everything. `verify` passes, 4 of 4 episodes played again are identical (`reproduced`) |
+| Download | One archive, 189,654 bytes. Its sha256 is the one the script had printed, and `verify` gives the same bundle digest on another computer |
+
+**No result on Colab.** Only the number of episodes and how they ended had been looked at, not whether they succeeded, so the new run was not a
+choice between two results. A second Google account is no way around the limit: Colab's FAQ forbids it.
+
+The script was improved after this run, from a review: a failed save no longer replaces the last good one, a run that ends early is saved and
+says so, and llama.cpp's files are checked by their sha256.
+
+If another model does not fit in the GPU's memory, use `--n-cpu-moe` as above (for a mixture-of-experts model) or a smaller `-c`, but at
+least 16,384: in Stage 0, four batch tasks did not fit into 8,192.

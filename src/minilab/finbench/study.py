@@ -1,4 +1,4 @@
-"""Studies (`finrel-study/0.1`, B5): several agents on one or more suites, as one resumable command.
+"""Studies (`finrel-study/0.1`, B5; 0.2, B6): several agents on one or more suites, as one resumable command.
 
     python -m minilab.finbench study plan study.json                    # what it would cost; sends and writes nothing
     python -m minilab.finbench study run study.json --out DIR           # paid agents need --approve-paid-run
@@ -11,6 +11,10 @@ bundles, so `study run` after any stop (a budget, Ctrl-C, a kill) finishes what 
 
 **Money.** All paid runs charge one ledger, `<out>/<id>/spend.jsonl`, against the study's `budget_usd`. The manifest's budget
 and number of workers may be changed between two `study run`s; nothing else may.
+
+**Suites that are not public.** `specs` also takes the path of a held-out or private suite. A paid model gets its items only
+if `attestations` (a field of 0.2) holds the vendor's statement for that model and exactly those items ("has not trained on or
+seen these items, and we will not train on them or keep them for that": who said it, when, and the text). Such a study is never published.
 
 **Confirmatory studies.** `register-plan` turns a finished pilot into a plan (`finrel-confirmatory-plan/0.1`) and prints the
 SHA-256 to publish. `study run --plan` starts only if the file has that digest, the digest is in
@@ -33,6 +37,7 @@ import shutil
 import sys
 from dataclasses import dataclass
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from . import compare as C
@@ -47,15 +52,16 @@ from . import team as T
 from . import verify as V
 from .admission import _oracle_policy
 from .parallel import MAX_WORKERS, PENDING
-from .spec import Spec, SpecError, _object_without_duplicates, load_spec
+from .spec import Spec, SpecError, _iso_date, _nonempty_str, _object_without_duplicates, _sha256_hex, load_spec
 
-STUDY_SCHEMA = "finrel-study/0.1"
+STUDY_SCHEMA, STUDY_SCHEMA_V2 = RES.STUDY_SCHEMA, RES.STUDY_SCHEMA_V2
 STUDIES_DIR = SUB.RESULTS_DIR.parent / "finrel-studies"
 REGISTRY = "registered-plans.json"
 _ID = re.compile(r"[a-z0-9]([a-z0-9._-]{0,62}[a-z0-9_-])?")     # no "." at the end: Windows drops it from a folder's name
 _REQUIRED = {"schema", "id", "specs", "agents"}
 _OPTIONAL = {"seeds": None, "repeats": 1, "configurations": ["single"], "budget_usd": None, "max_usd_per_episode": None,
              "workers": 1}
+_ATTESTATION = {"provider", "model_id", "spec_sha256", "by", "date", "text"}
 _ADJUSTABLE = ("budget_usd", "workers")              # may change between two sessions of one study
 
 
@@ -84,11 +90,13 @@ def load_study(path: Path) -> Dict[str, Any]:
     def need(ok: bool, what: str) -> None:
         if not ok:
             raise StudyError(f"study: {what}")
-    need(isinstance(raw, dict) and raw.get("schema") == STUDY_SCHEMA, f"schema must be {STUDY_SCHEMA}")
-    unknown = sorted(set(raw) - _REQUIRED - set(_OPTIONAL))
+    need(isinstance(raw, dict) and raw.get("schema") in (STUDY_SCHEMA, STUDY_SCHEMA_V2),
+         f"schema must be {STUDY_SCHEMA} or {STUDY_SCHEMA_V2}")
+    optional = {**_OPTIONAL, "attestations": []} if raw["schema"] == STUDY_SCHEMA_V2 else _OPTIONAL
+    unknown = sorted(set(raw) - _REQUIRED - set(optional))
     need(not unknown and _REQUIRED <= set(raw), f"it needs {', '.join(sorted(_REQUIRED))}"
          + (f"; unknown: {', '.join(unknown)}" if unknown else ""))
-    study = {**_OPTIONAL, **raw}
+    study = {**optional, **raw}
     whole = lambda x, most: type(x) is int and 1 <= x <= most  # noqa: E731
     money = lambda x: x is None or H._finite_positive(x, allow_zero=False)  # noqa: E731
     distinct = lambda xs: isinstance(xs, list) and xs and len({json.dumps(x, sort_keys=True) for x in xs}) == len(xs)  # noqa: E731
@@ -105,6 +113,12 @@ def load_study(path: Path) -> Dict[str, Any]:
         isinstance(a, dict) and len(a) == 1 and set(a) <= {"profile", "reference"} and isinstance(next(iter(a.values())), str)
         for a in study["agents"]), 'agents must list distinct {"profile": "<id>"} or {"reference": "<policy>"}')
     need(not _profiles(study) or study["budget_usd"] is not None, "paid agents need budget_usd")
+    given = study.get("attestations", [])
+    need(isinstance(given, list) and all(
+        isinstance(a, dict) and set(a) - {"base_url"} == _ATTESTATION and all(_nonempty_str(x) for x in a.values())
+        and _sha256_hex(a["spec_sha256"]) and _iso_date(a["date"]) for a in given),
+        f"attestations must list objects of the texts {', '.join(sorted(_ATTESTATION))}, and base_url if the profile has one; "
+        "date is YYYY-MM-DD, spec_sha256 the digest of the suite")
     return study
 
 
@@ -122,8 +136,13 @@ def planned_runs(study: Dict[str, Any]) -> List[StudyRun]:
             specs.append(load_spec(name))
         except SpecError as e:
             raise StudyError(f"the suite {name!r} cannot be loaded ({e})") from None
-        if specs[-1].spec_id != name:                    # a path would be published, and could name one suite twice
+        if specs[-1].spec_id != name and specs[-1].raw["split"] == "public":              # the path would be published
             raise StudyError(f"name the suite by its id ({specs[-1].spec_id}), not by a file")
+    if len({spec.spec_id for spec in specs}) < len(specs):
+        raise StudyError("specs must list distinct suites")
+    hidden = {spec.sha256 for spec in specs if spec.raw["split"] != "public"}
+    if not {a["spec_sha256"] for a in study.get("attestations", ())} <= hidden:       # it would be published with the study
+        raise StudyError("an attestation's spec_sha256 is not that of a held-out or private suite of this study: remove it")
     for spec in specs:
         if study["seeds"] is not None and not set(study["seeds"]) <= set(spec.raw["seeds"]):
             raise StudyError(f"{spec.spec_id} has only the seeds {list(spec.raw['seeds'])}")
@@ -139,6 +158,9 @@ def planned_runs(study: Dict[str, Any]) -> List[StudyRun]:
                 if policy is None:
                     policy = _oracle_policy(spec) if configuration == "single" else T.oracle_policy(spec, configuration)
                 who = f"api-{profile}" if profile is not None else f"ref-{policy}"
+                if who.endswith("."):        # it ends the entry's id, which `submit` would refuse after the run was paid for
+                    raise StudyError(f"the profile id {profile!r} ends with '.', and Windows drops that from a folder's name: "
+                                     "rename the profile")
                 runs.append(StudyRun(f"{spec.spec_id}.{configuration}.{who}", spec, configuration, policy, profile))
                 cells = R.planned_cells(spec, policy, **_seeds_and_repeats(study, runs[-1])) if profile is not None else ()
                 if len(cells) > R.MAX_EPISODES:          # known before the first run is paid for
@@ -294,6 +316,9 @@ def make_plan(study_dir: Path, spec_id: str, delta: float, repeats: int, power: 
         result = json.loads((Path(study_dir) / f"compare-{spec_id}.json").read_text(encoding="utf-8"))
     except (OSError, ValueError) as e:
         raise StudyError(f"the pilot has no readable compare-{spec_id}.json ({type(e).__name__}): run study compare") from None
+    spec = load_spec(spec_id)
+    if spec.raw["split"] != "public":                    # registering the plan would publish the suite's name
+        raise StudyError(f"{spec_id} is not public: a study with such a suite is never published, so it needs no registered plan")
     study, runs = open_study(study_dir)
     planned, compared = sum(r.spec.spec_id == spec_id for r in runs), sum(len(a["bundles"]) for a in result["agents"].values())
     if labels is None and planned != compared:
@@ -311,7 +336,6 @@ def make_plan(study_dir: Path, spec_id: str, delta: float, repeats: int, power: 
     agents = [{"label": x, "match": {"model_id": agent(x)["model_id"]} if agent(x).get("kind") == "model" else
                {"policy": agent(x)["policy"]}} for x in sorted(set(labels))]
     _one_kind(agents)
-    spec = load_spec(spec_id)
     cells = len(R.planned_cells(spec, _oracle_policy(spec), study["seeds"], repeats))
     if cells > R.MAX_EPISODES:
         raise StudyError(R.TOO_LARGE.format(cells))
@@ -357,6 +381,14 @@ def _agent(study: Dict[str, Any], run: StudyRun, profiles: Dict[str, H.HostedPro
                                                                   admission_usd)
 
 
+def _refuse_hidden(study: Dict[str, Any], run: StudyRun, profiles: Dict[str, H.HostedProfile], new: bool = True) -> None:
+    """RunRefused for what `run` would refuse only when its turn comes, after the runs before it were paid for."""
+    if new:
+        R.refuse_retired(run.spec)
+    if run.profile is not None:
+        R.attested(run.spec, SimpleNamespace(hosted=True, profile=profiles[run.profile]), study.get("attestations", ()))
+
+
 def run_study(study: Dict[str, Any], out: Path, *, approve_paid: bool = False,
               profiles: Optional[Dict[str, H.HostedProfile]] = None, plan_path: Optional[Path] = None,
               plan_sha256: Optional[str] = None, registry: Path = STUDIES_DIR / REGISTRY, say: Callable[[str], None] = print,
@@ -394,6 +426,8 @@ def run_study(study: Dict[str, Any], out: Path, *, approve_paid: bool = False,
         if name not in profiles:
             raise StudyError(f"no profile {name!r} in the profiles file")
         profiles[name].require_key()                                # before anything is written
+    for run in todo:
+        _refuse_hidden(study, run, profiles, new=state(study_dir, run)["state"] == "missing")
     study_dir.mkdir(parents=True, exist_ok=True)
     try:
         lock = R._lock_bundle(study_dir)
@@ -466,6 +500,7 @@ def _run_one(study: Dict[str, Any], study_dir: Path, run: StudyRun, now: Dict[st
     else:
         outcome = R.run(run.spec, run.policy, study_dir / "runs" / run.name, agent=agent, progress=progress,
                         workers=study["workers"],       # also when it is 1: a run without workers finalises on Ctrl-C
+                        attestations=study.get("attestations", ()),
                         **_seeds_and_repeats(study, run))
     say(f"  {outcome.stop_reason}: {outcome.episodes_recorded}/{outcome.episodes_planned} episodes")
     # one provider that is down does not hold up the others; every other stop concerns the whole study
@@ -512,6 +547,9 @@ def publish_study(study_dir: Path, results_dir: Path = SUB.RESULTS_DIR, studies_
     already published (an earlier attempt that was stopped) is kept."""
     study_dir = Path(study_dir)
     study, runs = open_study(study_dir)
+    hidden = sorted({run.spec.spec_id for run in runs if run.spec.raw["split"] != "public"})
+    if hidden:                                                      # before anything of the study is written
+        raise StudyError(f"{', '.join(hidden)} is not public: a study with such a suite is never published")
     done = _complete(study_dir, runs)
     missing = [run.name for run in runs if run.name not in done]
     if missing:
@@ -555,7 +593,7 @@ def add_arguments(p: argparse.ArgumentParser) -> None:
     pp = sub.add_parser("plan", help="what each run and the whole study would cost (sends nothing, writes nothing)")
     rp = sub.add_parser("run", help="start or continue a study")
     for q in (pp, rp):
-        q.add_argument("study", type=Path, help=f"the study manifest ({STUDY_SCHEMA})")
+        q.add_argument("study", type=Path, help=f"the study manifest ({STUDY_SCHEMA} or {STUDY_SCHEMA_V2})")
         q.add_argument("--profiles", type=Path, default=None, help=f"profiles file (default {H.DEFAULT_PROFILES})")
     rp.add_argument("--out", type=Path, required=True, help="folder for studies; this one goes to <out>/<id>")
     rp.add_argument("--approve-paid-run", action="store_true", help="required if an agent is a paid profile")
@@ -613,6 +651,10 @@ def _main(a: argparse.Namespace) -> int:
         total = {"low": 0.0, "expected": 0.0, "high": 0.0}
         for run in planned_runs(study):
             est = estimate(study, run, profiles)
+            try:
+                _refuse_hidden(study, run, profiles)
+            except R.RunRefused as e:
+                print(f"warning: {run.name} would not start: {e}", file=sys.stderr)
             cells = est["cells"] if est else len(run.spec.cells(run.policy))
             print(f"{run.name}: {cells} episodes, " + ("free (scripted)" if est is None else ", ".join(
                 f"{k} ${v:.2f}" for k, v in est["usd"].items())))

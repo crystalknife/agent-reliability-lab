@@ -1209,26 +1209,30 @@ def check_distinct(templates: List[Dict[str, Any]], others: Sequence[Dict[str, A
 
 
 def build_spec(split: str, seed: str, heldout: Dict[str, Any], fixture: Optional[Dict[str, Any]] = None,
-               suite: str = "0.3") -> Dict[str, Any]:
+               suite: str = "0.3", earlier: Sequence[Dict[str, Any]] = (), number: int = 1) -> Dict[str, Any]:
     """The spec of one split of a suite, with every template `candidate` (admission decides the states).
     `heldout`: the public spec's registry ({spec_id, spec_sha256, templates, generator}) or the held-out spec's
-    {public_spec}."""
+    {public_spec}. `number`: the held-out split's number (`heldout rotate`, B6), and `earlier` the templates of every
+    held-out split before it: the new one shares no binding and no task with them."""
     cfg = SUITES[suite]
     fixture = load_fixture(suite) if fixture is None else fixture
     check_pools(fixture, suite)
     check_capacity(suite)
     base = json.loads((S.SPEC_DIR / f"{BASE_SPEC}.json").read_text(encoding="utf-8"))
     public = split == "public"
-    spec_id = cfg["public"] if public else cfg["heldout"]
+    again = "" if number == 1 else str(number)
+    spec_id = cfg["public"] if public else cfg["heldout"] + (again and f"-{again}")
     if public:
         bindings = public_bindings(suite)
     else:
         taken = public_bindings(suite)
+        for t in earlier:
+            taken[t["provenance"]["template"]].append(tuple(t["provenance"]["params"]["invoices"]))
         bindings = {s["id"]: _bindings(seed, s, s["heldout"], taken[s["id"]]) for s in cfg["shapes"]}
-    templates = _templates(spec_id, cfg["prefix"][0] if public else cfg["prefix"][1], bindings, split, fixture, suite)
+    templates = _templates(spec_id, cfg["prefix"][0] if public else cfg["prefix"][1] + again, bindings, split, fixture, suite)
     others = [] if public else _templates(cfg["public"], cfg["prefix"][0], public_bindings(suite), "public", fixture,
                                           suite)
-    check_distinct(templates, others)
+    check_distinct(templates, others + list(earlier))
     if suite == "0.6-team":
         return _build_team(cfg, spec_id, templates, fixture, base)
     if suite == "0.7":

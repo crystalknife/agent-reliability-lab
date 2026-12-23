@@ -30,7 +30,7 @@ push to main / manual run ► same checks ─► deploy-cloudflare (only if ever
 | `Python tests (3.10 minimum)` | the suite on the declared minimum Python | recommended |
 | `BankOps differential (historical versions unchanged)` | pull requests only: `scripts/bankops_differential.py` grades a fixed corpus (environments 0.1–0.6 × graders 0.2.0–0.8.0 × 8 scripted policies × 5 fault worlds; 6,440 episodes including recorded refusals, plus `grading.aggregate` of each of the 42 environment/grader cohorts: 6,482 rows) on the base commit and on the head, and fails on any type-aware difference. It does not cover the model adapter (no provider is called). New versions are not in the corpus; historical ones must never change (rule D3) | recommended |
 | `Frontend E2E (Playwright)` | Chromium against the built artifact (`vite preview`) | recommended |
-| `Protected data integrity` | `scripts/check_protected_data.py` against `data-integrity/protected-data.sha256` | recommended |
+| `Protected data integrity` | `scripts/check_protected_data.py` against `data-integrity/protected-data.sha256`; `scripts/ci/check_private_data.py`: no private suite, held-out spec or held-out seed is committed | recommended |
 | `Security scan` | gitleaks (history + tree, redacted), pip-audit (blocking), npm audit (critical production advisories block; the rest are warnings) | recommended |
 | `Docker build and container smoke` | builds both images, health-checked container, smoke test, offline harness run | recommended |
 | `Deploy to Cloudflare Pages` | push to `main` or a manual run on `main`; see section 6 | no |

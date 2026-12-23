@@ -27,7 +27,6 @@ import json
 import multiprocessing as mp
 import os
 import pickle
-import shutil
 import signal
 import threading
 import time
@@ -264,6 +263,4 @@ def play(run_dir: Path, plan: List[Dict[str, Any]], recorded: int, waiting: List
                 signal.signal(signal.SIGINT, previous)
     if presses and not stop.startswith("error"):
         stop = "stopped:interrupted"                     # also after a provider stop, which a study would go on from
-    if not stop:                                         # at most what a kill during a write left. After any other end the folder
-        shutil.rmtree(pending, ignore_errors=True)       # stays, also an empty one: it tells `resume` that the run had workers
     return stop or "completed"

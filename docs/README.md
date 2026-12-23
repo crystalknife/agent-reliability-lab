@@ -23,6 +23,7 @@ Start with the [project README](../README.md). This index lists every document, 
 | [FinRel Stage 0 status](experiments/FINREL-STAGE0-STATUS.md) | How the Stage 0 run was completed: attempts, repeatability, the server's memory |
 | [FinRel on Google Colab](experiments/FINREL-COLAB-RUNBOOK.md) | Running gpt-oss-20b on Colab's free GPU: the cells, the choices, what happened |
 | [FinRel pilot: gpt-oss-20b](experiments/FINREL-PILOT-GPT-OSS-20B.md) | Its results on `finrel-0.2-dev`, how much they vary, and their limits |
+| [FinRel pilot: Gemma 4 26B](experiments/FINREL-PILOT-GEMMA-4-26B.md) | Its results on the same tasks, and their limits. Not a ranking |
 | [EXP-001](experiments/EXP-001-local-qwen3-baseline.md) | MiniLab baseline, local Qwen3-4B |
 | [EXP-002](experiments/EXP-002-langchain-framework-pilot.md) | LangChain framework pilot and confound controls |
 | [EXP-003 protocol](experiments/EXP-003-protocol.md) · [results](experiments/EXP-003-controlled-replication.md) | Controlled framework replication |
@@ -46,6 +47,7 @@ Start with the [project README](../README.md). This index lists every document, 
 | [M4](roadmap/M4.md) | The financial benchmark suite and the payment lifecycle: evidence trail and decisions |
 | [B4](roadmap/B4.md) | Teams, environment 0.9 and `finrel-0.6-team`: decisions, registration and review |
 | [B5](roadmap/B5.md) | Studies, parallel runs and the ranked leaderboard: interfaces, decisions and review |
+| [B6](roadmap/B6.md) | The private tier: private suites, held-out rotation, annotations, validation report: decisions, checks and what the owner must decide |
 | [M9](roadmap/M9.md) | Metrics 0.2, paired comparisons, rank bands and the confirmatory plan: decisions |
 | [M2](roadmap/M2.md) | The validity fixes under new versions |
 | [Decision register](roadmap/DECISIONS.md) | Project-level decisions (R1–R11) |
@@ -70,6 +72,8 @@ Start with the [project README](../README.md). This index lists every document, 
 | [Observatory product spec](product/BANKOPS_OBSERVATORY_PRODUCT_SPEC.md) | A proposed BankOps observatory product |
 | [Public API and submissions](product/BANKOPS_PUBLIC_API_AND_SUBMISSIONS.md) | A proposed submissions API |
 | [Commercial validation](product/BANKOPS_COMMERCIAL_VALIDATION.md) | A commercial validation plan |
+| [Governance](product/GOVERNANCE.md) | Rules for paid work, conflicts of interest, private material and corrections. Draft, not signed |
+| [Validation report](product/VALIDATION_REPORT.md) | What the validation report holds, what it does not say, how to make one. Draft |
 
 ## Operations
 
@@ -78,6 +82,8 @@ Start with the [project README](../README.md). This index lists every document, 
 | [Hosted-model runner](operations/HOSTED_RUNNER.md) | Paid model runs: profiles, spending cap, estimate, resume, transcripts, errors, PowerShell steps ([checklist](operations/hosted-models.md)) |
 | [Studies](operations/STUDIES.md) | Several agents under one budget: manifest, resume, confirmatory plan, publication |
 | [Sending a run from outside](operations/SUBMISSIONS.md) | What to send, and how it is checked |
+| [Private suites and held-out splits](operations/PRIVATE_SUITES.md) | A suite that stays on your PC, a new held-out split, hidden suites and hosted models, looking for leaks |
+| [Annotating runs](operations/ANNOTATIONS.md) | The private annotation store and the local review page |
 | [CI/CD and staging](operations/CI_CD_AND_STAGING.md) | Pipeline jobs, Docker, staging, secrets and rollback |
 | [Releasing](operations/RELEASE.md) | How a release is cut and checked |
 | [Zero-cost deployment](deployment/ZERO_COST_TARGET_ARCHITECTURE.md) | Cloudflare Pages + GitHub Actions: [audit](deployment/ZERO_COST_INFRASTRUCTURE_AUDIT.md), [setup](deployment/CLOUDFLARE_SETUP.md), [deployment guide](deployment/DEPLOYMENT_GUIDE.md), [variables](deployment/ENVIRONMENT_VARIABLES.md), [backup](deployment/BACKUP_AND_RESTORE.md), [rollback](deployment/ROLLBACK_PROCEDURE.md), [security](deployment/SECURITY_CHECKLIST.md), [cost](deployment/COST_AND_FREE_TIER_LIMITS.md), [runbook](deployment/OPERATIONS_RUNBOOK.md), [Oracle (not used)](deployment/ORACLE_CLOUD_SETUP.md) |

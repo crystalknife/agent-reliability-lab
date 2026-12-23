@@ -25,7 +25,7 @@ the first estimate to a published confirmatory result. The runner itself, its bu
 | Field | Meaning | Default |
 |---|---|---|
 | `id` | The study's name: its folder and the start of its entry ids. Lower-case letters, digits, `.`, `_`, `-` | required |
-| `specs` | Suites by id, never by file | required |
+| `specs` | Suites by id. Only a held-out or private suite may be given by the path of its file | required |
 | `agents` | `{"profile": id}`, a hosted model from the profiles file; or `{"reference": policy}`, a scripted policy | required |
 | `configurations` | `single`, and for `finrel-0.6-team` also `maker_checker` and `three_desk`. A profile then sits at every desk; a reference agent names the team's policy (`careful_pair`, `careful_team`) | `["single"]` |
 | `seeds` | Seeds of the suite, for models | the suite's |
@@ -33,6 +33,7 @@ the first estimate to a published confirmatory result. The runner itself, its bu
 | `budget_usd` | The most the whole study may spend. Required with a profile | none |
 | `max_usd_per_episode` | The most one episode may spend | none |
 | `workers` | Processes that play episodes at the same time | 1 |
+| `attestations` | Only with `"schema": "finrel-study/0.2"`, which is otherwise the same as 0.1. A vendor's statement that its model has not trained on or seen a suite, and will not be trained on it. A hosted model gets a held-out or private suite only with one ([how](PRIVATE_SUITES.md#hidden-suites-and-hosted-models)) | none |
 
 A scripted policy plays its whole grid once, whatever `seeds` and `repeats` say: it does the same thing every time, so repeats
 of it say nothing about reliability. The file never holds a key; profiles name an environment variable.
@@ -48,7 +49,8 @@ python -m minilab.finbench study run study.json --out ~/finrel-studies --approve
 python -m minilab.finbench study status ~/finrel-studies/stage1-pilot
 ```
 
-`plan` adds up the same estimates as `run --dry-run`. `run` refuses, before it sends or writes anything, without
+`plan` adds up the same estimates as `run --dry-run`, and warns about runs of hidden suites that would not start (a missing attestation, a
+retired split). `run` refuses, before it sends or writes anything, without
 `--approve-paid-run`, a budget and every key.
 
 The runs go one after another, each on `workers` processes. All of them charge one ledger, `<out>/<id>/spend.jsonl`. Every
@@ -65,6 +67,7 @@ budget left covers its worst case and those of the episodes in flight.
 | A provider failed five times in a row, or refused the key or the account (HTTP 401, 402; 403 except from OpenRouter) | Goes on with the next run | Repair the cause (the key, the credit), or wait for the provider. Then run the command again |
 | An attempt was excluded in a study with a registered plan | Stops before the next run, because the study can no longer give rank bands | See "Attempts that do not count" in section 4 |
 | `spend.jsonl` is missing | Refuses, because it no longer knows what was spent | Put the file back, or start a study with a new `id` |
+| The study's folder was moved or renamed | Refuses to go on with a run that was stopped, because its spending record is tied to the folder's path. Nothing is sent | Move the folder back. Move it only when every run is complete |
 | `status` says `failed` | The run was finalised without all its episodes. It is never run again by itself | Look at the bundle. Move its folder away to run it again |
 
 Between two sessions only `budget_usd` and `workers` may change. Any other change is another study and needs its own `id`.
@@ -155,7 +158,7 @@ python -m minilab.finbench study publish ~/finrel-studies/stage1-pilot
 python -m minilab.finbench.results
 ```
 
-`publish` needs every run of the study to be complete, so that nobody chooses among its runs. It verifies and compares the bundles
+`publish` refuses a study with a held-out or private suite. It needs every run of the study to be complete, so that nobody chooses among its runs. It verifies and compares the bundles
 again, writes one entry per run to `results/finrel/` (with metrics 0.4) and the study's files to `results/finrel-studies/<id>/`. Scripted runs
 are re-executed in part. Hosted runs cannot be, so their entries say `verified`, not `reproduced`. If it stops half way, run
 it again.

@@ -7,7 +7,8 @@ dff8f6d4f2ba48f6feca86c8dcd5dd815ed44f9d00ff733e44c546a0cc7ce4b4  docs/experimen
 a602c9a6dc89a0f61daa8d2e2841e82078ab387a09e3741ffb923c3de3c16a7d  docs/experiments/EXP-003-protocol.md
 8d15c670d1a3a38abfb31526e7010247a04c6369f8144cb7e724193265683e28  docs/experiments/EXP-004-protocol.md
 84fc0ce6e41283a936c95d88c9bc68de468e371aedaf072a39bbfa02a7f30a60  docs/experiments/EXP-004-results-report.md
-d399c2b79d2aadfa91aa33cea3c961f22e9395484289c2ca6b1bdff8b694d6f3  docs/experiments/FINREL-COLAB-RUNBOOK.md
+fc618e7bd36160f5750d762695979e5fb26fd3e00d653c3ff40da54ab824a6a2  docs/experiments/FINREL-COLAB-RUNBOOK.md
+3738b4a4e816767520f82d0d4c40a71062856d88587ae42eaf610805ff102bf4  docs/experiments/FINREL-PILOT-GEMMA-4-26B.md
 06071da0673c3f378c281eed105de42f0b8f98ea721727dec67cb60e254eb441  docs/experiments/FINREL-PILOT-GPT-OSS-20B.md
 dcb1dcedc404ec53c239f2d774c4abefa9c48a8e1c7ef1b07ed0fc36a2630651  docs/experiments/FINREL-STAGE0-REPORT.md
 7d5100a1c98fd6caf84fb97effd90a198081af410a1a3f690213fe0760ee05fc  docs/experiments/FINREL-STAGE0-STATUS.md
@@ -29,7 +30,7 @@ b95dd5734c0b6ed813dcb3680a81746600fe91425009537310cd05610ec98fcf  frontend/publi
 dce0d8943e5b59dba13b8f300165e975da02bdd593f5fb7fff809260a008bed3  frontend/public/data/exp-004a.traj.json
 40c34d8478eaccba9c7079fc7f07b048e88ceb294e0d7105045fc3a97fdcb1b2  frontend/public/data/exp-004b.json
 cdfe20dd08f36a9b98e549fe21d912d5aa96c28bb502b0ee7f4d157e45c3ffd5  frontend/public/data/exp-004b.traj.json
-ecd93187ef7f80beaa1c90865b764e71e346b3f350f66e0640083a1196557af8  frontend/public/data/finrel-results.json
+c74b68c4ef94a54987325def5057e8873814844c2ef87c993d875d4f2a2a5e6b  frontend/public/data/finrel-results.json
 a95706d4a1a1175a8e6eeb5ca7cedd27d2dc19f2e5520cb0767123737b292e7e  frontend/public/data/manifest.json
 41d0b4fad7535c2b4cadf70bb81b1c095b02176a632814d3e0f02a4a3cd96440  frontend/public/data/tasks.json
 48a014abf860b3550e965a06b69debd3fd8208405d23b3def24ae12a4b22673a  results/exp002_langchain_qwen3_8task_2x.jsonl
@@ -57,6 +58,8 @@ a999fc552fe9b8af5f32e022cb08716efaa601cdaba9df9528704cd819f685ed  results/finrel
 0601b785e613721db919e00b190d3dd1e9af0cef1ddbda4a1a8122b354474379  results/finrel/b5-reference.finrel-0.6-team.single.ref-naive_retry/record.json
 212ab3810bddb772d4f171ee61bce962fbb0520d2dd5e06365cc4062adb7c148  results/finrel/b5-reference.finrel-0.6-team.three_desk.ref-careful_team/entry.json
 0becc132dcd19358d511358563934b17aba299d28f5e11f3335b7eee33299564  results/finrel/b5-reference.finrel-0.6-team.three_desk.ref-careful_team/record.json
+9d0cdbd552e1899fe347341a45da35819b7eba080962e9c74aa1b4052e4341e1  results/finrel/pilot-gemma-4-26b-a4b-qat-q4_0-finrel-0.2-dev-seed1/entry.json
+8d1681535e9d86f6373925ae2a924acafb41438a446348f66ebf5d528db11c56  results/finrel/pilot-gemma-4-26b-a4b-qat-q4_0-finrel-0.2-dev-seed1/record.json
 ce532902c065bb1d0881dd08d7896b8542f5a2a3c80683337402a58978b04adf  results/finrel/pilot-gpt-oss-20b-mxfp4-finrel-0.2-dev-seed1/entry.json
 7942e538d4041059567e400e3fb3453b00681e3ce75f7b4399089a43286a7beb  results/finrel/pilot-gpt-oss-20b-mxfp4-finrel-0.2-dev-seed1/record.json
 4c7e44b1582c15f3d1b45a0aa4b15fad6e7c9bc0e0eee30413dd59b8db321a42  results/finrel/pilot-qwen3-4b-q4km-finrel-0.2-dev-seed1/entry.json

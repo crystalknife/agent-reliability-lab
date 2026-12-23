@@ -7,7 +7,11 @@ matrix.
 - template provenance `generated`: a template produced by the deterministic generator, with its parameters;
 - a held-out split (decision R4). A public spec registers its held-out spec's digest in `heldout`; a held-out spec
   names its public spec and loads only if that digest matches, and only from outside the package and outside any
-  git working tree (held-out instances are never committed).
+  git working tree (held-out instances are never committed). `heldout rotate` (B6) makes further held-out splits; the
+  public spec never changes, so `register.json` holds their digests.
+
+`finbench-spec/0.6` (B6) is a private suite (split `private`): its files lie in a folder of the owner's, sealed by a
+marker (`private.py`), and it follows the rules of the schema its pins need.
 
 A spec pins every benchmark component it depends on:
 - the Meridian environment version, and the hashes of its fixture, system prompt and agent tools;
@@ -33,6 +37,7 @@ import datetime
 import hashlib
 import json
 import math
+import os
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -60,9 +65,18 @@ SPEC_SCHEMA_V4 = "finbench-spec/0.4"
 # for one agent). Every configuration has one oracle policy, declared on every template, so the same cells are run under
 # every configuration. No task has an interrupt: no rule says which desk would receive it.
 SPEC_SCHEMA_V5 = "finbench-spec/0.5"
-SPEC_SCHEMAS = (SPEC_SCHEMA, SPEC_SCHEMA_V2, SPEC_SCHEMA_V3, SPEC_SCHEMA_V4, SPEC_SCHEMA_V5)
+# 0.6 (B6): a private suite, the only schema with the split `private`. The rules are those of the schema its pins need (0.2 to
+# 0.5; `_rules`), without a held-out registration. Its fixture and its marker lie in the spec's own folder
+SPEC_SCHEMA_V6 = "finbench-spec/0.6"
+SPEC_SCHEMAS = (SPEC_SCHEMA, SPEC_SCHEMA_V2, SPEC_SCHEMA_V3, SPEC_SCHEMA_V4, SPEC_SCHEMA_V5, SPEC_SCHEMA_V6)
 SPEC_DIR = Path(__file__).with_name("specs")
 FIXTURE_DIR = Path(__file__).with_name("fixtures")             # FinRel-owned fixtures (finbench-spec/0.2)
+PRIVATE_DIR = Path.home() / ".arl" / "private"                 # <suite>/<suite>.json, <its fixture>, private-suite.json
+PRIVATE_MARKER = "private-suite.json"
+MARKER_SCHEMA = "finrel-private-suite/0.1"
+REGISTER = Path(__file__).with_name("register.json")           # digests of splits and suites that are not public
+REGISTER_SCHEMA = "finrel-register/0.1"
+_PLAIN_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 STATUSES = ("development", "candidate", "released")
 EVIDENCE_GRADES = ("harness_validation",)
 SPLITS = ("public", "held-out")                        # held-out: finbench-spec/0.2 only (R4)
@@ -660,14 +674,16 @@ def _check_fixture_rules(env: MeridianEnv, tid: str, task: g.TaskSpec, gated: An
 
 # -- loading -------------------------------------------------------------------------------------------------------
 def resolve(ref: str) -> Path:
-    """A spec id (e.g. `finrel-0.1-dev`, resolved in the package's specs directory) or a path to a .json file."""
+    """A spec id (e.g. `finrel-0.1-dev`, resolved in the package's specs directory; an id the package does not have may be a
+    private suite's, in `PRIVATE_DIR`) or a path to a .json file."""
     p = Path(ref)
     if p.suffix == ".json":
         return p
-    return SPEC_DIR / f"{ref}.json"
+    packaged, private = SPEC_DIR / f"{ref}.json", PRIVATE_DIR / ref / f"{ref}.json"
+    return private if not packaged.exists() and _PLAIN_ID.fullmatch(ref) and os.path.isfile(private) else packaged
 
 
-def load_spec(ref: str) -> Spec:
+def load_spec(ref: str, *, candidate: bool = False) -> Spec:
     path = resolve(ref)
     try:
         text = path.read_text(encoding="utf-8")
@@ -681,7 +697,18 @@ def load_spec(ref: str) -> Spec:
         raw = json.loads(text, object_pairs_hook=_object_without_duplicates, parse_constant=_no_constant)
     except (ValueError, RecursionError) as e:            # includes SpecError from the two hooks
         raise SpecError(f"spec {path} is not valid JSON: {e}") from None
-    return validate(raw, path)
+    # a private suite starts as a copy of a public one: until it says `private`, nothing would protect it (B6). A folder in
+    # PRIVATE_DIR can be a link to another place, and so can PRIVATE_DIR
+    inside = any(p.is_relative_to(d) for p in (path.resolve(), Path(os.path.abspath(path)))
+                 for d in (PRIVATE_DIR.resolve(), Path(os.path.abspath(PRIVATE_DIR))))
+    if inside and not (isinstance(raw, dict) and raw.get("schema") == SPEC_SCHEMA_V6):
+        raise SpecError(f"spec {path}: a suite in {PRIVATE_DIR} must be {SPEC_SCHEMA_V6} with the split private")
+    return validate(raw, path, candidate=candidate)
+
+
+def is_published(spec: Spec) -> bool:
+    """A public suite of this package. Only its runs are ever published: another file can call itself public."""
+    return spec.raw["split"] == "public" and spec.path.resolve().parent == SPEC_DIR.resolve()
 
 
 def _object_without_duplicates(pairs: List[Tuple[str, Any]]) -> Dict[str, Any]:
@@ -699,8 +726,10 @@ def _no_constant(name: str) -> Any:
     raise SpecError(f"{name} is not a JSON value")
 
 
-def validate(raw: Any, path: Path) -> Spec:
-    """Validate a decoded spec. The input is copied first: the returned snapshot never shares state with it."""
+def validate(raw: Any, path: Path, *, candidate: bool = False) -> Spec:
+    """Validate a decoded spec. The input is copied first: the returned snapshot never shares state with it.
+    `candidate`: a held-out split that is not registered yet, or a private suite that is not sealed yet. Only the commands
+    that register and seal pass it; every other rule holds."""
     try:
         bad = _not_json(raw)               # before copying: a non-JSON value (a mappingproxy, say) may not copy
         if bad is not None:
@@ -709,7 +738,7 @@ def validate(raw: Any, path: Path) -> Spec:
     except RecursionError:
         raise SpecError("spec: nested too deeply") from None
     try:
-        return _validate(snapshot, path)
+        return _validate(snapshot, path, candidate)
     except (TypeError, AttributeError, KeyError, IndexError, RecursionError) as e:
         # defence in depth: every known shape is checked explicitly above; a value of an unexpected type that
         # slips past those checks is still refused as invalid input, never surfaced as a traceback
@@ -749,13 +778,26 @@ def _not_json(obj: Any, where: str = "spec") -> Optional[Tuple[str, str]]:
     return where, f"is a {type(obj).__name__}, not a JSON value (objects, arrays, strings, numbers, booleans, null)"
 
 
-def _validate(raw: Any, path: Path) -> Spec:
+def _rules(raw: Any) -> Any:
+    """The schema whose rules the spec follows: its own, or for a private suite the one its pins need."""
+    if not isinstance(raw, dict) or raw.get("schema") != SPEC_SCHEMA_V6:
+        return raw.get("schema") if isinstance(raw, dict) else None
+    env, grader = raw["pins"].get("env_version"), g.GRADER_SEMANTICS.get(raw["pins"].get("grader_version"), {})
+    if env not in RAIL_VERSIONS:
+        return SPEC_SCHEMA_V2
+    return SPEC_SCHEMA_V5 if env in TEAM_VERSIONS else SPEC_SCHEMA_V4 if grader.get("level", 0) >= 12 else SPEC_SCHEMA_V3
+
+
+def _validate(raw: Any, path: Path, candidate: bool) -> Spec:
     # `raw` is validate()'s private snapshot, already checked to be plain JSON
-    v5 = isinstance(raw, dict) and raw.get("schema") == SPEC_SCHEMA_V5
-    v4 = isinstance(raw, dict) and raw.get("schema") == SPEC_SCHEMA_V4
-    v3 = isinstance(raw, dict) and raw.get("schema") == SPEC_SCHEMA_V3 or v4 or v5   # 0.4 and 0.5 keep every 0.3 rule
-    v2 = isinstance(raw, dict) and raw.get("schema") == SPEC_SCHEMA_V2 or v3      # 0.3 keeps every 0.2 rule
-    _keys(raw, _TOP_KEYS + (("configurations",) if v5 else ()), "spec", optional=("fixture", "heldout") if v2 else ())
+    rules = _rules(raw)
+    private = isinstance(raw, dict) and raw.get("schema") == SPEC_SCHEMA_V6
+    v5 = rules == SPEC_SCHEMA_V5
+    v4 = rules == SPEC_SCHEMA_V4
+    v3 = rules == SPEC_SCHEMA_V3 or v4 or v5                                      # 0.4 and 0.5 keep every 0.3 rule
+    v2 = rules == SPEC_SCHEMA_V2 or v3                                            # 0.3 keeps every 0.2 rule
+    _keys(raw, _TOP_KEYS + (("configurations",) if v5 else ()) + (("fixture",) if private else ()), "spec",
+          optional=("fixture", "heldout") if v2 and not private else ())
     if raw["schema"] not in SPEC_SCHEMAS:
         _fail("schema", f"must be one of {', '.join(SPEC_SCHEMAS)}")
     if not _nonempty_str(raw["spec_id"]) or (path.suffix == ".json" and path.stem != raw["spec_id"]):
@@ -767,13 +809,22 @@ def _validate(raw: Any, path: Path) -> Spec:
         _fail("status", f"must be one of {', '.join(STATUSES)}")
     if raw["evidence_grade"] not in EVIDENCE_GRADES:
         _fail("evidence_grade", f"must be one of {', '.join(EVIDENCE_GRADES)}")
-    if raw["split"] not in SPLITS or (raw["split"] != "public" and not v2):
+    if private:
+        if raw["split"] != "private":
+            _fail("split", f"must be private in {SPEC_SCHEMA_V6}")
+        _refuse_shared_place(path, "private")
+        if not _PLAIN_ID.fullmatch(raw["spec_id"]) or (SPEC_DIR / f"{raw['spec_id']}.json").exists():
+            _fail("spec_id", "must be letters, digits, '.', '_' or '-', and not the id of a spec in the package")
+        if PRIVATE_MARKER in (path.name.casefold(), str(raw["fixture"]).casefold()):      # sealing would overwrite it
+            _fail("spec", f"{PRIVATE_MARKER} is the marker's name: give the suite and its fixture other names")
+    elif raw["split"] not in SPLITS or (raw["split"] != "public" and not v2):
         _fail("split", f"must be public ({SPEC_SCHEMA} has no held-out split) or, in {SPEC_SCHEMA_V2}, one of "
                        f"{', '.join(SPLITS)}")
     fixture_file = raw.get("fixture")
-    if fixture_file is not None and not (isinstance(fixture_file, str)
-                                         and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*\.json", fixture_file)):
-        _fail("fixture", "must be the file name of a fixture in the package's fixtures directory (no path)")
+    if (private or fixture_file is not None) and not (
+            isinstance(fixture_file, str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*\.json", fixture_file)):
+        where = "the spec's folder" if private else "the package's fixtures directory"
+        _fail("fixture", f"must be the file name of a fixture in {where} (no path)")
     heldout = raw.get("heldout")
     if heldout is not None:
         if raw["split"] == "public":
@@ -786,7 +837,7 @@ def _validate(raw: Any, path: Path) -> Spec:
         else:
             _keys(heldout, ("public_spec",), "heldout")
             if not (isinstance(heldout["public_spec"], str)
-                    and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", heldout["public_spec"])
+                    and _PLAIN_ID.fullmatch(heldout["public_spec"])
                     and not heldout["public_spec"].endswith(".json")):
                 # a bare id only: a path ("/tmp/x", "../x") would let a file outside the package register the digest
                 _fail("heldout", "public_spec must be the id of a spec in the package")
@@ -894,7 +945,8 @@ def _validate(raw: Any, path: Path) -> Spec:
     fixture_contents, loaded = None, None
     if pins["env_version"] in ENV_VERSIONS:
         try:
-            source = FIXTURE_DIR / fixture_file if fixture_file is not None else FIXTURES[pins["env_version"]]
+            source = (FIXTURES[pins["env_version"]] if fixture_file is None else
+                      (path.parent if private else FIXTURE_DIR) / fixture_file)
             fixture_contents = json.loads(source.read_text(encoding="utf-8"))
             if not isinstance(fixture_contents, dict):
                 # MeridianEnv(None) would read the file a second time; a non-object fixture never matches the pin
@@ -1102,7 +1154,9 @@ def _validate(raw: Any, path: Path) -> Spec:
                      {t.template_id: t.state for t in templates})
     digest = canonical_sha256(raw)
     if raw["split"] == "held-out":
-        _check_heldout(raw, digest, path)
+        _check_heldout(raw, digest, path, candidate)
+    if private and not candidate:
+        _check_marker(raw, digest, path)
     # the digest is computed from the same private snapshot that is frozen and returned
     return Spec(raw=freeze(raw), sha256=digest, path=path, templates=tuple(templates),
                 pin_mismatches=mismatches, fixture_rules_checked=env is not None,
@@ -1148,25 +1202,77 @@ def _in_git_tree(path: Path) -> bool:
     return any((parent / ".git").exists() for parent in path.resolve().parents)
 
 
-def _check_heldout(raw: Dict[str, Any], digest: str, path: Path) -> None:
-    """A held-out spec (R4) is accepted only:
-    - from outside the package and outside any git working tree (held-out instances are never committed);
-    - if its public spec registers exactly this digest and template count, under the same pins, canary, worlds,
-      policies and families (the split differs only in its instances)."""
+def _refuse_shared_place(path: Path, split: str) -> None:
     try:
         location = path.resolve()
         inside = location.is_relative_to(Path(__file__).resolve().parent) or _in_git_tree(path)
     except (OSError, RuntimeError):
         inside = True
     if inside:
-        _fail("split", "a held-out spec is never stored inside the package or a git working tree (R4)")
+        _fail("split", f"a {split} spec is never stored inside the package or a git working tree (R4)")
+
+
+def private_marker(raw: Mapping[str, Any], digest: str, path: Path) -> Dict[str, Any]:
+    """What seals a private suite, from its files as they are now. OSError if one cannot be read."""
+    return {"schema": MARKER_SCHEMA, "suite": raw["spec_id"], "spec_sha256": digest, "templates": len(raw["templates"]),
+            "files": {name: hashlib.sha256((path.parent / name).read_bytes()).hexdigest()
+                      for name in (path.name, raw["fixture"])}}
+
+
+def _check_marker(raw: Dict[str, Any], digest: str, path: Path) -> None:
+    """A private suite is used only as its owner sealed it: an edit, or another suite's file, is never run unnoticed."""
+    marker, again = path.parent / PRIVATE_MARKER, "run `python -m minilab.finbench private seal` on it"
+    try:
+        sealed = json.loads(marker.read_text(encoding="utf-8")) == private_marker(raw, digest, path)
+    except (OSError, ValueError, RecursionError):
+        _fail("split", f"a private suite needs its marker {PRIVATE_MARKER} and its files beside it: {again}")
+    if not sealed:
+        _fail("split", f"the private suite differs from its marker {PRIVATE_MARKER}: check what changed, then {again}")
+
+
+def load_register() -> Dict[str, Any]:
+    """`register.json`, committed: which held-out splits were made after their public spec was released, which are retired and
+    since when, and the private suites whose digest the owner published. Digests, counts, dates and states, never an instance."""
+    try:
+        raw = json.loads(REGISTER.read_text(encoding="utf-8"), object_pairs_hook=_object_without_duplicates)
+    except (OSError, ValueError, RecursionError) as e:
+        raise SpecError(f"register: cannot read {REGISTER} ({type(e).__name__})") from None
+    _keys(raw, ("schema", "heldout", "private"), "register")
+    if raw["schema"] != REGISTER_SCHEMA or not isinstance(raw["heldout"], list) or not isinstance(raw["private"], list):
+        _fail("register", f"must be {REGISTER_SCHEMA} with the lists heldout and private")
+    counted = lambda e: _is_int(e["templates"]) and e["templates"] >= 1 and _iso_date(e["registered"])  # noqa: E731
+    for e in raw["heldout"]:
+        _keys(e, ("public_spec", "spec_id", "spec_sha256", "templates", "generator", "registered", "state", "retired"),
+              "register.heldout[]")
+        if not (all(_nonempty_str(e[k]) for k in ("public_spec", "spec_id", "generator")) and _sha256_hex(e["spec_sha256"])
+                and counted(e) and (e["state"] == "active" and e["retired"] is None
+                                    or e["state"] == "retired" and _iso_date(e["retired"]))):
+            _fail("register.heldout[]", "ids, a digest, a count, a date and a state (active, or retired with its date) are needed")
+    for e in raw["private"]:
+        _keys(e, ("spec_sha256", "fixture_sha256", "templates", "registered"), "register.private[]")
+        if not (_sha256_hex(e["spec_sha256"]) and _sha256_hex(e["fixture_sha256"]) and counted(e)):
+            _fail("register.private[]", "a private suite has digests, a count and a date")
+    active = [e["public_spec"] for e in raw["heldout"] if e["state"] == "active"]
+    if len({e["spec_id"] for e in raw["heldout"]}) < len(raw["heldout"]) or len(set(active)) < len(active):
+        _fail("register.heldout[]", "each split is listed once, and a public suite has at most one active split")
+    return raw
+
+
+def _check_heldout(raw: Dict[str, Any], digest: str, path: Path, candidate: bool) -> None:
+    """A held-out spec (R4) is accepted only:
+    - from outside the package and outside any git working tree (held-out instances are never committed);
+    - if its public spec, or for a later split the register, holds exactly this digest and template count, under the
+      public spec's pins, canary, worlds, policies and families (the split differs only in its instances)."""
+    _refuse_shared_place(path, "held-out")
     public_path = resolve(raw["heldout"]["public_spec"])
     if public_path.resolve().parent != SPEC_DIR.resolve():
         _fail("heldout", "public_spec must resolve to a spec in the package's specs directory")
     public = load_spec(str(public_path))
+    this = (raw["spec_id"], digest, len(raw["templates"]))
+    is_this = lambda e: (e["spec_id"], e["spec_sha256"], e["templates"]) == this  # noqa: E731
     registered = public.raw.get("heldout")
-    if (public.raw["split"] != "public" or registered is None or registered["spec_id"] != raw["spec_id"]
-            or registered["spec_sha256"] != digest or registered["templates"] != len(raw["templates"])):
+    if public.raw["split"] != "public" or registered is None or not (candidate or is_this(registered) or any(
+            is_this(e) for e in load_register()["heldout"] if e["public_spec"] == public.spec_id)):
         _fail("heldout", f"this held-out spec (sha256 {digest}) is not the one {public.spec_id} registers")
     # benchmark: its version selects the budget-depth rule (depth_rule), so a held-out split cannot choose its own
     for key in ("benchmark", "pins", "canary", "worlds", "policies", "configurations", "families", "seeds", "repeats",
@@ -1218,9 +1324,13 @@ def _check_registers(raw: Dict[str, Any], cells: Dict[str, set], states: Dict[st
             _fail(f"expectation_changes[{i}]", "cells must name distinct declared template/policy/world cells"
                                                + (f" (unknown: {', '.join(unknown)})" if unknown else ""))
         head = ch["to_sha256"]
-    if expectations_sha256(raw["templates"]) != head:
+    now = expectations_sha256(raw["templates"])
+    if now != head:
         _fail("expectations", "changed without a recorded expectation_changes entry "
-                              "(the expectations digest is not the head of the spec's change chain)")
+                              "(the expectations digest is not the head of the spec's change chain)" + (
+                                  f". For new tasks, set pre_registration.expectations_sha256 to {now} and "
+                                  "expectation_changes to []"
+                                  if raw["schema"] == SPEC_SCHEMA_V6 else ""))
 
     if not isinstance(raw["exclusions"], list):
         _fail("exclusions", "must be a list")

@@ -24,15 +24,7 @@ from ..spec import load_spec
 from . import store
 from .server import BIND, ConsoleServer
 from .session import Session
-
-
-def profile_warning(out: Path, home: Path, windows: bool) -> Optional[str]:
-    """On Windows the records only inherit their folder's permissions (no 0600): outside the user profile, other
-    accounts on the PC may be able to read them."""
-    if windows and not out.is_relative_to(home):
-        return (f"warning: {out} is outside your user profile ({home}). On Windows the records only inherit this "
-                "folder's permissions, which may let other accounts read them: keep --out inside your profile.")
-    return None
+from .store import profile_warning
 
 
 def save_or_show(record: Dict[str, Any], actions: Dict[str, Any], out: Path) -> None:
@@ -150,12 +142,7 @@ def _console(a: argparse.Namespace, out: Optional[Path]) -> int:
     print(f"{'Practice' if a.practice else 'Recorded'} attempt ready: open "
           f"http://{BIND}:{server.server_address[1]}/#{server.token} in a browser on this computer (the whole "
           "address). Ctrl+C closes the console.")
-    try:
-        server.serve_forever()
-    except KeyboardInterrupt:
-        pass
-    finally:
-        server.server_close()
+    server.serve_until_ctrl_c()
     if out is not None and session.record is None:
         print("Closed before the finish: nothing was recorded.")
     return 0

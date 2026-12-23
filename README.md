@@ -123,6 +123,18 @@ python -m minilab.finbench study run study.json --out ~/finrel-studies # paid ag
 python -m minilab.finbench study publish ~/finrel-studies/<id>
 ```
 
+**Private tier (B6).** Suites that stay on your PC, people's labels and task reviews in a private store, and one agent's results as
+one document ([private suites and held-out splits](docs/operations/PRIVATE_SUITES.md), [annotations](docs/operations/ANNOTATIONS.md),
+[validation report](docs/product/VALIDATION_REPORT.md)):
+
+```bash
+python -m minilab.finbench private seal acme-ops                       # a suite in ~/.arl/private/acme-ops/
+python -m minilab.finbench run --spec acme-ops --agent reference:careful --out ~/finrel-runs
+python -m minilab.finbench annotations import ~/finrel-runs/<run-id>
+python -m minilab.finbench review --annotator A-007 --role "payments operations, 3 years"
+python -m minilab.finbench validate-report --bundles ~/finrel-runs/<run-id> --out ~/reports/agent.html
+```
+
 A run whose process was killed before it was finalised can be finished with `python -m minilab.finbench resume`; the
 conditions are in [Resuming a stopped run](src/minilab/finbench/README.md#resuming-a-stopped-run).
 

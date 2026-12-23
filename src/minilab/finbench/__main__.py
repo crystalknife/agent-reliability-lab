@@ -16,6 +16,12 @@
     python -m minilab.finbench horizon <bundle> [...] (--baseline-records <dir> | --baselines <ratings.json> | --synthetic-baselines)
                                        [--json <out.json>] [--svg <dir>]
     python -m minilab.finbench multiagent <single-agent bundle> <team bundle> [...] [--json <out.json>]
+    python -m minilab.finbench annotations import <bundle> [...] | export --out <rows.jsonl> | withdraw A-<number>
+    python -m minilab.finbench review --annotator A-<number> --role "payments operations, 3 years"
+    python -m minilab.finbench validate-report --bundles <bundle> [...] --out <report.html|report.md> [--spec <spec file>]
+    python -m minilab.finbench private seal|digest <suite>
+    python -m minilab.finbench heldout rotate --spec <public suite>
+    python -m minilab.finbench canary-scan <file or folder> [...]
 
 `run` exit codes: 0 = the run completed; 1 = the run started but stopped early (its bundle is incomplete);
 2 = refused before anything was written (invalid or unreadable spec, pin mismatch, unknown agent, output inside
@@ -66,6 +72,7 @@ from . import verify as verification
 from ..bankops.cli import capture_server_props
 from ..bankops.models import ConfigError as ModelConfigError, is_loopback
 from . import hosted as H
+from . import private as PRV
 from . import study as ST
 from . import team as T
 from .run import DEFAULT_OUT, LOOPBACK_ONLY, ModelAgent, RunRefused, repeats_problem, run
@@ -137,6 +144,15 @@ def build_parser() -> argparse.ArgumentParser:
     from . import multiagent_metrics as MA
     MA.add_arguments(sub.add_parser("multiagent", help="what a team loses against one agent on the same cells, from "
                                                        "verified bundles (finrel-multiagent/0.1)"))
+    from .annotations import cli as ANN
+    from .review import cli as REV
+    ANN.add_arguments(sub.add_parser("annotations", help="the private annotation store: import bundles and baselines, "
+                                                         "export, withdraw (finrel-annotations/0.1)"))
+    REV.add_arguments(sub.add_parser("review", help="the local page on which an annotator labels episodes, reviews tasks "
+                                                    "and submits severity weights"))
+    from . import validation_report as VR
+    VR.add_arguments(sub.add_parser("validate-report", help="one agent's public and held-out results as one document "
+                                                            "(finrel-validation-report/0.1)"))
     np_ = sub.add_parser("plan-size", help="how many generator templates a study needs (sends nothing, runs nothing)")
     np_.add_argument("--delta", type=float, default=None,
                      help="smallest difference in success rate worth detecting between two agents (e.g. 0.10)")
@@ -165,7 +181,8 @@ def build_parser() -> argparse.ArgumentParser:
     _workers_arg(up)
     _hosted_args(up, run_args=False)
     ST.add_arguments(sub.add_parser("study", help="several agents on one or more suites: plan, run, compare, publish "
-                                                  "(finrel-study/0.1)"))
+                                                  "(finrel-study/0.1, 0.2)"))
+    PRV.add_arguments(sub)
     qp = sub.add_parser("probe", help="send one small paid tool-call request to check a hosted profile")
     qp.add_argument("profile", help="the profile id")
     qp.add_argument("--profiles", type=Path, default=None, help=f"profiles file (default {H.DEFAULT_PROFILES})")
@@ -705,6 +722,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         return CMP.plan_size_main(a)
     if a.command == "resume":
         return resume_main(a)
+    if a.command in PRV.COMMANDS:
+        return PRV.main(a)
     if a.command == "probe":
         return probe_main(a)
     if a.command == "profiles":
@@ -714,6 +733,15 @@ def main(argv: Optional[List[str]] = None) -> int:
     if a.command == "multiagent":
         from . import multiagent_metrics as MA
         return MA.multiagent_main(a)
+    if a.command == "annotations":
+        from .annotations.cli import annotations_main
+        return annotations_main(a)
+    if a.command == "review":
+        from .review.cli import review_main
+        return review_main(a)
+    if a.command == "validate-report":
+        from . import validation_report as VR
+        return VR.validate_report_main(a)
     if a.team is not None:
         return team_main(a)
     kind, _, name = a.agent.partition(":")

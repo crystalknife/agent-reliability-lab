@@ -71,6 +71,7 @@ import json
 import mmap
 import os
 import secrets
+import shutil
 import tempfile
 import time
 from collections import Counter
@@ -84,7 +85,7 @@ from ..bankops import models as m
 from ..bankops import runner as r
 from ..bankops.envs.meridian import MeridianEnv
 from . import reference
-from .spec import Spec, SpecError, canonical_sha256, load_spec, payability, thaw
+from .spec import Spec, SpecError, canonical_sha256, load_register, load_spec, payability, thaw
 
 RUN_SCHEMA = "finbench-run/0.1"
 SUMMARY_SCHEMA = "finbench-summary/0.1"
@@ -117,6 +118,36 @@ def manifest_claims_notice(manifest: Dict[str, Any]) -> str:
 
 def _is_hosted(agent: Any) -> bool:
     return bool(getattr(agent, "hosted", False))
+
+
+def attested(spec: Spec, agent: Any, attestations: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """The attestations under which the agent's hosted models may be sent this spec's items. A split that is not public is
+    given away by sending it, so without one for each model, exactly these items and the address they go to, it is refused
+    before any request (B6). That the vendor's statement is true cannot be checked here."""
+    if spec.raw["split"] == "public":
+        return []
+    from .hosted import PROVIDERS
+    if not isinstance(attestations, (list, tuple)) or not all(isinstance(a, dict) for a in attestations):
+        raise RunRefused("the attestations must be a list of objects")      # a manifest that was changed
+    used: List[Dict[str, Any]] = []
+    for profile in (x.profile for x in getattr(agent, "models", [agent]) if _is_hosted(x)):
+        found = [a for a in attestations if (a.get("provider"), a.get("model_id"), a.get("spec_sha256")) == (
+            profile.provider, profile.model_id, spec.sha256)
+            and a.get("base_url", PROVIDERS[profile.provider]["base_url"]) == profile.api_base_url]
+        if not found:
+            raise RunRefused(f"{spec.spec_id} is not public, and no attestation covers {profile.model_id} at "
+                             f"{profile.provider}" + (f" with the base_url {profile.base_url}" if profile.base_url else "") +
+                             f" for these items (sha256 {spec.sha256}): nothing is sent. Record the vendor's statement "
+                             "under `attestations` in a finrel-study/0.2 manifest, and run the study")
+        used += [a for a in found if a not in used]
+    return used
+
+
+def refuse_retired(spec: Spec) -> None:
+    if spec.raw["split"] == "held-out" and any(e["spec_sha256"] == spec.sha256 and e["state"] == "retired"
+                                               for e in load_register()["heldout"]):
+        raise RunRefused(f"the held-out split {spec.spec_id} was retired: run the split that replaced it. Its earlier runs "
+                         "can still be resumed, verified and reported")
 
 
 def _is_budget(e: BaseException) -> bool:
@@ -475,10 +506,12 @@ def run(spec: Spec, policy: str, out: Optional[Path] = None, *,
         wall_clock: Callable[[], float] = time.time,
         progress: Optional[Callable[[int, int, Dict[str, Any]], None]] = None,
         agent: Optional[ModelAgent] = None, seeds: Optional[Sequence[int]] = None,
-        repeats: Optional[int] = None, workers: Optional[int] = None) -> RunOutcome:
+        repeats: Optional[int] = None, workers: Optional[int] = None,
+        attestations: Sequence[Dict[str, Any]] = ()) -> RunOutcome:
     """`progress(done, total, episode)` receives a detached copy of each persisted episode. `agent`: a model runs
     `policy`'s cell grid instead of the reference policy; `seeds` (model runs only) restricts the grid, and `repeats` (model
-    runs only) plays each of its cells that often. `workers`: play the cells on that many processes (`parallel`)."""
+    runs only) plays each of its cells that often. `workers`: play the cells on that many processes (`parallel`).
+    `attestations`: a study's, for a hosted model on a split that is not public (`attested`)."""
     if spec.pin_mismatches:
         raise RunRefused("the installed code does not match the spec's pins: " + "; ".join(
             f"{k} pinned {want!r}, installed {have!r}" for k, want, have in spec.pin_mismatches))
@@ -492,6 +525,8 @@ def run(spec: Spec, policy: str, out: Optional[Path] = None, *,
     if any(not _is_hosted(x) and not m.is_loopback(x.base_url)
            for x in ([] if agent is None else getattr(agent, "models", [agent]))):
         raise RunRefused(LOOPBACK_ONLY)
+    attestations = attested(spec, agent, attestations)
+    refuse_retired(spec)
     if seeds is not None:
         if agent is None:
             raise RunRefused("a seed selection is for model runs; a reference run covers its whole cell grid")
@@ -565,6 +600,7 @@ def run(spec: Spec, policy: str, out: Optional[Path] = None, *,
                            "git": run_manifest.git_state()},
             "claims_notice": claims_notice(None if agent is None else "model", "api" if _is_hosted(agent) else None),
             **({} if agent is None or workers is None else {"workers": workers}),
+            **({"attestations": attestations} if attestations else {}),
         }
     except OSError as e:          # provenance that cannot be read is refused, never replaced by an unverified value
         raise RunRefused(f"cannot read the run's provenance (agent code or package sources): "
@@ -706,6 +742,7 @@ def _resume_locked(run_dir: Path, agent: Optional["ModelAgent"], spec: Optional[
         if was != now:
             raise RunRefused(f"the run was played with the adapter {', '.join(was)}, and this version of the package has "
                              f"{', '.join(now)}: finish it with the version that started it")
+    attested(spec, agent, manifest.get("attestations") or ())           # the ones the run was started under
     team = getattr(agent, "members", None)
     if team is not None:
         def unpaid(blocks: Dict[str, Any]) -> Dict[str, Any]:       # the hosted desks' profiles are checked below
@@ -928,6 +965,9 @@ def _finalise(run_dir: Path, run_id: str, stop: str, plan: List[Dict[str, Any]],
             "claims_notice": manifest_claims_notice(manifest),
         }
         _write_json(summary_path, summary)
+        if resumable:                    # not before: also an empty folder tells `resume` that the run had workers
+            from .parallel import PENDING
+            shutil.rmtree(run_dir / PENDING, ignore_errors=True)              # at most what a kill during a write left
         return RunOutcome(run_dir, stop, len(plan), recorded)
     except (Exception, KeyboardInterrupt) as e:  # noqa: BLE001 - nothing in finalisation may escape run()
         reason = "interrupted:summary" if isinstance(e, KeyboardInterrupt) else f"error:summary:{type(e).__name__}"

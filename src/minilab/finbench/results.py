@@ -57,10 +57,11 @@ from . import metrics as M
 from . import multiagent_metrics as MM
 from . import report as P
 from . import submit as SUB
-from .spec import SPEC_DIR, Spec, _no_constant, _object_without_duplicates, load_spec
+from .spec import SPEC_DIR, Spec, _no_constant, _object_without_duplicates, is_published, load_spec
 
 RESULTS_SCHEMA = "finrel-results/0.2"
 STUDY_SCHEMA = "finrel-study/0.1"
+STUDY_SCHEMA_V2 = "finrel-study/0.2"                                 # 0.1 and `attestations` (B6)
 PLANS_SCHEMA = "finrel-registered-plans/0.1"
 STUDIES, PLANS_FILE = "finrel-studies", "registered-plans.json"      # beside the entries' folder; inside it
 STUDY_FILE = re.compile(r"(study|plan|compare-.+|multiagent-.+--(reference|api-[a-z0-9][a-z0-9._-]*))\.json")
@@ -252,7 +253,10 @@ def _load(directory: Path) -> Tuple[Dict[str, Any], Dict[str, Any]]:
         raise ResultsError(f"{directory.name}: not a record of a verified bundle")
     if P.record_bytes(record) != data:
         raise ResultsError(f"{directory.name}: record.json is not in the record's canonical form")
-    spec = load_spec(record["spec"]["spec_id"])
+    # the record's own mark first: a private suite's id means nothing on another machine
+    spec = load_spec(record["spec"]["spec_id"]) if "split" not in record["spec"] else None
+    if spec is None or not is_published(spec):
+        raise ResultsError(f"{directory.name}: a run of a suite that is not public is never published")
     if (spec.spec_id, spec.sha256) != (record["spec"]["spec_id"], record["spec"]["sha256"]):   # an id, never a path
         raise ResultsError(f"{directory.name}: its spec is not the one shipped in this package")
     if entry.get("verification") not in ("verified", "reproduced"):
@@ -301,8 +305,8 @@ def _registered_plans(path: Path) -> Dict[str, Dict[str, Any]]:
 
 def _load_studies(root: Path, specs: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
     """{study id: {file name without .json: its content}}. Anything a study does not publish is refused."""
-    schemas = {"study": STUDY_SCHEMA, "plan": C.PLAN_SCHEMA, "compare": C.COMPARE_VERSION,
-               "multiagent": MM.MULTIAGENT_VERSION}
+    schemas = {"study": (STUDY_SCHEMA, STUDY_SCHEMA_V2), "plan": (C.PLAN_SCHEMA,), "compare": (C.COMPARE_VERSION,),
+               "multiagent": (MM.MULTIAGENT_VERSION,)}
     shipped = [{"spec_id": spec_id, "sha256": spec["sha256"]} for spec_id, spec in specs.items()]
     out: Dict[str, Dict[str, Any]] = {}
     for directory in sorted(root.iterdir()) if root.exists() else []:
@@ -317,8 +321,10 @@ def _load_studies(root: Path, specs: Dict[str, Any]) -> Dict[str, Dict[str, Any]
                 raise ResultsError(f"{where}: not a file a study publishes (study.json, plan.json, "
                                    "compare-<spec id>.json, multiagent-<spec id>--<agent>.json)")
             files[path.stem] = raw = _json(path.read_bytes(), where)
-            if raw.get("schema") != schemas[kind]:
-                raise ResultsError(f"{where}: schema must be {schemas[kind]}")
+            if raw.get("schema") not in schemas[kind]:
+                raise ResultsError(f"{where}: schema must be {' or '.join(schemas[kind])}")
+            if raw.get("attestations"):
+                raise ResultsError(f"{where}: attestations are for suites that are not public, and are never published")
             if kind in ("compare", "multiagent") and raw.get("spec") not in shipped:
                 raise ResultsError(f"{where}: its spec (id and digest) is not one shipped in this package")
             if kind == "compare" and raw["spec"]["spec_id"] != suite:

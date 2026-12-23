@@ -35,7 +35,7 @@ jobs:
   python:
     name: Python tests (204)
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30          # 2,249 tests take 9 to 15 minutes, depending on the machine
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -71,7 +71,7 @@ jobs:
   python-min:
     name: Python tests (3.10 minimum)
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30          # 2,249 tests take 9 to 15 minutes, depending on the machine
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -193,6 +193,9 @@ jobs:
           set -o pipefail
           python3 scripts/check_protected_data.py | tee integrity.log
           { echo "### Protected data integrity"; echo '```'; cat integrity.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - name: No private suite, held-out split or held-out seed is committed
+        # prints paths and reasons only, never contents (B6)
+        run: python3 scripts/ci/check_private_data.py
       - name: Published FinRel results are exactly what the committed entries build
         # every entry's record digest, verification and spec are checked; no ranking is published (M6)
         run: PYTHONPATH=src python3 -m minilab.finbench.results --check

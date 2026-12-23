@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+- **B6: the private tier.**
+  - **Private suites:** `finbench-spec/0.6`, a suite in a folder of its owner outside git, sealed with the digests of its files
+    (`private seal`, `private digest`). `submit`, the results builder and `study publish` refuse every suite that is not public, and
+    `study register-plan` writes no plan for one.
+  - **`heldout rotate`:** makes, admits and registers a new secret held-out split (`register.json`, `finrel-register/0.1`) and retires
+    the old one. A retired split takes no new runs.
+  - **Contamination checks:** `canary-scan`, and `attestations` in the study manifest (`finrel-study/0.2`, otherwise the same as 0.1),
+    without which a held-out or private suite is not sent to a hosted model. CI runs `scripts/ci/check_private_data.py`.
+  - **Annotations** (`finrel-annotations/0.1`): a private store (`annotations import|export|withdraw`) and a local page (`review`) to
+    label episodes, review tasks and submit severity weights.
+  - **`validate-report`** (`finrel-validation-report/0.1`): one agent's public and held-out results as one HTML or Markdown file.
+  - **Pilot:** Gemma 4 26B on Kaggle's free GPUs, the same 32 episodes as gpt-oss-20b: `docs/experiments/FINREL-PILOT-GEMMA-4-26B.md`.
+    `scripts/gpu_pilot.sh` plays such a pilot with one command.
+  - **Governance:** draft rules for paid work, not signed by the owner yet (`docs/product/GOVERNANCE.md`).
+
+  No suite, environment, grader, oracle or metrics version changes. `docs/roadmap/B6.md`.
 - **B5: studies, parallel runs and the ranked leaderboard.**
   - **`--workers N`** (`run`, `resume`): episodes are played on N processes. A scripted policy's bundle is byte for byte the serial
     one. One spending cap holds for all workers, and every stop leaves the bundle resumable. A refused key or account now stops
