@@ -1,9 +1,10 @@
 """The review page's local HTTP service, on the server, token and request checks of `finbench.local_page`.
 
-With the token: `GET /api/state`, `GET /api/episodes/next` or `/api/episodes/<number>`, `GET /api/tasks/next` or
-`/api/tasks/<number>`, `GET /api/weights`; `POST /api/episodes`, `/api/tasks` and `/api/weights` save one answer
-`{"item": ..., "value": ..., "note": "...", "replaces": null or the number of the answer it corrects}`. 409: not the
-annotator's current answer, nothing was saved. 503: another process is writing to the store, nothing was saved.
+With the token: `GET /api/state`, `GET /api/episodes/next` or `/api/episodes/<its digest, or the start of it>`,
+`GET /api/tasks/next` or `/api/tasks/<number>`, `GET /api/weights`; `POST /api/episodes`, `/api/tasks` and
+`/api/weights` save one answer `{"item": ..., "value": ..., "note": "...", "replaces": null or the number of the
+answer it corrects}`. 409: not the annotator's current answer, nothing was saved. 503: another process is writing to the
+store, nothing was saved.
 """
 
 from __future__ import annotations
@@ -14,9 +15,9 @@ import sqlite3
 from ..annotations.store import Conflict, RecordError
 from ..local_page import LocalHandler, LocalServer
 from .page import CSP, PAGE
-from .session import Review
+from .session import EPISODE, Review
 
-_ITEM = re.compile(r"/api/(episodes|tasks)/(next|[0-9]{1,18})")
+_EPISODE, _TASK = re.compile(rf"/api/episodes/(next|{EPISODE})"), re.compile(r"/api/tasks/(next|[0-9]{1,18})")
 
 
 class ReviewServer(LocalServer):
@@ -41,14 +42,15 @@ class ReviewHandler(LocalHandler):
             return self._json(503, {"error": "the store is busy (is an import running?): nothing was saved. Try again"})
 
     def api_get(self, path):
-        item = _ITEM.fullmatch(path)
         if path == "/api/state":
             return self._answer(self.server.review.state)
         if path == "/api/weights":
             return self._answer(self.server.review.show, "weights")
-        if item is None:
-            return self._not_found()
-        return self._answer(self.server.review.show, item[1], None if item[2] == "next" else int(item[2]))
+        for kind, route, read in (("episodes", _EPISODE, str), ("tasks", _TASK, int)):
+            item = route.fullmatch(path)
+            if item is not None:
+                return self._answer(self.server.review.show, kind, None if item[1] == "next" else read(item[1]))
+        return self._not_found()
 
     def api_post(self, path, body):
         return self._answer(self.server.review.save, path.rsplit("/", 1)[1], body)

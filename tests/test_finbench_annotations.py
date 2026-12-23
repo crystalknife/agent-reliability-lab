@@ -125,6 +125,20 @@ class Import(StoreCase):
         self.assertEqual(imports.import_bundle(copy, self.path)["episodes"], 0)
         self.assertEqual(self.contents(), before)
 
+    def test_another_version_of_a_run_that_is_in_the_store_is_refused(self):
+        self.imported()
+        before = self.contents()
+        copy = self.dir / self.bundle.name
+        shutil.copytree(self.bundle, copy)
+        records = [json.loads(line) for line in (copy / "episodes.jsonl").read_text(encoding="utf-8").splitlines()]
+        next(e for e in records[0]["trace"]["events"] if e["type"] == "model_turn")["assistant_text"] = "I never wrote this"
+        (copy / "episodes.jsonl").write_text("".join(json.dumps(r, sort_keys=True) + "\n" for r in records),
+                                             encoding="utf-8", newline="\n")
+        self.assertEqual(V.verify(copy)["verdict"], "verified")           # verification does not cover the model's words
+        with self.assertRaisesRegex(store.RecordError, f"{self.bundle.name}.* already in the store"):
+            imports.import_bundle(copy, self.path)
+        self.assertEqual(self.contents(), before)
+
     def test_two_runs_share_their_tasks_and_keep_their_own_episodes(self):
         self.imported()
         other = R.run(self.spec, "careful", self.dir / "runs", agent=agent("careful"), seeds=[1]).run_dir
@@ -429,7 +443,27 @@ class Cli(StoreCase):
         self.assertEqual(self.run_cli("export", "--out", self.dir / "b.jsonl", "--with-notes", *at)[0], 0)
         self.assertIn("CANARY-NOTE", (self.dir / "b.jsonl").read_text(encoding="utf-8"))
         code, out, _ = self.run_cli("withdraw", "A-007", *at)
-        self.assertEqual((code, "1 annotation" in out), (0, True))
+        self.assertEqual((code, "1 annotation" in out, "backup" in out), (0, True, True))
+
+    def test_a_spec_is_used_for_the_bundles_that_name_it(self):
+        other = S.load_spec("finrel-0.2-dev")
+        bundle = R.run(other, "careful", self.dir / "runs").run_dir
+        code, out, err = self.run_cli("import", self.bundle, bundle, "--spec", other.spec_id, "--store", self.path)
+        self.assertEqual((code, out.count("episodes added")), (0, 2), err)
+        self.assertEqual([r["spec_id"] for r in self.rows("SELECT spec_id FROM runs ORDER BY rowid")],
+                         [self.spec.spec_id, other.spec_id])
+
+    def test_a_spec_that_cannot_be_loaded_is_refused_without_the_reason(self):
+        raw = S.thaw(self.spec.raw)
+        raw["templates"][0]["task"]["pay"] = 5
+        path = self.dir / f"{self.spec.spec_id}.json"
+        path.write_text(json.dumps(raw), encoding="utf-8")
+        hidden = raw["templates"][0]["template_id"]
+        with self.assertRaisesRegex(S.SpecError, hidden):
+            S.load_spec(str(path))
+        code, _, err = self.run_cli("import", self.bundle, "--spec", path, "--store", self.path)
+        self.assertEqual((code, hidden in err, "run verify --spec to see it" in err), (2, False, True), err)
+        self.assertFalse(self.path.exists())
 
     def test_refusals_exit_with_a_reason(self):
         copy = self.dir / self.bundle.name

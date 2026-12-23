@@ -10,7 +10,7 @@ import sys
 from pathlib import Path
 
 from ..baseline.store import profile_warning
-from ..spec import SpecError, load_spec
+from ..validation_report import load_given, spec_for
 from . import export as E
 from . import imports as I
 from . import store as S
@@ -26,7 +26,8 @@ def add_arguments(p: argparse.ArgumentParser) -> None:
     ip = sub.add_parser("import", help="add verified run bundles, and human baseline records, to the store")
     ip.add_argument("bundles", nargs="*", type=Path, help="run bundle directories; one already there adds nothing")
     ip.add_argument("--spec", default=None,
-                    help="spec id or path (default: the spec id each manifest names; needed for a held-out spec)")
+                    help="spec id or path, used for the bundles whose manifest names it (needed for a held-out or "
+                         "private spec; default: the spec id each manifest names)")
     ip.add_argument("--baseline-records", type=Path, default=None,
                     help="also a directory of finrel-baseline/0.1 records from the baseline console")
     ep = sub.add_parser("export", help="write every row as JSON lines (without what agents did and task texts)")
@@ -54,12 +55,13 @@ def annotations_main(a: argparse.Namespace) -> int:
         if a.action == "withdraw":
             for table, n in S.withdraw(store, a.person).items():
                 print(f"deleted {n} {table[:-1]}{'' if n == 1 else 's'} of {a.person}")
-            print("Files exported earlier still hold these rows: delete them too."
-                  + (" So does the records folder of the baseline console: withdraw there as well."
+            print("Files exported earlier and backups of the store still hold these rows: delete them, then make a new "
+                  "backup."
+                  + (" The records folder of the baseline console holds them too: withdraw there as well."
                      if a.person.startswith("B-") else ""))
             return 0
         count = E.export(store, a.out, notes=a.with_notes)
-    except (OSError, ValueError, sqlite3.Error) as e:             # RecordError and SpecError are ValueErrors
+    except (OSError, ValueError, sqlite3.Error) as e:             # RecordError and InputError are ValueErrors
         print(f"refused: {e}", file=sys.stderr)
         return 2
     print(f"wrote {a.out}: " + ", ".join(f"{count.get(k, 0)} {k}s" for k in ("run", "episode", "annotation", "judgment",
@@ -75,14 +77,11 @@ def annotations_main(a: argparse.Namespace) -> int:
 def _import(a: argparse.Namespace) -> int:
     if not a.bundles and a.baseline_records is None:
         raise S.RecordError("give at least one bundle, or --baseline-records")
-    try:
-        spec = load_spec(a.spec) if a.spec else None
-    except SpecError as e:
-        raise S.RecordError(f"the spec {a.spec} cannot be loaded ({e})") from None
+    specs = load_given([a.spec] if a.spec else [])
     store = open_store(a.store, create=True)
     for bundle in a.bundles:
         try:
-            added = I.import_bundle(bundle, store, spec)
+            added = I.import_bundle(bundle, store, spec_for(bundle, specs))
         except S.RecordError as e:
             print(f"refused: {e}", file=sys.stderr)
             return 1

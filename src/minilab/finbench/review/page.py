@@ -66,7 +66,7 @@ function saved(id, what) {
 
 const DRAW = {
   episodes() {
-    $("ep-title").textContent = "Episode " + item.id;
+    $("ep-title").textContent = "Episode " + item.id.slice(0, 12);
     $("ep-instruction").textContent = item.instruction;
     $("ep-steps").replaceChildren(...item.steps.map(step));
     const a = item.answer;
@@ -174,7 +174,10 @@ for (const v of VIEWS) {
 }
 for (const [v, id] of [["episodes", "ep"], ["tasks", "task"]]) {
   $(id + "-next").addEventListener("click", () => open(v));
-  $(id + "-go").addEventListener("submit", (ev) => { ev.preventDefault(); open(v, $(id + "-number").value); });
+  $(id + "-go").addEventListener("submit", (ev) => {
+    ev.preventDefault();
+    open(v, $(id + "-number").value.toLowerCase());
+  });
 }
 $("ep-form").addEventListener("submit", (ev) => { ev.preventDefault(); save($("ep-label").value, "ep"); });
 $("task-form").addEventListener("submit", (ev) => {
@@ -227,10 +230,10 @@ def _note(prefix: str, label: str) -> str:
     <button id="{prefix}-save" type="submit">Save</button>"""
 
 
-def _go(prefix: str, what: str) -> str:
+def _go(prefix: str, what: str, field: str) -> str:
     return f"""<form id="{prefix}-go" class="go-row">
-    <div><label for="{prefix}-number">{what} number</label>
-    <input id="{prefix}-number" class="go" type="number" min="1" step="1" required></div>
+    <div><label for="{prefix}-number">{what}</label>
+    <input id="{prefix}-number" class="go" {field} required></div>
     <button type="submit">Open</button>
   </form>"""
 
@@ -277,7 +280,8 @@ everything you saved.</p>
   </form>
   </div>
   <button id="ep-next" type="button">Next episode without a label of yours</button>
-  """ + _go("ep", "Episode") + """
+  """ + _go("ep", "Episode (its first 8 characters or more)", 'type="text" autocomplete="off" '
+          'pattern="[0-9a-fA-F]{8,64}" title="8 to 64 characters, 0 to 9 and a to f"') + """
 </section>
 <section id="tasks" hidden aria-labelledby="tasks-heading">
   <h2 id="tasks-heading" tabindex="-1">Review a task</h2>
@@ -299,7 +303,7 @@ everything you saved.</p>
   </form>
   </div>
   <button id="task-next" type="button">Next task without a review of yours</button>
-  """ + _go("task", "Task") + """
+  """ + _go("task", "Task number", 'type="number" min="1" step="1"') + """
 </section>
 <section id="weights" hidden aria-labelledby="weights-heading">
   <h2 id="weights-heading" tabindex="-1">Weigh mistakes</h2>
