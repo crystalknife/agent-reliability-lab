@@ -76,6 +76,11 @@ class Manifest(StudyCase):
                     {"specs": ["finrel-0.6-dev"], "agents": [{"profile": "p"}], "budget_usd": 1, "repeats": 11}):   # too large
             with self.subTest(bad), self.assertRaises(ST.StudyError):
                 ST.planned_runs(self.study(**bad))
+        with self.assertRaisesRegex(ST.StudyError, "rename the profile"):                # Windows drops the "." of its entry's folder
+            ST.planned_runs(self.study(agents=[{"profile": "model-a."}], budget_usd=1))
+        for entry_id in ("s1.api-model-a.", "s1/x", ""):
+            with self.subTest(entry_id), self.assertRaisesRegex(ST.SUB.SubmissionRefused, "entry id"):
+                ST.SUB.submit(self.root, entry_id, "t", out=self.root)
 
 
 class ReferenceStudy(StudyCase):

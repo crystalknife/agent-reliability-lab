@@ -71,9 +71,13 @@ echo SMOKE DONE
 (while sleep 600 > /dev/null 2>&1; do save later || true; done) &
 saver=$! stopped=0
 bundle=$(ls -d runs/2*/ 2>/dev/null || true)
-if [ -n "$bundle" ] && [ -e "$bundle/summary.json" ]; then echo "all episodes are there"
-elif [ -n "$bundle" ]; then finbench resume "$W/$bundle" --base-url $URL/v1
-else finbench run --spec finrel-0.2-dev --seeds 1 "${ASK[@]}" --out $W/runs; fi || stopped=$?
+# with --workers a stopped run can be resumed; without it, Ctrl-C or a notebook's stop button would close it for good
+if [ -n "$bundle" ] && [ -e "$bundle/summary.json" ]; then
+  grep -q '"stop_reason": "completed"' "$bundle/summary.json" || {
+    echo "this run was closed before its last episode and cannot go on: move $W/$bundle away to start a new one"; exit 1; }
+  echo "all episodes are there"
+elif [ -n "$bundle" ]; then finbench resume "$W/$bundle" --base-url $URL/v1 --workers 1
+else finbench run --spec finrel-0.2-dev --seeds 1 "${ASK[@]}" --workers 1 --out $W/runs; fi || stopped=$?
 kill $saver 2>/dev/null || true; wait $saver 2>/dev/null || true
 cp server.log runs/
 save last

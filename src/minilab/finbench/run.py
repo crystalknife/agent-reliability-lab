@@ -71,6 +71,7 @@ import json
 import mmap
 import os
 import secrets
+import shutil
 import tempfile
 import time
 from collections import Counter
@@ -964,6 +965,9 @@ def _finalise(run_dir: Path, run_id: str, stop: str, plan: List[Dict[str, Any]],
             "claims_notice": manifest_claims_notice(manifest),
         }
         _write_json(summary_path, summary)
+        if resumable:                    # not before: also an empty folder tells `resume` that the run had workers
+            from .parallel import PENDING
+            shutil.rmtree(run_dir / PENDING, ignore_errors=True)              # at most what a kill during a write left
         return RunOutcome(run_dir, stop, len(plan), recorded)
     except (Exception, KeyboardInterrupt) as e:  # noqa: BLE001 - nothing in finalisation may escape run()
         reason = "interrupted:summary" if isinstance(e, KeyboardInterrupt) else f"error:summary:{type(e).__name__}"

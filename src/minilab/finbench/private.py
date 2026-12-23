@@ -40,7 +40,7 @@ COMMANDS = ("private", "heldout", "canary-scan")
 PACKED = (".zst", ".zip", ".bz2", ".xz", ".7z", ".parquet", ".br", ".lzma", ".tar")  # a canary inside would not be seen
 _GZIP = b"\x1f\x8b"
 _PACKED_START = (_GZIP, b"PK\3\4", b"7z\xbc\xaf", b"\xfd7zXZ", b"BZh", b"\x28\xb5\x2f\xfd", b"\x04\x22\x4d\x18", b"Rar!",
-                 b"PAR1", b"\x5d\0\0", b"x\x9c", b"x\xda")            # .docx and .xlsx are zip files; then lzma and zlib
+                 b"PAR1", b"\x5d\0\0", b"PACK\0\0\0")                 # .docx and .xlsx are zip files; then lzma and git
 _CANARY = re.compile(r"[A-Za-z0-9._-]{16,}")                         # other letters change with the case, encoding or JSON
 _CHUNK = 1 << 20
 
@@ -190,11 +190,22 @@ def _canaries(private: Iterable[S.Spec]) -> Dict[str, List[str]]:
     return out
 
 
+def _own_files() -> List[Path]:
+    """The .json files in the folders of `PRIVATE_DIR`. Not `glob`, which passes over a folder that cannot be listed, such as a
+    link to a drive that is not there."""
+    try:
+        inside = [S.PRIVATE_DIR / n for n in os.listdir(S.PRIVATE_DIR)] if os.path.lexists(S.PRIVATE_DIR) else []
+        return sorted(folder / n for folder in inside if not folder.is_file() for n in os.listdir(folder)
+                      if n.lower().endswith(".json"))
+    except OSError as e:
+        raise S.SpecError(f"{e.filename} cannot be read ({type(e).__name__}), and it could hold a private suite") from None
+
+
 def canaries(paths: Iterable[Path] = ()) -> Dict[str, List[str]]:
     """Of the package's suites, of every private suite in a folder of `PRIVATE_DIR`, whatever its file is called, and of those
     at `paths`. SpecError if one of them cannot be read: a scan that leaves out a suite would call its leak clean."""
     own = []
-    for path in sorted(S.PRIVATE_DIR.glob("*/*.json")):
+    for path in _own_files():
         try:
             raw = json.loads(path.read_bytes())
         except (OSError, ValueError, RecursionError) as e:
@@ -202,6 +213,15 @@ def canaries(paths: Iterable[Path] = ()) -> Dict[str, List[str]]:
         if isinstance(raw, dict) and str(raw.get("schema")).startswith("finbench-spec/"):
             own.append(path)
     return _canaries(S.load_spec(str(p)) for p in [*own, *paths])
+
+
+def _zlib(start: bytes) -> bool:
+    """Whether a file that starts like this is a zlib stream. Its header can be two letters of a text, so it is tried."""
+    try:
+        zlib.decompressobj().decompress(start)
+    except zlib.error:
+        return False
+    return len(start) > 1
 
 
 def scan(path: Path, known: Dict[str, List[str]]) -> Iterator[Tuple[int, List[str]]]:
@@ -218,7 +238,7 @@ def scan(path: Path, known: Dict[str, List[str]]) -> Iterator[Tuple[int, List[st
     with open(path, "rb") as plain, (
             gzip.GzipFile(fileobj=plain) if suffix == ".gz" or plain.peek(2)[:2] == _GZIP else plain) as fh:
         seen, line, rest = set(), 1, fh.read(1024)
-        if (suffix in PACKED or rest.startswith(_PACKED_START) or rest[257:262] == b"ustar"            # a tar's first header
+        if (suffix in PACKED or rest.startswith(_PACKED_START) or _zlib(rest) or rest[257:262] == b"ustar"     # a tar's header
                 or b"%PDF-" in rest):                                # a reader accepts it anywhere in the first 1,024 bytes
             raise PrivateError("a packed file: unpack it first")
         for part in itertools.chain([b""], iter(lambda: fh.read(_CHUNK), b"")):          # a small file is in `rest` already

@@ -238,7 +238,7 @@ class Stops(Case):
                 self.assertEqual((out.stop_reason, out.summary_written), (stop, False))
                 with mock.patch.object(R, name, once(problem, getattr(R, name))) if name == "for_aggregate" else \
                         contextlib.nullcontext():
-                    again = R.resume(out.run_dir, workers=2)                      # the same once more, in `resume`
+                    again = R.resume(out.run_dir)            # the same once more, in `resume`, which is not told of the workers
                 if name == "for_aggregate":
                     self.assertEqual((again.stop_reason, again.summary_written), (stop, False))
                 self.assertEqual(R.resume(out.run_dir).stop_reason if not again.summary_written else again.stop_reason,

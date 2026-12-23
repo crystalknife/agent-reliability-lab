@@ -514,6 +514,22 @@ class Contamination(Case):
         (path.parent / "acme-fixture.json").unlink()                       # a private suite that cannot be read
         self.assertEqual(cli("canary-scan", self.root / "register.json")[0], 2)
 
+    def test_a_private_suite_behind_a_broken_link_is_not_left_out(self):
+        suite, text = self.sealed().parent, self.root / "t.txt"
+        text.write_text(CANARY, encoding="utf-8")
+        for linked in (suite, suite.parent):                                # one suite, then the whole folder of suites
+            away = self.root / "other drive"
+            linked.rename(away)
+            link_folder(linked, away)
+            self.assertEqual(cli("canary-scan", text)[0], 1)
+            away.rename(self.root / "unplugged")
+            code, out, err = cli("canary-scan", text)
+            self.assertEqual((code, out), (2, ""))
+            self.assertIn("could hold a private suite", err)
+            os.rmdir(linked) if os.name == "nt" else linked.unlink()
+            self.assertEqual(cli("canary-scan", text)[0], 0)                # nothing is there, and nothing says that it was
+            (self.root / "unplugged").rename(linked)
+
     def test_one_folder_that_cannot_be_read_does_not_end_the_scan(self):
         self.sealed()
         for name in ("a", "b"):
@@ -547,15 +563,22 @@ class Contamination(Case):
         (self.root / "page.dat").write_bytes(b"%PDF-1.7\n" + text)
         (self.root / "mail.eml").write_bytes(b"header\n" * 100 + b"%PDF-1.7\n" + text)       # readers accept it so far down
         (self.root / "old.bin").write_bytes(lzma.compress(text, format=lzma.FORMAT_ALONE))
-        (self.root / "stream.bin").write_bytes(zlib.compress(text))
+        streams = [f"stream{level}.bin" for level in range(10)]                              # git's own files are level 1
+        for level, name in enumerate(streams):
+            (self.root / name).write_bytes(zlib.compress(text * 100, level))
+        (self.root / "objects.pack").write_bytes(b"PACK\0\0\0\2\0\0\0\1" + zlib.compress(text))
         with tarfile.open(self.root / "corpus.tar", "w") as t:                               # what is in it can be packed again
             t.add(self.root / "data.bin", "a.txt")
         (self.root / "corpus.tgz").write_bytes(gzip.compress((self.root / "corpus.tar").read_bytes()))
         (self.root / "twice.gz").write_bytes(gzip.compress(gzip.compress(text)))
-        for name in ("letter.docx", "data.bin", "page.dat", "twice.gz", "mail.eml", "old.bin", "stream.bin", "corpus.tar",
-                     "corpus.tgz"):
+        for name in ("letter.docx", "data.bin", "page.dat", "twice.gz", "mail.eml", "old.bin", *streams, "objects.pack",
+                     "corpus.tar", "corpus.tgz"):
             with self.subTest(name), self.assertRaisesRegex(PRV.PrivateError, "packed"):
                 list(PRV.scan(self.root / name, known))
+        for start in ("x^2 + y^2 = r^2 is a circle", "PACKING LIST", "HK$ 100", "(Source: a report)", "hbar"):      # like a header
+            (self.root / "t.txt").write_text(f"{start}\n{CANARY}\n", encoding="utf-8")
+            with self.subTest(start):
+                self.assertEqual(list(PRV.scan(self.root / "t.txt", known)), [(2, [SUITE])])
         for encoding in ("utf-8", "utf-16-le", "utf-16-be", "utf-32-le", "utf-32"):
             (self.root / "t.txt").write_bytes(b"a" * (1 << 20) + ("\n" + CANARY).encode(encoding))
             with self.subTest(encoding):
@@ -734,6 +757,9 @@ class CommittedFiles(Case):
                 ({"p.json": public, "h2.json": {**heldout, "split": "public"}}, [], ""),       # another digest: not known
                 ({"p.json": public, "adm.json": {"spec": {"sha256": S.canonical_sha256(heldout)}}}, ["adm.json"], "digest"),
                 ({"list.json": [1, [raw]]}, ["list.json"], "private spec"),
+                ({"p.json": public, "record.json": {"spec": SUITE, "spec_sha256": S.canonical_sha256(raw), "instance": "A-1"},
+                  "ok.json": [{"spec": "t", "spec_sha256": S.canonical_sha256(public), "instance": "A-1"},
+                              {"spec_sha256": None, "instance": None}]}, ["record.json"], "digest"),
                 ({"utf16.json": spec.decode("utf-8").encode("utf-16")}, ["utf16.json"], "private spec"),
                 ({"p.json": public, "compare.json": {"spec": {"spec_id": SUITE, "sha256": S.canonical_sha256(raw)}},
                   "ok.json": {"spec": {"spec_id": "t", "sha256": S.canonical_sha256(public)}}}, ["compare.json"], "digest"),

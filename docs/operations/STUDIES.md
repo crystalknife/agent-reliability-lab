@@ -67,6 +67,7 @@ budget left covers its worst case and those of the episodes in flight.
 | A provider failed five times in a row, or refused the key or the account (HTTP 401, 402; 403 except from OpenRouter) | Goes on with the next run | Repair the cause (the key, the credit), or wait for the provider. Then run the command again |
 | An attempt was excluded in a study with a registered plan | Stops before the next run, because the study can no longer give rank bands | See "Attempts that do not count" in section 4 |
 | `spend.jsonl` is missing | Refuses, because it no longer knows what was spent | Put the file back, or start a study with a new `id` |
+| The study's folder was moved or renamed | Refuses to go on with a run that was stopped, because its spending record is tied to the folder's path. Nothing is sent | Move the folder back. Move it only when every run is complete |
 | `status` says `failed` | The run was finalised without all its episodes. It is never run again by itself | Look at the bundle. Move its folder away to run it again |
 
 Between two sessions only `budget_usd` and `workers` may change. Any other change is another study and needs its own `id`.

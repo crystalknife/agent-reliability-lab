@@ -47,7 +47,7 @@ from .spec import Spec, is_published, load_spec
 
 ENTRY_SCHEMA = "finrel-entry/0.1"
 RESULTS_DIR = Path(__file__).resolve().parents[3] / "results" / "finrel"
-ENTRY_ID = "[a-z0-9][a-z0-9._-]*"
+ENTRY_ID = "[a-z0-9]([a-z0-9._-]*[a-z0-9_-])?"             # no "." at the end: Windows drops it from a folder's name
 MAINTAINERS = "maintainers"
 MAX_EXTERNAL_BYTES = 256 * 1024 * 1024       # one file of a bundle from outside; our own may be larger (`verify`)
 # its episodes.jsonl, which is never loaded whole: 8 repeats (pass^8) of the largest public suite are 16,272 episodes, so 264 kB

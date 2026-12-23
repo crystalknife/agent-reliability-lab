@@ -35,7 +35,7 @@ jobs:
   python:
     name: Python tests (204)
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30          # 2,249 tests take 9 to 15 minutes, depending on the machine
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -71,7 +71,7 @@ jobs:
   python-min:
     name: Python tests (3.10 minimum)
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30          # 2,249 tests take 9 to 15 minutes, depending on the machine
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

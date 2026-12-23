@@ -158,6 +158,9 @@ def planned_runs(study: Dict[str, Any]) -> List[StudyRun]:
                 if policy is None:
                     policy = _oracle_policy(spec) if configuration == "single" else T.oracle_policy(spec, configuration)
                 who = f"api-{profile}" if profile is not None else f"ref-{policy}"
+                if who.endswith("."):        # it ends the entry's id, which `submit` would refuse after the run was paid for
+                    raise StudyError(f"the profile id {profile!r} ends with '.', and Windows drops that from a folder's name: "
+                                     "rename the profile")
                 runs.append(StudyRun(f"{spec.spec_id}.{configuration}.{who}", spec, configuration, policy, profile))
                 cells = R.planned_cells(spec, policy, **_seeds_and_repeats(study, runs[-1])) if profile is not None else ()
                 if len(cells) > R.MAX_EPISODES:          # known before the first run is paid for
