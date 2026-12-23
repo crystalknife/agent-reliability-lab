@@ -303,8 +303,9 @@ python -m minilab.finbench resume <bundle> [--base-url http://127.0.0.1:8081/v1]
 Only the planned cells the bundle lacks run, under the run's own id, plan and model settings. A bundle can be resumed
 when all of these hold:
 
-- it has no `summary.json`: the summary's presence decides, not how the run stopped (a run stopped with Ctrl-C
-  normally writes its summary as incomplete and is then not resumed);
+- it has no `summary.json`: the summary's presence decides, not how the run stopped (without `--workers`, a run stopped with
+  Ctrl-C normally writes its summary as incomplete and is then not resumed);
+- for a model, the installed adapter is the version that started the run;
 - the installed code matches the run's spec: the same spec digest and the same pins (environment version, fixture,
   system prompt, tool schemas, grader, contract, result schema and runner), as for a new run;
 - its persisted episodes are a clean prefix of the plan, each the planned cell at its index. A last line that a kill cut short is
@@ -440,7 +441,8 @@ The bundle contains:
 - `episodes.jsonl`: one graded episode per line, appended as each finishes. Each line carries a `finbench`
   block naming its run, plan index, template, world and policy.
 - `summary.json`: written last, on every exit after the run directory exists, including a failure while writing
-  the manifest. It holds the stop reason, the episode counts, the grader outcomes and `grading.aggregate`.
+  the manifest. The exceptions stay resumable: a stop for a budget or a provider, and with `--workers` every end but a complete one,
+  so there no incomplete summary of the table below is written. It holds the stop reason, the episode counts, the grader outcomes and `grading.aggregate`.
   During final accounting, `run()` always returns a `RunOutcome` naming the bundle. It never reports completion
   for an interrupted run:
   | Stage | On Ctrl+C or failure | `summary.json` | `summary_written` |

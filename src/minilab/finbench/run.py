@@ -3,7 +3,8 @@
 The bundle is a directory `<out>/<run_id>/` holding:
 - `manifest.json`: written first; it records the plan, the pins and the provenance;
 - `episodes.jsonl`: one graded episode per line, appended as each episode finishes;
-- `summary.json`: written last.
+- `summary.json`: written last;
+- `pending/`, only while a run with `workers` has episodes that finished before their turn (`parallel`).
 
 Behaviour:
 - **Refusal (`RunRefused`).** The run refuses to start, and no bundle is written, in any of these cases:
@@ -35,7 +36,8 @@ Behaviour:
 - **Atomic files.** `manifest.json` and `summary.json` are written atomically (a temporary file, then a rename),
   so each is either complete or absent. A failure while writing the manifest is still recorded in `summary.json`.
 - **Final accounting.** `run` returns a `RunOutcome` naming the bundle once its directory exists, and never
-  reports completion for an interrupted run:
+  reports completion for an interrupted run. A run with `workers` that ends in any other way than complete writes no
+  summary, so that it can be resumed; so does any run that a budget or a provider stopped. For the others:
   - **Startup interrupted after the directory was created** (including just after `mkdir`): `interrupted:startup`,
     and a truthful incomplete summary is attempted.
   - **Read-back interrupted (Ctrl+C) or failed:** the persisted count is unknown (`None` / `null`). A truthful
@@ -165,7 +167,7 @@ def _unfinalised(run_dir: Path, stop: str, plan: List[Dict[str, Any]], episodes_
     """A stopped run (a hosted one, or one with workers): left without summary.json, so `resume` finishes it."""
     try:
         recorded: Optional[int] = len(read_persisted(episodes_file)[0])
-    except OSError:
+    except (OSError, KeyboardInterrupt):                 # it was stopped already: only the count is missing
         recorded = None
     return RunOutcome(run_dir, stop, len(plan), recorded, summary_written=False)
 
@@ -633,7 +635,8 @@ def run(spec: Spec, policy: str, out: Optional[Path] = None, *,
     try:
         if _resumable_stop(stop) or (workers is not None and stage == "episodes" and stop != "completed"):
             return _unfinalised(run_dir, stop, plan, episodes_file)
-        return _finalise(run_dir, run_id, stop, plan, manifest, episodes_file)
+        return _finalise(run_dir, run_id, stop, plan, manifest, episodes_file, resumable=workers is not None and
+                         stage == "episodes")
     finally:
         _unlock_bundle(run_dir, lock_fd)
 
@@ -648,8 +651,8 @@ def resume(run_dir: Path, agent: Optional["ModelAgent"] = None, *, spec: Optiona
     it; `verify` then checks every episode as for any run, and `submit` re-executes sampled cells. `agent` (model
     runs) must be the run's own model on the server the run recorded (`submit` builds it that way). `spec`: the run's
     spec when it is not in the package (a held-out split), loaded by the caller; its digest must be the recorded one.
-    `workers`: as for `run`; a bundle with episodes waiting in `pending/` is always finished that way, with one worker if
-    none are asked for.
+    `workers`: as for `run`; a model's run that had workers, and any bundle with a `pending/` folder, is always finished that
+    way, with one worker if none are asked for: without them, one Ctrl-C would finalise it.
     One writer at a time: the bundle lock a run holds (`_lock_bundle`), taken before any read and held until the run
     is finalised; a bundle whose run is still writing is refused."""
     try:
@@ -696,6 +699,13 @@ def _resume_locked(run_dir: Path, agent: Optional["ModelAgent"], spec: Optional[
         raise RunRefused("a hosted run resumes only with its hosted profile, and a local run only on its local server")
     if agent is not None and _desks_problem(spec, policy, agent):
         raise RunRefused(_desks_problem(spec, policy, agent))
+    if agent is not None:                                 # what is sent to a model can differ between two of its versions
+        fields = agent.manifest_fields() if hasattr(agent, "manifest_fields") else model_fields(agent)
+        was, now = (sorted({str(b.get("adapter_version")) for b in (block.get("members") or {"": block}).values()} - {"None"})
+                    for block in (manifest["agent"], fields))
+        if was != now:
+            raise RunRefused(f"the run was played with the adapter {', '.join(was)}, and this version of the package has "
+                             f"{', '.join(now)}: finish it with the version that started it")
     team = getattr(agent, "members", None)
     if team is not None:
         def unpaid(blocks: Dict[str, Any]) -> Dict[str, Any]:       # the hosted desks' profiles are checked below
@@ -759,7 +769,8 @@ def _resume_locked(run_dir: Path, agent: Optional["ModelAgent"], spec: Optional[
         raise RunRefused("the persisted episodes are not a clean prefix of the run's plan")
     from . import parallel
     waiting = parallel.read_pending(run_dir, plan, len(records), policy, run_id)
-    if workers is None and (run_dir / parallel.PENDING).exists():
+    if workers is None and ((run_dir / parallel.PENDING).exists()
+                            or any("workers" in x for x in [manifest, *manifest.get("resumed", [])])):
         workers = 1
     if workers is not None:
         job = parallel.pack(spec, policy, agent, cfg, seeds, repeats, wall_clock, workers)
@@ -801,7 +812,7 @@ def _resume_locked(run_dir: Path, agent: Optional["ModelAgent"], spec: Optional[
         stop = _budget_stop(e) if _is_budget(e) else f"error:{type(e).__name__}"
     if _resumable_stop(stop) or (workers is not None and stop != "completed"):
         return _unfinalised(run_dir, stop, plan, episodes_file)
-    return _finalise(run_dir, run_id, stop, plan, manifest, episodes_file)
+    return _finalise(run_dir, run_id, stop, plan, manifest, episodes_file, resumable=workers is not None)
 
 
 def local_server(base_url: str) -> Dict[str, Any]:
@@ -868,10 +879,11 @@ def persisted_plan_problem(records: Sequence[Dict[str, Any]], plan: List[Dict[st
 
 
 def _finalise(run_dir: Path, run_id: str, stop: str, plan: List[Dict[str, Any]], manifest: Dict[str, Any],
-              episodes_file: Path) -> RunOutcome:
+              episodes_file: Path, resumable: bool) -> RunOutcome:
     """Final accounting. It always returns a RunOutcome, never raises KeyboardInterrupt, and never reports
     completion for an interrupted run. Stages: read_back, check, aggregate (one interrupt boundary covers all
-    three), then summary (its own boundary, which also covers the return)."""
+    three), then summary (its own boundary, which also covers the return). `resumable` (a run with workers): if the
+    accounting fails, no summary is written, because it would end a run whose episodes are all there."""
     records: Optional[Sequence[Dict[str, Any]]] = None      # None = the persisted count is unknown
     integrity: Dict[str, Any] = {}
     aggregate: Any = None
@@ -903,6 +915,8 @@ def _finalise(run_dir: Path, run_id: str, stop: str, plan: List[Dict[str, Any]],
     recorded: Optional[int] = None
     try:
         recorded = None if records is None else len(records)
+        if resumable and stop != "completed":
+            return RunOutcome(run_dir, stop, len(plan), recorded, summary_written=False)
         summary = {
             "schema": SUMMARY_SCHEMA, "run_id": run_id, "stop_reason": stop,
             "episodes_planned": len(plan), "episodes_recorded": recorded, "persistence": integrity,

@@ -10,7 +10,7 @@ import { cleanup, render, screen, within } from "@testing-library/react";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { dataUrl } from "../../lib/load";
-import { formatRate, isFinrelResults } from "../../lib/finrel";
+import { HEADLINE_COLUMNS, formatRate, isFinrelResults } from "../../lib/finrel";
 import { FinRelPage } from "../../pages/FinRel";
 import { PLAN_SHA256, testResults } from "./finrel-testdata";
 
@@ -213,6 +213,12 @@ it("formats rates with their interval", () => {
   expect(formatRate({ numerator: 966, denominator: 966, rate: 1, wilson95: [0.996039, 1], cluster_boot95: [1, 1] }))
     .toBe("100% (966/966; 95% CI 99.6%–100%)");
   expect(formatRate(null)).toBe("—");
+});
+
+it("never rounds a multi-agent loss to nothing", () => {
+  const { format } = HEADLINE_COLUMNS.find((c) => c.key === "multiagent_loss")!;
+  expect([-0.125, -0.0004, 0, 0.0004, 0.0005, 0.02].map(format)).toEqual(
+    ["-12.5 points", ">-0.1 points", "0 points", "<+0.1 points", "+0.1 points", "+2 points"]);
 });
 
 it("never rounds a rate to none or all of the episodes", () => {

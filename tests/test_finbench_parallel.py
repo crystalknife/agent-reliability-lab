@@ -215,11 +215,64 @@ class Stops(Case):
         agent = local(self.marks, dies_at=6)
         out = R.run(SPEC, "careful", self.root / "runs", agent=agent, seeds=[1], workers=3)
         self.assertEqual((out.stop_reason, out.summary_written), ("stopped:worker_died", False))
-        self.assertGreater(out.episodes_recorded, 0)
+        self.assertGreater(out.episodes_recorded + len(list(out.run_dir.glob("pending/*.json"))), 0)
         finished = R.resume(out.run_dir, agent)                  # without --workers: what waits in pending/ is still used
         self.assertEqual(finished.stop_reason, "completed")
         self.verified(out.run_dir)
         self.assertFalse((out.run_dir / "pending").exists())
+
+    def test_a_finished_run_that_could_not_be_counted_is_not_lost(self):
+        """Ctrl-C, or a file that is in use, after the last episode: the bundle was finalised as failed, for good."""
+        def once(problem, real):
+            left = [problem]
+            return lambda *a, **kw: (left.pop()() if left else None, real(*a, **kw))[1]
+
+        def busy():
+            raise PermissionError("in use")
+        for i, (name, problem, stop) in enumerate((
+                ("for_aggregate", lambda: signal.raise_signal(signal.SIGINT), "interrupted:accounting:aggregate"),
+                ("read_persisted", busy, "error:read_back:PermissionError"))):
+            with self.subTest(name):
+                with mock.patch.object(R, name, once(problem, getattr(R, name))):
+                    out = R.run(SPEC, "careful", self.root / str(i), workers=2)
+                self.assertEqual((out.stop_reason, out.summary_written), (stop, False))
+                with mock.patch.object(R, name, once(problem, getattr(R, name))) if name == "for_aggregate" else \
+                        contextlib.nullcontext():
+                    again = R.resume(out.run_dir, workers=2)                      # the same once more, in `resume`
+                if name == "for_aggregate":
+                    self.assertEqual((again.stop_reason, again.summary_written), (stop, False))
+                self.assertEqual(R.resume(out.run_dir).stop_reason if not again.summary_written else again.stop_reason,
+                                 "completed")
+                self.whole(out.run_dir)
+
+    def stopped_after(self, n):
+        def press(done, *a):
+            if done == n:
+                signal.raise_signal(signal.SIGINT)
+        return press
+
+    def test_a_run_with_workers_stays_one_when_it_is_resumed_without_them(self):
+        agent = local(self.marks)
+        out = R.run(SPEC, "careful", self.root / "runs", agent=agent, seeds=[1], workers=1, progress=self.stopped_after(3))
+        self.assertFalse((out.run_dir / "pending").exists())
+        again = R.resume(out.run_dir, agent, progress=self.stopped_after(6))
+        self.assertEqual((again.stop_reason, again.summary_written), ("stopped:interrupted", False))
+        self.assertEqual(R.resume(out.run_dir, agent).stop_reason, "completed")
+        self.verified(out.run_dir)
+
+    def test_a_run_is_not_finished_with_another_version_of_the_adapter(self):
+        """What the adapter sends to a model differs between its versions, and the bundle names only one."""
+        agent = local(self.marks)
+        out = R.run(SPEC, "careful", self.root / "runs", agent=agent, seeds=[1], workers=1, progress=self.stopped_after(3))
+        with mock.patch.object(m, "ADAPTER_VERSION", "bankops-adapter/9.9"), \
+                self.assertRaisesRegex(R.RunRefused, "bankops-adapter/0.4.0.*bankops-adapter/9.9"):
+            R.resume(out.run_dir, agent)
+        self.assertEqual(R.resume(out.run_dir, agent).stop_reason, "completed")
+
+    def test_ctrl_c_while_a_stopped_run_is_counted_still_names_its_bundle(self):
+        with mock.patch.object(R, "read_persisted", side_effect=KeyboardInterrupt):
+            out = R._unfinalised(self.root, "stopped:interrupted", [{}], self.root / "episodes.jsonl")
+        self.assertEqual((out.run_dir, out.stop_reason, out.episodes_recorded), (self.root, "stopped:interrupted", None))
 
     def slowly(self, seconds, **kw):
         return R.ModelAgent("scripted", "http://127.0.0.1:9/v1", make_model_fn=LoadsSlowly(self.marks, seconds, **kw))
@@ -390,6 +443,25 @@ class Stops(Case):
 
     def test_a_file_that_is_in_use_for_a_moment_does_not_stop_the_run(self):
         self.assertEqual(self.blocked(1), ("completed", [], 9))
+
+    def once(self, real):
+        """`real`, but the file is in use the first time."""
+        left = [1]
+
+        def busy(*a, **kw):
+            if left:
+                left.pop()
+                raise PermissionError("in use")
+            return real(*a, **kw)
+        return busy
+
+    def test_the_episodes_file_can_be_in_use_for_a_moment_too(self):
+        with mock.patch.object(PAR, "open", self.once(open), create=True):
+            self.assertEqual(self.blocked(0), ("completed", [], 9))
+
+    def test_a_waiting_file_that_cannot_be_removed_does_not_stop_the_run(self):
+        with mock.patch.object(Path, "unlink", self.once(Path.unlink)):
+            self.assertEqual(self.blocked(0), ("completed", [], 9))
 
     def test_an_episode_that_cannot_be_written_stops_the_run_and_is_not_lost(self):
         """Neither are those that the other workers still finish."""
@@ -635,6 +707,14 @@ class CommandLine(Case):
                 self.assertEqual(code, 2, text)
                 self.assertIn(word, text)
         self.assertFalse((self.root / "runs").exists())
+
+    def test_every_stop_of_a_run_with_workers_says_how_to_go_on(self):
+        for stop in ("stopped:interrupted", "stopped:worker_died", "error:PermissionError"):
+            with self.subTest(stop), contextlib.redirect_stdout(io.StringIO()) as out, mock.patch.object(
+                    CLI, "run", return_value=R.RunOutcome(Path("a-run"), stop, 9, None, summary_written=False)):
+                self.assertEqual(CLI.main(["run", "--spec", "finrel-0.2-dev", "--agent", "reference:careful", "--workers", "3",
+                                           "--out", str(self.root)]), 1)
+                self.assertIn("resume a-run --workers 3", out.getvalue())
 
     def test_a_dry_run_counts_repeats(self):
         profiles = self.root / "profiles.json"

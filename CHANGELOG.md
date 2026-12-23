@@ -5,7 +5,8 @@
 - **B5: studies, parallel runs and the ranked leaderboard.**
   - **`--workers N`** (`run`, `resume`): episodes are played on N processes. A scripted policy's bundle is byte for byte the serial
     one. One spending cap holds for all workers, and every stop leaves the bundle resumable. A refused key or account now stops
-    a run at the first request, before an attempt is lost.
+    a run at the first request, before an attempt is lost (at OpenRouter not for HTTP 403, which it also sends for one flagged prompt).
+    A run that another version of the adapter started is no longer resumed.
   - **`--repeats N`** (model runs): plays every cell N times, which pass^8 needs.
   - **`study`** (`finrel-study/0.1`): several agents on several suites under one budget, with `plan`, `run`, `status`,
     `compare`, `plan-size`, `register-plan` and `publish`. A confirmatory study runs only under a plan registered on an earlier day,

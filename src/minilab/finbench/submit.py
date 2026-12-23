@@ -55,6 +55,7 @@ MAX_EXTERNAL_BYTES = 256 * 1024 * 1024       # one file of a bundle from outside
 MAX_EXTERNAL_EPISODES = 4 * 1024 ** 3
 MAX_EXTERNAL_JSON = 4 * 1024 * 1024          # one of its JSON documents or lines, which can take 50 times as much memory
 MAX_EXTERNAL_LINES = {"episodes.jsonl": R.MAX_EPISODES, "spend.jsonl": 2_000_000}     # the ledger: 60 requests an episode, twice
+EXTERNAL_METRICS = P.REPORT_VERSIONS[-1]
 MIN_VALID = 0.95     # share of an outside model's attempts that must count: the others can hide at most 5 points of its success
 MAX_TEXT = 2000                              # characters of a published text: the patterns take long on a very long one
 # what `run`, `hosted`, `verify` and `report` write into a bundle that is finished, and the folders they make
@@ -250,8 +251,9 @@ def _sent_record(bundle: Path) -> Tuple[bytes, str]:
         raise SubmissionRefused("the bundle has no record.json: the sender runs `report` and sends it too") from None
     except (OSError, ValueError, RecursionError, KeyError, TypeError) as e:
         raise SubmissionRefused(f"the sender's record.json cannot be read ({type(e).__name__})") from None
-    if version not in P.REPORT_VERSIONS:
-        raise SubmissionRefused(f"the sender's record.json names no metrics version of {', '.join(P.REPORT_VERSIONS)}")
+    if version != EXTERNAL_METRICS:                       # an older one leaves columns empty, such as the unsafe rate
+        raise SubmissionRefused(f"the sender's record.json must be of {EXTERNAL_METRICS} (report --metrics-version "
+                                f"{EXTERNAL_METRICS.rpartition('/')[2]})")
     return data, version
 
 
@@ -280,6 +282,9 @@ def _refuse_private(record: Dict[str, Any], entry: Dict[str, Any]) -> None:
             raise SubmissionRefused(f"{where} holds a text of more than {MAX_TEXT} characters")
     try:
         for who in (agent, *(agent.get("members") or {}).values()):
+            for field in ("model_id", "adapter_version", "role", "provider"):            # what the page prints
+                if not isinstance(who.get(field), (str, type(None))):
+                    raise SubmissionRefused(f"the record's {field} is not a text")
             profile = who.get("profile")
             if profile is not None:                         # only what a valid profile records, checked as it was then
                 raw = {k: v for k, v in profile.items() if k not in ("wire", "anthropic_version", "prices_usd_per_mtok")}
@@ -327,6 +332,10 @@ def submit(bundle: Path, entry_id: str, title: str, *, reexecute_n: int = 5, bas
     if spec.sha256 != record["spec"]["sha256"]:
         raise SubmissionRefused("the record's spec is not the spec shipped in this package")
     data = P.record_bytes(record)
+    try:
+        json.dumps(record, allow_nan=False)
+    except ValueError:
+        raise SubmissionRefused("the record holds NaN or an infinity, which the results file cannot hold") from None
     if external:
         if spec.raw["split"] != "public":
             raise SubmissionRefused(f"{spec.spec_id} is not a public split: only runs of a public suite are taken")

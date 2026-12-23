@@ -22,6 +22,7 @@ play if either is not what the run's manifest records.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import multiprocessing as mp
 import os
@@ -126,11 +127,11 @@ def read_pending(run_dir: Path, plan: List[Dict[str, Any]], recorded: int, polic
     return found
 
 
-def _publish(path: Path, line: bytes) -> None:
+def _again(do: Callable[[], Any]) -> Any:
     """On Windows another program, such as a virus scanner, can hold a file for a moment."""
     for n in range(1, WRITE_TRIES + 1):
         try:
-            return V.publish(path, line)
+            return do()
         except OSError:
             if n == WRITE_TRIES:
                 raise
@@ -159,15 +160,16 @@ def play(run_dir: Path, plan: List[Dict[str, Any]], recorded: int, waiting: List
         early[index] = line                              # in memory until it is on disk
         if index != recorded:
             if agent is not None:
-                _publish(pending / f"{index:05d}.json", line)
+                _again(lambda: V.publish(pending / f"{index:05d}.json", line))
                 early[index] = b""
             return
         while recorded in early:
             path = pending / f"{recorded:05d}.json"
-            line = early[recorded] or path.read_bytes()
-            with open(episodes, "ab") as fh:
+            line = early[recorded] or _again(path.read_bytes)
+            with _again(lambda: open(episodes, "ab")) as fh:     # only the opening: half a line must not be followed by a whole
                 fh.write(line)
-            path.unlink(missing_ok=True)
+            with contextlib.suppress(OSError):           # a file that stays is not counted twice, and goes with the folder
+                path.unlink(missing_ok=True)
             del early[recorded]
             recorded += 1
 
@@ -184,8 +186,9 @@ def play(run_dir: Path, plan: List[Dict[str, Any]], recorded: int, waiting: List
     room = workers * 2 if agent is None else workers
     try:
         for path in pending.glob("*.json"):
-            if int(path.stem) < recorded:
-                path.unlink()                            # written to episodes.jsonl just before the stop
+            if int(path.stem) < recorded:                # written to episodes.jsonl just before the stop
+                with contextlib.suppress(OSError):
+                    path.unlink()
         if recorded in early:
             keep(recorded, (pending / f"{recorded:05d}.json").read_bytes())
         try:
@@ -253,7 +256,7 @@ def play(run_dir: Path, plan: List[Dict[str, Any]], recorded: int, waiting: List
             for index, line in early.items():
                 if line:                                 # a scripted episode, or one that could not be written before
                     try:
-                        _publish(pending / f"{index:05d}.json", line)
+                        _again(lambda: V.publish(pending / f"{index:05d}.json", line))
                     except OSError as e:                 # this one is played again; the others are still kept
                         stop = f"error:{type(e).__name__}"
         finally:                                         # not before: a Ctrl-C would lose an episode that was paid for
