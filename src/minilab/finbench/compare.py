@@ -404,6 +404,7 @@ def load_plan(path: Path) -> Tuple[Dict[str, Any], str]:
     try:
         data = Path(path).read_bytes()
         plan = json.loads(data.decode("utf-8"), object_pairs_hook=_object_without_duplicates)
+        json.dumps(plan, allow_nan=False)                # the results file refuses NaN, after the study was paid for
     except RecursionError:
         raise InputError(f"the plan {path} is nested too deeply to read") from None
     except (OSError, ValueError, SpecError) as e:

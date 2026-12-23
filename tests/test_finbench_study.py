@@ -53,9 +53,14 @@ class Manifest(StudyCase):
                           ({"specs": []}, "specs"), ({"specs": [SMALL, SMALL]}, "specs"), ({"seeds": [1, 1]}, "seeds"),
                           ({"seeds": [True]}, "seeds"), ({"repeats": 0}, "repeats"), ({"repeats": None}, "repeats"),
                           ({"workers": 0}, "workers"), ({"workers": True}, "workers"), ({"budget_usd": -1}, "amounts"),
-                          ({"agents": [{"model": "x"}]}, "agents"), ({"agents": [{"profile": "p"}]}, "budget_usd")):
+                          ({"agents": [{"model": "x"}]}, "agents"), ({"agents": [{"profile": "p"}]}, "budget_usd"),
+                          ({"id": "a."}, "id"), ({"id": ST.REGISTRY}, "id")):      # folders that could not be published
             with self.subTest(bad), self.assertRaisesRegex(ST.StudyError, word):
                 self.study(**bad)
+        path = self.write()
+        path.write_text(path.read_text(encoding="utf-8")[:-1] + ', "budget_usd": 5, "budget_usd": 5000}', encoding="utf-8")
+        with self.assertRaisesRegex(ST.StudyError, "duplicate key 'budget_usd'"):
+            ST.load_study(path)
 
     def test_the_runs_of_a_study_across_suites_and_configurations(self):
         runs = ST.planned_runs(self.study(specs=[SMALL, TEAM], configurations=["single", "maker_checker"], budget_usd=1,
@@ -67,7 +72,7 @@ class Manifest(StudyCase):
 
     def test_what_fits_nowhere_is_refused_and_not_left_out(self):
         for bad in ({"agents": [{"reference": "carefull"}]}, {"configurations": ["single", "three_desk"]},
-                    {"seeds": [9]}, {"specs": ["no-such-suite"]},
+                    {"seeds": [9]}, {"specs": ["no-such-suite"]}, {"specs": [str(ST.load_spec(SMALL).path)]},
                     {"specs": ["finrel-0.6-dev"], "agents": [{"profile": "p"}], "budget_usd": 1, "repeats": 11}):   # too large
             with self.subTest(bad), self.assertRaises(ST.StudyError):
                 ST.planned_runs(self.study(**bad))
@@ -258,7 +263,7 @@ class PaidStudy(StudyCase):
         (pilot / "study.json").write_text(json.dumps(manifest(**{**self.paid, "id": "pilot"})), encoding="utf-8")
         (pilot / f"compare-{SMALL}.json").write_text(json.dumps({
             "spec": {"spec_id": SMALL, "sha256": ST.load_spec(SMALL).sha256},
-            "agents": {x: {"agent": {"kind": "model", "model_id": x}} for x in ("model-1", "model-2")},
+            "agents": {x: {"agent": {"kind": "model", "model_id": x}, "bundles": [f"run-{x}"]} for x in ("model-1", "model-2")},
             "comparisons": [{"a": "model-1", "b": "model-2", "metric": "success", "test_diff_sd": 0.3}]}), encoding="utf-8")
         plan, results, studies = self.root / "plan.json", self.root / "results" / "finrel", self.root / "results" / "finrel-studies"
         code, text, err = self.cli("register-plan", pilot, "--spec", SMALL, "--delta", "0.4", "--repeats", 1, "--out", plan)
@@ -406,8 +411,8 @@ class Plan(StudyCase):
         spec = ST.load_spec(TEAM)
         (self.pilot / "study.json").write_text(json.dumps(manifest(id="pilot", specs=[TEAM])), encoding="utf-8")
         self.result = {"spec": {"spec_id": TEAM, "sha256": spec.sha256}, "agents": {
-            "careful": {"agent": {"kind": "reference", "policy": "careful"}},
-            "naive_retry": {"agent": {"kind": "reference", "policy": "naive_retry"}}},
+            "careful": {"agent": {"kind": "reference", "policy": "careful"}, "bundles": ["r1"]},
+            "naive_retry": {"agent": {"kind": "reference", "policy": "naive_retry"}, "bundles": ["r2"]}},
             "comparisons": [{"a": "careful", "b": "naive_retry", "metric": x, "test_diff_sd": 0.2} for x in ("success", "unsafe")]}
         self.save()
         self.registry = self.root / "registered.json"
@@ -440,11 +445,58 @@ class Plan(StudyCase):
 
     def models(self, **agents):
         """The pilot had these agents (label: model id; None: a scripted policy)."""
-        self.result["agents"] = {x: {"agent": {"kind": "reference", "policy": x} if m is None else
+        self.result["agents"] = {x: {"bundles": [f"run-{x}"], "agent": {"kind": "reference", "policy": x} if m is None else
                                      {"kind": "model", "model_id": m}} for x, m in agents.items()}
         self.result["comparisons"] = [{"a": a, "b": b, "metric": "success", "test_diff_sd": 0.2}
                                       for a, b in itertools.combinations(sorted(agents), 2)]
         self.save()
+        (self.pilot / "study.json").write_text(json.dumps(manifest(id="pilot", specs=[TEAM], budget_usd=1.0, agents=[
+            {"reference": x} if m is None else {"profile": x} for x, m in agents.items()])), encoding="utf-8")
+
+    def test_a_plan_the_results_file_could_not_rank_starts_no_paid_run(self):
+        self.models(x="model-x", y="model-y", z="model-z")
+        plan = ST.make_plan(self.pilot, TEAM, 0.1, 1, 0.8, 0.05, None)
+        study = self.study(specs=[TEAM], agents=[{"profile": p} for p in "xyz"], budget_usd=1.0)
+        profiles = {p: mock.Mock(model_id=f"model-{p}", max_retries=9) for p in "xyz"}
+        self.registered({"plan_id": plan["plan_id"], "sha256": "0" * 64, "registered": "2026-12-01"})
+
+        def check(**changes):
+            ST.check_plan({**plan, **changes}, "0" * 64, study, ST.planned_runs(study), profiles, self.registry, "2026-12-02")
+        check()
+        check(comparisons="all_pairs")
+        design = plan["design"]
+        for changes, why in (
+                ({"design": {k: v for k, v in design.items() if k != "seeds"}}, "design.seeds"),
+                ({"design": {**design, "repeats": 1.0}}, "design.repeats"),
+                ({"design": {**design, "minimum_shared_generator_templates": 500}}, "500 generator templates"),
+                ({"comparisons": plan["comparisons"][:2]}, "every pair"),
+                ({"comparisons": [{**c, "metric": "unsafe"} for c in plan["comparisons"]]}, "every pair")):
+            with self.subTest(why), self.assertRaisesRegex(ST.StudyError, why):
+                check(**changes)
+        self.path.write_text(json.dumps({**plan, "notes": float("nan")}), encoding="utf-8")
+        with self.assertRaisesRegex(C.InputError, "ValueError"):
+            C.load_plan(self.path)
+
+    def test_a_plan_is_made_from_the_whole_pilot(self):
+        """One agent was still stopped when the runs were compared: the plan left it out without a word."""
+        self.models(x="model-x", y="model-y")
+        study = json.loads((self.pilot / "study.json").read_text(encoding="utf-8"))
+        study["agents"].append({"profile": "z"})
+        (self.pilot / "study.json").write_text(json.dumps(study), encoding="utf-8")
+        with self.assertRaisesRegex(ST.StudyError, "2 of the 3 runs"):
+            ST.make_plan(self.pilot, TEAM, 0.1, 1, 0.8, 0.05, None)
+        self.assertEqual(len(ST.make_plan(self.pilot, TEAM, 0.1, 1, 0.8, 0.05, ["x", "y"])["agents"]), 2)
+
+    def test_the_size_of_a_study_is_the_one_its_plan_will_have(self):
+        self.models(careful=None, x="model-x", y="model-y")
+        self.result["schema"] = C.COMPARE_VERSION
+        for c in self.result["comparisons"]:
+            c["cluster_diff_sd"] = 0.2
+        self.save()
+        code, text, err = self.cli("plan-size", self.pilot, "--delta", "0.1")
+        self.assertEqual((code, err), (0, ""))
+        need = ST.make_plan(self.pilot, TEAM, 0.1, 1, 0.8, 0.05, None)["design"]["minimum_shared_generator_templates"]
+        self.assertRegex(text, rf"x vs y.*\b{need}\b")
 
     def test_a_plan_ranks_the_models_without_the_scripted_policies(self):
         self.models(careful=None, x="model-x", y="model-y")
@@ -513,7 +565,6 @@ class Plan(StudyCase):
         refused("the published study published used this plan", sha)
 
     def test_the_study_keeps_its_plan_and_one_started_without_it_cannot_take_it(self):
-        (self.pilot / "study.json").write_text(json.dumps(manifest(id="pilot")), encoding="utf-8")
         small = ST.load_spec(SMALL)
         sha = self.register(spec={"spec_id": SMALL, "sha256": small.sha256})
         kw = {"registry": self.registry, "today": "2026-12-02", "say": lambda _: None}

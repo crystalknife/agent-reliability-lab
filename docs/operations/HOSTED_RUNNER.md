@@ -193,12 +193,17 @@ python -m minilab.finbench run --spec finrel-0.6-team --team maker=api:claude-ha
 
 ## 6. Resume
 
-A budget stop or a provider outage leaves the bundle without `summary.json`, so it can be continued:
+A budget stop or a provider outage leaves the bundle without `summary.json`, so it can be continued. With `--workers` that holds for
+every stop: Ctrl-C, a worker that dies, a file that cannot be written. Without `--workers`, Ctrl-C finalises the run as incomplete, and it cannot be
+resumed: for a paid run, always give `--workers`, at least `--workers 1`.
 
 ```powershell
-python -m minilab.finbench resume <run_dir> --budget-usd 20 --approve-paid-run
+python -m minilab.finbench resume <run_dir> --workers 4 --budget-usd 20 --approve-paid-run
 ```
 
+- A run that had workers is resumed with one worker if `--workers` is left out.
+- Resume refuses a run that another version of the adapter started, because what is sent to the model can differ. Finish it with the
+  version that started it.
 - Only missing cells run. The episode in flight when the budget ran out is not written; its cell runs again, and its
   spend stays in the ledger.
 - `--budget-usd` on resume is the new total, counting what the ledger already holds.

@@ -93,7 +93,11 @@ const pct = (x: number) => {
   return `${text.replace(/\.0$/, "")}%`;
 };
 const minutes = (x: number) => `${Number(x.toPrecision(3))} min`;
-const points = (x: number) => `${x > 0 ? "+" : ""}${Number((x * 100).toFixed(1))} points`;
+const points = (x: number) => {
+  const rounded = Number((x * 100).toFixed(1));
+  if (x !== 0 && rounded === 0) return x > 0 ? "<+0.1 points" : ">-0.1 points";
+  return `${rounded > 0 ? "+" : ""}${rounded} points`;
+};
 const usd = (x: number) =>
   x.toLocaleString("en-US", { style: "currency", currency: "USD", maximumSignificantDigits: 3 });
 

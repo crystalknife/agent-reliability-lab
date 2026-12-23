@@ -376,7 +376,8 @@ def resume_main(a: argparse.Namespace) -> int:
     except (R.RunRefused, SUB.SubmissionRefused, ModelConfigError, SpecError, OSError, ValueError, KeyError) as e:
         print(f"refused: {e}", file=sys.stderr)
         return 2
-    print(f"run {outcome.run_dir.name}: {outcome.stop_reason}; {outcome.episodes_recorded}/{outcome.episodes_planned} "
+    recorded = "unknown" if outcome.episodes_recorded is None else outcome.episodes_recorded
+    print(f"run {outcome.run_dir.name}: {outcome.stop_reason}; {recorded}/{outcome.episodes_planned} "
           f"episodes persisted (resumed)" + ("" if outcome.summary_written else " (INCOMPLETE: no summary.json)"))
     if getattr(agent, "hosted", False):
         print(f"spend so far: {agent.spent_usd()} (US dollars, committed)")
@@ -693,6 +694,10 @@ def _play(a: argparse.Namespace, spec: Any, policy: str, agent: Any, seeds: Opti
     elif outcome.stop_reason == "stopped:provider_errors":
         print("the provider failed several requests in a row, or refused the key or the account: check the key, the credit "
               "and the provider's status, then resume this run")
+    elif a.workers is not None and not outcome.summary_written:
+        print(f"what was finished is kept. To play the rest: python -m minilab.finbench resume {outcome.run_dir} --workers "
+              f"{a.workers}" + (" --budget-usd <the run's total> --approve-paid-run" if paid else
+                                " --base-url <the model's server>" if agent is not None else ""))
     return 0 if outcome.stop_reason == "completed" and outcome.summary_written else 1
 
 

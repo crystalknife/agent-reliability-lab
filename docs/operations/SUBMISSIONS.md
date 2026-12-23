@@ -84,7 +84,8 @@ text, and the checks below know only common forms of private data.
 ## 5. What is refused
 
 - a bundle that does not verify, or a suite that is not a public one of this version;
-- no `record.json`, or one that is not byte for byte the record we build from the bundle;
+- no `record.json`, one of older metrics than 0.4 (it would leave columns empty, such as the unsafe rate), or one that is not byte for
+  byte the record we build from the bundle;
 - a model's run of a part of the suite, one in which a cap per episode ended an attempt, or one in which fewer than 95% of the
   attempts count;
 - any other file or folder in the bundle, any link, an `episodes.jsonl` over 4 GiB, any other file over 256 MiB, any JSON file or
@@ -93,7 +94,8 @@ text, and the checks below know only common forms of private data.
   episode and at its desk;
 - a submitter who is not named;
 - a reference run of which no cell was run again, or whose cells differ;
-- a record or entry that shows a local path, an email address or something like a credential, or a text of more than 2,000 characters;
+- a record or entry that shows a local path, an email address or something like a credential, a text of more than 2,000 characters, or a number that
+  is not finite;
 - a time horizon from synthetic or unchecked baseline times.
 
 ## 6. What is published, and what never is

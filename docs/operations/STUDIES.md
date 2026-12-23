@@ -25,7 +25,7 @@ the first estimate to a published confirmatory result. The runner itself, its bu
 | Field | Meaning | Default |
 |---|---|---|
 | `id` | The study's name: its folder and the start of its entry ids. Lower-case letters, digits, `.`, `_`, `-` | required |
-| `specs` | Suites by id. A suite outside the package can be given by the path of its file | required |
+| `specs` | Suites by id. Only a held-out or private suite may be given by the path of its file | required |
 | `agents` | `{"profile": id}`, a hosted model from the profiles file; or `{"reference": policy}`, a scripted policy | required |
 | `configurations` | `single`, and for `finrel-0.6-team` also `maker_checker` and `three_desk`. A profile then sits at every desk; a reference agent names the team's policy (`careful_pair`, `careful_team`) | `["single"]` |
 | `seeds` | Seeds of the suite, for models | the suite's |
@@ -121,7 +121,11 @@ two is wrong.
 
 **Who is in the plan.** Models only. `register-plan` leaves the pilot's scripted policies out, because they are not candidates. A plan
 that names both models and scripted policies is refused. One that names scripted policies only is accepted, as a test of the pipeline, and
-never gives rank bands. Each model is there in one setup: two profiles of one model cannot be told apart in a plan.
+never gives rank bands. Each model is there in one setup: two profiles of one model cannot be told apart in a plan. Without `--agents`,
+`register-plan` wants the comparison of the whole pilot: a model whose run is not finished must not drop out unnoticed.
+
+**A plan written by hand.** Before anything is sent, `study run` refuses a plan that could never give rank bands: one that leaves out a pair of
+its models on success, does not state `design.seeds` and `design.repeats`, or asks for more generator templates than the suite has.
 
 **Attempts that do not count.** An attempt that ends because of the provider or a spending cap, and not because of the agent, is
 *excluded*. One excluded attempt in a cell that two agents share means that this pair is not tested, and the study then publishes

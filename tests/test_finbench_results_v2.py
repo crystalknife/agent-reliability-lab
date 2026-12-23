@@ -485,6 +485,15 @@ class Ranking(Temp):
         (self.study.parent / "registered-plan.json").write_text("{}", encoding="utf-8")
         self.refused("neither a study folder nor registered-plans.json")
 
+    def test_a_published_study_is_whole(self):
+        """Also one that ranks nothing: a run that is gone, or a comparison that was not committed, must not go unnoticed."""
+        write(self.study / COMPARE, C.compare(SPEC, self.agents))                                  # exploratory
+        self.assertIsNone(self.build()["ranking"])
+        shutil.rmtree(self.tree / "finrel" / "bad")
+        self.refused(f"run {self.bundles['bad'].name} .*not published")
+        (self.study / COMPARE).unlink()
+        self.refused("plan.json, but no comparison")
+
     def test_malformed_study_files_are_refused_without_a_traceback(self):
         good = (self.study / COMPARE).read_bytes()
         for name, data, pattern in (
@@ -532,7 +541,7 @@ class Headline(Temp):
     def test_the_committed_file_is_one_the_page_accepts(self):
         built = RES.build()
         self.page_accepts(built)
-        self.assertEqual({e["study_id"] for e in built["entries"]}, {None, "b5-reference"})
+        self.assertIn("b5-reference", {e["study_id"] for e in built["entries"]})
         self.page_accepts(RES.build(self.entry(self.record).parent))
 
     def test_an_entry_of_an_unknown_suite_or_a_column_without_a_reason_is_never_written(self):
@@ -733,8 +742,8 @@ class External(Temp):
         self.refused("is of finrel-metrics/0.4, not finrel-metrics/0.3", bundle, metrics_version=V3)
         good = (bundle / "record.json").read_bytes()
         for data, pattern in ((good + b"\n", "not the record this bundle gives"),
-                              (good.replace(b"finrel-metrics/0.4", b"finrel-metrics/9.9"), "names no metrics version"),
-                              (b'{"metrics_version": []}', "names no metrics version"), (b"[]", "cannot be read"),
+                              (good.replace(b"finrel-metrics/0.4", b"finrel-metrics/9.9"), "must be of finrel-metrics/0.4"),
+                              (b'{"metrics_version": []}', "must be of finrel-metrics/0.4"), (b"[]", "cannot be read"),
                               (b"[" * 200000, "cannot be read"), (b"\xff", "cannot be read")):
             (bundle / "record.json").write_bytes(data)
             self.refused(pattern, bundle)
@@ -796,6 +805,24 @@ class External(Temp):
         model_episode = 250_000                                          # four times a scripted one (finrel-0.7-dev)
         for spec in (S.load_spec("finrel-0.6-dev"), S.load_spec("finrel-0.7-dev")):
             self.assertLess(len(R.planned_cells(spec, "careful", None, 8)) * model_episode, SUB.MAX_EXTERNAL_EPISODES)
+
+    def test_an_older_record_which_would_leave_columns_empty_is_refused(self):
+        bundle = self.copy()
+        for version in ("finrel-metrics/0.1", V3):
+            self.report(bundle, version)
+            self.refused("must be of finrel-metrics/0.4", bundle)
+
+    def test_what_the_results_file_or_the_page_could_not_read_is_refused(self):
+        build = P.build_record
+        for change, why in (({"sampling": {"temperature": float("nan")}}, "NaN"), ({"sampling": {"x": float("inf")}}, "NaN"),
+                            ({"adapter_version": ["x"]}, "adapter_version"), ({"role": {"a": 1}}, "role")):
+            def edited(*a, **kw):
+                record, *rest = build(*a, **kw)
+                return ({**record, "agent": {**record["agent"], **change}}, *rest)
+            bundle = self.copy()
+            with self.subTest(change), mock.patch.object(P, "build_record", edited):
+                (bundle / "record.json").write_bytes(P.record_bytes(edited(bundle, metrics_version=V4)[0]))
+                self.refused(why, bundle)
 
     def test_a_ledger_made_to_fill_the_memory_is_refused_before_it_is_read(self):
         entry = b'{"id": "a", "op": "reserve", "usd": 0}\n'

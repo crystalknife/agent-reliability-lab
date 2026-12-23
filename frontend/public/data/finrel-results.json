@@ -330,7 +330,7 @@
       0.571429
      ],
      "clusters": 10,
-     "reason": "The grader judges 13 of 32 episodes differently; the oracle's verdict counts.",
+     "reason": "The grader judges 13 of 32 episodes differently, in their success or in what went wrong; the oracle's verdict counts.",
      "value": 0.366667
     }
    },

@@ -189,8 +189,8 @@ def _headline(record: Dict[str, Any], spec: Spec) -> Dict[str, Any]:
                                      for t in spec.raw["templates"])
     differ = record["verification"].get("disagreements")
     notes = [*([UNGROUPED] if ungrouped else []),
-             *([f"The grader judges {differ} of {record['counts']['recorded']} episodes differently; the oracle's verdict "
-                "counts."] if differ else [])]
+             *([f"The grader judges {differ} of {record['counts']['recorded']} episodes differently, in their success or in what "
+                "went wrong; the oracle's verdict counts."] if differ else [])]
     out = {"workflow_success": _rate(head["workflow_success"] if head else record["workflow"]["oracle_success"],
                                      " ".join(notes) or None)}
     if head is None:
@@ -371,6 +371,9 @@ def _rank(root: Path, study_id: str, study: Dict[str, Any], spec_id: str, regist
     scripted = all(a["agent"]["kind"] == "reference" for a in agents.values())
     need(result["reference_policies_only"] is scripted, "reference_policies_only is not what its agents say")
     if result["evidence"] == "exploratory" or scripted:
+        published = {r["run_id"] for e, r in loaded if (e["study_id"], e["spec_id"]) == (study_id, spec_id)}
+        for run in (run for a in agents.values() for run in a["bundles"]):
+            need(run in published, f"run {run} is compared, but not published as an entry of the study")
         return None
     need(not any(a["agent"]["kind"] == "reference" for a in agents.values()),
          "its plan names a scripted policy: a ranking is of models only")
@@ -474,6 +477,8 @@ def _add_studies(root: Path, loaded: List[Tuple[Dict[str, Any], Dict[str, Any]]]
     ranked, used = [], set()
     for study_id, study in studies.items():
         entries, claimed = [x for x in loaded if x[0]["study_id"] == study_id], set()
+        if "plan" in study and not any(name.startswith("compare-") for name in study):
+            raise ResultsError(f"{study_id}: it has a plan.json, but no comparison")
         for name, result in study.items():
             kind, _, spec_id = name.partition("-")
             try:

@@ -52,12 +52,12 @@ from . import team as T
 from . import verify as V
 from .admission import _oracle_policy
 from .parallel import MAX_WORKERS, PENDING
-from .spec import Spec, SpecError, _iso_date, _nonempty_str, _sha256_hex, load_spec
+from .spec import Spec, SpecError, _iso_date, _nonempty_str, _object_without_duplicates, _sha256_hex, load_spec
 
 STUDY_SCHEMA, STUDY_SCHEMA_V2 = RES.STUDY_SCHEMA, RES.STUDY_SCHEMA_V2
 STUDIES_DIR = SUB.RESULTS_DIR.parent / "finrel-studies"
 REGISTRY = "registered-plans.json"
-_ID = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}")
+_ID = re.compile(r"[a-z0-9]([a-z0-9._-]{0,62}[a-z0-9_-])?")     # no "." at the end: Windows drops it from a folder's name
 _REQUIRED = {"schema", "id", "specs", "agents"}
 _OPTIONAL = {"seeds": None, "repeats": 1, "configurations": ["single"], "budget_usd": None, "max_usd_per_episode": None,
              "workers": 1}
@@ -81,7 +81,9 @@ class StudyRun:
 # -- the manifest ------------------------------------------------------------------------------------------------------
 def load_study(path: Path) -> Dict[str, Any]:
     try:
-        raw = json.loads(Path(path).read_text(encoding="utf-8"))
+        raw = json.loads(Path(path).read_text(encoding="utf-8"), object_pairs_hook=_object_without_duplicates)
+    except SpecError as e:                               # the last of two budgets would count, without a word
+        raise StudyError(f"cannot read the study {path}: {e}") from None
     except (OSError, ValueError, RecursionError) as e:
         raise StudyError(f"cannot read the study {path} ({type(e).__name__})") from None
 
@@ -98,8 +100,8 @@ def load_study(path: Path) -> Dict[str, Any]:
     whole = lambda x, most: type(x) is int and 1 <= x <= most  # noqa: E731
     money = lambda x: x is None or H._finite_positive(x, allow_zero=False)  # noqa: E731
     distinct = lambda xs: isinstance(xs, list) and xs and len({json.dumps(x, sort_keys=True) for x in xs}) == len(xs)  # noqa: E731
-    need(isinstance(study["id"], str) and bool(_ID.fullmatch(study["id"])),
-         "id must be lower-case letters, digits, '.', '_' or '-' (at most 64)")
+    need(isinstance(study["id"], str) and bool(_ID.fullmatch(study["id"])) and study["id"] != REGISTRY,
+         f"id must be lower-case letters, digits, '.', '_' or '-' (at most 64, no '.' at the end) and not {REGISTRY}")
     for key in ("specs", "configurations"):
         need(distinct(study[key]) and all(isinstance(x, str) for x in study[key]), f"{key} must list distinct names")
     need(study["seeds"] is None or (distinct(study["seeds"]) and all(type(x) is int for x in study["seeds"])),
@@ -134,6 +136,10 @@ def planned_runs(study: Dict[str, Any]) -> List[StudyRun]:
             specs.append(load_spec(name))
         except SpecError as e:
             raise StudyError(f"the suite {name!r} cannot be loaded ({e})") from None
+        if specs[-1].spec_id != name and specs[-1].raw["split"] == "public":              # the path would be published
+            raise StudyError(f"name the suite by its id ({specs[-1].spec_id}), not by a file")
+    if len({spec.spec_id for spec in specs}) < len(specs):
+        raise StudyError("specs must list distinct suites")
     hidden = {spec.sha256 for spec in specs if spec.raw["split"] != "public"}
     if not {a["spec_sha256"] for a in study.get("attestations", ())} <= hidden:       # it would be published with the study
         raise StudyError("an attestation's spec_sha256 is not that of a held-out or private suite of this study: remove it")
@@ -263,10 +269,20 @@ def check_plan(plan: Dict[str, Any], sha256: str, study: Dict[str, Any], runs: L
             (plan["spec"]["spec_id"], plan["spec"]["sha256"])]:
         raise StudyError("the plan is for one suite, and the study must run exactly that suite and version")
     design = plan.get("design") or {}
+    if "seeds" not in design or type(design.get("repeats")) is not int:
+        raise StudyError("the plan states no design.seeds or no whole number as design.repeats")
     for key in ("seeds", "repeats"):
-        if design.get(key) != study[key]:
-            raise StudyError(f"the plan's {key} ({design.get(key)}) are not the study's ({study[key]})")
+        if design[key] != study[key]:
+            raise StudyError(f"the plan's {key} ({design[key]}) are not the study's ({study[key]})")
     _one_kind(plan["agents"])
+    if "model_id" in plan["agents"][0]["match"]:         # scripted policies are never ranked, whatever their plan says
+        pairs = {frozenset(p) for p in itertools.combinations([a["label"] for a in plan["agents"]], 2)}
+        if plan["comparisons"] != "all_pairs" and pairs != {
+                frozenset((c["a"], c["b"])) for c in plan["comparisons"] if c["metric"] == "success"}:
+            raise StudyError("the plan must compare every pair of its agents on success: rank bands need all of them")
+        need, has = design["minimum_shared_generator_templates"], C._default_available(plan["spec"]["spec_id"], plan["spec"]["sha256"])
+        if has is None or need > has:
+            raise StudyError(f"the plan needs {need} generator templates, and {plan['spec']['spec_id']} has {has}")
     want = sorted(json.dumps(a["match"], sort_keys=True) for a in plan["agents"])
     have = sorted(json.dumps(_match(run, profiles), sort_keys=True) for run in runs)
     if want != have:
@@ -300,13 +316,17 @@ def make_plan(study_dir: Path, spec_id: str, delta: float, repeats: int, power: 
     spec = load_spec(spec_id)
     if spec.raw["split"] != "public":                    # registering the plan would publish the suite's name
         raise StudyError(f"{spec_id} is not public: a study with such a suite is never published, so it needs no registered plan")
+    study, runs = open_study(study_dir)
+    planned, compared = sum(r.spec.spec_id == spec_id for r in runs), sum(len(a["bundles"]) for a in result["agents"].values())
+    if labels is None and planned != compared:
+        raise StudyError(f"compare-{spec_id}.json holds {compared} of the {planned} runs of the pilot on this suite: finish the "
+                         "pilot and run study compare again, or choose the plan's agents with --agents")
     models = sorted(x for x, a in result["agents"].items() if a["agent"].get("kind") == "model")
     labels = labels or models or sorted(result["agents"])
     missing = [x for x in labels if x not in result["agents"]]
     if missing or len(set(labels)) < 2:
         raise StudyError(f"a plan needs at least two of the pilot's agents ({', '.join(sorted(result['agents']))})"
                          + (f"; unknown: {', '.join(missing)}" if missing else ""))
-    study = load_study(Path(study_dir) / "study.json")
     if not (delta > 0 and 0 < power < 1 and 0 < alpha < 1) or R.repeats_problem(repeats):
         raise StudyError("delta must be positive, power and alpha between 0 and 1; " + R.repeats_problem(0))
     agent = lambda x: result["agents"][x]["agent"]  # noqa: E731
@@ -659,7 +679,10 @@ def _main(a: argparse.Namespace) -> int:
             raise StudyError("run study compare first")
         codes = []
         for path in found:
-            family = sum(c["metric"] == "success" for c in json.loads(path.read_text(encoding="utf-8"))["comparisons"])
+            pilot = json.loads(path.read_text(encoding="utf-8"))
+            models = {x for x, agent in pilot["agents"].items() if agent["agent"].get("kind") == "model"}
+            family = sum(c["metric"] == "success" and (not models or {c["a"], c["b"]} <= models)     # as `register-plan` does
+                         for c in pilot["comparisons"])
             print(f"{path.name}:")
             codes.append(C.plan_size_main(argparse.Namespace(
                 available=None, half_width=None, delta=a.delta, from_compare=path, sd=None, p=None, icc=None,
