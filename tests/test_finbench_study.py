@@ -585,6 +585,14 @@ class Plan(StudyCase):
         ST.run_study(free, self.root / "out", **kw)
         with self.assertRaisesRegex(ST.StudyError, "started without this plan"):
             ST.run_study(free, self.root / "out", plan_path=self.path, plan_sha256=sha, **kw)
+        begun = self.root / "out" / "s3" / "plan.json"              # a first start that was killed before it wrote study.json
+        begun.parent.mkdir()
+        begun.write_bytes(self.path.read_bytes() + b"\n")
+        with self.assertRaisesRegex(ST.StudyError, "holds another plan"):
+            ST.run_study(self.study(id="s3"), self.root / "out", plan_path=self.path, plan_sha256=sha, **kw)
+        self.assertFalse((begun.parent / "study.json").exists() or (begun.parent / "runs").exists())
+        begun.write_bytes(self.path.read_bytes())                   # with the same plan it goes on
+        self.assertEqual(ST.run_study(self.study(id="s3"), self.root / "out", plan_path=self.path, plan_sha256=sha, **kw)[1], [])
 
 
 if __name__ == "__main__":
