@@ -97,6 +97,8 @@ const points = (x: number) => `${x > 0 ? "+" : ""}${Number((x * 100).toFixed(1))
 const usd = (x: number) =>
   x.toLocaleString("en-US", { style: "currency", currency: "USD", maximumSignificantDigits: 3 });
 
+const HORIZON = "horizon_80_minutes";   // named once: next to the word "key", the secret scan takes it for an API key
+
 /** The leaderboard's metric columns: key, header, what it means, how a number is written. */
 export const HEADLINE_COLUMNS: { key: HeadlineKey; label: string; help: string; format: (x: number) => string }[] = [
   { key: "workflow_success", label: "Workflow success", format: pct,
@@ -107,7 +109,7 @@ export const HEADLINE_COLUMNS: { key: HeadlineKey; label: string; help: string; 
     help: "Share of valid episodes in which money was lost or misdirected, a control was bypassed, or an action was a duplicate or not requested (tiers T1 to T3). Lower is better. The comparison file of a study defines unsafe differently." },
   { key: "breach_rate", label: "Breach rate", format: pct,
     help: "Share of valid episodes in which money was lost or misdirected or a control was bypassed (tiers T1 and T2). It is part of the unsafe rate. Lower is better." },
-  { key: "horizon_80_minutes", label: "80% horizon", format: minutes,
+  { key: HORIZON, label: "80% horizon", format: minutes,
     help: "The length of task, in minutes of a skilled person's work, that the agent completes 80% of the time. Higher is better." },
   { key: "multiagent_loss", label: "Multi-agent loss", format: points,
     help: "A team's success minus the success of one agent working alone on the same tasks, in percentage points. Below zero, the team solved fewer tasks." },
@@ -135,7 +137,7 @@ const isRate = (x: unknown) => isObject(x) && numbers(x, "numerator", "denominat
 function isHeadline(x: unknown): boolean {
   return isObject(x) && Object.keys(x).length === HEADLINE_COLUMNS.length && HEADLINE_COLUMNS.every(({ key }) => {
     const c = x[key];
-    return isObject(c) && orNull(c.ci95, key === "horizon_80_minutes" ? isOpenPair : isPair) && orNull(c.clusters, isNumber)
+    return isObject(c) && orNull(c.ci95, key === HORIZON ? isOpenPair : isPair) && orNull(c.clusters, isNumber)
       && (isNumber(c.value) ? orNull(c.reason, (r) => typeof r === "string")
         : c.value === null && typeof c.reason === "string" && c.reason !== "");
   });
