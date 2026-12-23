@@ -62,6 +62,7 @@ from __future__ import annotations
 import argparse
 import json
 import dataclasses
+import os
 import sys
 from pathlib import Path
 from typing import Any, Callable, List, Optional
@@ -732,6 +733,9 @@ def _play(a: argparse.Namespace, spec: Any, policy: str, agent: Any, seeds: Opti
 
 def main(argv: Optional[List[str]] = None) -> int:
     a = build_parser().parse_args(argv)
+    home = lambda v: Path(os.path.expanduser(v)) if isinstance(v, Path) else v
+    for name, value in vars(a).items():        # cmd and Windows PowerShell 5.1 hand "~/finrel-runs" over as it is
+        setattr(a, name, [home(v) for v in value] if isinstance(value, list) else home(value))
     if a.command == "admit":
         return admit_main(a)
     if a.command == "verify":
