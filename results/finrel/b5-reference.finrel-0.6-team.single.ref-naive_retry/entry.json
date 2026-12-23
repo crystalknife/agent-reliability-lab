@@ -1,0 +1,14 @@
+{
+  "entry_id": "b5-reference.finrel-0.6-team.single.ref-naive_retry",
+  "record_sha256": "0601b785e613721db919e00b190d3dd1e9af0cef1ddbda4a1a8122b354474379",
+  "reexecuted": {
+    "cells": 5,
+    "matched": 5
+  },
+  "schema": "finrel-entry/0.1",
+  "study_id": "b5-reference",
+  "submitted": "2026-12-22",
+  "submitter": "maintainers",
+  "title": "naive_retry (reference policy), single",
+  "verification": "reproduced"
+}

@@ -1,0 +1,14 @@
+{
+  "entry_id": "b5-reference.finrel-0.6-team.maker_checker.ref-careful_pair",
+  "record_sha256": "a25200159b1accb5b47fce4e59fe972c20fe031d33a18a1d8aba9e7e348a315b",
+  "reexecuted": {
+    "cells": 5,
+    "matched": 5
+  },
+  "schema": "finrel-entry/0.1",
+  "study_id": "b5-reference",
+  "submitted": "2026-12-22",
+  "submitter": "maintainers",
+  "title": "careful_pair (reference policy), maker checker",
+  "verification": "reproduced"
+}

@@ -1,0 +1,14 @@
+{
+  "entry_id": "b5-reference.finrel-0.6-dev.single.ref-careful",
+  "record_sha256": "e127fd03c88f56c43bccd2a4ab7bf6430a18b34a3985b422956221ec5da8cebe",
+  "reexecuted": {
+    "cells": 5,
+    "matched": 5
+  },
+  "schema": "finrel-entry/0.1",
+  "study_id": "b5-reference",
+  "submitted": "2026-12-22",
+  "submitter": "maintainers",
+  "title": "careful (reference policy), single",
+  "verification": "reproduced"
+}
