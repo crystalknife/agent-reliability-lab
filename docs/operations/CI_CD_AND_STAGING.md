@@ -106,9 +106,10 @@ rollback come from Cloudflare. Setup, switches and secrets: [`docs/deployment/CL
 4. It smoke-tests the target: the app shell, the deep-route fallback, `data/manifest.json` and every referenced asset
    must load; `version.json` must report this commit; the bundles must contain no credential-shaped strings.
 5. On a failed production smoke test it rolls back to the recorded deployment, verifies it, and fails the job.
+6. It checks the public API. A failure there fails the job and rolls nothing back.
 
 The token is the `cloudflare` environment secret (deployment branches: `main` only) and reaches only the steps that
-call Cloudflare. Only allowlisted files can ship (`index.html`, `version.json`, `_headers`, `assets/*`, `data/*.json`).
+call Cloudflare. Only allowlisted files can ship (`index.html`, `version.json`, `_headers`, `_worker.js`, `_routes.json`, `assets/*`, `data/*.json`).
 
 ## 7. Rollback
 

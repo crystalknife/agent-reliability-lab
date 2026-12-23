@@ -4,16 +4,12 @@ import { agentReliability } from "../lib/selectors";
 import { LabShell } from "../layouts/LabShell";
 import { DashboardBody } from "../components/Dashboard";
 import { Exp002Page } from "../components/Exp002";
-import { Empty, PageTitle, BackButton, AllExperimentsButton } from "../components/display";
+import { Empty, Loading, PageTitle, BackButton, AllExperimentsButton } from "../components/display";
 import { Tabs } from "../components/anim/primitives";
 import { TrialWall } from "../components/Trials";
 import { StepTimeline, FinalCard, TrialLinkRow, VerdictPanel } from "../components/trajectory";
 import { FailurePill, Meta, PassPill, StatusPill } from "../components/display";
 import { formatTime, shortId } from "../lib/format";
-
-function Loading({ what }: { what: string }) {
-  return <p className="card-flat animate-pulse p-6 font-mono text-sm">Loading {what}…</p>;
-}
 
 function Failed({ error }: { error: string }) {
   return <p className="card-flat p-6 font-mono text-sm text-[var(--color-brick)]">Could not load: {error}</p>;

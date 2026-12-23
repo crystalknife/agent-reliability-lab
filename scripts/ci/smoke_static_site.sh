@@ -45,8 +45,8 @@ if [ "${SMOKE_HEALTHZ:-0}" = "1" ]; then
 fi
 
 if [ "${SMOKE_API:-0}" = "1" ]; then
-  if health=$(get "$base/api/v1/health" | "$PY" -c 'import json,sys; h=json.load(sys.stdin); print(h["status"], h["commit"])' 2>/dev/null) &&
-     { [ -z "$expected" ] || [ "$health" = "ok $expected" ]; }; then ok "/api/v1/health $health"; else bad "/api/v1/health ${health:-(no answer)}"; fi
+  if health=$(get "$base/api/v1/health" | "$PY" -c 'import json,sys; h=json.load(sys.stdin); print(h["status"], h["commit"]); sys.exit(h["status"] != "ok" or sys.argv[1] not in ("", h["commit"]))' "$expected" 2>/dev/null); then
+    ok "/api/v1/health $health"; else bad "/api/v1/health ${health:-(no answer)}"; fi
   [ "$(code "$base/api/v1/no-such-endpoint")" = 404 ] && ok "/api/v1 refuses an unknown endpoint" || bad "/api/v1 on an unknown endpoint"
   if get -N "$base/api/v1/episodes/lookalike.careful/stream?pace=50" | grep -q '^event: end'; then ok "/api/v1 streams an episode"; else bad "/api/v1 stream"; fi
 fi

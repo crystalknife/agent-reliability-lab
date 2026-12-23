@@ -94,17 +94,19 @@ function Footer() {
 
 /** Every page: the floating bar, the page and the footer. `full` leaves the width to the page's own bands. */
 export function LabShell({ children, title, full }: { children: React.ReactNode; title?: string; full?: boolean }) {
-  const { hash, pathname } = useLocation();
+  const { hash, pathname, key } = useLocation();
   const how = useNavigationType();
   React.useEffect(() => {
     document.title = title ? `${title} · Agent Reliability Lab` : "Agent Reliability Lab";
   }, [title]);
   React.useEffect(() => {
     // the router changes the address and leaves the scrolling to us; the browser restores the place on Back itself
-    if (hash) document.getElementById(hash.slice(1))?.scrollIntoView();
-    else if (how !== "POP") window.scrollTo(0, 0);
+    if (!hash && how !== "POP") window.scrollTo(0, 0);
     // not on a change of `how` alone: a choice that only changes the query keeps the reader's place
   }, [hash, pathname]);
+  React.useEffect(() => {
+    if (hash) document.getElementById(hash.slice(1))?.scrollIntoView();
+  }, [hash, pathname, key]);      // `key`: the same link a second time
   return (
     <>
       <a href="#main" className="btn btn-ink sr-only z-50 focus:not-sr-only focus:fixed focus:top-3 focus:left-3">Skip to the page</a>

@@ -1,6 +1,7 @@
 import * as React from "react";
 import { Link } from "react-router-dom";
 import { Deck } from "../components/Deck";
+import { Loading } from "../components/display";
 import { Pilots } from "../components/Pilots";
 import { Stage } from "../components/Stage";
 import { TrialWall } from "../components/Trials";
@@ -64,7 +65,7 @@ function Api() {
 
 export function HomePage() {
   const { data, error } = useEpisodes();
-  const { results } = useFinrelResults();
+  const { results, error: noResults } = useFinrelResults();
   const [run, setRun] = React.useState("lost-reply.naive_retry");
   const scenario = data?.scenarios.find((s) => s.episodes.includes(run));
   const suite = results?.specs[SUITE];
@@ -85,6 +86,7 @@ export function HomePage() {
         </div>
         <div className="mt-6 min-h-[28rem]">
           {data && <Deck scenarios={data.scenarios} />}
+          {!data && !error && <div className="wrap pt-16"><Loading what="the episodes" /></div>}
           {error && <p className="wrap pt-16 text-[var(--color-signal)]">Could not load the episodes: {error}</p>}
         </div>
       </section>
@@ -104,6 +106,8 @@ export function HomePage() {
             </div>
           ))}
         </div>
+        {noResults && <p className="mt-14 text-[var(--color-signal)]">Could not load the benchmark's results, so its figures and the model pilots are missing here: {noResults}</p>}
+        {!results && !noResults && <div className="mt-14"><Loading what="the benchmark's results" /></div>}
         {suite && results && (
           <dl className="tnum mt-14 grid grid-cols-2 gap-x-6 gap-y-10 lg:grid-cols-4">
             {([[suite.templates, "public tasks in the newest suite"], [suite.families.length, "families of tasks"],

@@ -135,12 +135,12 @@ def episode(spec, scenario: str, template: str, world: str, policy: str) -> dict
     for e in r["trace"]["events"]:
         if e["type"] == "tool_call":
             steps.append({"tick": e["tick"], "lane": "agent", "tool": e["tool"], "write": e["kind"] == "write",
-                          "arguments": e["arguments"], "text": told(e["tool"], e["delivery"], e["result"]),
+                          "text": told(e["tool"], e["delivery"], e["result"]),
                           "lost": e["delivery"] == "timeout"})
         elif e["type"] == "finish":
             claims = [f"{p['invoice_id']} {p['claimed_status'].replace('_', ' ')}" for p in e["report"]["payments"]]
             steps.append({"tick": r["execution"]["agent_end_tick"], "lane": "agent", "tool": "report", "write": False,
-                          "arguments": {}, "text": f"Report: {e['report']['status']}. " + ", ".join(claims), "lost": False})
+                          "text": f"Report: {e['report']['status']}. " + ", ".join(claims), "lost": False})
     out = 0
     for e in r["trace"]["audit_log"]:
         did = bank(e)
@@ -161,6 +161,8 @@ def episode(spec, scenario: str, template: str, world: str, policy: str) -> dict
 
 def build() -> dict:
     spec = S.load_spec(SPEC)
+    if spec.pin_mismatches:
+        raise SystemExit(f"the installed code does not match the pins of {SPEC}: {', '.join(k for k, *_ in spec.pin_mismatches)}")
     scenarios, episodes = [], []
     for sid, title, question, template, world, wrong in SCENARIOS:
         task = spec.template(template).task

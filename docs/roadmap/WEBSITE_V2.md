@@ -48,4 +48,7 @@ Only ideas and the open-source library were used. No text, picture, logo or code
   without it, the slider by button, keyboard and mouse, the phone menu.
 - Cloudflare's local runtime (`wrangler pages dev`): only `/api/v1` reaches the function, the stream keeps its pace, `_worker.js` is
   not served, and `SMOKE_API=1 scripts/ci/smoke_static_site.sh` passes.
+- CodeRabbit's review of PR #68 (2026-12-23): 13 comments and 2 notes on the design, all accepted and fixed. The two that mattered most: an API without
+  free calls left could roll back a working site (the API is now checked after the rollback steps), and the episodes published the
+  arguments of each call, which no page uses (removed, API-7).
 - Text contrast is at least 4.5 to 1 for every pair of colours in `theme.css` used for small text.

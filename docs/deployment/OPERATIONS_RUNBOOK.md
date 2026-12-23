@@ -11,8 +11,8 @@ git rev-parse origin/main                                    # which commit shou
 SMOKE_API=1 bash scripts/ci/smoke_static_site.sh https://<host> "$(git rev-parse origin/main)"
 ```
 
-The same smoke test gates every deployment, so a green **Deploy to Cloudflare Pages** job on the latest `main` run,
-with its deploy and smoke steps actually run (not skipped by the stale-commit guard), means the target was verified
+The deploy job runs the same checks, so a green **Deploy to Cloudflare Pages** job on the latest `main` run,
+with its deploy, smoke and API steps actually run (not skipped by the stale-commit guard), means the target was verified
 at that moment.
 
 ## Routine
@@ -29,7 +29,7 @@ at that moment.
 
 | Symptom | Action |
 |---|---|
-| `/api/v1` answers with an error page or 429 while the site works | The account's 100,000 free function calls of the day are used up. Nothing to do: it resets at midnight UTC and costs nothing. Never upgrade the plan for it |
+| `/api/v1` does not answer with JSON while the site works, or the deploy job is red with "Public API not working" | Look at the number of calls today in Cloudflare (**Workers & Pages**, the project, **Metrics**). At 100,000, or with Cloudflare's error 1027, the free calls of the day are used up: wait until midnight UTC, it costs nothing, and never upgrade the plan for it. Otherwise it is a fault (error 1102 is a request over its processor time): read the function's error and the last deployment, and fix it through a pull request. The site needs no rollback for it |
 | Deploy job red with "Deployment rolled back" | Production is on the previous version. Read the failed smoke lines; fix through a pull request. |
 | Deploy job red with "Rollback failed", "Rollback not verified" or "No rollback target" | Roll back by hand to a known-good deployment ([`ROLLBACK_PROCEDURE.md`](ROLLBACK_PROCEDURE.md#2-manual-from-the-dashboard-fastest)), then smoke-test. |
 | "Cloudflare Pages API: CLOUDFLARE_… is missing or malformed" | A secret or the variable is unset or wrong ([`ENVIRONMENT_VARIABLES.md`](ENVIRONMENT_VARIABLES.md)). |

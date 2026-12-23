@@ -118,6 +118,10 @@ export function Meta({ label, value, tip }: { label: string; value: string; tip?
   );
 }
 
+export function Loading({ what }: { what: string }) {
+  return <p className="card-flat animate-pulse p-6 font-mono text-sm">Loading {what}…</p>;
+}
+
 export function Empty({ what }: { what: string }) {
   return <p className="card-flat p-6 font-mono text-sm text-[var(--color-ink-faint)]">No {what} in this experiment.</p>;
 }

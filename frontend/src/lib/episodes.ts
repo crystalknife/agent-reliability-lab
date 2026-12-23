@@ -3,7 +3,7 @@ import { dataUrl } from "./load";
 
 /** One line of an episode: a call of the agent and what it was told, or something the bank did. */
 export type Step =
-  | { lane: "agent"; tick: number; tool: string; text: string; write: boolean; lost: boolean; arguments: Record<string, unknown> }
+  | { lane: "agent"; tick: number; tool: string; text: string; write: boolean; lost: boolean }
   | { lane: "bank"; tick: number; text: string; out_paise: number };
 
 export interface Episode {

@@ -96,6 +96,87 @@ test("the slider moves by its buttons and by keyboard, and a drag does not open 
   await expect(page).toHaveURL(/\/episodes\?run=lost-reply\.naive_retry$/);
 });
 
+test("a card focused while the slider still moves ends in the middle", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.goto("/");
+  const cards = page.locator(".deck-card");
+  await cards.first().focus();
+  await page.keyboard.press("Tab");
+  await page.waitForTimeout(40);
+  await page.keyboard.press("Tab");
+  await expect(cards.nth(2)).toBeFocused();
+  await expect.poll(async () => {
+    const box = await cards.nth(2).boundingBox();
+    return Math.abs((box?.x ?? 0) + (box?.width ?? 0) / 2 - 683);
+  }).toBeLessThan(12);
+});
+
+test("the slider leaves no listeners behind when its page closes", async ({ page }) => {
+  const cdp = await page.context().newCDPSession(page);
+  const listeners = async () => {
+    const { result } = await cdp.send("Runtime.evaluate", { expression: "window" });
+    const all = await cdp.send("DOMDebugger.getEventListeners", { objectId: result.objectId ?? "" });
+    return all.listeners.filter((l) => /^(mouse|touch)/.test(l.type)).length;
+  };
+  await page.goto("/docs");
+  await expect(page.getByRole("heading", { name: "The public API" })).toBeVisible();
+  const before = await listeners();
+  await page.getByRole("navigation", { name: "Primary" }).getByRole("link", { name: /Agent Reliability Lab/ }).click();
+  await expect(page.locator(".deck-card").first()).toBeVisible();
+  expect(await listeners()).toBeGreaterThan(before);
+  await page.getByRole("navigation", { name: "Primary" }).getByRole("link", { name: "Docs" }).click();
+  await expect(page.getByRole("heading", { name: "The public API" })).toBeVisible();
+  expect(await listeners()).toBe(before);
+});
+
+test("steps that have not happened yet are hidden from a screen reader too", async ({ page }) => {
+  await page.goto("/episodes?run=lost-reply.careful");
+  await expect(page.getByTestId("stage-outcome")).toHaveText("Passed");
+  const steps = page.getByTestId("stage").getByRole("listitem");
+  const all = await steps.count();
+  await page.getByRole("button", { name: "Play again" }).click();
+  await expect.poll(() => steps.count()).toBeLessThan(all);
+  await page.getByRole("button", { name: "Show all" }).click();
+  await expect(steps).toHaveCount(all);
+});
+
+test("with motion, the episode that starts by itself is the one on the page", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.setViewportSize({ width: 1366, height: 300 });
+  const streams: string[] = [];
+  page.on("request", (r) => { if (r.url().includes("/stream")) streams.push(new URL(r.url()).pathname.split("/")[4]); });
+  await page.goto("/episodes?run=lost-reply.careful");
+  const stage = page.getByTestId("stage");
+  await expect(stage).toBeAttached();
+  expect(streams).toEqual([]);
+  await page.getByRole("navigation", { name: "Primary" }).getByRole("link", { name: "Episodes" }).click();
+  await expect(page).toHaveURL(/\/episodes$/);
+  await stage.evaluate((el) => window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - 90));
+  await expect.poll(() => streams.length).toBeGreaterThan(0);
+  expect(streams).toEqual(["lost-reply.naive_retry"]);
+});
+
+test("the same link to a section works a second time", async ({ page }) => {
+  await page.goto("/docs#api");
+  const heading = page.getByRole("heading", { name: "The public API" });
+  await expect(heading).toBeInViewport();
+  const link = page.getByRole("contentinfo").getByRole("link", { name: "Public API" });
+  await link.scrollIntoViewIfNeeded();
+  await expect(heading).not.toBeInViewport();
+  await link.click();
+  await expect(heading).toBeInViewport();
+});
+
+test("a file that does not load is said so, in its own place", async ({ page }) => {
+  await page.route(/finrel-results|exp-001\.json/, (r) => r.fulfill({ body: "<!doctype html>" }));
+  await page.goto("/");
+  await expect(page.getByText("Could not load the benchmark's results")).toBeVisible();
+  await expect(page.getByText("Could not load these trials")).toHaveCount(1);
+  await page.route("**/data/manifest.json", (r) => r.fulfill({ json: [] }));
+  await page.goto("/experiments");
+  await expect(page.getByText("No experiments have been published")).toBeVisible();
+});
+
 test("the phone menu opens, leads to a page and closes", async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 740 });
   await page.goto("/");

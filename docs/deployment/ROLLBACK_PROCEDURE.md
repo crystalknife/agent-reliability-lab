@@ -15,6 +15,7 @@ When `CLOUDFLARE_PRODUCTION_ENABLED` is `true` and production fails its smoke te
    the restored site also fails.
 
 No automatic rollback happens:
+- when only the public API does not answer: the job fails with "Public API not working" and the site stays live;
 - on the first production deployment: there is nothing to return to, so the job fails with "No rollback target" and
   the failed version may be live;
 - when the rollback API call fails: the job fails with "Rollback failed" and the failed version may be live;

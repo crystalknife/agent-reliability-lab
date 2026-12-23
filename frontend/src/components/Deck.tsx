@@ -75,10 +75,20 @@ export function Deck({ scenarios }: { scenarios: Scenario[] }) {
     const el = rail.current;
     if (!el || typeof ResizeObserver === "undefined") return;
     const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const core = new Core(el, {
-      infinite: true, snap: true, dragSensitivity: 0.004, lerpFactor: still ? 0.02 : 0.28,
-      onUpdate: ({ items, parallaxValues }) => items.forEach((item, i) => item.style.setProperty("--off", String(parallaxValues?.[i] ?? 0))),
-    });
+    // smooothy 0.0.35 cannot take its window listeners off again (its destroy() names new functions): they get a signal
+    const gone = new AbortController();
+    const listen = window.addEventListener;
+    window.addEventListener = (type: string, fn: EventListenerOrEventListenerObject, options?: boolean | AddEventListenerOptions) =>
+      listen.call(window, type, fn, { ...(typeof options === "object" ? options : { capture: options }), signal: gone.signal });
+    let core: Core;
+    try {
+      core = new Core(el, {
+        infinite: true, snap: true, dragSensitivity: 0.004, lerpFactor: still ? 0.02 : 0.28,
+        onUpdate: ({ items, parallaxValues }) => items.forEach((item, i) => item.style.setProperty("--off", String(parallaxValues?.[i] ?? 0))),
+      });
+    } finally {
+      window.addEventListener = listen;
+    }
     slider.current = core;
     let frame = requestAnimationFrame(function tick() {
       core.update();
@@ -86,7 +96,8 @@ export function Deck({ scenarios }: { scenarios: Scenario[] }) {
     });
     return () => {
       cancelAnimationFrame(frame);
-      core.destroy();      // shortcut: smooothy 0.0.35 leaves its window listeners behind, harmless until pages remount it often
+      core.destroy();
+      gone.abort();
       slider.current = null;
     };
   }, [scenarios]);
@@ -100,10 +111,10 @@ export function Deck({ scenarios }: { scenarios: Scenario[] }) {
         onClickCapture={(e) => { if (e.detail > 0 && Math.abs(e.clientX - from.current) > 6) e.preventDefault(); }}>
         {scenarios.map((s, i) => (
           <div key={s.id} role="listitem" style={{ "--off": i } as React.CSSProperties}
-            onFocus={(e) => { 
+            onFocus={(e) => {
               // the short way round: smooothy's own goToIndex counts back over every turn already made
               const core = slider.current;
-              if (core && e.target.matches(":focus-visible")) core.target -= Math.round(core.parallaxValues?.[i] ?? 0);
+              if (core?.parallaxValues && e.target.matches(":focus-visible")) core.target = Math.round(core.current - core.parallaxValues[i]);
             }}>
             <Link to={`/episodes?run=${s.episodes[0]}`} draggable={false} className="deck-card">
               <svg viewBox="0 0 320 320" className="block w-full" style={{ background: ART[s.id]?.ground ?? INK }} aria-hidden="true">{ART[s.id]?.art}</svg>

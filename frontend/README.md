@@ -11,7 +11,7 @@ npm install
 npm run dev         # http://localhost:5173
 npm test            # vitest: selectors, pages, the public API
 npm run build       # tsc + vite build -> dist/
-npm run e2e         # Playwright on dist/ (run the build first)
+npm run e2e         # Playwright on dist/ (run the build first; needs Google Chrome)
 ```
 
 Committed exports under `public/data/` power the deployed site without Python
@@ -20,7 +20,7 @@ or the raw artifacts. Current exports cover EXP-001 through EXP-004 (nine arms).
 `npm run data` regenerates them, but it needs Python and the raw artifact pairs
 for all nine arms. It writes only the arms it finds and rewrites `manifest.json`
 to match, so a partial checkout produces an incomplete site. The committed
-exports are the complete set. `episodes.json` has its own script: `python scripts/export_episodes.py` (`--check` compares).
+exports are the complete set. `episodes.json` has its own script: `python ../scripts/export_episodes.py` (`--check` compares).
 
 ## Routes
 

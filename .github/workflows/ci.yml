@@ -365,7 +365,7 @@ jobs:
           URL: ${{ steps.target.outputs.url }}
         run: |
           for i in 1 2 3 4 5 6; do
-            SMOKE_API=1 bash scripts/ci/smoke_static_site.sh "$URL" "$GITHUB_SHA" && exit 0
+            bash scripts/ci/smoke_static_site.sh "$URL" "$GITHUB_SHA" && exit 0
             echo "attempt $i failed"; sleep 10
           done
           exit 1
@@ -385,7 +385,6 @@ jobs:
             exit 1
           fi
           for i in 1 2 3 4 5 6; do
-            # without SMOKE_API: a version from before the public API is a valid one to return to
             if bash scripts/ci/smoke_static_site.sh "https://$HOST" "$PREVIOUS_COMMIT"; then
               echo "::error title=Deployment rolled back::$GITHUB_SHA failed; production is back on $PREVIOUS_ID ($PREVIOUS_COMMIT)"
               echo "### Deployment of $GITHUB_SHA failed and was rolled back to $PREVIOUS_ID ($PREVIOUS_COMMIT)" >> "$GITHUB_STEP_SUMMARY"
@@ -399,6 +398,20 @@ jobs:
         if: failure() && env.PRODUCTION == 'true' && steps.before.outputs.id == '' && steps.deploy.outcome != 'skipped'
         run: |
           echo "::error title=No rollback target::this was the first production deployment; it may be live and broken (docs/deployment/ROLLBACK_PROCEDURE.md)"
+          exit 1
+      # After the rollback steps on purpose: the pages work without the API, and visitors can use up its free calls of the
+      # day, so a silent API makes this job red and never takes a working site back.
+      - name: Check the public API (never rolls back)
+        if: steps.guard.outputs.stale != 'true'
+        timeout-minutes: 6
+        env:
+          URL: ${{ steps.target.outputs.url }}
+        run: |
+          for i in 1 2 3; do
+            SMOKE_API=1 bash scripts/ci/smoke_static_site.sh "$URL" "$GITHUB_SHA" && exit 0
+            echo "attempt $i failed"; sleep 10
+          done
+          echo "::error title=Public API not working::the site itself is live and passed its smoke test; see docs/deployment/OPERATIONS_RUNBOOK.md (Incidents)"
           exit 1
 
   # Previews of same-repository pull requests (never production). Separately opt-in, because Cloudflare tokens cannot

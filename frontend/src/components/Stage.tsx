@@ -23,7 +23,7 @@ function Wire({ step }: { step: Step }) {
 
 function Row({ step, on }: { step: Step; on: boolean }) {
   return (
-    <li className="stage-row" data-on={on}>
+    <li className="stage-row" data-on={on} aria-hidden={!on}>
       {step.lane === "agent" ? (
         <div className={cn("said", step.lost && "outline-2 outline-[var(--lost)]")}>
           <p className="font-mono text-xs wrap-anywhere text-[var(--dim)]">{step.tool === "report" ? "final report" : step.tool}</p>
@@ -47,7 +47,9 @@ export function Stage({ scenario, episodes, value, onChange, autoplay }: {
   const root = React.useRef<HTMLElement>(null);
   const chosen = React.useRef(false);       // the reader has pressed a button: nothing starts by itself any more
   const pending = React.useRef(false);      // the policy just chosen plays as soon as it is loaded
+  const start = React.useRef(play);         // the episode on the page now, which a link may have changed
   React.useEffect(() => {
+    start.current = play;
     if (pending.current) play();
     pending.current = false;
   }, [play]);
@@ -66,7 +68,7 @@ export function Stage({ scenario, episodes, value, onChange, autoplay }: {
       seen.observe(el);
       return seen;
     };
-    const both = [once("0px 0px 25% 0px", rewind), once("0px 0px -30% 0px", play)];
+    const both = [once("0px 0px 25% 0px", rewind), once("0px 0px -30% 0px", () => start.current())];
     return () => both.forEach((o) => o.disconnect());
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once for the first episode; later ones start by a click
   }, [autoplay]);

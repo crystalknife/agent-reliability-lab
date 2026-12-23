@@ -47,7 +47,9 @@ The container image (nginx) serves the static site only. There the pages use the
 |---|---|---|
 | Requests | 100,000 a day for the account, reset at midnight UTC. Static files are free, unlimited and not counted | One call for the home page's health line, one for each episode played |
 | Processor time | 10 ms for each request. Waiting does not count | Under 1 ms to read and write the largest file, measured with Node on a PC |
-| Over the limit | Cloudflare refuses the function's requests until the next day. It does not bill | The site stays up: pages read static files, and a replay goes on from the page's own copy |
+| Over the limit | The function does not run until the next day: Cloudflare sends its error 1027 or, if the project is set to fail open, the site's own page. It does not bill. A client should check that the answer is JSON | The site stays up: pages read static files, and a replay goes on from the page's own copy |
+
+A deployment checks the API last. An API that does not answer makes the deploy job red, but it does not roll the site back.
 
 There is no rate limit for each visitor: one client can use up the day's calls. The site keeps working then, and only the API pauses.
 
@@ -61,3 +63,4 @@ There is no rate limit for each visitor: one client can use up the day's calls. 
 | API-4 | `Access-Control-Allow-Origin: *` | Public CC BY 4.0 data, no cookies, no credentials | CLAUDE DECIDED |
 | API-5 | The local live service keeps `/api/*` without `v1` | It has no authentication and stays on the maintainer's machine ([live dashboard](../live-dashboard.md)) | CLAUDE DECIDED |
 | API-6 | No submissions, no accounts and no stored runs | They need a database, keys and rules for outside data | OWNER decides |
+| API-7 | An episode publishes a short text for each step, the tool's name and the amounts, and not the arguments of the call | The tasks are public, the bank is fictional and the policies are scripts, so nothing is secret; but nothing on the site needs the arguments | CLAUDE DECIDED |
