@@ -85,6 +85,9 @@ class TestServerProps(unittest.TestCase):
                     b"[" * 100_000, b"[]", b"not json"):
             with self.subTest(raw[:60]), mock.patch.object(m, "_DIRECT_OPENER", Raw(raw)):
                 self.assertIs(cli.capture_server_props("http://127.0.0.1:1/v1")["available"], False)
+        with mock.patch.object(m, "MAX_RESPONSE_BYTES", 40), \
+                mock.patch.object(m, "_DIRECT_OPENER", Raw(b'{"build_info": "b1"}'.ljust(40) + b"not json")):
+            self.assertIs(cli.capture_server_props("http://127.0.0.1:1/v1")["available"], False)     # not cut off and believed
         with mock.patch.object(m, "_DIRECT_OPENER", Raw(b'{"build_info": "b1", "default_generation_settings": null}')):
             props = cli.capture_server_props("http://127.0.0.1:1/v1")
         self.assertEqual((props["available"], props["build_info"], props["n_ctx"]), (True, "b1", None))

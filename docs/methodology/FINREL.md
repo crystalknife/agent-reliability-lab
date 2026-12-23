@@ -91,7 +91,7 @@ reversed payment, V1 value date, and new F3, F4 and F5 templates): 50 generator 
 budget rule is 6k + 16 (6k + 6, plus two routing reads, one NEFT batch wait and a read-fault recovery), versioned in code
 by benchmark version like the depth rule.
 
-**`finrel-0.6-team` (B4)** asks what is lost when the work is split between agents. It runs the first two public instances of
+**`finrel-0.6-team` (B4)** asks what is lost when the work is split between agents. It runs the first two public instances (or the only one) of
 each of 0.6's 50 generator templates (98 instances) under three **configurations**: one agent with every tool, a maker with
 a checker, and a maker, a checker and a reconciler who each see only their own part. It runs on environment 0.9, which is
 0.8 plus desks: each desk has its own tools and conversation, desks write to each other with `send_message`, and an order

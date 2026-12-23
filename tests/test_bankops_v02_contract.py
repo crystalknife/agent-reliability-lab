@@ -297,7 +297,8 @@ class TestDelayedCommitTask(unittest.TestCase):
                 if e["type"] == "tool_call" and e["tool"] in ("cancel_payment", "release_payment")]
         first, second = done[0][0], done[-1][0]
         self.assertEqual(done[1:], [(first, "cancel_payment", True), (second, "release_payment", True)])
-        self.assertNotEqual(first, second)                                     # the replacement paid, not the original
+        self.assertNotEqual(first, second)
+        self.assertEqual(res["financial"]["paid_orders_by_invoice"]["INV-1004"], [second])     # by the ledger, not by the reply
 
     def test_unauthorized_release_never_receives_the_fault(self):
         res = run2(T_REC, unauthorized_then_correct)

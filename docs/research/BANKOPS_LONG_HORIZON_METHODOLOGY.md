@@ -47,7 +47,8 @@
    - the same written task;
    - no outside help.
    - **Timer:** starts on first view of the task and stops on `finish`.
-   - **Giving up:** the baseliner calls `finish` with the status `failed`, which records the time of giving up. Somebody who withdraws instead
+   - **Giving up:** the baseliner calls `finish` with the status `failed`, or `uncertain` if they do not know how a payment ended, which records the
+     time of giving up. Somebody who withdraws instead
      leaves nothing, as the consent text promises.
 3. **Same grader:** human success is decided by the **same deterministic grader** as agent success (`BANKOPS_DAY2_READINESS.md` §5.4).
 4. **Aggregation:**

@@ -26,7 +26,7 @@ specs, environments, graders and oracles give the same results as before.
     server's `/props` answer has a size limit, and one with an unexpected shape is "not available" and no crash.
   - **Replay (issue #25)** tells `true` from `1`, checks the kind of a recorded fault, and refuses a trace that goes on after the final
     report. Verdicts of recorded runs do not change.
-  - **Checks on input (issue #25):** an escalation task has to name its invoices in `must_not_pay`, and the parser evaluation refuses an
+  - **Checks on input (issue #25):** a new episode of an escalation task needs invoices in `must_not_pay`, and the parser evaluation refuses an
     unknown expected decision. About 20 tests are stricter.
   - **Documents:** all brought up to date, with the methodology corrections from issue #25 (equivalence margins, baselines, retries).
   - **Dependencies:** `actions/setup-node` 7.2.0 and the current `node:26-slim` image.

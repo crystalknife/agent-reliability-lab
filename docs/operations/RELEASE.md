@@ -57,8 +57,8 @@ The release notes state the SHA-256 of both files. The install links of the READ
 And on GitHub, **Settings → Environments → New environment** `pypi`, with `main` as the only deployment branch. There is no password or
 token to store. A pending publisher does not reserve the name: until the first upload somebody else can take it.
 
-Then, for each release, **Actions → Publish to PyPI → Run workflow** with the tag. It builds the package from the tag. A version on PyPI
-can be withdrawn but never replaced.
+Then, for each release, **Actions → Publish to PyPI → Run workflow** with the tag. It takes the wheel of the GitHub release, plays a suite
+with it, and uploads that same file: PyPI must show the SHA-256 of the release notes. A version on PyPI can be withdrawn but never replaced.
 
 ## 6. Production
 CI deploys `main` to Cloudflare Pages after every check passes, and stamps `/version.json` with the deployed commit,

@@ -181,7 +181,10 @@ def capture_server_props(base_url: str, timeout: float = 5.0) -> Dict[str, Any]:
     try:
         # fetched like the adapter talks to the server: no redirect, and no proxy for loopback
         with m._opener_for(root).open(urllib.request.Request(root + "/props"), timeout=timeout) as resp:
-            props = json.loads(resp.read(m.MAX_RESPONSE_BYTES))
+            raw = resp.read(m.MAX_RESPONSE_BYTES + 1)
+        if len(raw) > m.MAX_RESPONSE_BYTES:
+            raise ValueError("props is too long")
+        props = json.loads(raw)
         gen = isinstance(props, dict) and (props.get("default_generation_settings") or {})
         params = isinstance(gen, dict) and (gen.get("params") or {})
         if not isinstance(params, dict):

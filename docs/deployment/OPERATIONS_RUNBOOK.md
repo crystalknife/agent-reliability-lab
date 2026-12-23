@@ -20,7 +20,7 @@ at that moment.
 | When | Task |
 |---|---|
 | Each deployment | Read the job summary. A red deploy job does **not** prove production is safe: it may have rolled back ("Deployment rolled back"), or the failed version may still be live ("Rollback failed", "Rollback not verified", "No rollback target" on the first production deployment). Check `/version.json` and follow [`ROLLBACK_PROCEDURE.md`](ROLLBACK_PROCEDURE.md) when in doubt |
-| Monthly | Encrypted repository bundle ([`BACKUP_AND_RESTORE.md`](BACKUP_AND_RESTORE.md)); check Cloudflare **Billing** still shows the Free plan and no payment method |
+| Monthly | Encrypted repository bundle, and an export of the live runs ([`BACKUP_AND_RESTORE.md`](BACKUP_AND_RESTORE.md)); check Cloudflare **Billing** still shows the Free plan and no payment method |
 | Each release | Bundle; confirm the release's dataset archive and SHA-256 |
 | Before the token expires (or yearly) | [Rotate the API token](#rotate-the-api-token) |
 | When Dependabot or you bump Wrangler | Read its release notes; update the pin in both Cloudflare jobs and in these docs together |

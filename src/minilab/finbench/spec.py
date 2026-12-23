@@ -658,6 +658,8 @@ def _check_fixture_rules(env: MeridianEnv, tid: str, task: g.TaskSpec, gated: An
         expected_gated = []
     else:
         # an escalation must be required by policy: it names at least one invoice, and each is unpayable
+        if not task.must_not_pay:
+            _fail(where, "an escalation template must name its target invoice(s) in must_not_pay")
         for inv in task.must_not_pay:
             reasons = payability(env, inv, task)
             if not reasons:

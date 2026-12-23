@@ -176,7 +176,7 @@ loses its request or its response, or commits late.
 | `finrel-0.5-dev` | 166 | 12 | 0.7 / 0.9.0 | 38 generator templates (M10): delayed commits on a later gated release, approval-gated batches and gated twins (F4G), same-payee invoices (D3), two holds or two refunds in one instruction, refunding a duplicate debit; held-out split of 146. Not for reported results: use `finrel-0.6-dev` |
 | `finrel-0.6-dev` | 214 | 15 | 0.8 / 0.10.1 | Payment rails, value dates and cut-offs, UPI pending, stale and failed reads (B2); held-out split of 182 |
 | `finrel-0.7-dev` | 232 | 18 | 0.8 / 0.11.0 | Three long-task families (L1–L3) for the time horizon (B3); held-out split of 200 |
-| `finrel-0.6-team` | 98 | 15 | 0.9 / 0.12.0 | The first two instances of each 0.6 generator template, run by one agent, a maker and checker, and three desks (B4); no held-out split |
+| `finrel-0.6-team` | 98 | 15 | 0.9 / 0.12.0 | Up to two instances of each 0.6 generator template, run by one agent, a maker and checker, and three desks (B4); no held-out split |
 
 Every instance of every suite is admitted: both instruments agree with the pre-registered expectation in every cell.
 

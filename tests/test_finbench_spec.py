@@ -400,10 +400,8 @@ class ReviewOf6c94a4b(unittest.TestCase):
 
     # -- an escalation needs a target ----------------------------------------------------------------------------
     def test_an_escalation_template_must_name_its_target(self):
-        raw = retarget(raw_spec(), "FR-PAY-1002@1", [], outcome="escalate", must_not=["INV-1002"])
-        template(raw, "FR-PAY-1002@1")["task"]["must_not_pay"] = []
-        with self.assertRaisesRegex(S.SpecError, "names its invoices in must_not_pay"):
-            check(raw)
+        with self.assertRaisesRegex(S.SpecError, "must name its target invoice"):
+            check(retarget(raw_spec(), "FR-PAY-1002@1", [], outcome="escalate", must_not=[]))
 
     # -- unreadable spec files ------------------------------------------------------------------------------------
     def test_unreadable_and_malformed_spec_files_are_spec_errors(self):

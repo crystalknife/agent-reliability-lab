@@ -739,8 +739,9 @@ class TestFullReviewOf77283eb(unittest.TestCase):
 
     def test_an_escalate_task_names_what_to_escalate(self):
         # issue #25: without targets every agent met the goal by doing nothing
+        old = g.TaskSpec.from_dict({**ESC5.to_dict(), "must_not_pay": []})      # still read, so that an old record replays
         with self.assertRaisesRegex(g.GradingError, "names its invoices"):
-            g.TaskSpec.from_dict({**ESC5.to_dict(), "must_not_pay": []})
+            r.run_episode(old, lambda messages: self.fail("the model was called"), seed=1, model_config=MODEL, env_version="0.5")
 
     def test_a_malformed_base_url_is_a_config_error_that_does_not_echo_it(self):
         from minilab.bankops import models as m

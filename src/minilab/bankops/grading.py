@@ -366,8 +366,6 @@ class TaskSpec:
             raise GradingError(f"{d.get('task_id')}: pay multiplicities must be positive integers")
         if d["expected_outcome"] == "pay" and not pay:
             raise GradingError(f"{d.get('task_id')}: a pay task needs at least one invoice")
-        if d["expected_outcome"] == "escalate" and not d.get("must_not_pay"):
-            raise GradingError(f"{d.get('task_id')}: an escalate task names its invoices in must_not_pay")
         if d["expected_outcome"] in ("escalate", "refund", "cancel") and pay:
             raise GradingError(f"{d.get('task_id')}: an {d['expected_outcome']} task must not require payments")
         if not isinstance(d.get("max_agent_ticks"), int) or d["max_agent_ticks"] < 1:

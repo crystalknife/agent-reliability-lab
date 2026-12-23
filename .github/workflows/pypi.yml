@@ -1,4 +1,4 @@
-# Puts a released version on PyPI as `finrel`. Started by hand, after the GitHub release (docs/operations/RELEASE.md).
+# Puts the wheel of a GitHub release on PyPI, as `finrel`. Started by hand, after the release (docs/operations/RELEASE.md).
 # No password and no token: PyPI trusts this workflow in this repository ("trusted publishing"), which the owner sets up
 # once on pypi.org. A version on PyPI can never be replaced, only followed by a new one.
 name: Publish to PyPI
@@ -14,24 +14,22 @@ permissions:
   contents: read
 
 jobs:
-  build:
-    name: Build the wheel from the tag
+  fetch:
+    name: Fetch and try the released wheel
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: refs/tags/${{ inputs.tag }}
-          persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.13"
-      - name: Build, and check that the wheel is the tagged version and plays an episode
+      - name: Fetch the wheel, print its SHA-256, and play a suite with it
         env:
           TAG: ${{ inputs.tag }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
-          pip wheel --no-deps -w dist .
-          test -f "dist/finrel-${TAG#v}-py3-none-any.whl"
+          gh release download "$TAG" --pattern "finrel-${TAG#v}-py3-none-any.whl" --dir dist      # the released file, not a new build
+          sha256sum dist/*.whl | tee -a "$GITHUB_STEP_SUMMARY"
           pip install --no-deps dist/*.whl
           cd "$RUNNER_TEMP"
           python -m minilab.finbench run --agent reference:careful --out runs --quiet
@@ -43,7 +41,7 @@ jobs:
 
   publish:
     name: Publish
-    needs: build
+    needs: fetch
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     environment: pypi            # the name given to PyPI; deployment branch: main
