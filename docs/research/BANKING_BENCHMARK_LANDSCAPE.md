@@ -1,5 +1,8 @@
 # Banking and financial agent benchmark landscape (validated)
 
+> **Partly out of date since 2026-12-23.** Benchmarks from September to December 2026 are missing here, and the gap statements are
+> narrower now. Read [FINREL_POSITION_2026-12.md](FINREL_POSITION_2026-12.md) first.
+
 **Revised 2026-11-17 (Day 2).** This document replaces the Day 1 version: its numbers came from LLM-assisted extraction and are superseded. The Day 1 copy is backed up outside the repository, with SHA-256 sums.
 
 ## How the evidence was gathered

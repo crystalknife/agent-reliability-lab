@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **Where FinRel stands (December 2026):** `docs/research/FINREL_POSITION_2026-12.md` compares FinRel with the closest benchmarks and ranks what to
+  improve and which gaps to fill. No single part of FinRel is new; the combination is what we did not find elsewhere.
+- **Two limits of the score are now stated** in `docs/methodology/FINREL.md`: the oracle accepts a false `failed` report, and the prompt and policy
+  POL-3 disagree about what to do first after an unknown outcome. No score changes.
+
 ## v1.1.0: rails, long tasks, teams, studies, and a live website
 
 The first release since the Stage 0 pilot. In short:
