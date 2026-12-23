@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **A review kit for bank practitioners.** `annotations kit --out <file>` writes one HTML file with every kind of task of a public suite in a
+  banker's words, and the question how serious each kind of mistake is. It works by double-click and sends nothing. `annotations import
+  --answers <file>` checks the file that comes back and stores it. No practitioner has been asked yet.
+  Guide: [PRACTITIONER_REVIEW.md](docs/operations/PRACTITIONER_REVIEW.md).
+
 ## v1.1.0: rails, long tasks, teams, studies, and a live website
 
 The first release since the Stage 0 pilot. In short:

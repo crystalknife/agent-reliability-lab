@@ -240,6 +240,7 @@ def withdraw(path: Path, person: Any) -> Dict[str, int]:
     if not isinstance(person, str) or not (_ANNOTATOR.fullmatch(person) or _BASELINER.fullmatch(person)):
         raise RecordError("a participant number is 'A-' (annotator) or 'B-' (baseliner) and 1 to 6 digits")
     with transaction(path) as conn:
+        conn.execute("DELETE FROM meta WHERE key LIKE 'answers %' AND value = ?", (person,))     # their answers files
         return {"annotations": conn.execute("DELETE FROM annotations WHERE annotator = ?", (person,)).rowcount,
                 "judgments": conn.execute("DELETE FROM judgments WHERE annotator = ?", (person,)).rowcount,
                 "baselines": conn.execute("DELETE FROM baselines WHERE baseliner = ?", (person,)).rowcount}
