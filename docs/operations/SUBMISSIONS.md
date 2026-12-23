@@ -86,7 +86,7 @@ text, and the checks below know only common forms of private data.
   attempts count;
 - any other file or folder in the bundle, any link, an `episodes.jsonl` over 4 GiB, any other file over 256 MiB, any JSON file or
   line of one over 4 MiB, more than 20,000 episodes;
-- a hosted run whose spend ledger lacks a request that the episodes show: each reply of a paid model needs at least one, in its
+- a hosted run whose spend ledger can be read, but lacks a request that the episodes show: each reply of a paid model needs at least one, in its
   episode and at its desk;
 - a submitter who is not named;
 - a reference run of which no cell was run again, or whose cells differ;
@@ -103,5 +103,6 @@ Never published: episodes, model text, transcripts, the spend ledger, a local se
 `verified` means that the bundle is complete, that every episode replays, and that the scores follow from the episodes. It
 does not prove that the named model produced them: someone who writes a whole bundle by hand, with matching digests, is not
 found out by it. `verify` does not cover `spend.jsonl` either, so the published cost is what the sender's own ledger says. A ledger
-that was cut off is refused (section 5). Not noticed: an amount that was changed, and a missing request that was sent again after a
+with fewer requests than the episodes show is refused (section 5). Without a ledger, or with one that cannot be read, a run is
+taken and shows no cost. Not noticed: an amount that was changed, and a missing request that was sent again after a
 failure. A run that nobody here can repeat rests on the sender's word.

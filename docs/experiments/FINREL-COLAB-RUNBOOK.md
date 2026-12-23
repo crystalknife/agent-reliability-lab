@@ -106,7 +106,7 @@ and run `verify` and `report` again. `record.json` must be the same file, byte f
 | First version of cell 2 | The server answered, but the GPU showed 0 MiB in use. `ldd libggml-cuda.so` said `libcuda.so.1 => not found`: the cell had replaced `LD_LIBRARY_PATH`, and Colab keeps the driver in `/usr/lib64-nvidia` |
 | Smoke test | Stopped after about a minute on the CPU. No result |
 | Corrected cell 2 | The model is on the GPU with a context of 32,768 tokens: 11,975 of 15,360 MiB. Loading took 3.5 minutes, 78 seconds the second time |
-| Smoke test, code `4f52a80` (adapter 0.3.0), run twice | Ten correct tool calls, then HTTP 500 from the server on turn 11, both times. The server's log: "The model produced output that does not match the expected peg-native format", and the reply began `<\|start\|>assistant to=...??` |
+| Smoke test, code `4f52a80` (adapter 0.3.0), run twice | Ten correct tool calls, then HTTP 500 from the server on turn 11, both times. According to the server's log, the header of the reply did not have the model's own format |
 | Cause | gpt-oss needs its own reasoning of earlier tool calls in the prompt (llama.cpp issue 32964). The program did not send it back |
 | Smoke test, code `0da4a11` (adapter 0.4.0, B5-22) | The same episode succeeds in 17 seconds: 7 model calls, 16,336 prompt and 553 completion tokens, about 55 tokens per second |
 | Cell 4 | 13 minutes: 32 of 32 episodes, 30 valid, 2 excluded because the server refused the format of the model's last reply. `verify` passes |

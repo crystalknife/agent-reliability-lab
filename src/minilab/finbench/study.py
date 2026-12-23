@@ -539,8 +539,8 @@ def publish_study(study_dir: Path, results_dir: Path = SUB.RESULTS_DIR, studies_
         entry_id = f"{study['id']}.{run.name}"
         entry = results_dir / entry_id
         if entry.exists():
-            record = json.loads((entry / "record.json").read_text(encoding="utf-8"))
-            if record.get("run_id") != done[run.name].name:
+            record, sent = (json.loads((entry / name).read_text(encoding="utf-8")) for name in ("record.json", "entry.json"))
+            if (record.get("run_id"), sent.get("study_id")) != (done[run.name].name, study["id"]):
                 raise StudyError(f"{entry} exists and is not this study's run")
         else:
             who = f"{run.policy} (reference policy)" if run.profile is None else run.profile

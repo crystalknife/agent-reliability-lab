@@ -219,7 +219,7 @@ python -m minilab.finbench resume <run_dir> --budget-usd 20 --approve-paid-run
 
 Every attempt is written to `transcripts/<plan index>.jsonl.gz` in the bundle: one line per request with the time,
 the episode attempt, the request body, and either the provider's reply and the amount charged or the error. Keys are
-redacted. In a team (B4) each hosted desk has its own file, `transcripts/<plan index>-<desk>.jsonl.gz`. Read one with
+redacted. Reasoning that a provider returns is in it. Transcripts are never published (R8). In a team (B4) each hosted desk has its own file, `transcripts/<plan index>-<desk>.jsonl.gz`. Read one with
 Python:
 
 ```powershell

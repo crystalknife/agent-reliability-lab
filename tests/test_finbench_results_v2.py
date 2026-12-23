@@ -11,7 +11,6 @@ import json
 import os
 import shutil
 import tempfile
-import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -533,7 +532,7 @@ class Headline(Temp):
     def test_the_committed_file_is_one_the_page_accepts(self):
         built = RES.build()
         self.page_accepts(built)
-        self.assertEqual({e["study_id"] for e in built["entries"]}, {None})
+        self.assertEqual({e["study_id"] for e in built["entries"]}, {None, "b5-reference"})
         self.page_accepts(RES.build(self.entry(self.record).parent))
 
     def test_an_entry_of_an_unknown_suite_or_a_column_without_a_reason_is_never_written(self):
@@ -812,11 +811,13 @@ class External(Temp):
                 self.refused("episodes.jsonl has " + why, bundle)
 
     def test_a_long_text_is_refused_before_it_is_searched(self):
-        started = time.time()
+        unused = {name: mock.Mock(**{"search.side_effect": AssertionError("searched"), "sub.side_effect": AssertionError("searched")})
+                  for name in ("LOCAL_PATH", "WEB_URL", "EMAIL", "CREDENTIAL")}
         for agent in ({"kind": "model", "model_id": "a" * 10 ** 6}, {"members": {"maker": {"kind": "model", "note": "a" * 10 ** 6}}}):
-            with self.subTest(list(agent)), self.assertRaisesRegex(SUB.SubmissionRefused, "a text of more than 2000 characters"):
+            with self.subTest(list(agent)), mock.patch.multiple(SUB, **unused), \
+                    mock.patch.object(SUB.H, "_check_no_credentials", side_effect=AssertionError("searched")), \
+                    self.assertRaisesRegex(SUB.SubmissionRefused, "a text of more than 2000 characters"):
                 SUB._refuse_private({"agent": agent}, {})
-        self.assertLess(time.time() - started, 5)
 
     def test_a_model_plays_the_whole_suite(self):
         """Three easy cells would stand beside full runs in one table."""

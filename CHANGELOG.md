@@ -26,7 +26,8 @@
     and stops before it pays for more once it can no longer be ranked (`--without-bands` finishes it all the same).
   - **`finrel-results/0.2`:** seven headline columns per entry, each empty one with its reason, and rank bands only from a registered
     confirmatory study. **`submit`** takes `--metrics-version`, `--study-id` and
-    `--external` (runs sent in from outside: the whole suite, at least 95% of its attempts valid, and a complete ledger).
+    `--external` (runs sent in from outside: the whole suite, at least 95% of its attempts valid, and no request missing from
+    its ledger).
   - **Website:** the FinRel page is a leaderboard with those columns; it shows no ranking until a study earns one.
   - **`verify`** accepts a model's run in which the grader and the oracle judge some episodes differently, and lists them
     (`finbench-verification/0.2`). The record and the results show their number, and the oracle's verdict counts (decision R12). A
@@ -36,7 +37,7 @@
   - **Fixed:** a resumed run no longer refuses a bundle whose last line was cut by a kill.
   - **Model adapter 0.4.0:** the reasoning a server returns with a tool call (`reasoning_content`) goes back to it on that turn, for
     local models too. Without it, gpt-oss lost its output format after about ten tool calls and the server answered 500. The
-    reasoning is still never recorded.
+    reasoning is not in episodes or published records; only the local transcripts of a hosted run hold it.
 
   No suite, environment, grader or oracle version changes. `docs/operations/STUDIES.md`, `docs/roadmap/B5.md`.
 - **B4: teams, suite `finrel-0.6-team`.** The same tasks run by one agent, by a maker and a checker, and by a

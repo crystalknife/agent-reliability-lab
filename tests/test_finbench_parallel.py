@@ -535,6 +535,24 @@ class Large(Case):
         for items in ([], [{"b": 1, "a": "\u00e9"}], [{"a": 1}, {"a": [2.5, None]}]):
             self.assertEqual(P._list_sha256(iter(items)), S.canonical_sha256(items))
 
+    def test_a_file_over_the_limit_is_refused_before_it_is_read(self):
+        path = self.root / "episodes.jsonl"
+        path.write_bytes(b"x" * 100)
+
+        class Unread(io.FileIO):
+            def read(self, *a):
+                raise AssertionError("it was read")
+        with mock.patch.object(V, "MAX_FILE_BYTES", 99), mock.patch.object(V.os, "fdopen", Unread):
+            with self.assertRaisesRegex(ValueError, "larger than 99 bytes"):
+                V.read_bundle_file(path)
+
+    def test_ctrl_c_works_again_when_the_workers_could_not_be_made(self):
+        before = signal.getsignal(signal.SIGINT)
+        self.addCleanup(signal.signal, signal.SIGINT, before)
+        with mock.patch.object(PAR, "ProcessPoolExecutor", side_effect=OSError("too many open files")):
+            self.assertEqual(R.run(SPEC, "careful", self.root / "runs", workers=2).stop_reason, "error:OSError")
+        self.assertIs(signal.getsignal(signal.SIGINT), before)
+
     def test_a_run_that_could_not_be_verified_is_refused_at_the_start(self):
         big = S.load_spec("finrel-0.3-dev")
         with self.assertRaisesRegex(R.RunRefused, "too many for one bundle"):
