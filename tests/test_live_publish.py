@@ -268,7 +268,7 @@ class LivePublish(unittest.TestCase):
                                 spec="finrel-0.2-dev")
         self.assertEqual((code, err), (0, ""))
         live = self.sent("--db", str(db), "--run", RunStore(db).list_experiments()[0]["experiment_id"])
-        bundle = next(runs.iterdir())
+        bundle = next(p for p in runs.iterdir() if p.is_dir())         # beside it lies its .lock file
         lines = (bundle / "episodes.jsonl").read_bytes().splitlines(keepends=True)
         (bundle / "episodes.jsonl").write_bytes(b"".join(lines[:2]))                # as a machine that ended leaves it
         (bundle / "summary.json").unlink()
