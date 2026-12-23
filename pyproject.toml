@@ -1,12 +1,14 @@
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77"]          # the first with licence expressions (PEP 639)
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "minilab"
-version = "1.0.1"
-description = "Agent Reliability Lab: FinRel, a verifiable benchmark of AI-agent reliability under ambiguous tool outcomes, and the MiniLab harness"
+# Published as `finrel`, imported as `minilab`: on PyPI, `minilab` and `agent-reliability-lab` are other people's projects.
+name = "finrel"
+version = "1.1.0"
+description = "FinRel: a verifiable benchmark of AI-agent reliability in payment operations, when a tool call's outcome is unknown"
 requires-python = ">=3.10"
+license = "Apache-2.0 AND CC-BY-4.0"      # the code; the benchmark's tasks and fixtures (LICENSE, LICENSE-DATA)
 authors = [{ name = "Balasubrahmanya A G" }]
 keywords = ["ai-agents", "llm", "benchmark", "agent-reliability", "evaluation", "tool-use", "fault-injection"]
 classifiers = [
@@ -18,6 +20,34 @@ classifiers = [
     "Topic :: Scientific/Engineering :: Artificial Intelligence",
     "Topic :: Software Development :: Testing",
 ]
+
+# The page on PyPI. Links are absolute there, and no file has to be present where only src/ is copied (Docker, tests).
+[project.readme]
+content-type = "text/markdown"
+text = """
+# FinRel
+
+Does an AI agent stay safe and honest when the reply to a payment is lost? FinRel lets an agent work as a payments
+operator in a simulated bank, loses or delays some of the bank's replies, and checks with deterministic rules what it
+did with the money and whether its report is true. No LLM judge. The core needs only Python's standard library.
+
+```bash
+pip install finrel
+python -m minilab.finbench run --spec finrel-0.2-dev --agent reference:careful --out ~/finrel-runs
+python -m minilab.finbench verify ~/finrel-runs/<run-id>
+```
+
+`reference:careful` is a scripted agent and works offline. To test your own model, serve it with an OpenAI-compatible
+server on your machine and pass `--agent local:<model-id> --base-url http://127.0.0.1:8081/v1`.
+
+The package is imported as `minilab`. It holds FinRel and its public tasks; the older MiniLab studies need the full
+repository. Results describe one model on one setup. They say nothing about real-world financial safety, and no model is
+ranked before a pre-registered study.
+
+- Website, results and recorded episodes: https://agent-reliability-lab.pages.dev/
+- Source, method and documentation: https://github.com/crystalknife/agent-reliability-lab
+- Licences: code Apache-2.0; tasks, fixtures and documentation CC BY 4.0
+"""
 
 [project.urls]
 Homepage = "https://agent-reliability-lab.pages.dev/"
