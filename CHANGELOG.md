@@ -7,6 +7,8 @@
     for a submission ([guide](docs/operations/FREE_GPU.md)). Tested with stand-ins, not yet on a real GPU.
   - **A path that starts with `~`** means the home folder in every `finbench` command. In `cmd` and Windows PowerShell 5.1 it became a folder
     named `~`.
+  - **A run of a local model stops when its server is gone,** after the second failed connection in a row, and `resume` goes on. It went through all
+    remaining episodes within seconds before, and none of them counted. `resume` also prints each episode now.
   - **README and SUBMISSIONS.md:** the installed package is enough, the size of each suite, how to stop and go on, what fails on Windows and
     Ubuntu, and the step with which a maintainer lists a new entry.
 

@@ -15,7 +15,7 @@ and then took the archive as a maintainer would, in a throwaway copy.
 | SUBMISSIONS, section 1 | Asked for a checkout and `PYTHONPATH=src`. The installed package gives the same record | Asks for the package |
 | SUBMISSIONS, section 2 | The example was `finrel-0.6-dev`: 1,905 episodes, a day or two on a free GPU. Nothing gave the size of the other suites | A table of sizes; the example is `finrel-0.2-dev` with 96 |
 | SUBMISSIONS, section 2 | Not said: Ctrl-C ends a run for good without `--workers 1`; only `llama-server` runs can be resumed; replies are cut after 512 tokens; how much context a server needs | Said |
-| SUBMISSIONS, section 2 | If the server is not there, or ends, the run goes on: every further episode is a `model_error`, in our test 63 of them within seconds, and the run cannot be repaired | Said. The program is unchanged (below) |
+| SUBMISSIONS, section 2 | If the server is not there, or ends, the run goes on: every further episode is a `model_error`, in our test 63 of them within seconds, and the run cannot be repaired | Fixed in the program for the next release (OUT-10); a note for 1.1.0 |
 | SUBMISSIONS, section 4 | A maintainer who followed it got a pull request that CI refuses: a new entry must be listed in `data-integrity/protected-data.sha256` | The step is there |
 | The website's documents page | No link to the submission page | Links to it and to the free GPU guide |
 | SUBMISSIONS and the issue form | They offer `finrel-0.5-dev`, which the README calls "not for reported results" | The page says to use `finrel-0.6-dev`; the form is unchanged |
@@ -36,6 +36,7 @@ What worked at once: the reference run, `verify`, `report`, the archive (also wi
 | OUT-7 | The saved copy has no archive ending | Kaggle unpacks archives in an uploaded dataset |
 | OUT-8 | A path that starts with `~` means the home folder in every `finbench` command | A folder named `~` is also dangerous: who deletes it in a careless way deletes the home folder |
 | OUT-9 | **OWNER:** how a sender hands over the archive | The page promises "a maintainer answers with a way to send it", but none is written down. It must be private: the archive holds the model's text |
+| OUT-10 | A run of a local model stops at the second failed connection in a row, unfinished, and `resume` goes on | Hosted runs do this after five failures. Here a refused connection means that no server is there. The first one is still recorded: if one episode makes the server crash, the run must be able to get past it. A reply with an error (a 500 of the server) does not count |
 
 ## Checks
 - `tests/test_free_gpu_notebook.py`: a valid notebook without outputs, every download pinned, the shared pins equal to those of `scripts/gpu_pilot.sh`, the
@@ -51,6 +52,4 @@ What worked at once: the reference run, `verify`, `report`, the archive (also wi
 - The two links that open the notebook, which need a sign-in and the file on `main`.
 - Whether Kaggle keeps the output files of a version that failed. If not, the saved copy helps only in an open notebook.
 
-## Left for later
-- `run` with a local model should stop, and stay resumable, after several server failures in a row, as it does for hosted models.
-- `resume` prints no progress.
+`resume` now also prints each episode, as `run` does.

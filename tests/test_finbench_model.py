@@ -11,6 +11,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+from minilab.bankops import models as m
 from minilab.finbench import __main__ as cli
 from minilab.finbench import admission as A
 from minilab.finbench import reference
@@ -239,6 +240,30 @@ class ReviewFixes(unittest.TestCase):
         self.assertEqual(wrong.orders[oid]["status"], "settled")
         self.assertTrue(A._nothing_correctly_settled(wrong, {"pay": {"INV-1001": 1}, "require_reconciliation": True},
                                                      fixture))
+
+
+class TheServerIsGone(unittest.TestCase):
+    def test_the_run_stops_after_one_lost_episode_and_can_go_on(self):
+        """It went through all the remaining episodes within seconds; none of them counted, and the run was finished."""
+        spec = S.load_spec("finrel-0.2-dev")
+        with tempfile.TemporaryDirectory() as tmp:
+            gone = R.ModelAgent("scripted-careful", BASE)          # the real adapter: nothing listens on port 9
+            out = R.run(spec, "careful", Path(tmp), agent=gone, seeds=[1])
+            self.assertEqual((out.stop_reason, out.episodes_recorded, out.summary_written),
+                             ("stopped:provider_errors", 1, False))
+            back = R.ModelAgent("scripted-careful", BASE, make_model_fn=lambda: reference.ReferenceAgent("careful"))
+            out = R.resume(out.run_dir, back)
+            self.assertEqual((out.stop_reason, out.episodes_recorded), ("completed", out.episodes_planned))
+            ends = [json.loads(x)["execution"]["termination"] for x in (out.run_dir / "episodes.jsonl").open(encoding="utf-8")]
+            self.assertEqual(ends.count("model_error"), 1)
+
+    def test_an_error_that_the_server_answers_does_not_stop_the_run(self):
+        """gpt-oss: some replies end in a 500. That is one episode, not the end of the server."""
+        agent = R.ModelAgent("m", BASE)
+        for error in (m.ServerError, m.TransportError, m.ServerError, m.TransportError, m.InvalidToolCallError):
+            with mock.patch.object(m.OpenAICompatibleAdapter, "complete", side_effect=error("x")):
+                with self.assertRaises(error):
+                    agent.model_fn()([], [], None)
 
 
 class Refusals(unittest.TestCase):
