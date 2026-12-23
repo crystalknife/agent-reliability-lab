@@ -2,6 +2,7 @@
 import { expect, expectHealthy, exportsOf, test } from "./fixtures";
 
 test("every route renders by direct entry and after a refresh", async ({ page, request }) => {
+  test.slow();                                      // opens 22 pages
   const { manifest, rows } = await exportsOf(request);
   const routes: [string, string | RegExp][] = [
     ["/", /Did the agent pay twice/],
