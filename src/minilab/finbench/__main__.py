@@ -95,6 +95,9 @@ def build_parser() -> argparse.ArgumentParser:
     rp.add_argument("--cells", default=None, help="model runs only: whose cell grid to run (default: the oracle "
                                                   "policy's, which covers every template and world)")
     rp.add_argument("--seeds", default=None, help="model runs only: comma-separated subset of the spec's seeds")
+    rp.add_argument("--templates", type=lambda ids: ids.split(","), default=None,
+                    help="local:<model_id> only: comma-separated template ids to play, for a model that is too slow for the "
+                         "whole suite; recorded, and never shown as a run of all of it")
     rp.add_argument("--repeats", type=int, default=None,
                     help="model runs only: play every cell this often (default: the spec's own number; pass^8 needs 8)")
     rp.add_argument("--temperature", type=float, default=None, help="local:<model_id> only (default 0)")
@@ -259,7 +262,8 @@ def _hosted_given(a: argparse.Namespace) -> List[str]:
 def _local_given(a: argparse.Namespace) -> List[str]:
     return [f for f, given in (("--base-url", a.base_url), ("--temperature", a.temperature),
                                ("--max-tokens", a.max_tokens), ("--sampling-seed", a.sampling_seed),
-                               ("--timeout", a.timeout)) if given is not None]
+                               ("--timeout", a.timeout), ("--templates", getattr(a, "templates", None)))
+            if given is not None]
 
 
 def _local_agent(a: argparse.Namespace, model_id: str) -> ModelAgent:
@@ -611,6 +615,8 @@ def team_main(a: argparse.Namespace) -> int:
             raise ValueError("a local:<model_id> desk needs --base-url")
         if "api" not in kinds and _hosted_given(a):
             raise ValueError(f"{', '.join(_hosted_given(a))}: for teams with an api:<profile> desk")
+        if "api" in kinds and a.templates:                   # the estimate covers the whole grid
+            raise ValueError("--templates: not for teams with an api:<profile> desk")
         spec = load_spec(a.spec)
         configuration = T.configuration_of(spec, members)
         declared = T.declared_team(members)
@@ -676,7 +682,7 @@ def _live_recorder(a: argparse.Namespace, spec: Any, policy: str, agent: Any, se
         from ..live.store import RunStore
         return FinRelRecorder(RunStore(a.live_db), spec, scripted=agent is None, workers=a.workers,
                               agent=(a.team or a.agent).replace("=", " ").replace(",", " + "),
-                              episodes=len(planned_cells(spec, policy, seeds, a.repeats)))
+                              episodes=len(planned_cells(spec, policy, seeds, a.repeats, a.templates)))
     except Exception as e:  # noqa: BLE001 - another error is named by its class only, as in minilab.runner
         print(f"LIVE RECORDING DISABLED: {e if isinstance(e, ValueError) else type(e).__name__}. The run is not affected.",
               file=sys.stderr)
@@ -698,7 +704,7 @@ def _play(a: argparse.Namespace, spec: Any, policy: str, agent: Any, seeds: Opti
 
     try:
         outcome = run(spec, policy, a.out, progress=progress, agent=agent, seeds=seeds, repeats=a.repeats,
-                      workers=a.workers)
+                      workers=a.workers, templates=a.templates)
     except RunRefused as e:
         if live is not None:
             live.close("refused")
@@ -786,8 +792,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         agent, seeds, policy = None, None, a.cells
     else:
         print("refused: --agent must be reference:<policy>, or local:<model_id> with --base-url (hosted, paid profiles "
-              "are not available here; --base-url, --cells, --seeds, --repeats, --temperature, --max-tokens, "
-              "--sampling-seed and --timeout are for local models)", file=sys.stderr)
+              "are not available here; --base-url, --cells, --seeds, --templates, --repeats, --temperature, "
+              "--max-tokens, --sampling-seed and --timeout are for local models)", file=sys.stderr)
         return 2
     try:
         spec = load_spec(a.spec)
