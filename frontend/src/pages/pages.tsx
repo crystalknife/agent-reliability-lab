@@ -4,15 +4,12 @@ import { agentReliability } from "../lib/selectors";
 import { LabShell } from "../layouts/LabShell";
 import { DashboardBody } from "../components/Dashboard";
 import { Exp002Page } from "../components/Exp002";
-import { Empty, Reveal, SectionTitle, BackButton, AllExperimentsButton } from "../components/display";
+import { Empty, Loading, PageTitle, BackButton, AllExperimentsButton } from "../components/display";
 import { Tabs } from "../components/anim/primitives";
+import { TrialWall } from "../components/Trials";
 import { StepTimeline, FinalCard, TrialLinkRow, VerdictPanel } from "../components/trajectory";
 import { FailurePill, Meta, PassPill, StatusPill } from "../components/display";
 import { formatTime, shortId } from "../lib/format";
-
-function Loading({ what }: { what: string }) {
-  return <p className="card-flat animate-pulse p-6 font-mono text-sm">Loading {what}…</p>;
-}
 
 function Failed({ error }: { error: string }) {
   return <p className="card-flat p-6 font-mono text-sm text-[var(--color-brick)]">Could not load: {error}</p>;
@@ -43,7 +40,7 @@ export function ExperimentPage({ id: propId, backTo = "/experiments" }: { id?: s
           <BackButton to={backTo} />
           <AllExperimentsButton />
         </div>
-        <div className="mt-2"><Exp002Page entry={pilot} /></div>
+        <div className="mt-6"><Exp002Page entry={pilot} /></div>
       </LabShell>
     );
   }
@@ -55,43 +52,35 @@ export function ExperimentPage({ id: propId, backTo = "/experiments" }: { id?: s
         <BackButton to={backTo} />
         <AllExperimentsButton />
       </div>
-      <div className="mt-2"><DashboardBody bundle={bundle} /></div>
+      <div className="mt-6"><DashboardBody bundle={bundle} /></div>
     </LabShell>
   );
 }
 
-/** /experiments — artifact list. */
+/** /experiments — every MiniBank experiment, trial by trial. */
 export function ExperimentsPage() {
-  const { entries, error } = useManifest();
   return (
-    <LabShell>
-      <div className="mb-4"><BackButton to="/" /></div>
-      <SectionTitle index="00" title="Experiments" hint={`${entries?.length ?? 0} artifacts`} />
-      {error && <Failed error={error} />}
-      {!entries && <Loading what="experiments" />}
-      <div className="grid gap-4 sm:grid-cols-2">
-        {entries?.map((e, i) => (
-          <Reveal key={e.id} delay={Math.min(i * 0.05, 0.25)}>
-            <Link to={`/experiments/${e.id}`} className="card flex h-full flex-col p-5 hover:-translate-y-0.5">
-              <p className="font-mono text-xs text-[var(--color-signal)]">
-                {e.id}
-                {e.tag && (
-                  <span className="ml-2 rounded bg-[var(--color-paper-deep)] px-1.5 py-0.5 text-[10px] uppercase tracking-wider text-[var(--color-ink-soft)]">
-                    {e.tag}
-                  </span>
-                )}
-              </p>
-              <h3 className="font-display text-2xl font-bold tracking-tight">{e.name}</h3>
-              {e.note && (
-                <p className="mt-1 text-sm leading-relaxed text-[var(--color-ink-soft)]">{e.note}</p>
-              )}
-              <p className="mt-auto pt-2 font-mono text-xs text-[var(--color-ink-soft)]">
-                {e.provider} · {e.model} · <span className="tnum">{e.trials} trials</span> · {e.created}
-              </p>
-            </Link>
-          </Reveal>
-        ))}
-      </div>
+    <LabShell title="Experiments">
+      <div className="mb-6"><BackButton to="/" /></div>
+      <PageTitle title="Experiments">
+        <p>Ten small tasks over a tiny bank, one local model, two harnesses. Each square is a trial with its steps, its answer and the checker's reasons.</p>
+      </PageTitle>
+      <TrialWall />
+    </LabShell>
+  );
+}
+
+/** Any other address. */
+export function NotFoundPage() {
+  return (
+    <LabShell title="Page not found">
+      <PageTitle title="There is no page here">
+        <p>The address may be old or mistyped.</p>
+        <p className="mt-6 flex flex-wrap gap-3 text-base">
+          <Link to="/" className="btn btn-ink">Go to the home page</Link>
+          <Link to="/experiments" className="btn btn-line">See the experiments</Link>
+        </p>
+      </PageTitle>
     </LabShell>
   );
 }
@@ -107,11 +96,10 @@ export function TaskPage() {
   return (
     <LabShell>
       <BackButton to={`/experiments/${id}`}>{id}</BackButton>
-      <h2 className="font-display mt-2 text-4xl font-bold tracking-tight">{taskId}</h2>
-      <p className="tnum mt-1 font-mono text-xs text-[var(--color-ink-faint)]">
-        {trials.length} trials · reliability {(rel.success_rate * 100).toFixed(0)}% over {rel.n} valid
-      </p>
-      <div className="mt-6 space-y-2">
+      <div className="mt-6"><PageTitle title={taskId ?? ""}>
+        <p className="tnum">{trials.length} trials · reliability {(rel.success_rate * 100).toFixed(0)}% over {rel.n} valid</p>
+      </PageTitle></div>
+      <div className="space-y-2">
         {trials.map((r) => <TrialLinkRow key={r.run_id} row={r} expId={id ?? ""} />)}
         {trials.length === 0 && <Empty what={`trials for ${taskId}`} />}
       </div>
@@ -155,8 +143,8 @@ export function TrialsPage() {
   return (
     <LabShell>
       <BackButton to={`/experiments/${id}`}>{id}</BackButton>
-      <h2 className="font-display mt-2 text-4xl font-bold tracking-tight">Trials</h2>
-      <div className="mt-4"><Tabs tabs={tabs} value={tab} onChange={(t) => set("tab", t === "all" ? null : t)} label="Filter trials" /></div>
+      <div className="mt-6"><PageTitle title="Trials" /></div>
+      <div><Tabs tabs={tabs} value={tab} onChange={(t) => set("tab", t === "all" ? null : t)} label="Filter trials" /></div>
       {(difficulty || failure) && (
         <div className="mt-3 flex flex-wrap items-center gap-2 font-mono text-xs">
           <span className="text-[var(--color-ink-faint)]">filtered:</span>
@@ -195,8 +183,8 @@ export function TrialPage() {
   return (
     <LabShell>
       <BackButton to={`/experiments/${id}/trials`}>all trials</BackButton>
-      <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-2">
-        <h2 className="font-display min-w-0 break-words text-3xl font-bold tracking-tight sm:text-4xl">{row.task_id}</h2>
+      <div className="mt-6 flex flex-wrap items-center gap-x-4 gap-y-2">
+        <h1 className="h-band min-w-0 break-words">{row.task_id}</h1>
         <span className="flex flex-wrap items-center gap-2">
           <PassPill passed={row.passed} />
           <FailurePill failure={row.failure} />
@@ -214,7 +202,7 @@ export function TrialPage() {
         <div className="space-y-4 lg:col-span-2">
           <VerdictPanel row={row} />
           <div className="card-flat p-5">
-            <p className="mb-3 font-mono text-[11px] uppercase tracking-wider text-[var(--color-ink-faint)]">provenance</p>
+            <p className="mb-3 font-mono text-xs text-[var(--color-ink-faint)]">provenance</p>
             <dl className="grid grid-cols-2 gap-3">
               <Meta label="provider" value={traj.provider} />
               <Meta label="model" value={traj.model} />

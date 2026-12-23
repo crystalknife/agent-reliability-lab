@@ -1,0 +1,180 @@
+import * as React from "react";
+import { Link } from "react-router-dom";
+import { PageTitle } from "../components/display";
+import { GITHUB, LabShell } from "../layouts/LabShell";
+import { REPO } from "../lib/finrel";
+
+/** The same list as in public/_worker.js (a test compares them), with an address to try. */
+export const API: { path: string; what: string; example: string }[] = [
+  { path: "/api/v1/health", what: "Is the API up, and which commit is it", example: "/api/v1/health" },
+  { path: "/api/v1/suites", what: "The public task suites, with their digests", example: "/api/v1/suites" },
+  { path: "/api/v1/leaderboard", what: "Published entries with their headline numbers. Filters: suite, evidence, agent",
+    example: "/api/v1/leaderboard?suite=finrel-0.2-dev&agent=model" },
+  { path: "/api/v1/entries/{id}", what: "One published entry, with every metric", example: "/api/v1/entries/ref-careful-finrel-0.2-dev" },
+  { path: "/api/v1/experiments", what: "The MiniBank experiments", example: "/api/v1/experiments" },
+  { path: "/api/v1/experiments/{id}", what: "One experiment, with a row for each trial", example: "/api/v1/experiments/exp-001" },
+  { path: "/api/v1/episodes", what: "Recorded episodes, by scenario", example: "/api/v1/episodes" },
+  { path: "/api/v1/episodes/{id}", what: "One episode: what the agent was told, and what the bank did", example: "/api/v1/episodes/lost-reply.careful" },
+  { path: "/api/v1/episodes/{id}/stream", what: "The same episode as server-sent events. Option: pace, in milliseconds",
+    example: "/api/v1/episodes/lookalike.careful/stream?pace=200" },
+];
+
+export const GUIDES: { title: string; docs: [string, string, string][] }[] = [
+  { title: "Understand the benchmark", docs: [
+    ["FinRel methodology", "What is measured, how, and what the numbers do not say", "docs/methodology/FINREL.md"],
+    ["Dataset card", "The suites, their splits, licence and limits", "docs/methodology/FINREL_DATASET_CARD.md"],
+    ["The full index", "Every document of the project, by what you want to do", "docs/README.md"],
+  ] },
+  { title: "Work with it", docs: [
+    ["Read me first", "Install, run, and test in a few minutes", "README.md"],
+    ["Contributing", "How changes are made and reviewed", "CONTRIBUTING.md"],
+    ["Local live dashboard", "Watch your own runs while they happen", "docs/live-dashboard.md"],
+  ] },
+  { title: "See how it is run", docs: [
+    ["The public API", "How it works, its limits, and what it costs: nothing", "docs/deployment/PUBLIC_API.md"],
+    ["Hosting at no cost", "Cloudflare Pages and the free limits", "docs/deployment/ZERO_COST_TARGET_ARCHITECTURE.md"],
+    ["Security", "What is checked before every release", "docs/deployment/SECURITY_CHECKLIST.md"],
+    ["Changelog", "Every release and what changed", "CHANGELOG.md"],
+  ] },
+];
+
+function Try() {
+  const [at, setAt] = React.useState(API[2].example);
+  const [reply, setReply] = React.useState("Press Send to call the API from your browser.");
+  const [busy, setBusy] = React.useState(false);
+  const send = async () => {
+    setBusy(true);
+    setReply("");
+    try {
+      const res = await fetch(at, { headers: { Accept: "application/json" } });
+      if (!res.body || res.headers.get("Content-Type")?.includes("html")) throw new Error("this host serves the site without the API");
+      const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+      for (let text = `HTTP ${res.status}\n\n`; ;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        text += value;
+        setReply(text.length > 6000 ? `${text.slice(0, 6000)}\n… (open the address to see all of it)` : text);
+      }
+    } catch (e) {
+      setReply(`No answer: ${e instanceof Error ? e.message : String(e)}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="on-dark min-w-0 rounded-2xl bg-[var(--color-stage)] p-6 text-white sm:p-8 lg:sticky lg:top-24">
+      <label htmlFor="try" className="font-semibold">Try it</label>
+      <div className="mt-3 flex flex-wrap gap-2">
+        <select id="try" value={at} onChange={(e) => setAt(e.target.value)}
+          className="min-h-11 min-w-0 flex-1 rounded-[10px] border border-white/60 bg-[var(--color-ink)] px-3 font-mono text-sm">
+          {API.map((e) => <option key={e.path} value={e.example}>{e.example.replace("/api/v1", "")}</option>)}
+        </select>
+        <button type="button" className="btn btn-ink" onClick={send} disabled={busy}>{busy ? "Waiting…" : "Send"}</button>
+      </div>
+      <pre tabIndex={0} aria-label="Answer of the API" data-lenis-prevent className="mt-5 h-96 overflow-auto rounded-xl bg-black/40 p-4 font-mono text-xs leading-relaxed whitespace-pre-wrap wrap-anywhere">{reply}</pre>
+    </div>
+  );
+}
+
+function Fact({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <div className="border-t border-[var(--color-ink)] pt-5">
+      <h3 className="text-xl font-semibold">{title}</h3>
+      <p className="mt-2 leading-relaxed text-[var(--color-ink-soft)]">{children}</p>
+    </div>
+  );
+}
+
+export function DocsPage() {
+  return (
+    <LabShell title="Docs">
+      <PageTitle title="How the lab works">
+        <p>What we measure and why, how to run it yourself, and an open API for every number on this site.</p>
+      </PageTitle>
+
+      <section aria-labelledby="about">
+        <h2 id="about" className="sr-only">About the lab</h2>
+        <div className="grid gap-x-12 gap-y-10 md:grid-cols-2">
+          <Fact title="Why it exists">
+            A plausible final answer does not mean the job was done. An agent may have skipped a lookup, cited a number it never saw, or
+            paid twice and reported once. We look at the whole run: the evidence, the tools, the money and the report.
+          </Fact>
+          <Fact title="FinRel, the banking benchmark">
+            An agent works as a payments clerk at Meridian, a simulated bank with a double-entry ledger, approval rules, payment rails and
+            business hours. Faults are planned in advance, so every agent meets the same lost reply at the same step.{" "}
+            <Link to="/finrel" className="underline">See the suites and results.</Link>
+          </Fact>
+          <Fact title="MiniBank, the first experiments">
+            Ten small read-only tasks over a tiny bank: balances, sums, waiver rules. They measure whether an agent gathers the evidence its
+            answer needs, and compare our own harness with LangChain. <Link to="/experiments" className="underline">Open the experiments.</Link>
+          </Fact>
+          <Fact title="How a run is judged">
+            By rules, never by another language model. FinRel uses a grader and an independent oracle that must agree. Faults of a provider
+            or of our own system are recorded and left out of the rate; they are never charged to the agent.
+          </Fact>
+          <Fact title="What the numbers can say">
+            Each entry carries its grade of evidence. Harness validation: scripts that test the benchmark. Pilot: one model on one setup,
+            descriptive only. Confirmatory: a study whose plan was registered before its first run. Only the last kind can rank agents, and
+            none has been published yet.
+          </Fact>
+          <Fact title="What stays private">
+            Held-out tasks are published only as digests, so nobody can train on them. The raw model text of FinRel runs is not published. Nothing here holds
+            real accounts or customer data.
+          </Fact>
+        </div>
+      </section>
+
+      <section id="run" aria-labelledby="run-title" className="pt-24">
+        <h2 id="run-title" className="h-band">Run it on your own machine</h2>
+        <div className="mt-8 grid gap-10 lg:grid-cols-2">
+          <pre className="overflow-x-auto rounded-2xl bg-[var(--color-stage)] p-6 font-mono text-sm leading-loose text-white sm:p-8"><code>{`git clone ${GITHUB}
+cd agent-reliability-lab
+pip install -e .
+python -m minilab.finbench run --help`}</code></pre>
+          <div className="space-y-4 self-center leading-relaxed text-[var(--color-ink-soft)]">
+            <p>The core needs only Python 3.10 or newer: no account, no key and no graphics card. The scripted agents run first, so you can check the setup before you connect a model.</p>
+            <p>To test a model, serve it on your own machine and point the runner at it. The read-me has each step.</p>
+          </div>
+        </div>
+      </section>
+
+      <section id="api" aria-labelledby="api-title" className="pt-24">
+        <h2 id="api-title" className="h-band">The public API</h2>
+        <p className="mt-5 max-w-2xl text-lg leading-relaxed text-[var(--color-ink-soft)]">
+          Read-only, free, no key, open to any website. Answers are JSON; an episode can also be streamed one step at a time. It runs on a
+          free plan with a daily limit, so keep a copy of what you fetch.
+        </p>
+        <div className="mt-10 grid items-start gap-10 lg:grid-cols-2">
+          <ul className="border-t border-[var(--color-line)]">
+            {API.map((e) => (
+              <li key={e.path} className="border-b border-[var(--color-line)] py-4">
+                <a href={e.example} target="_blank" rel="noreferrer" className="font-mono text-[0.95rem] font-medium wrap-anywhere underline decoration-[var(--color-line)] underline-offset-4 hover:decoration-current">{e.path}</a>
+                <p className="mt-1 text-[0.95rem] text-[var(--color-ink-soft)]">{e.what}</p>
+              </li>
+            ))}
+          </ul>
+          <Try />
+        </div>
+      </section>
+
+      <section aria-labelledby="guides" className="pt-24">
+        <h2 id="guides" className="h-band">All the documents</h2>
+        <div className="mt-10 grid gap-x-10 gap-y-12 md:grid-cols-3">
+          {GUIDES.map((g) => (
+            <div key={g.title}>
+              <h3 className="text-xl font-semibold">{g.title}</h3>
+              <ul className="mt-4 space-y-5">
+                {g.docs.map(([name, what, path]) => (
+                  <li key={path}>
+                    <a href={`${REPO}/${path}`} target="_blank" rel="noreferrer" className="font-medium underline underline-offset-4">{name}</a>
+                    <p className="text-[0.95rem] text-[var(--color-ink-soft)]">{what}</p>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
+        </div>
+      </section>
+    </LabShell>
+  );
+}

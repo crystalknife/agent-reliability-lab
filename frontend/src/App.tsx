@@ -18,13 +18,19 @@ const HomePage = React.lazy(() =>
   import("./pages/Home").then((m) => ({ default: m.HomePage })));
 const FinRelPage = React.lazy(() =>
   import("./pages/FinRel").then((m) => ({ default: m.FinRelPage })));
+const EpisodesPage = React.lazy(() =>
+  import("./pages/Episodes").then((m) => ({ default: m.EpisodesPage })));
+const DocsPage = React.lazy(() =>
+  import("./pages/Docs").then((m) => ({ default: m.DocsPage })));
+const NotFoundPage = React.lazy(() =>
+  import("./pages/pages").then((m) => ({ default: m.NotFoundPage })));
 const LiveOverviewPage = React.lazy(() =>
   import("./live/LivePages").then((m) => ({ default: m.LiveOverviewPage })));
 const LiveRunPage = React.lazy(() =>
   import("./live/LivePages").then((m) => ({ default: m.LiveRunPage })));
 
 function Loading() {
-  return <p className="p-8 font-mono text-sm">Loading view…</p>;
+  return <p className="wrap min-h-screen py-24 text-[var(--color-ink-faint)]" role="status">Loading…</p>;
 }
 
 export function App() {
@@ -41,9 +47,11 @@ export function App() {
             <Route path="/experiments/:id/trials" element={<TrialsPage />} />
             <Route path="/experiments/:id/trials/:runId" element={<TrialPage />} />
             <Route path="/finrel" element={<FinRelPage />} />
+            <Route path="/episodes" element={<EpisodesPage />} />
+            <Route path="/docs" element={<DocsPage />} />
             <Route path="/live" element={<LiveOverviewPage />} />
             <Route path="/live/runs/:id" element={<LiveRunPage />} />
-            <Route path="*" element={<DashboardPage />} />
+            <Route path="*" element={<NotFoundPage />} />
           </Routes>
         </React.Suspense>
       </BrowserRouter>

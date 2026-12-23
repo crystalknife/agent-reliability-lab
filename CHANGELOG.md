@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- **Website 2 and the public API.**
+  - **A new design** for every page, a home page built around one lost reply, `/episodes` (seven scenarios, each run by a script with a
+    bad habit and by one that checks first), `/docs`, and a gallery of the task families on `/finrel`. An unknown address now says so
+    and no longer shows the dashboard.
+  - **`/api/v1`:** the published results as JSON, and recorded episodes as an event stream. Read-only, no key, on Cloudflare's free
+    plan. The pages do not depend on it. `docs/deployment/PUBLIC_API.md`.
+  - **`scripts/export_episodes.py`** makes the recorded episodes with the runner and the grader.
+
+  No suite, environment, grader, oracle or metrics version changes. `docs/roadmap/WEBSITE_V2.md`.
 - **B6: the private tier.**
   - **Private suites:** `finbench-spec/0.6`, a suite in a folder of its owner outside git, sealed with the digests of its files
     (`private seal`, `private digest`). `submit`, the results builder and `study publish` refuse every suite that is not public, and

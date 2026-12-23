@@ -21,12 +21,20 @@ export function Reveal({ children, delay = 0 }: { children: ReactNode; delay?: n
   );
 }
 
-export function SectionTitle({ index, title, hint }: { index: string; title: string; hint?: string }) {
+export function PageTitle({ title, children }: { title: string; children?: ReactNode }) {
   return (
-    <div className="mb-4 flex items-baseline gap-3">
-      <span className="font-mono text-xs text-[var(--color-signal)]">{index}</span>
-      <h2 className="font-display text-xl font-bold tracking-tight sm:text-2xl">{title}</h2>
-      {hint && <span className="font-mono text-xs text-[var(--color-ink-faint)]">{hint}</span>}
+    <header className="mb-10 max-w-4xl">
+      <h1 className="h-page">{title}</h1>
+      {children && <div className="mt-5 max-w-2xl text-lg leading-relaxed text-[var(--color-ink-soft)]">{children}</div>}
+    </header>
+  );
+}
+
+export function SectionTitle({ title, hint }: { title: string; hint?: string }) {
+  return (
+    <div className="mb-4 flex flex-wrap items-baseline gap-x-3">
+      <h2 className="text-2xl font-semibold sm:text-3xl">{title}</h2>
+      {hint && <span className="text-sm text-[var(--color-ink-faint)]">{hint}</span>}
     </div>
   );
 }
@@ -56,7 +64,7 @@ export function ReliabilityDial({ value, n, label }: { value: number; n: number;
         <circle cx="66" cy="66" r={r} fill="none" strokeWidth="10" className="stroke-[var(--color-paper-deep)]" />
         <motion.circle
           cx="66" cy="66" r={r} fill="none"
-          className="stroke-[var(--color-signal)]"
+          className="stroke-[var(--color-ink)]"
           strokeWidth="10" strokeLinecap="butt"
           strokeDasharray={c} transform="rotate(-90 66 66)"
           // Progressive enhancement: the attribute holds the FINAL value, so
@@ -72,7 +80,7 @@ export function ReliabilityDial({ value, n, label }: { value: number; n: number;
         </text>
       </svg>
       <div>
-        <p className="font-mono text-xs uppercase tracking-wider text-[var(--color-ink-faint)]">{label}</p>
+        <p className="font-mono text-xs text-[var(--color-ink-faint)]">{label}</p>
         <p className="tnum font-display text-2xl font-bold">{n} <span className="text-base font-normal">trials</span></p>
       </div>
     </div>
@@ -102,12 +110,16 @@ export function BarRow({ label, count, max, to }: { label: string; count: number
 export function Meta({ label, value, tip }: { label: string; value: string; tip?: string }) {
   return (
     <div>
-      <dt className="font-mono text-[11px] uppercase tracking-wider text-[var(--color-ink-faint)]">{label}</dt>
+      <dt className="text-xs text-[var(--color-ink-faint)]">{label}</dt>
       <dd className="tnum break-words font-mono text-sm">
         {tip ? <Tip text={tip}>{value}</Tip> : value}
       </dd>
     </div>
   );
+}
+
+export function Loading({ what }: { what: string }) {
+  return <p className="card-flat animate-pulse p-6 font-mono text-sm">Loading {what}…</p>;
 }
 
 export function Empty({ what }: { what: string }) {
@@ -135,10 +147,10 @@ export function BackButton({ to, children }: { to: string; children?: ReactNode 
         if (hasInAppHistory()) navigate(-1);
         else navigate(to, { replace: true });
       }}
-      className="card-flat inline-flex w-fit items-center gap-1.5 px-3 py-1.5 font-mono text-xs text-[var(--color-ink-soft)] hover:bg-[var(--color-paper-deep)] hover:text-[var(--color-ink)]"
+      className="btn btn-line w-fit"
     >
       <span aria-hidden="true">← </span>Back
-      {children ? <span className="text-[var(--color-ink-faint)]"> · {children}</span> : null}
+      {children ? <span> to {children}</span> : null}
     </button>
   );
 }
@@ -149,9 +161,9 @@ export function AllExperimentsButton() {
     <Link
       to="/experiments"
       aria-label="All Experiments"
-      className="card-flat inline-flex w-fit items-center gap-2 px-4 py-2 font-mono text-xs font-bold hover:bg-[var(--color-paper-deep)]"
+      className="btn btn-line w-fit"
     >
-      <span aria-hidden="true">←</span>All Experiments
+      All experiments
     </Link>
   );
 }

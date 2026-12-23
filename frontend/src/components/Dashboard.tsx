@@ -6,7 +6,7 @@ import {
 } from "../lib/selectors";
 import { formatTime } from "../lib/format";
 import { Tip } from "./anim/primitives";
-import { BarRow, Empty, Meta, ReliabilityDial, Reveal, SectionTitle } from "./display";
+import { BarRow, Empty, Meta, PageTitle, ReliabilityDial, Reveal, SectionTitle } from "./display";
 import { ContextSection, MethodologySection, TaskSuiteSection, TrialLedgerLink } from "./Context";
 
 export function DashboardBody({ bundle }: { bundle: ExperimentBundle }) {
@@ -20,19 +20,10 @@ export function DashboardBody({ bundle }: { bundle: ExperimentBundle }) {
 
   return (
     <div className="space-y-10">
-      <Reveal>
-        <div>
-          <p className="font-mono text-xs uppercase tracking-[0.25em] text-[var(--color-signal)]">
-            {manifest.id} · {manifest.provider} · {manifest.model}
-          </p>
-          <h2 className="font-display text-4xl font-bold tracking-tight sm:text-6xl">
-            {manifest.name}
-          </h2>
-          <p className="mt-2 font-mono text-xs text-[var(--color-ink-faint)]">
-            {rows.length} trials · {manifest.created}
-          </p>
-        </div>
-      </Reveal>
+      <PageTitle title={manifest.name}>
+        {manifest.note && <p className="mb-3">{manifest.note}</p>}
+        <p className="wrap-anywhere">{rows.length} trials of {manifest.model}, recorded {manifest.created}.</p>
+      </PageTitle>
 
       <Reveal>
         <div className="card grid gap-6 p-6 sm:grid-cols-2">
@@ -51,7 +42,7 @@ export function DashboardBody({ bundle }: { bundle: ExperimentBundle }) {
       <TaskSuiteSection bundle={bundle} />
 
       <section aria-label="Failure distribution">
-        <SectionTitle index="04" title="Failure distribution" hint="valid trials only" />
+        <SectionTitle title="Failure distribution" hint="valid trials only" />
         <div className="card space-y-2 p-5">
           {FAILURE_ORDER.filter((f) => hist[f]).map((f) => (
             <BarRow key={f} label={f} count={hist[f]} max={maxHist}
@@ -62,7 +53,7 @@ export function DashboardBody({ bundle }: { bundle: ExperimentBundle }) {
       </section>
 
       <section aria-label="Task performance">
-        <SectionTitle index="05" title="Task performance" />
+        <SectionTitle title="Task performance" />
         <div className="card space-y-2 p-5">
           {Object.keys(byTask).sort().map((tid) => {
             const g = byTask[tid];
@@ -71,7 +62,7 @@ export function DashboardBody({ bundle }: { bundle: ExperimentBundle }) {
               <Link key={tid} to={`/experiments/${manifest.id}/tasks/${tid}`}
                 className="flex flex-col gap-1.5 rounded px-1 py-1.5 hover:bg-[var(--color-paper-deep)] sm:flex-row sm:items-center sm:gap-3">
                 <span className="min-w-0 truncate font-mono text-xs font-bold sm:w-48 sm:shrink-0">{tid}</span>
-                <span className="hidden font-mono text-xs text-[var(--color-ink-faint)] sm:inline">{g[0].difficulty}</span>
+                <span className="hidden w-16 font-mono text-xs text-[var(--color-ink-faint)] sm:inline">{g[0].difficulty}</span>
                 <div className="flex items-baseline justify-between gap-2 sm:contents">
                   <span className="font-mono text-xs text-[var(--color-ink-faint)] sm:hidden">{g[0].difficulty}</span>
                   <Tip text={`${g.filter((x) => x.passed).length} of ${r.n} valid trials passed`}>
@@ -90,7 +81,7 @@ export function DashboardBody({ bundle }: { bundle: ExperimentBundle }) {
       </section>
 
       <section aria-label="Difficulty performance">
-        <SectionTitle index="06" title="Difficulty" />
+        <SectionTitle title="Difficulty" />
         <div className="grid gap-3 sm:grid-cols-3">
           {Object.keys(byDiff).sort().map((d) => {
             const g = byDiff[d];
@@ -98,7 +89,7 @@ export function DashboardBody({ bundle }: { bundle: ExperimentBundle }) {
             return (
               <Link key={d} to={`/experiments/${manifest.id}/trials?difficulty=${d}`}
                 className="card block p-4 hover:-translate-y-0.5">
-                <p className="font-mono text-xs uppercase tracking-wider text-[var(--color-ink-faint)]">{d}</p>
+                <p className="font-mono text-xs text-[var(--color-ink-faint)]">{d}</p>
                 <p className="tnum font-display text-3xl font-bold">{formatPct(r.success_rate)}</p>
                 <p className="tnum font-mono text-xs text-[var(--color-ink-faint)]">{r.n} valid trials →</p>
               </Link>
@@ -110,7 +101,7 @@ export function DashboardBody({ bundle }: { bundle: ExperimentBundle }) {
       <TrialLedgerLink bundle={bundle} />
 
       <section aria-label="Experiment metadata">
-        <SectionTitle index="08" title="Metadata" />
+        <SectionTitle title="Metadata" />
         <div className="card-flat p-5">
           <dl className="grid grid-cols-2 gap-4 sm:grid-cols-4">
             <Meta label="experiment" value={manifest.id} />

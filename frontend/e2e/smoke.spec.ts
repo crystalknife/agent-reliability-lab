@@ -2,9 +2,14 @@
 import { expect, expectHealthy, exportsOf, test } from "./fixtures";
 
 test("every route renders by direct entry and after a refresh", async ({ page, request }) => {
+  test.slow();                                      // opens 22 pages
   const { manifest, rows } = await exportsOf(request);
   const routes: [string, string | RegExp][] = [
-    ["/", "Making agent reliability measurable."],
+    ["/", /Did the agent pay twice/],
+    ["/finrel", "FinRel, the banking benchmark"],
+    ["/episodes", "Watch the money move"],
+    ["/docs", "How the lab works"],
+    ["/no-such-page", "There is no page here"],
     ["/dashboard", manifest[0].name],
     ["/experiments", "Experiments"],
     ["/experiments/exp-002", /EXP-002/],
@@ -30,26 +35,30 @@ test("the live pages say the local live backend is not reachable on the static s
 });
 
 test("primary navigation and every internal link lead to working pages", async ({ page }) => {
+  test.slow();                                      // opens some forty pages
   await page.goto("/");
   const nav = page.getByRole("navigation", { name: "Primary" });
-  await nav.getByRole("link", { name: "Dashboard" }).click();
-  await expect(page).toHaveURL(/\/dashboard$/);
-  await nav.getByRole("link", { name: "Home" }).click();
+  await nav.getByRole("link", { name: "Experiments" }).click();
+  await expect(page).toHaveURL(/\/experiments$/);
+  await nav.getByRole("link", { name: "Agent Reliability Lab, home" }).click();
   await expect(page).toHaveURL(/\/$/);
   const hrefs = new Set<string>();
-  for (const path of ["/", "/dashboard", "/experiments"]) {
+  for (const path of ["/", "/dashboard", "/experiments", "/docs", "/live"]) {
     await page.goto(path);
-    await expect(page.locator("h2").first()).toBeVisible();
+    await expect(page.locator("h1")).toBeVisible();
+    if (path === "/") await expect(page.locator(".deck-card")).toHaveCount(7);
     for (const a of await page.locator("a[href]").all()) {
       const href = await a.getAttribute("href");
+      if (href?.startsWith("/api/v1")) continue;             // the API's own answers: worker.test.ts and docs.test.ts
       if (href?.startsWith("/")) hrefs.add(href);
+      else if (href?.startsWith("#")) await expect(page.locator(href)).toHaveCount(1);
       else if (href) await expect(a, href).toHaveAttribute("target", "_blank");
     }
   }
   expect(hrefs.size).toBeGreaterThan(5);
   for (const href of hrefs) {
     await page.goto(href);
-    await expect(page.locator("h2").first(), href).toBeVisible();
+    await expect(page.locator("h1"), href).toBeVisible();
     await expectHealthy(page);
   }
 });
@@ -78,25 +87,26 @@ test("dashboard figures, experiment index, filters and trial drill-down match th
   await expectHealthy(page);
 });
 
-test("layout holds at 1366 and 1920 wide (no overflow, nav on one row)", async ({ page }) => {
-  for (const width of [1366, 1920]) {
+for (const width of [360, 768, 1366, 1920]) {
+  test(`layout holds at ${width} wide (no overflow, nav on one row)`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
-    for (const path of ["/", "/dashboard", "/experiments"]) {
+    for (const path of ["/", "/dashboard", "/experiments", "/finrel", "/episodes", "/docs", "/live"]) {
       await page.goto(path);
-      await expect(page.locator("h2").first()).toBeVisible();
+      await expect(page.locator("h1")).toBeVisible();
+      await page.waitForLoadState("networkidle");
       const problems = await page.evaluate(() => {
         const out: string[] = [];
         const vw = document.documentElement.clientWidth;
         if (document.documentElement.scrollWidth > vw + 1) out.push(`horizontal scroll ${document.documentElement.scrollWidth} > ${vw}`);
-        const tops = Array.from(document.querySelectorAll('nav[aria-label="Primary"] a'))
-          .map((a) => Math.round(a.getBoundingClientRect().top));
+        const tops = Array.from(document.querySelectorAll('nav[aria-label="Primary"] a')).filter((a) => a.checkVisibility())
+          .map((a) => { const r = a.getBoundingClientRect(); return Math.round(r.top + r.height / 2); });
         if (new Set(tops).size > 1) out.push("primary nav wraps");
         return out;
       });
       expect(problems, `${width}px ${path}`).toEqual([]);
     }
-  }
-});
+  });
+}
 
 test("client bundles contain no credentials or private markers", async ({ request }) => {
   const html = await (await request.get("/")).text();

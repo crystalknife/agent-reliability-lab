@@ -47,6 +47,9 @@ Production is a separate, owner-approved switch. The repository's review rules (
    deployment, or the rollback call fails, the job says so and production may be serving the failed version: follow
    [`ROLLBACK_PROCEDURE.md`](ROLLBACK_PROCEDURE.md). A failed staging deploy just fails the job; staging is not
    production.
+9. **Checks the [public API](PUBLIC_API.md) last** (the same script with `SMOKE_API=1`): its commit, a refused address and a streamed
+   episode. A failure makes the job red ("Public API not working") and rolls nothing back: the site works without the API, and
+   visitors can use up its free calls of the day.
 
 The API token is given only to the steps that call Cloudflare (3, 6, 8), from the `cloudflare` environment, whose
 deployment branches are limited to `main`. Deployments run one at a time (`concurrency: cloudflare-deploy`) and are

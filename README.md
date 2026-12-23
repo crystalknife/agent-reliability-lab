@@ -15,7 +15,7 @@ unknown?**
 [![Release](https://img.shields.io/github/v/release/crystalknife/agent-reliability-lab?label=release)](https://github.com/crystalknife/agent-reliability-lab/releases)
 [![Python](https://img.shields.io/badge/python-3.10%2B-3776AB?logo=python&logoColor=white)](pyproject.toml)
 [![License](https://img.shields.io/badge/license-Apache--2.0%20%7C%20CC%20BY%204.0-blue)](#license)
-[![Live site](https://img.shields.io/badge/live-observatory-000000?logo=cloudflare)](https://agent-reliability-lab.pages.dev/)
+[![Live site](https://img.shields.io/badge/live-site-000000?logo=cloudflare)](https://agent-reliability-lab.pages.dev/)
 
 [Live site](https://agent-reliability-lab.pages.dev/) ·
 [Quickstart](#quickstart) ·
@@ -199,6 +199,8 @@ re-executed records (`results/finrel/`). Each entry carries its evidence grade, 
   prompt-cache counter.
 - *Pilot:* [gpt-oss-20b](docs/experiments/FINREL-PILOT-GPT-OSS-20B.md) on the same cells, on Colab's free GPU. By the
   oracle it succeeded in 11 of 30. No money was lost or paid twice.
+- *Pilot:* [Gemma 4 26B](docs/experiments/FINREL-PILOT-GEMMA-4-26B.md) on the same cells, on Kaggle's free GPUs. By the oracle it
+  succeeded in 14 of 32.
 
 **MiniLab.** Four studies on the MiniBank question-answering suite, all with a local Qwen3-4B at temperature 0:
 
@@ -209,8 +211,15 @@ re-executed records (`results/finrel/`). Each entry carries its evidence grade, 
 | [EXP-003](docs/experiments/EXP-003-controlled-replication.md) | Controlled replication, 40 trials per arm | 10 / 40 in both arms; no per-task difference |
 | [EXP-004](docs/experiments/EXP-004-results-report.md) | Process every emitted tool call, or only the first | 20 / 50 in both arms; difference +0.0 points (95% CI −18.6 to +18.6): inconclusive |
 
-The [live observatory](https://agent-reliability-lab.pages.dev/) lets you inspect every published trial step by
-step.
+The [website](https://agent-reliability-lab.pages.dev/) opens every published trial step by step, and plays
+[recorded episodes](https://agent-reliability-lab.pages.dev/episodes) of the bank next to what the agent was told.
+
+**Public API.** The same results as JSON, read-only and without a key
+([guide](docs/deployment/PUBLIC_API.md)):
+
+```bash
+curl -s "https://agent-reliability-lab.pages.dev/api/v1/leaderboard?suite=finrel-0.2-dev&agent=model"
+```
 
 ## Repository layout
 
@@ -221,7 +230,7 @@ src/minilab/
 ├── models/           MiniLab provider adapters
 └── *.py              MiniLab harness: tasks, agent loop, environment, evaluator, metrics
 tests/                Python test suite (unittest)
-frontend/             React + TypeScript observatory (Vite, deployed on Cloudflare Pages)
+frontend/             The website and its public API (React, Vite, Cloudflare Pages)
 results/              Published records (FinRel entries) and experiment artifacts
 docs/                 Methodology, architecture, experiments, roadmap and decisions, operations
 scripts/              Differential harness, dataset packager, CI helpers
@@ -287,6 +296,6 @@ If you use FinRel or this repository in your work, please cite it using the meta
 
 ## Acknowledgements
 
-The observatory's motion layer builds on [Animate UI](https://animate-ui.com/) (an adapted collapsible component)
-and [Lenis](https://github.com/darkroomengineering/lenis) (smooth scrolling, off for reduced motion and touch
+The website's motion builds on [Animate UI](https://animate-ui.com/) (an adapted collapsible component),
+[smooothy](https://github.com/vallafederico/smooothy) (the slider) and [Lenis](https://github.com/darkroomengineering/lenis) (smooth scrolling, off for reduced motion and touch
 devices). Maintained by Balasubrahmanya A G ([@crystalknife](https://github.com/crystalknife)).

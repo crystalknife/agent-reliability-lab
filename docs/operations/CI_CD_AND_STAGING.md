@@ -2,7 +2,8 @@
 
 What ships today is the **static frontend** (`frontend/`, Vite/React reading the committed JSON exports).
 The Python evaluation engine (`src/minilab`) is a **CLI**: it runs locally or in its container and is never
-hosted. There is no backend API, database, queue or worker in this version, so none is deployed.
+hosted. The frontend's artifact also holds the read-only [public API](../deployment/PUBLIC_API.md) (`_worker.js`, a Cloudflare Pages
+function on `/api/v1`). There is no database, queue or other server.
 
 ## 1. Architecture
 
@@ -105,9 +106,10 @@ rollback come from Cloudflare. Setup, switches and secrets: [`docs/deployment/CL
 4. It smoke-tests the target: the app shell, the deep-route fallback, `data/manifest.json` and every referenced asset
    must load; `version.json` must report this commit; the bundles must contain no credential-shaped strings.
 5. On a failed production smoke test it rolls back to the recorded deployment, verifies it, and fails the job.
+6. It checks the public API. A failure there fails the job and rolls nothing back.
 
 The token is the `cloudflare` environment secret (deployment branches: `main` only) and reaches only the steps that
-call Cloudflare. Only allowlisted files can ship (`index.html`, `version.json`, `_headers`, `assets/*`, `data/*.json`).
+call Cloudflare. Only allowlisted files can ship (`index.html`, `version.json`, `_headers`, `_worker.js`, `_routes.json`, `assets/*`, `data/*.json`).
 
 ## 7. Rollback
 

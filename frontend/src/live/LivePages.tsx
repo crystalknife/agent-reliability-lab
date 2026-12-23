@@ -98,7 +98,7 @@ function ProgressBar({ exp }: { exp: LiveExperiment }) {
         aria-valuemax={total ?? undefined} aria-valuenow={finished}
         aria-valuetext={total === null ? `${finished} trials finished` : `${finished} of ${total} trials finished`}
         className="h-3 w-full overflow-hidden rounded-full border border-[var(--color-line)] bg-[var(--color-paper-deep)]">
-        <div className="h-full bg-[var(--color-signal)]" style={{ width: `${width}%` }} />
+        <div className="h-full bg-[var(--color-ink)]" style={{ width: `${width}%` }} />
       </div>
       <p className="tnum mt-1 font-mono text-xs text-[var(--color-ink-soft)]" data-testid="progress-text">
         {total === null ? `${finished} trials finished (total unknown)` : `${finished} / ${total} trials finished`}
@@ -115,11 +115,11 @@ function Offline({ what }: { what: string }) {
       <p className="mt-2 text-sm text-[var(--color-ink-soft)]">
         {what} comes from a local service that is not answering. Nothing is shown in its place.
         Start it on this machine with <code className="font-mono">python -m minilab.live.server</code>.
-        The published site has no live backend by design.
+        The published site does not record live runs.
       </p>
-      <p className="mt-3 text-sm">
-        Looking for the earlier experiments? They are static exports:{" "}
-        <Link className="underline" to="/experiments">legacy exported experiments</Link>.
+      <p className="mt-5 flex flex-wrap gap-3">
+        <Link className="btn btn-ink" to="/episodes">Watch a recorded episode</Link>
+        <Link className="btn btn-line" to="/experiments">See the experiments</Link>
       </p>
     </div>
   );
@@ -128,7 +128,7 @@ function Offline({ what }: { what: string }) {
 function RateLine({ block, label, caveat }: { block: RateBlock; label: string; caveat?: string | null }) {
   return (
     <div data-testid={`rate-${label}`}>
-      <p className="font-mono text-[11px] uppercase tracking-wider text-[var(--color-ink-faint)]">{label}</p>
+      <p className="font-mono text-xs text-[var(--color-ink-faint)]">{label}</p>
       <p className="tnum font-display text-3xl font-bold">
         {block.rate === null ? "no valid trials" : pct(block.rate)}
       </p>
@@ -171,7 +171,7 @@ function Bars({ data, empty }: { data: Record<string, number>; empty: string }) 
 function NotAvailable({ what, info }: { what: string; info: Unavailable }) {
   return (
     <p className="text-sm text-[var(--color-ink-soft)]" data-testid={`unavailable-${what}`}>
-      <span className="font-mono text-xs uppercase tracking-wider">{what}: not available.</span> {info.reason}
+      <span className="font-mono text-xs">{what}: not available.</span> {info.reason}
     </p>
   );
 }
@@ -238,17 +238,14 @@ export function LiveOverviewPage() {
   };
 
   return (
-    <LabShell>
+    <LabShell title="Live runs">
       <div className="space-y-10">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
-            <p className="font-mono text-xs uppercase tracking-[0.25em] text-[var(--color-signal)]">
-              live backend · local only
-            </p>
-            <h2 className="font-display text-4xl font-bold tracking-tight sm:text-5xl">Live runs</h2>
-            <p className="mt-2 max-w-2xl text-sm text-[var(--color-ink-soft)]">
-              Runs recorded by the local live service as they execute. This page does not read the
-              static exports; those are under <Link className="underline" to="/experiments">legacy exported experiments</Link>.
+            <h1 className="h-page">Live runs</h1>
+            <p className="mt-5 max-w-2xl text-lg leading-relaxed text-[var(--color-ink-soft)]">
+              Runs of your own, shown while they execute, from the live service on your machine. The published
+              results are under <Link className="underline" to="/experiments">Experiments</Link>.
             </p>
           </div>
           <ConnectionBadge connection={offline ? "offline" : feed.connection} />
@@ -265,7 +262,7 @@ export function LiveOverviewPage() {
         {!offline && list.data !== null && (
           <>
             <section aria-label="Active runs">
-              <SectionTitle index="01" title="Active runs" hint={`${active.length} queued or running`} />
+              <SectionTitle title="Active runs" hint={`${active.length} queued or running`} />
               {active.length === 0 ? (
                 <p className="card-flat p-6 font-mono text-sm text-[var(--color-ink-faint)]" data-testid="idle">
                   Idle: no run is queued or running.
@@ -276,7 +273,7 @@ export function LiveOverviewPage() {
             </section>
 
             <section aria-label="Run history">
-              <SectionTitle index="02" title="Run history" hint={`${history.length} finished`} />
+              <SectionTitle title="Run history" hint={`${history.length} finished`} />
               {history.length === 0 ? (
                 <p className="card-flat p-6 font-mono text-sm text-[var(--color-ink-faint)]" data-testid="no-history">
                   No finished runs recorded yet. Record one with{" "}
@@ -288,12 +285,12 @@ export function LiveOverviewPage() {
             </section>
 
             <section aria-label="Latest events">
-              <SectionTitle index="03" title="Event stream" hint="this browser session" />
+              <SectionTitle title="Event stream" hint="this browser session" />
               <div className="card p-5"><EventList events={feed.events} /></div>
             </section>
 
             <section aria-label="System health">
-              <SectionTitle index="04" title="System health" />
+              <SectionTitle title="System health" />
               {health.data ? (
                 <dl className="card grid grid-cols-2 gap-4 p-5 sm:grid-cols-4">
                   <Meta label="api" value={`v${health.data.api_version} · ${health.data.status}`} />
@@ -310,7 +307,7 @@ export function LiveOverviewPage() {
 
             {health.data?.synthetic_runs_enabled && (
               <section aria-label="Development tools">
-                <SectionTitle index="05" title="Development" hint="synthetic plumbing runs only" />
+                <SectionTitle title="Development" hint="synthetic plumbing runs only" />
                 <div className="card-flat space-y-3 p-5">
                   <p className="text-sm text-[var(--color-ink-soft)]">
                     A synthetic run replays a built-in offline model through the real runner. It calls no
@@ -319,7 +316,7 @@ export function LiveOverviewPage() {
                   <div className="flex flex-wrap gap-2">
                     {["scripted", "stub"].map((m) => (
                       <button key={m} type="button" disabled={starting !== null} onClick={() => start(m)}
-                        className="rounded-md border-2 border-[var(--color-line)] px-3 py-1.5 font-mono text-xs uppercase tracking-wider disabled:opacity-50">
+                        className="rounded-md border-2 border-[var(--color-line)] px-3 py-1.5 font-mono text-xs disabled:opacity-50">
                         {starting === m ? "starting…" : `start synthetic run (${m})`}
                       </button>
                     ))}
@@ -341,7 +338,7 @@ function TrialTable({ trials }: { trials: LiveTrial[] }) {
     <div className="overflow-x-auto">
       <table className="w-full min-w-[46rem] text-left font-mono text-xs" data-testid="trial-table">
         <caption className="sr-only">Trials of this run, in execution order</caption>
-        <thead className="uppercase tracking-wider text-[var(--color-ink-faint)]">
+        <thead className=" text-[var(--color-ink-faint)]">
           <tr>
             <th scope="col" className="py-2 pr-3">#</th><th scope="col" className="pr-3">task</th>
             <th scope="col" className="pr-3">state</th><th scope="col" className="pr-3">verdict</th>
@@ -398,7 +395,7 @@ function TaskTable({ analytics }: { analytics: LiveAnalytics }) {
     <div className="overflow-x-auto">
       <table className="w-full min-w-[40rem] text-left font-mono text-xs" data-testid="task-table">
         <caption className="sr-only">Results per task</caption>
-        <thead className="uppercase tracking-wider text-[var(--color-ink-faint)]">
+        <thead className=" text-[var(--color-ink-faint)]">
           <tr>
             <th scope="col" className="py-2 pr-3">task</th><th scope="col" className="pr-3">family</th>
             <th scope="col" className="pr-3">declared depth</th><th scope="col" className="pr-3">trials</th>
@@ -571,7 +568,7 @@ export function LiveRunPage() {
     <LabShell>
       <div className="space-y-10">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <Link to="/live" className="font-mono text-xs uppercase tracking-wider underline">← all live runs</Link>
+          <Link to="/live" className="font-mono text-xs underline">← all live runs</Link>
           <ConnectionBadge connection={detail.error && !d ? "offline" : feed.connection} />
         </div>
 
@@ -583,12 +580,10 @@ export function LiveRunPage() {
         {d && (
           <>
             <header>
-              <p className="font-mono text-xs uppercase tracking-[0.25em] text-[var(--color-signal)]">
-                live backend · {d.experiment.config.provider ?? "provider n/a"} · {d.experiment.config.model ?? "model n/a"}
+              <p className="text-sm text-[var(--color-ink-faint)]">
+                {d.experiment.config.provider ?? "provider n/a"} · {d.experiment.config.model ?? "model n/a"}
               </p>
-              <h2 className="font-display text-3xl font-bold tracking-tight sm:text-5xl">
-                {d.experiment.config.label ?? "Run"}
-              </h2>
+              <h1 className="h-page">{d.experiment.config.label ?? "Run"}</h1>
               <p className="mt-2 flex flex-wrap items-center gap-2">
                 <StatusPill exp={d.experiment} /><KindBadge exp={d.experiment} /><RecordingBadge exp={d.experiment} />
                 <span className="font-mono text-xs text-[var(--color-ink-faint)]">{d.experiment.experiment_id}</span>
@@ -603,7 +598,7 @@ export function LiveRunPage() {
             </header>
 
             <section aria-label="Progress">
-              <SectionTitle index="01" title="Progress" />
+              <SectionTitle title="Progress" />
               <div className="card space-y-3 p-5">
                 <ProgressBar exp={d.experiment} />
                 <dl className="grid grid-cols-2 gap-4 sm:grid-cols-4">
@@ -622,7 +617,7 @@ export function LiveRunPage() {
             </section>
 
             <section aria-label="Reliability">
-              <SectionTitle index="02" title="Reliability" hint="valid trials only" />
+              <SectionTitle title="Reliability" hint="valid trials only" />
               <div className="card grid gap-6 p-5 sm:grid-cols-2">
                 <RateLine block={d.analytics.pass_rate} label="pass rate" caveat={d.analytics.recording_caveat} />
                 <dl className="grid grid-cols-2 gap-4 self-start">
@@ -638,21 +633,21 @@ export function LiveRunPage() {
             </section>
 
             <section aria-label="Failure analysis">
-              <SectionTitle index="03" title="Failure analysis" hint="valid failed trials" />
+              <SectionTitle title="Failure analysis" hint="valid failed trials" />
               <div className="card grid gap-6 p-5 sm:grid-cols-2">
                 <div>
-                  <h3 className="mb-2 font-mono text-xs uppercase tracking-wider">failure category</h3>
+                  <h3 className="mb-2 font-mono text-xs">failure category</h3>
                   <Bars data={d.analytics.failure_distribution} empty="No failed valid trial." />
                 </div>
                 <div>
-                  <h3 className="mb-2 font-mono text-xs uppercase tracking-wider">evaluator check failed</h3>
+                  <h3 className="mb-2 font-mono text-xs">evaluator check failed</h3>
                   <Bars data={d.analytics.reason_categories} empty="No evaluator check failed." />
                 </div>
               </div>
             </section>
 
             <section aria-label="Tasks">
-              <SectionTitle index="04" title="Tasks" />
+              <SectionTitle title="Tasks" />
               <div className="card space-y-4 p-5">
                 <TaskTable analytics={d.analytics} />
                 {!d.analytics.by_depth.available && <NotAvailable what="by depth" info={d.analytics.by_depth} />}
@@ -661,19 +656,19 @@ export function LiveRunPage() {
             </section>
 
             <section aria-label="Trials">
-              <SectionTitle index="05" title="Trials" hint="names and outcomes only" />
+              <SectionTitle title="Trials" hint="names and outcomes only" />
               <div className="card p-5"><TrialTable trials={d.trials} /></div>
             </section>
 
             <section aria-label="Comparison">
-              <SectionTitle index="06" title="Compare runs" hint="descriptive" />
+              <SectionTitle title="Compare runs" hint="descriptive" />
               <div className="card p-5">
                 <CompareBox current={id} others={(list.data?.experiments ?? []).filter((e) => e.experiment_id !== id)} />
               </div>
             </section>
 
             <section aria-label="Configuration and provenance">
-              <SectionTitle index="07" title="Configuration and provenance" />
+              <SectionTitle title="Configuration and provenance" />
               <div className="card mb-4 p-5"><SourceProvenance exp={d.experiment} /></div>
               <dl className="card grid grid-cols-2 gap-4 p-5 sm:grid-cols-4">
                 <Meta label="framework" value={d.experiment.config.framework} />
@@ -694,7 +689,7 @@ export function LiveRunPage() {
             </section>
 
             <section aria-label="Run events">
-              <SectionTitle index="08" title="Events" hint="this browser session" />
+              <SectionTitle title="Events" hint="this browser session" />
               <div className="card p-5"><EventList events={myEvents} /></div>
             </section>
           </>

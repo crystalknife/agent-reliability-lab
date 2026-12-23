@@ -55,7 +55,7 @@ export function ContextSection({ bundle }: { bundle: ExperimentBundle }) {
   const temps = distinct(rows.map((r) => r.temperature));
   return (
     <section aria-label="Experiment context">
-      <SectionTitle index="01" title="Experiment context" />
+      <SectionTitle title="Experiment context" />
       <div className="card p-5">
         <p className="max-w-3xl leading-relaxed">
           Baseline evaluation of agent reliability using the MiniBank task suite:
@@ -80,7 +80,7 @@ export function MethodologySection({ bundle }: { bundle: ExperimentBundle }) {
   const rel = agentReliability(bundle.rows);
   return (
     <section aria-label="Methodology">
-      <SectionTitle index="02" title="Methodology" />
+      <SectionTitle title="Methodology" />
       <div className="card-flat space-y-3 p-5 leading-relaxed">
         <p>
           <strong>Deterministic evaluator, no LLM judge.</strong> Each trajectory is
@@ -115,7 +115,7 @@ export function TaskSuiteSection({ bundle }: { bundle: ExperimentBundle }) {
   for (const r of bundle.rows) (byTask[r.task_id] ??= []).push(r);
   return (
     <section aria-label="Task suite">
-      <SectionTitle index="03" title="Task suite" hint={`${Object.keys(byTask).length} tasks`} />
+      <SectionTitle title="Task suite" hint={`${Object.keys(byTask).length} tasks`} />
       <div className="grid gap-3 sm:grid-cols-2">
         {Object.keys(byTask).sort().map((tid) => {
           const g = byTask[tid];
@@ -128,13 +128,13 @@ export function TaskSuiteSection({ bundle }: { bundle: ExperimentBundle }) {
                 <p className="font-mono text-sm font-bold">{tid}</p>
                 <p className="tnum font-mono text-sm font-bold">{formatPct(r.success_rate)}</p>
               </div>
-              <p className="mt-1 font-mono text-xs uppercase tracking-wider text-[var(--color-signal)]">
+              <p className="mt-1 font-mono text-xs text-[var(--color-ink-faint)]">
                 {cat?.family ?? g[0].difficulty} · {g[0].difficulty}
               </p>
               <p className="mt-2 text-sm leading-relaxed text-[var(--color-ink-soft)]">
                 {cat ? cat.prompt : "MiniBank task."}
               </p>
-              <p className="mt-2 font-mono text-[11px] text-[var(--color-ink-faint)]">
+              <p className="mt-2 font-mono text-xs text-[var(--color-ink-faint)]">
                 tools: {(cat?.required_tools ?? []).join(", ") || "—"}
                 {" · answer: "}{cat?.expected_answer ? cat.expected_answer.type : "verdict phrases"}
                 {" · budget: "}{cat?.max_steps ?? g[0].max_steps} steps
@@ -151,7 +151,7 @@ export function TrialLedgerLink({ bundle }: { bundle: ExperimentBundle }) {
   const valid = validRows(bundle.rows);
   return (
     <section aria-label="Trial ledger">
-      <SectionTitle index="07" title="Trial ledger" hint={`${bundle.rows.length} runs`} />
+      <SectionTitle title="Trial ledger" hint={`${bundle.rows.length} runs`} />
       <Link to={`/experiments/${bundle.manifest.id}/trials`}
         className="card block p-5 hover:-translate-y-0.5">
         <p className="font-display text-xl font-bold">
