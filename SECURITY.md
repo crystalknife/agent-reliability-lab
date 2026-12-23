@@ -6,8 +6,8 @@ Security fixes are made on `main` and released in the next version. The latest r
 
 | Version | Supported |
 |---|---|
-| 1.0.x (latest) | Yes |
-| < 1.0 | No |
+| 1.1.x (latest) | Yes |
+| < 1.1 | No |
 
 ## Reporting a vulnerability
 
@@ -25,7 +25,7 @@ In scope:
 
 - The Python packages under `src/minilab/`: the model adapters (credential handling, response parsing), the
   runners, and the run-bundle, verification and submission code.
-- The static frontend under `frontend/` and its deployment configuration.
+- The website under `frontend/`, its public API (`_worker.js`), the publisher of live runs, and the deployment configuration.
 - CI workflows and the Docker images.
 
 Out of scope: the simulated bank (Meridian) behaving as designed, including its injected faults, and findings that

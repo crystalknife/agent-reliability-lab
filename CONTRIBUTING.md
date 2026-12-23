@@ -37,7 +37,8 @@ tests, a security scan and, on pull requests, the BankOps differential.
 ```bash
 python -m unittest discover -s tests                     # Python tests
 python -m minilab.finbench.results --check               # the published results file matches its entries
-python -I scripts/check_protected_data.py                # protected historical data is unchanged
+python -I scripts/check_protected_data.py                # protected historical data is unchanged (reads commits)
+python -I scripts/ci/check_private_data.py               # no private suite or held-out data is committed (reads commits)
 (cd frontend && npm test && npm run typecheck && npm run build)
 ```
 
@@ -77,7 +78,7 @@ merged.
 ## Releases
 
 Maintainers release by following [`docs/operations/RELEASE.md`](docs/operations/RELEASE.md): a tag on `main`, a
-GitHub release with the public dataset archive, and a production check.
+GitHub release with the public dataset archive and the installable package, and a production check.
 
 ## License of contributions
 

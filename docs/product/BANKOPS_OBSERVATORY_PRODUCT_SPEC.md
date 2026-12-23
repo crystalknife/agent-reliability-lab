@@ -25,7 +25,7 @@ This is an evaluation workbench, not a chat interface. Every screen reads backen
 |---|---|---|---|
 | Overview | `/` (existing) | Keep; link to BankOps | — |
 | Experiments and Runs | `/experiments`, `/live` (existing) + `/bankops/runs/:id` | **Minimal run view:** per-episode verdicts, invariant violations, fault world, aggregates with Wilson intervals | Trajectory and event drill-down |
-| Comparable results | `/bankops/results` | **Equivalence-class table:** suite@version, environment@version, tool-set hash, fault world, step budget, repeats | Public leaderboard (§4) |
+| Comparable results | `/bankops/results` | **Equivalence-class table:** suite@version, environment@version, grader@version, tool-set hash, fault world, step budget, repeats | Public leaderboard (§4) |
 | Run Evaluation (configuration UI) | `/bankops/run` | **Week 2.** Week 1 runs start from the CLI with a validated configuration file | Model, environment, tool toggles, suite, budgets, validation, run |
 | Benchmark Suites / Environments / Tools / Model Providers | `/bankops/{suites,environments,tools,models}` | Week 2 (read-only registry views) | — |
 | Failure Analysis | `/bankops/failures` | Week 2 | v2 taxonomy views |
@@ -42,7 +42,7 @@ This is an evaluation workbench, not a chat interface. Every screen reads backen
 - **The UI toggle is not the control:** the dispatcher enforces the allow-list at runtime (readiness §5.6).
 
 ## 4. Comparable results and leaderboard rules
-- **Equivalence classes:** rows are grouped by `(suite@version, env@version, toolset_sha, fault_world, max_steps, repeats, report_contract)`. Models are ranked **only within a class**. Cross-class views are side by side and never merged.
+- **Equivalence classes:** rows are grouped by `(suite@version, env@version, grader@version, toolset_sha, fault_world, max_steps, repeats, report_contract)`. Models are ranked **only within a class**. Cross-class views are side by side and never merged.
 - **Columns:**
   - model profile, scaffold@version;
   - valid episodes;

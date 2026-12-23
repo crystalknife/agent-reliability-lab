@@ -35,7 +35,7 @@ faults are kept apart from agent failures, so an agent is never charged for a br
 
 The repository holds two things:
 
-- **FinRel** (v1.0): a benchmark of financial-agent reliability. Agents operate a simulated commercial bank, and
+- **FinRel** (v1.1): a benchmark of financial-agent reliability. Agents operate a simulated commercial bank, and
   the harness injects faults: a request is lost, a response is lost, or a commit lands late. FinRel asks whether
   the agent keeps the bank's controls (approvals, idempotency keys, escalation, reconciliation) while it recovers,
   and whether it reports truthfully what happened. Every result is checked by a second, independent instrument and
@@ -64,6 +64,15 @@ The repository holds two things:
 
 Requires Python 3.10+. The core harness uses only the standard library; provider SDKs are optional extras.
 
+**Install the release** (FinRel and its public tasks, no clone needed), and run a scripted agent offline, in about a minute:
+
+```bash
+pip install https://github.com/crystalknife/agent-reliability-lab/releases/download/v1.1.0/finrel-1.1.0-py3-none-any.whl
+python -m minilab.finbench run --spec finrel-0.2-dev --agent reference:careful --out ~/finrel-runs
+```
+
+**Or work from the source**, which also has the MiniLab studies, the website and the tests:
+
 ```bash
 git clone https://github.com/crystalknife/agent-reliability-lab.git
 cd agent-reliability-lab
@@ -72,10 +81,10 @@ pip install -e .
 export PYTHONPATH=src                                   # Windows: $env:PYTHONPATH = "src"
 ```
 
-**Run FinRel with a scripted reference agent** (offline, a few minutes):
+**Run FinRel with a scripted reference agent** (offline; the newest suite takes several minutes):
 
 ```bash
-python -m minilab.finbench run --spec finrel-0.5-dev --agent reference:careful --out ~/finrel-runs
+python -m minilab.finbench run --spec finrel-0.7-dev --agent reference:careful --out ~/finrel-runs
 python -m minilab.finbench verify ~/finrel-runs/<run-id>     # re-executes and cross-checks every episode
 python -m minilab.finbench report ~/finrel-runs/<run-id>     # writes the byte-reproducible record
 ```
@@ -135,6 +144,10 @@ python -m minilab.finbench review --annotator A-007 --role "payments operations,
 python -m minilab.finbench validate-report --bundles ~/finrel-runs/<run-id> --out ~/reports/agent.html
 ```
 
+**Live runs.** Add `--live-db FILE` to a run to watch it on a local page, or, as a maintainer, on the site's
+[live page](https://agent-reliability-lab.pages.dev/live) ([local dashboard](docs/live-dashboard.md),
+[publishing](docs/deployment/PUBLIC_API.md#live-runs)). Only names, counts and outcomes of public tasks are sent.
+
 A run whose process was killed before it was finalised can be finished with `python -m minilab.finbench resume`; the
 conditions are in [Resuming a stopped run](src/minilab/finbench/README.md#resuming-a-stopped-run).
 
@@ -175,7 +188,7 @@ spec (pre-registered) ─► run ─► bundle ─► verify (re-execute, grader
 The method is described in [`docs/methodology/FINREL.md`](docs/methodology/FINREL.md), the implementation in
 [`src/minilab/finbench/README.md`](src/minilab/finbench/README.md), and the public dataset in
 [`docs/methodology/FINREL_DATASET_CARD.md`](docs/methodology/FINREL_DATASET_CARD.md). Each GitHub release attaches
-the public dataset archive with its SHA-256.
+the public dataset archive and the installable package, with their SHA-256.
 
 ### Hosted (paid) models
 
@@ -190,7 +203,7 @@ model fallbacks are refused, and provider errors are kept out of the agent's sco
 **FinRel.** The [results page](https://agent-reliability-lab.pages.dev/finrel) is built in CI from verified,
 re-executed records (`results/finrel/`). Each entry carries its evidence grade, and nothing is ranked.
 
-- *Harness validation:* the scripted reference policies on every suite. The `careful` policy succeeds in every
+- *Harness validation:* scripted reference policies on five suites (`finrel-0.2-dev` to `0.4-dev`, `0.6-dev`, `0.6-team`). The `careful` policy succeeds in every
   cell; each negative policy fails exactly where it was registered to.
 - *Pilot:* [Stage 0](docs/experiments/FINREL-STAGE0-REPORT.md), a local Qwen3-4B (Q4_K_M) on `finrel-0.2-dev`.
   It succeeded in 2 of 27 agent-attributed episodes, with the grader and the oracle agreeing on all 27. Its
@@ -201,6 +214,8 @@ re-executed records (`results/finrel/`). Each entry carries its evidence grade, 
   oracle it succeeded in 11 of 30. No money was lost or paid twice.
 - *Pilot:* [Gemma 4 26B](docs/experiments/FINREL-PILOT-GEMMA-4-26B.md) on the same cells, on Kaggle's free GPUs. By the oracle it
   succeeded in 14 of 32.
+
+No language model has been run on the newer suites yet, and no bank has reviewed the tasks.
 
 **MiniLab.** Four studies on the MiniBank question-answering suite, all with a local Qwen3-4B at temperature 0:
 
@@ -214,6 +229,8 @@ re-executed records (`results/finrel/`). Each entry carries its evidence grade, 
 The [website](https://agent-reliability-lab.pages.dev/) opens every published trial step by step, and plays
 [recorded episodes](https://agent-reliability-lab.pages.dev/episodes) of the bank next to what the agent was told.
 
+**Your own run.** Anyone can run a public suite and send the result in: [how to submit](docs/operations/SUBMISSIONS.md).
+
 **Public API.** The same results as JSON, read-only and without a key
 ([guide](docs/deployment/PUBLIC_API.md)):
 
@@ -226,7 +243,8 @@ curl -s "https://agent-reliability-lab.pages.dev/api/v1/leaderboard?suite=finrel
 ```text
 src/minilab/
 ├── bankops/          Meridian: environment, versioned grader, runner, CLI, model adapter
-├── finbench/         FinRel: specs, generator, oracle, admission, run, verify, report, submit, results
+├── finbench/         FinRel: specs, generator, oracle, admission, run, verify, report, compare, study, submit, results
+├── live/             Live runs: the recorder, the local dashboard and the publisher
 ├── models/           MiniLab provider adapters
 └── *.py              MiniLab harness: tasks, agent loop, environment, evaluator, metrics
 tests/                Python test suite (unittest)
@@ -245,11 +263,13 @@ docker/               Harness and frontend images (see compose.yaml)
 | FinRel method, metrics and evidence grades | [`docs/methodology/FINREL.md`](docs/methodology/FINREL.md) |
 | Dataset card | [`docs/methodology/FINREL_DATASET_CARD.md`](docs/methodology/FINREL_DATASET_CARD.md) |
 | FinRel implementation and CLI | [`src/minilab/finbench/README.md`](src/minilab/finbench/README.md) |
+| Payment rails, severity tiers, time horizons, teams | [`FINREL_RAILS.md`](docs/methodology/FINREL_RAILS.md), [`FINREL_TAXONOMY.md`](docs/methodology/FINREL_TAXONOMY.md), [`FINREL_TIME_HORIZON.md`](docs/methodology/FINREL_TIME_HORIZON.md), [`FINREL_MULTI_AGENT.md`](docs/methodology/FINREL_MULTI_AGENT.md) |
 | Meridian (BankOps) versions and grader | [`src/minilab/bankops/README.md`](src/minilab/bankops/README.md) |
 | Architecture and invariants | [`docs/architecture/ARCHITECTURE.md`](docs/architecture/ARCHITECTURE.md) |
 | Experiment reports | [`docs/experiments/`](docs/experiments/) |
-| Roadmap and decision records | [`docs/roadmap/`](docs/roadmap/) (`V1.md`, `M4.md`, `DECISIONS.md`) |
+| Roadmap and decision records | [`docs/roadmap/`](docs/roadmap/) (`V1.md` for the releases, `B1.md` to `B6.md`, `DECISIONS.md`) |
 | Hosted (paid) model runs | [`docs/operations/HOSTED_RUNNER.md`](docs/operations/HOSTED_RUNNER.md) (reference), [`hosted-models.md`](docs/operations/hosted-models.md) (checklist) |
+| Website, public API and hosting | [`PUBLIC_API.md`](docs/deployment/PUBLIC_API.md), [`ZERO_COST_TARGET_ARCHITECTURE.md`](docs/deployment/ZERO_COST_TARGET_ARCHITECTURE.md) |
 | CI/CD, Docker and staging | [`docs/operations/CI_CD_AND_STAGING.md`](docs/operations/CI_CD_AND_STAGING.md) |
 | Releasing | [`docs/operations/RELEASE.md`](docs/operations/RELEASE.md) |
 | Full index | [`docs/README.md`](docs/README.md) |
@@ -270,10 +290,13 @@ docker/               Harness and frontend images (see compose.yaml)
 
 ## Project status
 
-v1.0 (December 2026) completes everything on the roadmap that needs no paid model calls: the verifiable engine, the
-generated suites with the payment lifecycle, the release machinery and the local Stage 0 pilot
-([`docs/roadmap/V1.md`](docs/roadmap/V1.md), [`CHANGELOG.md`](CHANGELOG.md)). Next come broader model comparisons
-and a pre-registered confirmatory study, which need an approved budget for paid model runs.
+v1.1 (December 2026) completes the software that was planned: Indian payment rails, long tasks, teams, studies with a
+ranked leaderboard, a private tier, and a website with an open API and live runs
+([`docs/roadmap/V1.md`](docs/roadmap/V1.md), [`CHANGELOG.md`](CHANGELOG.md)). What it still lacks is evidence:
+
+- models on the newer suites, first with open models on free GPUs;
+- a review of the tasks and of the severity weights by people who work in bank operations, and human time baselines;
+- a pre-registered confirmatory study, the only thing that can rank agents. Hosted models in it need an approved budget.
 
 ## Contributing
 

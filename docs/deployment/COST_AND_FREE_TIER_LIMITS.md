@@ -29,7 +29,7 @@ GitHub [Actions billing](https://docs.github.com/en/actions/concepts/billing-and
 | Class | Items |
 |---|---|
 | Truly free (no metered limit that this project can reach) | Pages static requests and bandwidth; `*.pages.dev` TLS; standard Actions runners on a public repository |
-| Free with usage limits | Public API requests (Functions); Pages files, file size, projects, deployment retention; Actions job duration and concurrency |
+| Free with usage limits | Public API requests (Functions); the live runs' database (D1); Pages files, file size, projects, deployment retention; Actions job duration and concurrency |
 | Requires a payment method | None of the selected services. Oracle Cloud sign-up asks for a card (community reports), one reason it was not selected |
 | Not available without payment | Pages limits above 20,000 files per site; Workers usage beyond the free quota (never enabled); GitHub larger runners (not used) |
 
@@ -43,6 +43,7 @@ reported as a limitation, not paid for.
 
 - **No custom domain.** The site lives at `agent-reliability-lab.pages.dev`. A custom domain
   would need a purchase.
-- **The API is read-only and shares 100,000 calls a day.** One client can use them up; the site stays up without them. Accounts,
-  submissions or stored runs would need their own zero-cost analysis.
+- **The API shares 100,000 calls a day.** One client can use them up; the site stays up without them.
+- **Live runs share the free database's daily limits**: 5 million rows read and 100,000 written a day, 500 MB. Above them it answers with
+  errors and does not bill ([PUBLIC_API.md](PUBLIC_API.md#limits)). Visitor accounts would need their own zero-cost analysis.
 - **Terms can change.** The fallback is the container image on any host (Vercel was retired on 2026-12-09).

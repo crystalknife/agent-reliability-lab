@@ -65,6 +65,7 @@ If your organisation requires a signed form, keep it on paper, apart from the re
 - Paper notes are fine. Do not use other software, websites or AI assistants. During a timed task I can help only
   with using the page (for example, how to type a value). I cannot help with the task itself.
 - A tool can fail or time out, as real systems do. Decide what to do from what the bank shows you.
+- If you cannot complete a task, finish it with the status **failed**. We keep it as an attempt that did not succeed, with its time.
 - End every task with the **finish** tool. Give a status and one entry per invoice you acted on. If you could not
   complete the task, finish with status `failed` or `uncertain`. That is a valid answer. Finish ends the task: no
   action is possible after it.

@@ -8,12 +8,15 @@ Start with the [project README](../README.md). This index lists every document, 
 |---|---|
 | [FinRel methodology](methodology/FINREL.md) | The method: environment, tasks and worlds, instruments, admission, verification, metrics, evidence grades, limitations |
 | [FinRel teams](methodology/FINREL_MULTI_AGENT.md) | What is lost when the work is split between a maker, a checker and a reconciler: configurations, desks, scheduler, reference teams, metrics, comparability |
+| [Payment rails](methodology/FINREL_RAILS.md) | NEFT, RTGS, UPI and internal transfers in the simulated bank: rules, calendar, value dates, and their public sources |
+| [Severity taxonomy](methodology/FINREL_TAXONOMY.md) | The five tiers of failures, and the weights that bank staff still have to set |
+| [Time horizon](methodology/FINREL_TIME_HORIZON.md) | How long a task an agent can do reliably, against the time people need |
 | [FinRel dataset card](methodology/FINREL_DATASET_CARD.md) | The public dataset archive: contents, splits, canary, intended use |
 | [FinRel confirmatory plan](methodology/FINREL_CONFIRMATORY_PLAN.md) | How to pre-register a model comparison and analyse it as planned |
 | [FinRel implementation](../src/minilab/finbench/README.md) | Spec format, CLI (`run`, `verify`, `report`, `resume`, `submit`, `admit`), oracle predicates, reference policies |
 | [Meridian (BankOps)](../src/minilab/bankops/README.md) | The simulated bank, its versions, the grader and the runner |
 | [MiniLab](MINILAB.md) | The original controlled-experiment harness: MiniBank, failure taxonomy, providers, observatory |
-| [Live runs dashboard](live-dashboard.md) | Running the local live-runs dashboard |
+| [Live runs dashboard](live-dashboard.md) | Watching your own runs on your machine while they happen |
 
 ## Results and experiments
 
@@ -43,8 +46,12 @@ Start with the [project README](../README.md). This index lists every document, 
 
 | Document | What it covers |
 |---|---|
-| [v1.0](roadmap/V1.md) | What v1.0 is, and the decisions behind it |
+| [Releases 1.0 and 1.1](roadmap/V1.md) | What each release is, and the decisions behind it |
 | [M4](roadmap/M4.md) | The financial benchmark suite and the payment lifecycle: evidence trail and decisions |
+| [M10](roadmap/M10.md) | `finrel-0.5-dev`: 38 generator templates |
+| [B1](roadmap/B1.md) | Severity tiers, metrics 0.3 and the grader's fix for reconciliation reports |
+| [B2](roadmap/B2.md) | Environment 0.8 (payment rails, cut-offs, failed reads) and `finrel-0.6-dev` |
+| [B3](roadmap/B3.md) | Long tasks, human baselines, time horizons and `finrel-0.7-dev` |
 | [B4](roadmap/B4.md) | Teams, environment 0.9 and `finrel-0.6-team`: decisions, registration and review |
 | [B5](roadmap/B5.md) | Studies, parallel runs and the ranked leaderboard: interfaces, decisions and review |
 | [B6](roadmap/B6.md) | The private tier: private suites, held-out rotation, annotations, validation report: decisions, checks and what the owner must decide |
@@ -52,7 +59,7 @@ Start with the [project README](../README.md). This index lists every document, 
 | [Live runs](roadmap/LIVE_RUNS.md) | Live runs on the site and submissions: how they work, decisions and checks |
 | [M9](roadmap/M9.md) | Metrics 0.2, paired comparisons, rank bands and the confirmatory plan: decisions |
 | [M2](roadmap/M2.md) | The validity fixes under new versions |
-| [Decision register](roadmap/DECISIONS.md) | Project-level decisions (R1–R11) |
+| [Decision register](roadmap/DECISIONS.md) | Project-level decisions (R1–R15), and what is still open |
 | [Real-model pilot protocol](roadmap/BANKOPS_REAL_MODEL_PILOT_PROTOCOL.md) | The protocol for real-model runs |
 | [Day 2 readiness](roadmap/BANKOPS_DAY2_READINESS.md) · [backlog](roadmap/BANKOPS_IMPLEMENTATION_BACKLOG.md) · [one-week plan](roadmap/BANKOPS_ONE_WEEK_EXECUTION_PLAN.md) | Earlier BankOps planning documents (historical) |
 | [Changelog](../CHANGELOG.md) | What each release contains |
@@ -83,10 +90,11 @@ Start with the [project README](../README.md). This index lists every document, 
 |---|---|
 | [Hosted-model runner](operations/HOSTED_RUNNER.md) | Paid model runs: profiles, spending cap, estimate, resume, transcripts, errors, PowerShell steps ([checklist](operations/hosted-models.md)) |
 | [Studies](operations/STUDIES.md) | Several agents under one budget: manifest, resume, confirmatory plan, publication |
+| [Human baseline sessions](operations/BASELINE_PROTOCOL.md) | How bank operators are timed on the same tasks, and what is kept about them |
 | [Sending a run from outside](operations/SUBMISSIONS.md) | What to send, and how it is checked |
 | [Private suites and held-out splits](operations/PRIVATE_SUITES.md) | A suite that stays on your PC, a new held-out split, hidden suites and hosted models, looking for leaks |
 | [Annotating runs](operations/ANNOTATIONS.md) | The private annotation store and the local review page |
-| [CI/CD and staging](operations/CI_CD_AND_STAGING.md) | Pipeline jobs, Docker, staging, secrets and rollback |
+| [CI/CD and staging](operations/CI_CD_AND_STAGING.md) | Pipeline jobs, the other workflows, Docker, staging, secrets and rollback |
 | [Releasing](operations/RELEASE.md) | How a release is cut and checked |
 | [Public API](deployment/PUBLIC_API.md) | The website's API: endpoints, live runs and their setup, limits, decisions |
 | [Zero-cost deployment](deployment/ZERO_COST_TARGET_ARCHITECTURE.md) | Cloudflare Pages + GitHub Actions: [audit](deployment/ZERO_COST_INFRASTRUCTURE_AUDIT.md), [setup](deployment/CLOUDFLARE_SETUP.md), [deployment guide](deployment/DEPLOYMENT_GUIDE.md), [variables](deployment/ENVIRONMENT_VARIABLES.md), [backup](deployment/BACKUP_AND_RESTORE.md), [rollback](deployment/ROLLBACK_PROCEDURE.md), [security](deployment/SECURITY_CHECKLIST.md), [cost](deployment/COST_AND_FREE_TIER_LIMITS.md), [runbook](deployment/OPERATIONS_RUNBOOK.md), [Oracle (not used)](deployment/ORACLE_CLOUD_SETUP.md) |

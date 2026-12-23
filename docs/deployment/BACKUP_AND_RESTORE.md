@@ -1,6 +1,7 @@
 # Backup and restore
 
-There is **no database and no runtime data** to back up: the site is built entirely from the git repository. What
+The site is built entirely from the git repository. Its one database, the free D1 database `arl-live`, holds only what the live pages
+show and needs no backup: the record of a live run is its bundle on the maintainer's machine, which can be published again. What
 must survive is the repository, the release assets, and the maintainer's private benchmark material.
 
 ## What lives where
@@ -10,6 +11,7 @@ must survive is the repository, the release assets, and the maintainer's private
 | Source, published results, data exports, docs | GitHub (`crystalknife/agent-reliability-lab`) | Every clone; the encrypted bundle below | Clone and rebuild |
 | Public dataset archive | GitHub Release assets (SHA-256 in the release notes) | Rebuildable with `scripts/package_finrel_dataset.py` from the tagged commit | Re-download, or re-package and compare the digest |
 | Deployed site | Cloudflare Pages: the current production deployment plus the 100 most recent deployments (others deleted after 30 days) | Any commit can be rebuilt from git | Roll back ([`ROLLBACK_PROCEDURE.md`](ROLLBACK_PROCEDURE.md)), or redeploy from git |
+| Runs shown on `/live` | Cloudflare D1 (`arl-live`): names, counts and outcomes | The run's live record and bundle on the maintainer's machine | `python -m minilab.live.publish --db <file> --run <id>` ([PUBLIC_API.md](PUBLIC_API.md#live-runs)) |
 | Held-out seeds, admission records, raw run bundles | The maintainer's private store outside the repository (`~/.arl/`) | The maintainer's private off-machine copy | Never published; out of scope for hosting, listed so it is not forgotten |
 
 ## Restore the site from git (tested)

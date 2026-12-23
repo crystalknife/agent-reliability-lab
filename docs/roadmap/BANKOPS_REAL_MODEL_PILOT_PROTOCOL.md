@@ -314,7 +314,8 @@ $env:LLAMA_ARG_CHAT_TEMPLATE_KWARGS = '{"enable_thinking":false}'
   -c 8192 -np 1 -t 4 -n 768 --jinja --reasoning-budget 0
 ```
 
-**Run** (from the BankOps worktree root):
+**Run** (from the BankOps worktree root; as it was run, without `--grader-version`: the default then was grader 0.3.0, which the record
+states. To repeat it today, add `--grader-version meridian-grader/0.3.0`):
 ```powershell
 $env:PYTHONPATH = "src"
 python -m minilab.bankops.cli run --profile local --model-id qwen3-4b --base-url http://127.0.0.1:8081/v1 `
@@ -458,7 +459,7 @@ $env:LLAMA_ARG_CHAT_TEMPLATE_KWARGS = '{"enable_thinking":false}'
 # then, from the BankOps worktree root:
 $env:PYTHONPATH = "src"
 python -m minilab.bankops.cli run --profile local --model-id qwen3-4b --base-url http://127.0.0.1:8081/v1 `
-  --suite meridian_v0_4_pilot --tasks MER-REC-001 --faults late_commit_6_approved --seeds 1 `
+  --suite meridian_v0_4_pilot --grader-version meridian-grader/0.5.0 --tasks MER-REC-001 --faults late_commit_6_approved --seeds 1 `
   --repeats 2 --temperatures 0,0.3 --sampling-seed 7 --max-tokens 512 `
   --timeout 300 --max-retries 0 --max-model-turns 16 --out <RUNS_DIR>
 ```
