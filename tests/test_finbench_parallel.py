@@ -253,12 +253,16 @@ class Stops(Case):
 
     def test_a_run_with_workers_stays_one_when_it_is_resumed_without_them(self):
         agent = local(self.marks)
-        out = R.run(SPEC, "careful", self.root / "runs", agent=agent, seeds=[1], workers=1, progress=self.stopped_after(3))
-        self.assertFalse((out.run_dir / "pending").exists())
-        again = R.resume(out.run_dir, agent, progress=self.stopped_after(6))
-        self.assertEqual((again.stop_reason, again.summary_written), ("stopped:interrupted", False))
-        self.assertEqual(R.resume(out.run_dir, agent).stop_reason, "completed")
-        self.verified(out.run_dir)
+        for name, given in (("model", {"agent": agent, "seeds": [1]}), ("reference", {})):         # its manifest names no workers
+            with self.subTest(name):
+                out = R.run(SPEC, "careful", self.root / name, workers=1, progress=self.stopped_after(3), **given)
+                self.assertFalse(list(out.run_dir.glob("pending/*")))
+                for n in (6, 9):
+                    again = R.resume(out.run_dir, given.get("agent"), progress=self.stopped_after(n))
+                    self.assertEqual((again.stop_reason, again.summary_written), ("stopped:interrupted", False))
+                self.assertEqual(R.resume(out.run_dir, given.get("agent")).stop_reason, "completed")
+                self.assertFalse((out.run_dir / "pending").exists())
+                self.verified(out.run_dir) if given else self.whole(out.run_dir)
 
     def test_a_run_is_not_finished_with_another_version_of_the_adapter(self):
         """What the adapter sends to a model differs between its versions, and the bundle names only one."""

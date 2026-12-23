@@ -437,8 +437,12 @@ def run_study(study: Dict[str, Any], out: Path, *, approve_paid: bool = False,
         if not ledger.exists() and any(p.stat().st_size for p in study_dir.glob("runs/*/*/spend.jsonl")):
             raise StudyError(f"{ledger} is missing, but runs of this study have spent money: put it back, because the budget "
                              "holds only for what it records")
-        if plan_path is not None and not kept.exists():
-            V.publish(kept, Path(plan_path).read_bytes())
+        if plan_path is not None:
+            if not kept.exists():
+                V.publish(kept, Path(plan_path).read_bytes())
+            if hashlib.sha256(kept.read_bytes()).hexdigest() != sha256:           # `compare` and `publish` use the kept one
+                raise StudyError(f"{study_dir} holds another plan, from a start that was stopped at once: start with that one, or "
+                                 "give this study its own id")
         V.publish(study_dir / "study.json", (json.dumps(study, indent=1, sort_keys=True) + "\n").encode("utf-8"))
         ranks = plan_path is not None and not without_bands
         excluded = {run.name: _excluded(state(study_dir, run)["bundle"]) if ranks else 0 for run in runs}
