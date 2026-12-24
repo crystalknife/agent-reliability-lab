@@ -1,0 +1,45 @@
+/* The main site's theme and nothing else of it: Tailwind reads the class names of this folder only. */
+@import "../src/theme.css";
+
+/* The opening: the main site's fan of cards, without the slider. */
+.fan { justify-content: center; padding-left: 0; }
+@media (prefers-reduced-motion: no-preference) {
+  .fan > *, .deal { animation: deal 0.7s cubic-bezier(0.2, 0.8, 0.2, 1) backwards; }
+  .fan > * { animation-delay: calc((var(--off) + 3) * 60ms); }
+  .bar-fill { transition: width 0.4s cubic-bezier(0.32, 0.72, 0, 1); }
+}
+@keyframes deal {
+  from { opacity: 0; transform: translateY(2.5rem); }
+}
+
+h1:focus { outline-offset: 0.5rem; }
+
+/* The bank's rules, beside the task. */
+.panel {
+  width: min(100%, 38rem);
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  margin-left: auto;
+  overscroll-behavior: contain;
+}
+.panel::backdrop { background: rgb(0 0 0 / 0.5); }
+
+/* The torn lower edge of a receipt. */
+.torn {
+  --tooth: 0.9rem;
+  padding-bottom: calc(2rem + var(--tooth));
+  mask: conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) 50% 100% / calc(2 * var(--tooth)) 100%;
+  clip-path: inset(0 0 1px);       /* a hairline that the mask leaves when the paper is tilted */
+}
+
+.field {
+  width: 100%;
+  background: #fff;
+  border: 1px solid #767676;       /* 4.5:1 on white: the edge of a field has to be seen */
+  border-radius: 10px;
+  padding: 0.7rem 0.9rem;
+  scroll-margin-top: 4rem;         /* its label stays below the bar */
+}
+.field:focus-visible { outline-offset: 1px; }
+.field[aria-invalid="true"] { border: 2px solid var(--color-signal); }

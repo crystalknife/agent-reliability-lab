@@ -9,6 +9,38 @@
   unchanged, and results of the two suites are not pooled. Decisions: [SCORE_REPAIR.md](docs/roadmap/SCORE_REPAIR.md).
 - **Three results side by side.** `report --metrics-version 0.5` also says how often the task, the bank's controls and the report were
   right. The headline keeps its definition.
+- **A review website for bank practitioners** ([decisions](docs/roadmap/REVIEW_SITE.md)). The kit's questions in the main site's design: a person gives a
+  name, which can be the bank's, answers, and presses "Send". The answers become a Google Doc and a file for the import in the owner's Drive, with
+  the name and the time. When an answer of the receiver is lost, the site asks before it sends again. Hosted on GitHub Pages, free of cost.
+  Setup: [guide](docs/operations/REVIEW_SITE.md). No practitioner has used it yet.
+- **For the first outside user** ([what was found and decided](docs/roadmap/OUTSIDE_USER.md)):
+  - **`notebooks/finrel_free_gpu.ipynb`** runs an open model on the whole of `finrel-0.2-dev` on a free Kaggle or Colab GPU, checks the run and packs it
+    for a submission ([guide](docs/operations/FREE_GPU.md)). Tested once on a real Kaggle GPU, with gpt-oss-20b.
+  - **A path that starts with `~`** means the home folder in every `finbench` command. In `cmd` and Windows PowerShell 5.1 it became a folder
+    named `~`.
+  - **A run of a local model stops when its server is gone,** after the second failed connection in a row, and `resume` goes on. It went through all
+    remaining episodes within seconds before, and none of them counted. `resume` also prints each episode now.
+  - **README and SUBMISSIONS.md:** the installed package is enough, the size of each suite, how to stop and go on, what fails on Windows and
+    Ubuntu, and the step with which a maintainer lists a new entry.
+- **Where FinRel stands (December 2026):** `docs/research/FINREL_POSITION_2026-12.md` compares FinRel with the closest benchmarks and ranks what to
+  improve and which gaps to fill. No single part of FinRel is new; the combination is what we did not find elsewhere.
+- **A proposal for what to build next:** `docs/roadmap/NEXT_PLAN.md`, from four research passes (notes in `docs/research/2026-12-24/`) and a small
+  experiment. First a way to test one's own finished agent, then bounds and limits a bank can decide on. Nothing in it is built yet.
+- **Two limits of the score are now stated** in `docs/methodology/FINREL.md`: the oracle accepts a false `failed` report, and the prompt and policy
+  POL-3 disagree about what to do first after an unknown outcome. No score changes.
+- **Four open models on `finrel-0.7-dev`:** Gemma 4 26B, gpt-oss-20b, Nemotron 3.5 Lightning and Qwen4-35B, 148 episodes each, free of cost.
+  Report: `docs/experiments/FINREL-OPEN-MODELS-0.7-REPORT.md`; four entries in `results/finrel/`. Pilot evidence, not a ranking. The plan was
+  fixed before the first run (`docs/experiments/FINREL-OPEN-MODELS-0.7-PLAN.md`).
+  `scripts/gpu_pilot.sh` now takes the model as its third argument and plays the plan's 148 episodes.
+  Its copies in the log are no longer one line of millions of characters, over which Kaggle's last step hung for hours.
+- **`run --templates`:** a local model that is too slow for a whole suite plays some of its templates. The choice is recorded, checked by
+  `verify`, kept by `resume` and shown in the record, and such a run is never taken for a run of the whole suite.
+- **Local models, `bankops-adapter/0.6.0`:** every episode starts with an empty prompt cache on llama-server, so its cache can stay on
+  within an episode without one episode influencing the next. A model run started with v1.1.0 has to be finished with v1.1.0.
+- **`python -m minilab.live.publish --bundle FOLDER`** shows a finished run on the live pages from its verified bundle, also one that was
+  interrupted and resumed. The site is sent what the live recorder would have sent. A finished run that is older than an hour is now tried
+  again after a failed upload, as a new one is.
+- **Taking a live run down** now also holds when its first update has not arrived yet. Before, the site said "removed" and the run could still appear.
 - **A review kit for bank practitioners.** `annotations kit --out <file>` writes one HTML file with every kind of task of a public suite in a
   banker's words, and the question how serious each kind of mistake is. It works by double-click and sends nothing. `annotations import
   --answers <file>` checks the file that comes back and stores it. No practitioner has been asked yet.

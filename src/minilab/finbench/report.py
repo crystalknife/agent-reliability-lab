@@ -246,7 +246,7 @@ def _member_identity(member: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def _agent_identity(agent: Dict[str, Any]) -> Dict[str, Any]:
-    """The agent as the record states it. A model's: its id, adapter version, seed selection, sampling and the
+    """The agent as the record states it. A model's: its id, adapter version, selection of cells, sampling and the
     server's own description, without the server's local file path (a record contains no path)."""
     out = {k: agent.get(k) for k in ("kind", "policy", "role", "interface", "code_sha256")}
     if agent.get("configuration") is not None:               # a spec with configurations (B4): who sat at which desk
@@ -255,6 +255,8 @@ def _agent_identity(agent: Dict[str, Any]) -> Dict[str, Any]:
         out["members"] = {desk: _member_identity(who) for desk, who in agent["members"].items()}
     if agent.get("repeats") is not None:                     # B5: only when it is not the spec's own number
         out["repeats"] = agent["repeats"]
+    if agent.get("templates") is not None:                   # only when the run did not play all of them
+        out["templates"] = agent["templates"]
     if agent.get("kind") == "model":
         server = agent.get("server") if isinstance(agent.get("server"), dict) else {}
         out.update({k: agent.get(k) for k in ("model_id", "adapter_version", "seeds", "sampling")},

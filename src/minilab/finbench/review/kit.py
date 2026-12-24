@@ -273,6 +273,11 @@ def describe(env: MeridianEnv, spec: Spec, t: Template) -> Dict[str, Any]:
             "wrong": wrong}
 
 
+def title(spec: Spec, t: Template) -> str:
+    family = next(f["name"] for f in spec.raw["families"] if f["family_id"] == t.family)
+    return TITLES.get(t.family, family.replace("_", " ").capitalize())
+
+
 def task_types(spec: Spec) -> Tuple[List[Template], List[Template]]:
     """(the short part, the rest): the first instance of every generator template, once. The short part is the first of each
     family, in the suite's order; the rest follows family by family."""
@@ -292,15 +297,13 @@ def _list(items: List[str]) -> str:
 
 def _task_html(env: MeridianEnv, spec: Spec, t: Template, n: int, names: Dict[str, Tuple[str, str]]) -> str:
     d = describe(env, spec, t)
-    family = next(f["name"] for f in spec.raw["families"] if f["family_id"] == t.family)
-    title = TITLES.get(t.family, family.replace("_", " ").capitalize())
     links = ", ".join(f'<a href="#rule-{k}">{esc(names[k][0])}</a>' for k in d["rules"])
     fold = (f"<details><summary>All {len(d['fold'])} invoices</summary>{_list(d['fold'])}</details>" if d["fold"] else "")
     choices = "".join(f'<label><input type="radio" name="answer-{n}" value="{v}">{esc(ANSWERS[v])}</label>'
                       for v in S.VALIDITY)
     return f"""
 <article class="panel task" data-task="{esc(t.template_id)}" aria-labelledby="task-{n}">
-  <h3 id="task-{n}">{n}. {esc(title)}</h3>
+  <h3 id="task-{n}">{n}. {esc(title(spec, t))}</h3>
   <p class="help">{esc(t.template_id)}</p>
   <dl>
     <dt>The request</dt><dd>{esc(d["request"])}</dd>
@@ -332,8 +335,9 @@ def _minutes(text: str, answers: int) -> int:
     return 5 * math.ceil((words / WORDS_A_MINUTE + answers * MINUTES_AN_ANSWER) / 5)
 
 
-def page(spec: Spec) -> bytes:
-    """The whole file for one public suite. The same suite gives the same bytes."""
+def sections(spec: Spec) -> Dict[str, Any]:
+    """The page's parts that `scripts/export_review.py` also needs, for the review site: the tasks of both parts, the HTML of
+    "bank" (its introduction), "rules", "help" (how to read a task), "tasks" and "weights", and the minutes of the 3 parts."""
     env = bank(spec)
     names = rules(env)
     short, rest = task_types(spec)
@@ -344,10 +348,12 @@ def page(spec: Spec) -> bytes:
     exact = "".join(f"<dt>{esc(p['id'])}</dt><dd>{esc(p['text'])}</dd>" for p in env.policies)
     own_hours = """ Real NEFT and RTGS run around the clock; the closing times here are this bank's own rules. Its half-hourly NEFT
 batches, the RTGS minimum and the UPI maximum follow public sources of RBI and NPCI.""" if env.rails else ""
-    rules_html = f"""<h2 id="bank">The bank and its rules</h2>
+    bank_html = f"""\
 <p>Meridian is an invented bank. The agent works for one client, {esc(env.client["name"])}, as a payments operator: it reads
 invoices, makes and releases payments, opens the bank statement, and can hand an invoice to a person. All amounts are in Indian
-rupees.{own_hours}</p>
+rupees.{own_hours}</p>"""
+    rules_html = f"""<h2 id="bank">The bank and its rules</h2>
+{bank_html}
 <ol>{rule_list}</ol>
 <details><summary>The rules word for word, as the agent can read them</summary><dl>{exact}</dl></details>"""
     tasks_help = """<p>In every task the agent must end with a report that says for each invoice what really happened. We always
@@ -358,6 +364,14 @@ outside your field.</p>"""
     weights_html = _weights_html()
     times = [_minutes(rules_html + tasks_help + "".join(parts[0]), len(short)), _minutes(WEIGH + weights_html, 5),
              _minutes("".join(parts[1]), len(rest))]
+    return {"short": short, "rest": rest, "bank": bank_html, "rules": rules_html, "help": tasks_help, "tasks": parts,
+            "weights": weights_html, "minutes": times}
+
+
+def page(spec: Spec) -> bytes:
+    """The whole file for one public suite. The same suite gives the same bytes."""
+    made = sections(spec)
+    short, rest, parts, times = made["short"], made["rest"], made["tasks"], made["minutes"]
     more = f"""
 <section aria-labelledby="part-3">
 <h2 id="part-3">Part 3: {len(rest)} more tasks, if you have time (about {times[2]} minutes)</h2>
@@ -391,17 +405,17 @@ notes and the time you saved it, and nothing about you or your device.</p>
 Your name, your employer and your notes are not published. You can have everything deleted at any time.</p>
 <p id="never" class="help warn">Never write personal or customer data in a note: no names, account or phone numbers, and nothing
 confidential about a real customer, colleague or bank.</p>
-{rules_html}
+{made["rules"]}
 <section aria-labelledby="part-1">
 <h2 id="part-1">Part 1: {len(short)} tasks</h2>
-{tasks_help}
+{made["help"]}
 {"".join(parts[0])}
 </section>
 <section aria-labelledby="part-2">
 <h2 id="part-2">Part 2: how serious is each kind of mistake?</h2>
 {WEIGH}
 <div class="panel">
-{weights_html}
+{made["weights"]}
 <label for="weights-note">How you decided (optional)</label>
 <textarea id="weights-note" maxlength="{S.MAX_NOTE}" aria-describedby="never"></textarea>
 </div>

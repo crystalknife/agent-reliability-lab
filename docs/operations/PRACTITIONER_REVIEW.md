@@ -4,6 +4,10 @@ How to get the tasks and the severity weights checked by people who know payment
 browser, and send one small file back. Nothing is installed, and the page sends nothing. **No practitioner has been asked yet.** The
 decisions behind this are in [PRACTITIONER_KIT.md](../roadmap/PRACTITIONER_KIT.md).
 
+**Or with a website:** the same questions, and the answers arrive in your Google Drive by themselves. Setup: [REVIEW_SITE.md](REVIEW_SITE.md). Who
+qualifies, the numbers for people, and what may be said are the same. The difference: the website asks for a name, which can be the bank's.
+It is only in your Drive.
+
 ## 1. Who qualifies
 
 - Somebody who has worked with real payments, for at least a year: payments operations, trade finance, treasury operations, reconciliation,

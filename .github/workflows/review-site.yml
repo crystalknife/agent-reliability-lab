@@ -1,0 +1,97 @@
+# The review site for bank practitioners, on GitHub Pages. Setup (the owner, once): docs/operations/REVIEW_SITE.md.
+#
+# Pull requests build it and test it in a browser; ci.yml has the unit tests of frontend/ and of Python. On main it is also deployed: after a
+# push only when the repository variable REVIEW_RECEIVER_URL is set, so that nothing fails before the setup, and always
+# when it is started by hand. Without the variable the site offers to save the answers instead of sending them.
+
+name: Review site
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/review-site.yml"
+      - "frontend/**"
+      - "integrations/review-receiver/**"
+      - "scripts/export_review.py"
+      - "src/minilab/**"              # the questions are made from the suite by the kit's code
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/review-site.yml"
+      - "frontend/**"
+      - "integrations/review-receiver/**"
+      - "scripts/export_review.py"
+      - "src/minilab/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:                          # one deployment at a time, in order; never cancelled half way
+  group: review-site-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    name: Build and test the review site
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      VITE_REVIEW_RECEIVER_URL: ${{ vars.REVIEW_RECEIVER_URL }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: The receiver's address is one that the site takes
+        if: env.VITE_REVIEW_RECEIVER_URL != ''
+        run: |
+          [[ "$VITE_REVIEW_RECEIVER_URL" =~ ^https://script\.google\.com/macros/s/[A-Za-z0-9_-]+/exec$ ]] || {
+            echo "::error title=REVIEW_RECEIVER_URL::it must look like https://script.google.com/macros/s/.../exec (docs/operations/REVIEW_SITE.md)"
+            exit 1
+          }
+      - name: The questions are those of the suite
+        run: python scripts/export_review.py --check
+      - name: Test the receiver (without Google)
+        run: node --test integrations/review-receiver/test/receiver.test.mjs
+      - run: npm ci --no-audit --no-fund
+        working-directory: frontend
+      - run: npm run build:review
+        working-directory: frontend
+      - name: Allowlist and secret check on the built site
+        run: python scripts/ci/check_deploy_artifact.py frontend/dist-review
+      - name: Install Playwright Chromium
+        run: npx playwright install --with-deps chromium
+        working-directory: frontend
+      - name: The whole review in a browser (a build of its own with an invented address; nothing goes to Google)
+        run: npm run e2e:review
+        working-directory: frontend
+      - if: github.event_name != 'pull_request'
+        uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: frontend/dist-review
+
+  deploy:
+    name: Deploy to GitHub Pages
+    needs: build
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && vars.REVIEW_RECEIVER_URL != ''))
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

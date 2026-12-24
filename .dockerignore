@@ -10,6 +10,7 @@
 # Never send these even if they appear inside an allowed directory.
 **/node_modules
 **/dist
+**/dist-review
 **/__pycache__
 **/*.py[cod]
 **/.env

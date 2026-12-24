@@ -30,6 +30,8 @@ export const GUIDES: { title: string; docs: [string, string, string][] }[] = [
   ] },
   { title: "Work with it", docs: [
     ["Read me first", "Install, run, and test in a few minutes", "README.md"],
+    ["Use a free GPU", "A notebook that runs an open model on a whole suite", "docs/operations/FREE_GPU.md"],
+    ["Send in your run", "What to send, and how it is checked", "docs/operations/SUBMISSIONS.md"],
     ["Contributing", "How changes are made and reviewed", "CONTRIBUTING.md"],
     ["Live runs", "Watch your own runs while they happen, on your machine", "docs/live-dashboard.md"],
   ] },

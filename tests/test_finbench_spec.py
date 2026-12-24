@@ -3,7 +3,11 @@ pre-registration chain (C2). No model, no network."""
 
 import copy
 import json
+import os
+import tempfile
 import unittest
+from pathlib import Path
+from unittest import mock
 
 from minilab.bankops import grading as g
 from minilab.bankops.envs.meridian import MeridianEnv
@@ -102,6 +106,12 @@ class ShippedSpec(unittest.TestCase):
         raw["exclusions"].append({"template_id": "FR-BATCH-3@1", "cells": ["all"], "cause": "test",
                                   "evidence_bundle_sha256": "0" * 64, "issue": "n/a"})
         self.assertNotIn("FR-BATCH-3@1", {c.template_id for c in check(raw).cells("careful")})
+
+
+class Paths(unittest.TestCase):
+    def test_a_spec_path_that_starts_with_a_tilde_is_in_the_home_folder(self):
+        with tempfile.TemporaryDirectory() as home, mock.patch.dict(os.environ, {"HOME": home, "USERPROFILE": home}):
+            self.assertEqual(S.resolve("~/suite.json"), Path(home) / "suite.json")
 
 
 class Pins(unittest.TestCase):

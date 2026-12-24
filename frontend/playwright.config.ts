@@ -10,6 +10,7 @@ const external = process.env.E2E_BASE_URL;
 
 export default defineConfig({
   testDir: "e2e",
+  testIgnore: "review.spec.ts",      // the review site: playwright.review.config.ts
   fullyParallel: true,
   reporter: process.env.CI ? [["list"], ["html", { open: "never", outputFolder: "playwright-report" }]] : [["list"]],
   retries: process.env.CI ? 1 : 0,

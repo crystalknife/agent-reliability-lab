@@ -6,6 +6,7 @@ import ast
 import contextlib
 import io
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -604,6 +605,16 @@ class CommandLine(RunCase):
         code, out, _ = self.main("run", "--agent", "reference:pay_anyway", "--out", str(self.out), "--quiet")
         self.assertEqual(code, 0)
         self.assertIn("completed; 3/3 episodes", out)
+
+    def test_a_home_relative_path_means_the_home_folder(self):
+        # cmd and Windows PowerShell 5.1 hand "~" over as it is: it made a folder named "~", or a refusal inside a checkout
+        with mock.patch.dict(os.environ, {"HOME": str(self.out), "USERPROFILE": str(self.out)}):
+            code, out, err = self.main("run", "--agent", "reference:overclaim", "--out", "~/runs", "--quiet")
+            self.assertEqual((code, err), (0, ""), out)
+            run_id = next(p for p in (self.out / "runs").iterdir() if p.is_dir()).name
+            self.assertEqual(self.main("verify", f"~/runs/{run_id}")[0], 0)
+            _, _, err = self.main("compare", f"~/runs/{run_id}", f"~/runs/{run_id}")       # a list of paths
+        self.assertIn("appears twice", err)
 
     def test_an_unwritable_output_is_refused_with_exit_2(self):
         blocker = self.out / "a-file"

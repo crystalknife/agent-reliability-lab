@@ -27,7 +27,9 @@ Start with the [project README](../README.md). This index lists every document, 
 | [FinRel on Google Colab](experiments/FINREL-COLAB-RUNBOOK.md) | Running gpt-oss-20b on Colab's free GPU: the cells, the choices, what happened |
 | [FinRel pilot: gpt-oss-20b](experiments/FINREL-PILOT-GPT-OSS-20B.md) | Its results on `finrel-0.2-dev`, how much they vary, and their limits |
 | [FinRel pilot: Gemma 4 26B](experiments/FINREL-PILOT-GEMMA-4-26B.md) | Its results on the same tasks, and their limits. Not a ranking |
+| [Plan: four open models on `finrel-0.7-dev`](experiments/FINREL-OPEN-MODELS-0.7-PLAN.md) | Which models, episodes and settings, fixed before the first run |
 | [EXP-001](experiments/EXP-001-local-qwen3-baseline.md) | MiniLab baseline, local Qwen3-4B |
+| [FinRel: four open models](experiments/FINREL-OPEN-MODELS-0.7-REPORT.md) ([plan](experiments/FINREL-OPEN-MODELS-0.7-PLAN.md)) | Gemma 4, gpt-oss, Nemotron 3.5 and Qwen4 on 148 episodes of `finrel-0.7-dev`: results and limits. Not a ranking |
 | [EXP-002](experiments/EXP-002-langchain-framework-pilot.md) | LangChain framework pilot and confound controls |
 | [EXP-003 protocol](experiments/EXP-003-protocol.md) · [results](experiments/EXP-003-controlled-replication.md) | Controlled framework replication |
 | [EXP-004 protocol](experiments/EXP-004-protocol.md) · [results](experiments/EXP-004-results-report.md) | Batch-handling comparison |
@@ -56,9 +58,11 @@ Start with the [project README](../README.md). This index lists every document, 
 | [B5](roadmap/B5.md) | Studies, parallel runs and the ranked leaderboard: interfaces, decisions and review |
 | [The score repair](roadmap/SCORE_REPAIR.md) | `finrel-0.8-dev`: reports that deny or hide what was done, one instruction about unknown outcomes, and three results side by side |
 | [B6](roadmap/B6.md) | The private tier: private suites, held-out rotation, annotations, validation report: decisions, checks and what the owner must decide |
+| [The review site](roadmap/REVIEW_SITE.md) | The same questions as a website whose answers are saved in the owner's Drive: contract, decisions, checks and limits |
 | [The practitioners' review kit](roadmap/PRACTITIONER_KIT.md) | One HTML file for bank practitioners, and the import of their answers: decisions, checks and limits |
 | [Website 2](roadmap/WEBSITE_V2.md) | The redesigned site: what was built, what came from where, decisions and checks |
 | [Live runs](roadmap/LIVE_RUNS.md) | Live runs on the site and submissions: how they work, decisions and checks |
+| [The first outside user](roadmap/OUTSIDE_USER.md) | What a stranger could not do with the instructions, what was changed, the notebook: decisions and checks |
 | [M9](roadmap/M9.md) | Metrics 0.2, paired comparisons, rank bands and the confirmatory plan: decisions |
 | [M2](roadmap/M2.md) | The validity fixes under new versions |
 | [Decision register](roadmap/DECISIONS.md) | Project-level decisions (R1–R15), and what is still open |
@@ -70,6 +74,8 @@ Start with the [project README](../README.md). This index lists every document, 
 
 | Document | What it covers |
 |---|---|
+| [Where FinRel stands (December 2026)](research/FINREL_POSITION_2026-12.md) | Closest benchmarks, defects of our score, what to improve and which gaps to fill |
+| [The next plan](roadmap/NEXT_PLAN.md) ([research notes](research/2026-12-24/)) | Proposal: test your own agent, honest bounds, tested judges, new situations. Waits for the owner |
 | [Benchmark landscape](research/BANKING_BENCHMARK_LANDSCAPE.md) | Banking and financial agent benchmarks, validated |
 | [Research gap](research/BANKOPS_RESEARCH_GAP.md) | Where BankOps fits |
 | [Failure taxonomy (v2 proposal)](research/BANKOPS_FAILURE_TAXONOMY.md) | Annotation handbook proposal |
@@ -93,9 +99,11 @@ Start with the [project README](../README.md). This index lists every document, 
 | [Hosted-model runner](operations/HOSTED_RUNNER.md) | Paid model runs: profiles, spending cap, estimate, resume, transcripts, errors, PowerShell steps ([checklist](operations/hosted-models.md)) |
 | [Studies](operations/STUDIES.md) | Several agents under one budget: manifest, resume, confirmatory plan, publication |
 | [Human baseline sessions](operations/BASELINE_PROTOCOL.md) | How bank operators are timed on the same tasks, and what is kept about them |
+| [Running a model on a free GPU](operations/FREE_GPU.md) | A notebook for Kaggle and Colab: one open model on a whole suite, up to the file for a submission |
 | [Sending a run from outside](operations/SUBMISSIONS.md) | What to send, and how it is checked |
 | [Private suites and held-out splits](operations/PRIVATE_SUITES.md) | A suite that stays on your PC, a new held-out split, hidden suites and hosted models, looking for leaks |
 | [Annotating runs](operations/ANNOTATIONS.md) | The private annotation store and the local review page |
+| [Setting up the review site](operations/REVIEW_SITE.md) | For the owner: how practitioners' answers get from the website into a Google Drive |
 | [Asking bank practitioners](operations/PRACTITIONER_REVIEW.md) | The HTML file to send, what people are told, importing their answers, and what may be said about it |
 | [CI/CD and staging](operations/CI_CD_AND_STAGING.md) | Pipeline jobs, the other workflows, Docker, staging, secrets and rollback |
 | [Releasing](operations/RELEASE.md) | How a release is cut and checked |

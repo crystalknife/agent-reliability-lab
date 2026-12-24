@@ -211,6 +211,17 @@ class Stops(Case):
         self.assertEqual(sorted(done + again), list(range(out.episodes_planned)))         # nothing ran twice
         self.whole(out.run_dir)
 
+    def test_a_stopped_run_of_some_templates_goes_on_with_these(self):
+        chosen = ["FR-BATCH-2@1", "FR-PAY-1002@1"]
+        stop = lambda n, total, episode: signal.raise_signal(signal.SIGINT) if n == 2 else None        # noqa: E731
+        out = R.run(SPEC, "careful", self.root / "runs", agent=local(self.marks), seeds=[1], templates=chosen, workers=1,
+                    progress=stop)
+        self.assertEqual(out.stop_reason, "stopped:interrupted")
+        finished = R.resume(out.run_dir, local(self.marks), workers=1)
+        self.assertEqual((finished.stop_reason, finished.episodes_recorded), ("completed", out.episodes_planned))
+        self.assertEqual({x["finbench"]["template_id"] for x in self.episodes(out.run_dir)}, set(chosen))
+        self.verified(out.run_dir)
+
     def test_a_worker_that_dies_leaves_the_run_resumable(self):
         agent = local(self.marks, dies_at=6)
         out = R.run(SPEC, "careful", self.root / "runs", agent=agent, seeds=[1], workers=3)

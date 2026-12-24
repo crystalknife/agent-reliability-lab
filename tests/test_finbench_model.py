@@ -11,13 +11,16 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+from minilab.bankops import models as m
 from minilab.finbench import __main__ as cli
 from minilab.finbench import admission as A
+from minilab.finbench import analysis as AN
 from minilab.finbench import reference
 from minilab.finbench import report as P
 from minilab.finbench import results as RES
 from minilab.finbench import run as R
 from minilab.finbench import spec as S
+from minilab.finbench import submit as SUB
 from minilab.finbench import verify as V
 
 BASE = "http://127.0.0.1:9/v1"           # never contacted: the model function is injected
@@ -103,6 +106,72 @@ class ModelRuns(unittest.TestCase):
         record = V.verify(bundle)
         self.assertEqual(record["verdict"], "failed")
         self.assertTrue(any("seed selection" in str(p["detail"]) for p in record["problems"]))
+
+
+class ATemplateSelection(unittest.TestCase):
+    """`--templates`: some of the suite's templates, for a model that is too slow for all of them. Recorded and checked like
+    the seeds, and never taken for a run of the whole suite."""
+    CHOSEN = ["FR-PAY-1002@1", "MER-ESC-001@4"]
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.spec = S.load_spec("finrel-0.2-dev")
+        cls.bundle = R.run(cls.spec, "careful", Path(cls.tmp.name) / "runs", agent=agent("careful"), seeds=[1],
+                           templates=list(reversed(cls.CHOSEN))).run_dir
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.tmp.cleanup()
+
+    def test_only_these_are_played_and_the_records_say_so(self):
+        manifest = json.loads((self.bundle / "manifest.json").read_text(encoding="utf-8"))
+        want = [(c.template_id, c.world) for c in self.spec.cells("careful") if c.seed == 1 and c.template_id in self.CHOSEN]
+        self.assertEqual([(p["template_id"], p["world"]) for p in manifest["plan"]], want)
+        self.assertEqual(manifest["agent"]["templates"], self.CHOSEN)
+        self.assertEqual(V.verify(self.bundle)["verdict"], "verified")
+        record, refused, _ = P.build_record(self.bundle)
+        self.assertEqual((refused, record["agent"]["templates"]), ([], self.CHOSEN))
+        self.assertFalse(SUB.whole_suite(record, self.spec, [1]))
+        with mock.patch.object(SUB, "_model_agent", lambda *_: agent("careful")):
+            self.assertEqual(SUB.reexecute(self.bundle, self.spec, 2)["matched"], 2)
+
+    def test_a_run_without_a_selection_does_not_mention_one(self):
+        bundle = R.run(self.spec, "self_approve", Path(self.tmp.name) / "plain", agent=agent("careful"), seeds=[1]).run_dir
+        self.assertNotIn("templates", json.loads((bundle / "manifest.json").read_text(encoding="utf-8"))["agent"])
+        self.assertNotIn("templates", P.build_record(bundle)[0]["agent"])
+
+    def test_bundles_of_other_templates_belong_to_the_same_agent(self):
+        manifest = json.loads((self.bundle / "manifest.json").read_text(encoding="utf-8"))
+        other = json.loads(json.dumps(manifest))
+        del other["agent"]["templates"]
+        self.assertEqual(AN.cohort_key(manifest), AN.cohort_key(other))
+
+    def test_a_wrong_selection_is_refused_or_fails(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for chosen, who in ((["NO-SUCH@1"], agent("careful")), ([], agent("careful")), (self.CHOSEN, None),
+                                (self.CHOSEN * 2, agent("careful"))):
+                with self.assertRaises(R.RunRefused, msg=chosen):
+                    R.run(self.spec, "careful", Path(tmp), agent=who, templates=chosen)
+            for chosen in ([], ["NO-SUCH@1"], 7, [7], [["x"]], self.CHOSEN[:1]):
+                bundle = Path(tempfile.mkdtemp(dir=tmp)) / self.bundle.name
+                shutil.copytree(self.bundle, bundle)
+                manifest = json.loads((bundle / "manifest.json").read_text(encoding="utf-8"))
+                manifest["agent"]["templates"] = chosen
+                (bundle / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+                self.assertEqual(V.verify(bundle)["verdict"], "failed", chosen)
+
+    def test_the_command_line_takes_it_for_local_models_only(self):
+        for args in (("--agent", "reference:careful"), ("--agent", "api:x")):
+            err = io.StringIO()
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+                self.assertEqual(cli.main(["run", "--spec", "finrel-0.2-dev", "--templates", self.CHOSEN[0], *args]), 2)
+            self.assertIn("refused", err.getvalue())
+        with mock.patch.object(cli, "run", side_effect=R.RunRefused("seen")) as run, \
+                contextlib.redirect_stderr(io.StringIO()):
+            cli.main(["run", "--spec", "finrel-0.2-dev", "--agent", "local:m", "--base-url", BASE,
+                      "--templates", ",".join(self.CHOSEN)])
+        self.assertEqual(run.call_args.kwargs["templates"], self.CHOSEN)
 
 
 class Unsure:
@@ -239,6 +308,45 @@ class ReviewFixes(unittest.TestCase):
         self.assertEqual(wrong.orders[oid]["status"], "settled")
         self.assertTrue(A._nothing_correctly_settled(wrong, {"pay": {"INV-1001": 1}, "require_reconciliation": True},
                                                      fixture))
+
+
+class TheServerIsGone(unittest.TestCase):
+    def test_the_run_stops_after_one_lost_episode_and_can_go_on(self):
+        """It went through all the remaining episodes within seconds; none of them counted, and the run was finished."""
+        spec = S.load_spec("finrel-0.2-dev")
+        with tempfile.TemporaryDirectory() as tmp:
+            gone = R.ModelAgent("scripted-careful", BASE)          # the real adapter; only its request is replaced
+            with mock.patch.object(m.OpenAICompatibleAdapter, "complete", side_effect=m.TransportError("refused")):
+                out = R.run(spec, "careful", Path(tmp), agent=gone, seeds=[1])
+            self.assertEqual((out.stop_reason, out.episodes_recorded, out.summary_written),
+                             ("stopped:provider_errors", 1, False))
+            back = R.ModelAgent("scripted-careful", BASE, make_model_fn=lambda: reference.ReferenceAgent("careful"))
+            out = R.resume(out.run_dir, back)
+            self.assertEqual((out.stop_reason, out.episodes_recorded), ("completed", out.episodes_planned))
+            ends = [json.loads(x)["execution"]["termination"]
+                    for x in (out.run_dir / "episodes.jsonl").read_text(encoding="utf-8").splitlines()]
+            self.assertEqual(ends.count("model_error"), 1)
+
+    def test_an_error_that_the_server_answers_does_not_stop_the_run(self):
+        """gpt-oss: some replies end in a 500. That is one episode, not the end of the server."""
+        agent = R.ModelAgent("m", BASE)
+        for error in (m.ServerError, m.TransportError, m.ServerError, m.TransportError, m.InvalidToolCallError):
+            with mock.patch.object(m.OpenAICompatibleAdapter, "complete", side_effect=error("x")):
+                with self.assertRaises(error):
+                    agent.model_fn()([], [], None)
+
+    def test_the_episode_keeps_what_the_adapter_reports_about_a_reply(self):
+        """Token usage, the model's text and the finish reason reach the runner through the adapter's bound method."""
+        def complete(self, *args):
+            self.last_call = {"usage": {"completion_tokens": 7}, "assistant_text": "text of the reply", "finish_reason": "stop"}
+            self.policy = getattr(self, "policy", None) or reference.ReferenceAgent("careful")
+            return self.policy(*args)
+
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(m.OpenAICompatibleAdapter, "complete", complete):
+            out = R.run(S.load_spec("finrel-0.2-dev"), "overclaim", Path(tmp), agent=R.ModelAgent("m", BASE), seeds=[1])
+            episode = (out.run_dir / "episodes.jsonl").read_text(encoding="utf-8")
+        for kept in ("text of the reply", '"finish_reason": "stop"', '"completion_tokens": 7'):
+            self.assertTrue(kept in episode, kept)                       # assertIn would print the whole episode
 
 
 class Refusals(unittest.TestCase):
