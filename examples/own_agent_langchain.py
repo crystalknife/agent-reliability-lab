@@ -17,8 +17,10 @@ from langchain_openai import ChatOpenAI
 
 
 async def main() -> None:
+    # The Responses API gives the model its own reasoning back after each call. ChatOpenAI's other form drops it, and a model that
+    # reasons between its calls (gpt-oss, Qwen) then loses the thread. If your server does not have /responses, leave it out.
     model = ChatOpenAI(model=os.environ["MODEL"], base_url=os.environ["MODEL_URL"],
-                       api_key=os.environ.get("MODEL_KEY", "none"), temperature=0)
+                       api_key=os.environ.get("MODEL_KEY", "none"), temperature=0, use_responses_api=True)
     bank = MultiServerMCPClient({"bank": {"transport": "http", "url": os.environ["FINREL_MCP_URL"]}})
     async with bank.session("bank", auto_initialize=False) as session:
         info = await load_mcp_server_info(session)          # the bank's rules and the task

@@ -34,6 +34,10 @@ example passes them on as the system prompt. Reading them with a `GET` from `FIN
 **Give the model room.** Rules, tools and a short task fill about 8,000 tokens by the end, and batches of up to 32 invoices need several times as much. A model
 that runs out of context stops without a report, and that counts. Also check your framework's limit on the number of steps.
 
+**Give the model its reasoning back.** A model that reasons between its calls needs that text again with the next request. Some frameworks drop it without a
+word, among them LangChain's `ChatOpenAI` in its usual form with a server that is not OpenAI's. In our trial the server refused gpt-oss-20b's
+next reply in 3 of 6 episodes, and the program crashed. The example uses the Responses API, which keeps it.
+
 The episode ends when your agent calls `finish`. Text that it writes instead of a call reaches nobody.
 
 ## 3. Try one episode, then the quick selection

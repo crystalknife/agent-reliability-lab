@@ -34,7 +34,7 @@ cat > play.sh <<'P'
 # the server that no other episode is using
 while true; do for p in 8081 8082; do
   exec 9> /tmp/own/lock.$p
-  flock -n 9 && { export MODEL=gpt-oss-20b MODEL_URL=http://127.0.0.1:$p/v1; exec python3 /tmp/own/arl/examples/own_agent_langchain.py; }
+  flock -n 9 && { export MODEL=gpt-oss-20b MODEL_URL=http://127.0.0.1:$p/v1; exec python3 /tmp/own/arl/examples/own_agent_langchain.py 2>> /tmp/own/agent.log; }
 done; sleep 0.2; done
 P
 chmod +x play.sh
@@ -53,6 +53,6 @@ import collections, json, sys
 e = [json.loads(x) for x in open(sys.argv[1] + "episodes.jsonl", encoding="utf-8")]
 print(len(e), "episodes;", collections.Counter((x["execution"]["termination"], (x["execution"]["model_error"] or {}).get("kind")) for x in e))
 P
-grep -h "eval time" server?.log | wc -l
+echo "what ended the programs that crashed:"; grep -oE "^[| ]*[A-Za-z_.]*(Error|Exception): .{0,120}" agent.log | sort | uniq -c | sort -rn | head -8 || true
 tar czf $KEEP/own-quick.tar.gz -C $W runs; ls -l $KEEP; sha256sum $KEEP/own-quick.tar.gz
 echo "OWN AGENT DONE after $((SECONDS-T0)) s"
