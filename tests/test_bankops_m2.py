@@ -64,7 +64,7 @@ class Versions(unittest.TestCase):
         self.assertEqual(g.default_grader_version("0.6"), G8)
         self.assertEqual((r.runner_version("0.5"), r.runner_version("0.6")),
                          ("meridian-runner/0.6.0", "meridian-runner/0.7.0"))
-        self.assertEqual(m.ADAPTER_VERSION, "bankops-adapter/0.5.0")
+        self.assertEqual(m.ADAPTER_VERSION, "bankops-adapter/0.6.0")
         res = episode(pay_and_report())
         self.assertEqual((res["grader_version"], res["schema"], res["execution"]["runner_version"]),
                          (G8, "bankops-episode-result/0.8", "meridian-runner/0.7.0"))

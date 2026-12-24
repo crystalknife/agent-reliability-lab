@@ -39,7 +39,9 @@ LOOPBACK_HOSTS = ("127.0.0.1", "localhost", "::1")
 # conversation. gpt-oss (llama.cpp issue 32964) and DeepSeek need it between tool calls. It is still never recorded.
 # 0.5.0 (issue #25): a tool call with no name, or with a number JSON does not have (NaN, Infinity, 1e999), is invalid
 # model output, never dispatched.
-ADAPTER_VERSION = "bankops-adapter/0.5.0"
+# 0.6.0: the first request of a conversation on a local server says `cache_prompt: false` (llama-server's field), so an
+# episode does not depend on what the one before it left in the server's prompt cache. Later turns may use the cache.
+ADAPTER_VERSION = "bankops-adapter/0.6.0"
 MAX_RETRY_AFTER_S = 60.0                  # a server-supplied delay above this is clamped to it
 MAX_RESPONSE_BYTES = 4 * 1024 * 1024      # a chat completion is far smaller; a larger body is refused unread
 MAX_RESPONSE_DEPTH = 64                   # JSON nesting a chat completion never needs
@@ -398,6 +400,8 @@ class OpenAICompatibleAdapter:
             body["tools"] = to_api_tools(tool_schemas)
             body["tool_choice"] = "auto"
             self._attach_reasoning(body["messages"])
+        if self.profile.kind == "local" and not any(x.get("role") == "assistant" for x in messages):
+            body["cache_prompt"] = False
         return body
 
     def _attach_reasoning(self, api_messages: List[Dict[str, Any]]) -> None:

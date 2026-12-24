@@ -19,6 +19,9 @@ PUT /api/v1/live/{id}             _worker.js checks the key and the content agai
 GET /api/v1/live, /live/{id}      open to everyone; the /live pages ask again every 5 s while a run is going
 ```
 
+A finished run can also be sent from its bundle: `python -m minilab.live.publish --bundle <folder>` verifies it, lets the same recorder
+go through its episodes into a temporary file F, and sends that (LIVE-13).
+
 ## Decisions
 
 | # | Decision | Why |
@@ -35,6 +38,7 @@ GET /api/v1/live, /live/{id}      open to everyone; the /live pages ask again ev
 | LIVE-10 | No accounts of our own. GitHub is the account: a submission starts with an issue form, a run on GitHub is started by people with write access | A sign-in of our own means storing people's data, resetting access and answering for abuse. Nothing here needs it yet |
 | LIVE-11 | No open upload of runs | A bundle is up to gigabytes of another person's text. It needs a private place, moderation and a maintainer's check anyway ([SUBMISSIONS.md](../operations/SUBMISSIONS.md)) |
 | LIVE-12 | A run that is taken down leaves an empty row and cannot come back | Its publisher may still be sending, and would show it again five seconds later |
+| LIVE-13 | A finished run is published from its bundle (`publish --bundle`), and `resume` gets no `--live-db`. **CLAUDE DECIDED** | A free GPU machine can end at any time, and then the live record has only the first part of the run. A resume could not count on that file: it may be lost, and nothing in it names the bundle. The bundle has everything and is checked first. The same recorder reads it, so nothing else is sent. The site shows the run's own times, and its id is `finrel-<run id of the bundle>`: sent again, it replaces itself |
 
 **OWNER decides:** whether the workflow `Live run` gets its GitHub environment (the database and the key are set up), and whether accounts
 are ever wanted.
@@ -42,7 +46,8 @@ are ever wanted.
 ## Checks
 
 - `tests/test_live_publish.py` plays a real run and compares its totals with those of the official report of the same bundle; it
-  searches the database and the snapshot for raw text; it breaks the recorder, the network and the key on purpose.
+  searches the database and the snapshot for raw text; it breaks the recorder, the network and the key on purpose. It also publishes the
+  same runs from the live record and from the bundle, one of them cut off and resumed, and compares what the site was sent.
 - `worker.test.ts` runs the deployed worker on a real SQLite database made from `scripts/d1/live_runs.sql`, fed with a snapshot of the
   Python publisher (`tests/fixtures/live_run.json`, which a test keeps up to date).
 - `live.test.tsx` and Playwright: both sources, a run that grows, a hidden tab, an unknown run, 360 px wide.
@@ -54,7 +59,10 @@ are ever wanted.
 
 ## Limits, and what was not checked
 
-- `resume` does not record: a run that is stopped and finished later is shown as stopped.
+- `resume` does not record: a run that is stopped and finished later is shown as stopped. Publish it from its bundle when it is
+  finished. If its first part was already published, that has another id: take it down with `--remove`.
+- A bundle does not say that a scripted run had workers, or how `--team` was written. Published from its bundle, such a run is shown
+  as sequential, and a team by its desks in alphabetical order with the models' ids. For every other run the two ways give the same.
 - An episode is recorded when it ends, so a slow model's page can stand still for minutes.
 - A run that is killed cannot say so. After two minutes without news its page says "no recent update", and the publisher stops after an
   hour.

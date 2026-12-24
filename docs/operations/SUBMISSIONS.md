@@ -13,7 +13,7 @@ What a run records cannot be changed afterwards: `verify` refuses an edited bund
   (`base_url`, `prices.source` and `extra_body` are published);
 - put API keys in environment variables only, as [HOSTED_RUNNER.md](HOSTED_RUNNER.md) says.
 
-Use a clean checkout of a released version, and run the whole suite: no `--seeds`, no `--cells`, no `--max-usd-per-episode`, and
+Use a clean checkout of a released version, and run the whole suite: no `--seeds`, no `--cells`, no `--templates`, no `--max-usd-per-episode`, and
 for a model its ordinary configuration. A cap per episode ends the long episodes, so a run in which it ended even one is refused.
 The run's budget (`--budget-usd`) is still a hard limit. `--repeats 8` is allowed, and pass^8 needs it. Only public suites are
 taken.

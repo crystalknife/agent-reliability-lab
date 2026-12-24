@@ -229,6 +229,24 @@ class TestReasoningReplay(AdapterCase):
         self.assertEqual(sent, ["think-of-2"])
 
 
+class TestPromptCache(AdapterCase):
+    """0.6.0: llama-server reuses what the last request left in its cache, so an episode's first reply could depend on the
+    episode before it. A conversation on a local server starts without that; the turns after it may use the cache."""
+
+    def sent(self, adapter, history):
+        self.srv.steps = [("json", _final_reply("done"))]
+        adapter.complete([{"role": "user", "content": "pay"}] + history, TOOL_SCHEMAS, {})
+        return self.srv.requests[-1]["json"]
+
+    def test_only_the_first_request_of_a_local_conversation_refuses_the_cache(self):
+        local = m.OpenAICompatibleAdapter(m.local_profile("m", base_url=self.srv.url))
+        turn = TestReasoningReplay.turn({"tool": "get_balance", "arguments": {"account_id": "A"}})
+        self.assertIs(self.sent(local, []).get("cache_prompt"), False)
+        self.assertNotIn("cache_prompt", self.sent(local, turn))
+        self.assertIs(self.sent(local, []).get("cache_prompt"), False)                  # the next episode
+        self.assertNotIn("cache_prompt", self.sent(self.adapter, []))                   # an api provider may refuse the field
+
+
 class TestMalformedResponses(AdapterCase):  # A4
     def test_malformed_variants(self):
         bad_args = {"choices": [{"message": {"tool_calls": [{"function": {"name": "x", "arguments": "{oops"}}]}}]}

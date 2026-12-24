@@ -61,12 +61,15 @@ PYTHONPATH=src python -m minilab.finbench run --spec finrel-0.2-dev --agent loca
 ```
 
 - **What runs:** the model runs a policy's cell grid (`--cells`; default the oracle policy's, which covers every
-  template and world), optionally restricted to some seeds (`--seeds`). Every episode goes through the same runner
+  template and world), optionally restricted to some seeds (`--seeds`) or templates (`--templates`). Every episode goes through the same runner
   and grader as a reference run.
 - **Local only:** the server must be on this machine (a loopback `--base-url`: 127.0.0.1, localhost or ::1; anything
   else is refused before a bundle exists), so prompts and observations never leave it, and the local profile sends
   no credential. Paid providers are reached only through `api:<profile>` (below). Paid runs need the owner's approval
   of model and budget (`docs/roadmap/DECISIONS.md`, R7). Every model-only option is refused for a reference run.
+- **Repeatable:** the first request of every episode tells llama-server to leave its prompt cache aside (`cache_prompt: false`), so
+  the cache can stay on: it speeds up long episodes and carries nothing over from the episode before. Also start the server with `-np 1` and
+  `--cache-ram 0`, and run with `--temperature 0`. Other servers may ignore the field.
 - **The manifest** records the model id, the adapter version, the seed selection, the sampling and the server's
   own `/props`; every episode records the model identity.
 - **`verify`** checks a model's bundle like any other (structure, pins, plan, replay, the oracle's strict

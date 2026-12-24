@@ -55,8 +55,12 @@ export PYTHONPATH=src
 python -m minilab.finbench run --spec finrel-0.7-dev --agent reference:careful --live-db ~/live.sqlite &
 ARL_LIVE_KEY=... python -m minilab.live.publish --db ~/live.sqlite      # the run that is going now; ends when it has ended
 ARL_LIVE_KEY=... python -m minilab.live.publish --db ~/live.sqlite --run <run id>    # a finished one
+ARL_LIVE_KEY=... python -m minilab.live.publish --bundle <out>/<run_id>  # a finished one without its live record, or resumed
 ARL_LIVE_KEY=... python -m minilab.live.publish --remove <run id>       # take it off the site, for good
 ```
+
+`--bundle` first checks the bundle as `finbench verify` does and says nothing meanwhile: 40 seconds for 267 episodes on a PC. A bundle
+that is not complete or not verified is not sent.
 
 A run that was taken down stays down, also when its publisher is still sending. Copies that readers have made cannot be taken back. A run
 that is not finished and has recorded nothing for an hour is sent once more, and then the publisher stops.
