@@ -12,6 +12,30 @@ async function open(page: Page, ranked: boolean) {
 
 const table = (page: Page, spec: string) => page.getByRole("table", { name: `Leaderboard of ${spec}` });
 
+/**
+ * The page does not scroll sideways. The layout gets a moment to settle: on GitHub it was once 402 px wide in a window of 375,
+ * right after a reload, and nobody knows why. A failure lists the innermost elements that stick out on the right.
+ */
+async function expectNoSidewaysScroll(page: Page) {
+  await expect.poll(() => page.evaluate(() => {
+    const { scrollWidth, clientWidth } = document.documentElement;
+    if (scrollWidth <= clientWidth + 1) return [];
+    const cuts = (e: Element) => getComputedStyle(e).overflowX !== "visible";
+    // what is positioned leaves the boxes around it, up to the one it is placed in
+    const around = (e: Element) => (getComputedStyle(e).position === "absolute" ? (e as HTMLElement).offsetParent : e.parentElement);
+    const isCut = (e: Element): boolean => {
+      const box = around(e);
+      return !!box && box !== document.body && (cuts(box) || isCut(box));
+    };
+    const width = (e: Element) => Math.round(Math.max(e.getBoundingClientRect().width, cuts(e) ? 0 : e.scrollWidth));
+    const right = (e: Element) => Math.round(window.scrollX + e.getBoundingClientRect().left) + width(e);
+    const out = [...document.body.querySelectorAll("*")].filter((e) => right(e) > clientWidth + 1 && !isCut(e));
+    return [`the page is ${scrollWidth} px wide in a window of ${clientWidth}`,
+      ...out.filter((e) => !out.some((other) => other !== e && e.contains(other)))
+        .map((e) => `${width(e)} px wide, up to ${right(e)}: ${(e.cloneNode() as Element).outerHTML} ${e.textContent?.trim().slice(0, 40)}`)];
+  })).toEqual([]);
+}
+
 test("a long name without a place to break stays inside its cell and its card on a phone", async ({ page }) => {
   const data = testResults(false);
   const name = "org/" + "a_very_long_model_name_".repeat(8);
@@ -22,15 +46,13 @@ test("a long name without a place to break stays inside its cell and its card on
   const agent = table(page, "finrel-0.6-dev").getByRole("rowheader").filter({ hasText: name });
   await expect(agent).toBeVisible();
   expect((await agent.boundingBox())?.width).toBeLessThan(260);      // pinned: a wider one would cover the numbers
-  const width = await page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.clientWidth]);
-  expect(width[0]).toBeLessThanOrEqual(width[1] + 1);
+  await expectNoSidewaysScroll(page);
 });
 
 /** On a phone the table scrolls inside its own box and the page does not scroll sideways. */
 async function expectPhoneLayout(page: Page) {
   await page.setViewportSize({ width: 375, height: 740 });
-  const width = await page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.clientWidth]);
-  expect(width[0]).toBeLessThanOrEqual(width[1] + 1);
+  await expectNoSidewaysScroll(page);
   const last = table(page, "finrel-0.6-dev").getByRole("columnheader").last();
   await expect(last).not.toBeInViewport();
   await last.getByRole("button").focus();          // the keyboard reaches a column that is out of view

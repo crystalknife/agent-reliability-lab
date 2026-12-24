@@ -580,8 +580,12 @@ def _manifest_problems(manifest: bytes, summary: bytes, spec: Spec, policy: str,
     repeats = sub("agent", "repeats")
     if R.repeats_problem(repeats) or (repeats is not None and sub("agent", "kind") != "model"):
         return ["the manifest's number of repeats is not one a model run can have"]
+    templates = sub("agent", "templates")
+    if R.templates_problem(spec, policy, templates) or (templates is not None and (sub("agent", "kind") != "model"
+                                                                                   or templates != sorted(templates))):
+        return ["the manifest's template selection is not one a model run can have"]
     plan = [{"index": i, "template_id": c.template_id, "world": c.world, "seed": c.seed, "repeat": c.repeat}
-            for i, c in enumerate(R.planned_cells(spec, policy, seeds, repeats))]
+            for i, c in enumerate(R.planned_cells(spec, policy, seeds, repeats, templates))]
     checks = (("run_id", m.get("run_id"), run_id), ("spec sha256", sub("spec", "sha256"), spec.sha256),
               ("pins", m.get("pins"), dict(spec.pins)), ("policy", sub("agent", "policy"), policy),
               ("plan", m.get("plan"), plan))
