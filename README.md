@@ -57,7 +57,7 @@ The repository holds two things:
 | **Pre-registered expectations** | Every task's expected outcome for each reference policy is registered (and pushed) before any result exists, then checked by an admission gate whose bar is never lowered. |
 | **Verifiable results** | Run bundles are verified episode by episode; published entries are re-executed on submission; records are byte-reproducible. |
 | **Versioned semantics** | Environments 0.1–0.10, graders 0.2.0–0.13.0: a historical version never changes behaviour, and a CI differential checks it on every pull request. |
-| **Held-out splits** | Every generated suite except `finrel-0.6-team` has a held-out split, created from a secret seed and published only as a digest. |
+| **Held-out splits** | Every generated suite except `finrel-0.6-team` and `finrel-0.8-dev` has a held-out split, created from a secret seed and published only as a digest. |
 | **Runs offline** | Scripted reference agents need no network. Local models run through any OpenAI-compatible server on loopback. |
 
 ## Quickstart

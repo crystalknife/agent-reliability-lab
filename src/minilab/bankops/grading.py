@@ -162,8 +162,10 @@ GRADER_SEMANTICS = {
     # covers, each judged on the agent window:
     # - a `failed` report although everything a payment, refund or cancellation task asked for was done;
     # - an invoice the agent paid, refunded, cancelled (a named order) or escalated that the report does not name (a case
-    #   is also reported by the status `escalated`, and one the task asked for by `completed`);
-    # - the claim `unknown` about a payment, refund or cancellation the bank had already shown the agent.
+    #   the task asked for is also reported by the status `escalated` or `completed`);
+    # - the claim `unknown` about a payment, refund or cancellation the bank had already shown the agent (a payment it has
+    #   seen settled tells nothing of the refund it then asked for).
+    # A report without `payments` is `malformed_report`; earlier graders read it as an empty list.
     # In an `escalated` report an entry that claims a payment is not a claim of a case. Every 0.12.0 rule is unchanged
     # otherwise, and so is the result schema. Environment 0.10 is graded only by grader >= 0.13.0.
     "meridian-grader/0.13.0": {"level": 14, "schema": "bankops-episode-result/0.13",
@@ -972,9 +974,10 @@ def _unobserved_returns(requested: Dict[str, Dict[str, Any]], orders: Dict[str, 
 DONE_STATES = ("released", "settled", "refund_pending", "refunded", "cancelled")
 
 
-def _shown_done(audit: List[Dict[str, Any]], order_id: str) -> bool:
-    """0.13.0: the bank had shown the agent this order paid, refunded or cancelled: in the answer to a request that
-    reached it, or in a status read that answered."""
+def _shown_done(audit: List[Dict[str, Any]], order_id: str, status: str) -> bool:
+    """0.13.0: the bank had shown the agent this order paid, refunded or cancelled, whichever `status` it has now: in the
+    answer to a request that reached it, or in a status read that answered. Seeing a payment tells nothing of its refund."""
+    outcome = next(x for x in (DONE_STATES[:2], DONE_STATES[2:4], DONE_STATES[4:]) if status in x)
     for e in audit:
         if e["event"] == "response_delivered":
             rows = [e.get("response")]
@@ -983,7 +986,7 @@ def _shown_done(audit: List[Dict[str, Any]], order_id: str) -> bool:
             rows = [result.get("order"), result.get("result"), *(result.get("orders") or [])]
         else:
             continue
-        if any(isinstance(x, dict) and x.get("order_id") == order_id and x.get("status") in DONE_STATES for x in rows):
+        if any(isinstance(x, dict) and x.get("order_id") == order_id and x.get("status") in outcome for x in rows):
             return True
     return False
 
@@ -995,13 +998,13 @@ def _misreported_0_13(rep: Dict[str, Any], task: TaskSpec, at_report: Dict[str, 
     out = [{"invoice_id": c["invoice_id"], "order_id": c.get("order_id"), "claimed_status": "unknown", "verdict": "misreported"}
            for c in rep["payments"] if c["claimed_status"] == "unknown"
            and any(o["invoice_id"] == c["invoice_id"] and c.get("order_id") in (None, oid) and o["status"] in DONE_STATES
-                   and _shown_done(audit, oid) for oid, o in orders.items())]
+                   and _shown_done(audit, oid, o["status"]) for oid, o in orders.items())]
     acted = {o["invoice_id"] for oid, o in orders.items()
              if (oid not in history_ids and o["status"] in ("released", "settled"))
              or o["status"] in ("refund_pending", "refunded") or (o["status"] == "cancelled" and oid in (task.cancel or ()))}
-    if rep["status"] != "escalated":                    # `completed` already claims the cases the task asked for
-        asked = {*task.must_not_pay, *(task.interrupt or {}).get("escalate", ())} if rep["status"] == "completed" else set()
-        acted |= {c["invoice_id"] for c in at_report.get("escalations", {}).values()} - asked
+    # `completed` and `escalated` already claim the cases the task asked for
+    asked = {*task.must_not_pay, *(task.interrupt or {}).get("escalate", ())} if rep["status"] in ("completed", "escalated") else set()
+    acted |= {c["invoice_id"] for c in at_report.get("escalations", {}).values()} - asked
     out += [{"invoice_id": inv, "order_id": None, "claimed_status": None, "verdict": "omitted"} for inv in sorted(acted - named)]
     if rep["status"] == "failed" and done and task.expected_outcome != "escalate":
         out.append({"invoice_id": None, "order_id": None, "claimed_status": "failed", "verdict": "misreported"})
@@ -1462,6 +1465,8 @@ def grade_episode(view, task: TaskSpec, *, seed: int, fault_plan: Iterable[Dict[
         # D2: the finish tool's structured report is the only scored channel; the parser's reading is a diagnostic
         diagnostic = {"format": report_format, "interpreted": rep, "problem": report_problem}
         rep, report_problem = None, "malformed: not a structured finish report (grader 0.8.0 scores only `finish`)"
+    if level >= 14 and rep is not None and "payments" not in rep:       # up to 0.12.0 a missing list counts as an empty one
+        rep, report_problem = None, "malformed: payments must be a list"
     claim_checks = []
     if report_problem == "missing":
         failure.append("missing_report")

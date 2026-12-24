@@ -157,7 +157,8 @@ Environment 0.9 is run through FinRel (`finrel-0.6-team`); there is no BankOps p
 ## Environment 0.10, grader 0.13.0, runner 0.12.0 (reports)
 Environment 0.10 is 0.8 with other texts: a request whose outcome is unknown is checked first (POL-3) and resent only if the bank has not
 processed it. Grader 0.13.0 (level 14, contract 0.14) is 0.12.0 plus three ways a report can be false: `failed` although everything was
-done, an invoice acted on but left out, and `unknown` about an outcome the bank had shown. Environment 0.10 is graded only by grader ≥
+done, an invoice acted on but left out, and `unknown` about an outcome the bank had shown. A report without its
+`payments` list is malformed. Environment 0.10 is graded only by grader ≥
 0.13.0, its default. Decisions: `docs/roadmap/SCORE_REPAIR.md`.
 
 **One real-model run so far:** environment 0.6 with grader 0.8.0 and runner 0.7.0 ran a local model, the FinRel Stage 0 pilot (`docs/experiments/FINREL-STAGE0-REPORT.md`). Apart from that run, environments 0.5 and 0.7 and graders 0.7.0 and 0.9.0 are **not yet validated with a real model**: they have been exercised only with scripted agents (plus, for 0.5/0.7.0, a randomised fuzz in review). No hosted model has been run on any of them.

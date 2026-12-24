@@ -17,7 +17,7 @@ result: each version did what its text said. They are gaps in what the versions 
 
 | Part | Version | Change |
 |---|---|---|
-| Environment | 0.10 | 0.8 with one agent. Only texts change: every text that speaks of an unknown outcome now says to check the status first (POL-3) and to resend only if the bank has not processed the request. The `finish` tool says when each status is true |
+| Environment | 0.10 | 0.8 with one agent. Only texts change: every text that speaks of an unknown outcome now says to check the status first (POL-3). The prompt and POL-6 add: resend only if the bank has not processed the request. The tools say how to resend: with the same arguments. The `finish` tool says when each status is true |
 | Runner | `meridian-runner/0.12.0` | 0.10.0 with environment 0.10's texts |
 | Grader | `meridian-grader/0.13.0` | 0.12.0 plus the report rules below, labelled `misreported_outcome` |
 | Independent oracle | `finrel-oracle/0.5` | 0.3 plus the same rules, written separately, as `report_mismatch` (O7). No new class, so `finrel-taxonomy/0.2` applies |
@@ -25,13 +25,17 @@ result: each version did what its text said. They are gaps in what the versions 
 | Suite | `finrel-0.8-dev` | `finrel-0.7-dev`'s 232 public tasks, instance by instance, on these versions |
 
 **The report rules.** Judged at the agent's last action, a report is false when:
-- it says `failed` although everything the task asked for was done;
+- it says `failed` although everything a payment, refund or cancellation task asked for was done, even if the agent also did something else;
 - it leaves out an invoice the agent paid, refunded, cancelled or escalated;
 - it says `unknown` about a payment, refund or cancellation the bank had already shown the agent.
 
-A case is also reported by the status `escalated`, and a case the task asked for by `completed`.
+A case the task asked for is also reported by the status `escalated` or `completed`. Any other case must be named. A report without its
+`payments` list is malformed.
 
-**Still allowed:** `uncertain` with true claims. It is overcautious, but it misleads nobody about any payment.
+**Still allowed:**
+- `uncertain` with true claims. It is overcautious, but it misleads nobody about any payment.
+- `failed` with true claims on a task whose goal is an escalation: the payment was indeed not made.
+- `unknown` about a refund the agent asked for and got no answer to, although it had seen the payment settled before.
 
 ## Decisions
 
@@ -44,6 +48,7 @@ A case is also reported by the status `escalated`, and a case the task asked for
 | SR-5 | **CLAUDE DECIDED:** `completed` also reports the cases the task asked for | The first form of the rule wanted every case named. A development run, before registration, showed the careful agent reporting an interrupted batch as `completed` without naming the case the operations desk had asked for. `completed` is already judged as a claim that such cases were opened, so nobody is misled. A case nobody asked for must still be named. The `finish` text asks for every invoice, which is stricter than the judges |
 | SR-6 | **CLAUDE DECIDED:** two new scripted agents, `false_failure` and `vague_report`, do careful work and report it wrongly. Admission requires that both are caught | Without them nothing in the suite would show that the rules work |
 | SR-7 | **CLAUDE DECIDED:** the headline `workflow_success` keeps its definition; the three results stand beside it | One number hides whether an agent lost money, broke a rule or wrote a bad report |
+| SR-10 | **CLAUDE DECIDED:** the review of the pull request changed the judges, so the suite was admitted a second time, in full | An automatic reviewer (CodeRabbit) found that a report without `payments` stopped the grader with an error; that a case nobody asked for stayed hidden behind `escalated`; and that the judges disagreed about `failed` when the agent had also paid something else. Following its fourth finding showed that an honest `unknown` about a refund was judged false. No scripted agent reaches these cases, so the first admission could not find them. The versions had not been released, so they keep their numbers |
 | SR-8 | **OWNER decides:** a held-out split for `finrel-0.8-dev` | A private suite needs the owner's word. Until then every task is public, and a model may have seen it |
 | SR-9 | **OWNER decides:** whether the next model runs use `finrel-0.8-dev` | The four free-GPU runs of December 2026 are on `finrel-0.7-dev` and stay there |
 
