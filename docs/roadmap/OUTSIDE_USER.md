@@ -1,6 +1,6 @@
 # The first outside user
 
-**Status:** built on 2026-12-23, not yet run on a real GPU. The aim: somebody who does not know the project can install version 1.1.0, run a suite, and
+**Status:** built on 2026-12-23, run once on a real GPU on 2026-12-24. The aim: somebody who does not know the project can install version 1.1.0, run a suite, and
 send the result in, also without a GPU of their own. Decisions are **CLAUDE DECIDED** unless marked **OWNER** and can be reversed in review.
 
 ## What a stranger ran into
@@ -28,7 +28,7 @@ What worked at once: the reference run, `verify`, `report`, the archive (also wi
 | # | Decision | Why |
 |---|---|---|
 | OUT-1 | The notebook plays `finrel-0.2-dev` whole, 96 episodes | A part of a suite is refused. The pilots used this suite, so its time on a free GPU is known. The next larger one has 801 episodes |
-| OUT-2 | The default model is Gemma 4 26B; gpt-oss-20b is one word away in cell 1 | A submission needs 95% of its episodes to count. In the pilots all 32 of Gemma counted, and 30 of 32 of gpt-oss-20b (94%) |
+| OUT-2 | The default model is Gemma 4 26B; gpt-oss-20b is one word away in cell 1 | A submission needs 95% of its episodes to count. In the pilots all 32 of Gemma counted, and 30 of 32 of gpt-oss-20b (94%). In the notebook's test on a GPU it was 87 of 96 (91%), and the notebook said that this is too few |
 | OUT-3 | The longer time is accepted: about 2.5 hours on Kaggle instead of 1.5 | A refused run costs a stranger more than an hour of waiting. On Colab 3.5 hours may be too long, so the guide recommends Kaggle |
 | OUT-4 | The cells are plain Python and use the released package, not `gpu_pilot.sh` | The script plays the project's own plans from a commit of the repository. A test compares the shared pins, so they cannot drift apart |
 | OUT-5 | The run is saved every time an episode has finished (looked at every 5 seconds), in one file | Machines end without warning. The file is small, and there is no timer to go wrong |
@@ -50,10 +50,13 @@ What worked at once: the reference run, `verify`, `report`, the archive (also wi
   a wrong file in the cache; copies of two runs; the process number of another program.
 - Two of the archives, one from a resumed run, were taken with `submit --external` in a throwaway copy.
 
+- **On a real GPU** (Kaggle, two Tesla T4, 2026-12-24, `gpt-oss-20b`, run `20261224T053522Z-b94499`): opened with the guide's Kaggle link, pointed at this branch, and started with
+  **Save & Run All**. Everything took 1 h 11 min, of which the 96 episodes took 1 h 4 min. 87 of them counted. The only thing the guide had wrong was where Kaggle keeps the
+  accelerator. The run is a test of the notebook and is not published as a result.
+
 ## Not checked
-- **A real GPU, a real model, Kaggle and Colab themselves.** The flags, files and pins are those of the pilots. Times are three times the pilots' times for a
-  third of the suite.
-- The two links that open the notebook, which need a sign-in and the file on `main`.
+- Gemma 4 26B, the default model, with this notebook, and Colab itself. Their times are three times the pilots' times for a third of the suite.
+- The two links with the file on `main`.
 - Whether Kaggle keeps the output files of a version that failed. If not, the saved copy helps only in an open notebook.
 
 `resume` now also prints each episode, as `run` does.

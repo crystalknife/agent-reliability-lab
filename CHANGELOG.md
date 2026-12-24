@@ -4,7 +4,7 @@
 
 - **For the first outside user** ([what was found and decided](docs/roadmap/OUTSIDE_USER.md)):
   - **`notebooks/finrel_free_gpu.ipynb`** runs an open model on the whole of `finrel-0.2-dev` on a free Kaggle or Colab GPU, checks the run and packs it
-    for a submission ([guide](docs/operations/FREE_GPU.md)). Tested with stand-ins, not yet on a real GPU.
+    for a submission ([guide](docs/operations/FREE_GPU.md)). Tested once on a real Kaggle GPU, with gpt-oss-20b.
   - **A path that starts with `~`** means the home folder in every `finbench` command. In `cmd` and Windows PowerShell 5.1 it became a folder
     named `~`.
   - **A run of a local model stops when its server is gone,** after the second failed connection in a row, and `resume` goes on. It went through all

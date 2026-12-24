@@ -4,9 +4,9 @@
 run, and packs it for a [submission](SUBMISSIONS.md). You need a Kaggle or Colab account of your own, and nothing else: no key, no
 payment, no GPU at home.
 
-**Not yet run on a real GPU.** The cells were tested with a stand-in for the model server and the downloads
-([what was checked](../roadmap/OUTSIDE_USER.md)). The model files, server build and settings are those of the project's pilots, which did
-run on these GPUs. If a cell fails, please [open an issue](https://github.com/crystalknife/agent-reliability-lab/issues).
+**Tested once on a real GPU,** on Kaggle on 2026-12-24 with `gpt-oss-20b`: the whole notebook took 1 h 11 min
+([what was checked](../roadmap/OUTSIDE_USER.md)). Gemma and Colab have not been tried with this notebook, only with the project's own script.
+If a cell fails, please [open an issue](https://github.com/crystalknife/agent-reliability-lab/issues).
 
 ## Rules
 - **Free GPUs only.** Nothing in the notebook costs money. Do not buy anything for it.
@@ -17,22 +17,24 @@ run on these GPUs. If a cell fails, please [open an issue](https://github.com/cr
 - **A result describes one model on one setup.** It is not a ranking. Ranks come only from a study registered before its first run.
 
 ## How long it takes
-The suite is 96 episodes: 32 combinations of a task and a fault, with 3 seeds each. The pilots played 32 of them. Three times their time gives:
+The suite is 96 episodes: 32 combinations of a task and a fault, with 3 seeds each. The time of `gpt-oss-20b` on Kaggle was measured. The others are three times
+the time of a pilot with 32 of them.
 
 | Model (cell 1) | Download | Kaggle, GPU T4 x2 | Colab, one T4 | Counted in the pilot |
 |---|---|---|---|---|
-| `gpt-oss-20b` | 12 GB | about 1.5 hours, if as fast as on Colab | about 1.5 hours | 30 of 32 episodes |
+| `gpt-oss-20b` | 12 GB | 1 h 11 min, measured | about 1.5 hours | 30 of 32 episodes; on Kaggle 87 of 96 |
 | `gemma-4-26b` (default) | 14 GB | about 2.5 hours | about 3.5 hours, on the free tier perhaps too long | 32 of 32 episodes |
 
-**For a submission, at least 95% of the episodes must count:** 92 of 96. An episode that the model server broke off does not. In the pilot
-gpt-oss-20b reached 94%, because it sometimes writes a reply that the server cannot read. So its run may be refused. That is why
+**For a submission, at least 95% of the episodes must count:** 92 of 96. An episode that the model server broke off does not.
+gpt-oss-20b reached 94% in the pilot and 91% in the test of this notebook, because it sometimes writes a reply that the server cannot
+read. So expect its run to be refused. That is why
 `gemma-4-26b` is the default, best on Kaggle. The last cell says how many counted.
 
 ## Kaggle (better: it runs without an open tab)
 1. [Open the notebook in Kaggle](https://kaggle.com/kernels/welcome?src=https://github.com/crystalknife/agent-reliability-lab/blob/main/notebooks/finrel_free_gpu.ipynb),
    or download the file, choose **Create → New Notebook** and then **File → Import Notebook**.
-2. In the settings on the right choose the accelerator **GPU T4 x2** and turn **Internet** on. Kaggle offers both only after you have verified a
-   phone number.
+2. In the menu at the top choose **Settings → Accelerator → GPU T4 x2** and confirm. In the same menu check that the internet is on. Kaggle
+   offers both only after you have verified a phone number.
 3. Choose the model in cell 1, then **Save Version → Save & Run All**. You can close the tab. The limit is 12 hours.
 4. Open the finished version. Its **Output** tab has the file `<run id>.tar.gz`, and the last lines of its log say how many episodes counted.
 
