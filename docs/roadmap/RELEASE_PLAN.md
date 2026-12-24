@@ -1,5 +1,7 @@
 # Release plan
 
+**To be rewritten** if the owner approves [the complete plan](COMPLETE_PLAN.md), which orders the steps after 1.3.0 differently.
+
 **Status:** 24 December 2026. Release 1.2.0 is out. The owner asked for this plan. It turns [the next plan](NEXT_PLAN.md) into releases: that page says why each step
 is worth it and when it is done, this one says what ships together and what it waits for. Nothing after 1.2.0 is approved yet: it starts with the owner's word.
 
