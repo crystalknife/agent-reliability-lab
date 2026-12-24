@@ -1,5 +1,6 @@
 import * as React from "react";
 import { Art } from "./art";
+import { GITHUB } from "../src/layouts/LabShell";
 import { END, MINUTES, NAME_MAX, PARTS, RECEIVER, TASKS, type Review } from "./review";
 
 /** Seven of the families, for the opening. */
@@ -16,7 +17,8 @@ export function WhatHappens() {
       </p>
       <p>
         Your name is not published and is not put in the project's public repository. Your employer and your notes are not published either.
-        You can have everything deleted: ask the person who sent you the link.
+        You can have everything deleted: ask the person who sent you the link, or <a href={`${GITHUB}/issues`} target="_blank" rel="noreferrer" className="underline">write to us on GitHub</a>.
+        That page is public, so give only the number on your receipt, not your name.
       </p>
     </>
   );

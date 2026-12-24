@@ -36,6 +36,7 @@ Until step 3 is done, the site offers "Save a copy" only, and nothing can be sen
 2. **Settings**, **Pages**, **Source: GitHub Actions**.
 3. **Actions**, **Review site**, **Run workflow** on `main`. Or: `gh workflow run review-site.yml`. The finished run shows the address of the site:
    `https://<account>.github.io/agent-reliability-lab/`.
+   The main site takes the same variable at its next deployment, for the review at `https://agent-reliability-lab.pages.dev/review/`.
 4. Send one test answer from the site, best from a phone without your Google account. Write `₹` in a note. Both files must be in the folder a
    few seconds later. Then delete them.
 
@@ -65,7 +66,7 @@ so do not write remarks into a title. If you put one of the two files in the tra
 files of the old one.
 
 **Stop receiving:** **Deploy**, **Manage deployments**, **Archive**. Then delete the variable (`gh variable delete REVIEW_RECEIVER_URL`) and run
-the workflow by hand: the site offers "Save a copy" only. To take the site away: **Settings**, **Pages**, the three dots, **Unpublish site**.
+the workflow by hand, and `ci.yml` too, which builds the main site: both then offer "Save a copy" only. To take the site away: **Settings**, **Pages**, the three dots, **Unpublish site**.
 
 **Delete a person's answers everywhere:**
 1. In Drive: both files, and then in the trash **Delete forever**. Files in the trash can still be opened for 30 days.
@@ -84,7 +85,7 @@ can delete.
 - **Google's limits** for a free account are far above that: 250 new documents a day, 30 requests at the same time, 6 minutes for each. Google can
   change them without notice. The files count towards your Drive's storage.
 - **What Google sees:** everything that is sent, and the internet address of the sender. The script is not told that address and stores nothing
-  about the sender except what they typed. GitHub sees who opens the site, but not the answers.
+  about the sender except what they typed. GitHub or Cloudflare sees who opens the site, but not the answers.
 - **A bank's network can block** `script.google.com` or `github.io`. Then nothing arrives. The site keeps the answers in the browser and
   offers them as a file, which can be mailed.
 - **If sending fails and you want to know why:** run `selfTest` in the editor. It shows Google's own message. For visitors who are not signed in, Google
@@ -102,4 +103,6 @@ ran. From outside, without a Google account: a wrong submission was refused; one
 time and made no second file. From the built site in Chrome, 390 pixels wide: saved after 7.6 seconds, with no error in the browser; before "Send" it had asked no other
 host for anything. Drive showed two files for each of the three tests. The files and the script are open to the owner only.
 
-**Not tested:** the site at its address on GitHub Pages (step 3.4), a real phone, and a bank's network. The names of buttons can change.
+At its public address on GitHub Pages, one invented answer was sent from Chrome, and both files were in the folder.
+
+**Not tested:** a real phone, and a bank's network. The names of buttons can change.
