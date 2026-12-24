@@ -66,7 +66,9 @@ so do not write remarks into a title. If you put one of the two files in the tra
 files of the old one.
 
 **Stop receiving:** **Deploy**, **Manage deployments**, **Archive**. Then delete the variable (`gh variable delete REVIEW_RECEIVER_URL`) and run
-the workflow by hand, and `ci.yml` too, which builds the main site: both then offer "Save a copy" only. To take the site away: **Settings**, **Pages**, the three dots, **Unpublish site**.
+the workflow by hand, and `ci.yml` too, which builds the main site: both then offer "Save a copy" only. The site is online
+twice, so taking it away has two parts. On GitHub Pages: **Settings**, **Pages**, the three dots, **Unpublish site**. On the main site: in `frontend/package.json`, take
+the review's part (`vite build -c vite.review.config.ts …`) out of `build`, and the links to `/review/` out of the pages, and merge that to `main`. `/review/` then shows the main site's "not found".
 
 **Delete a person's answers everywhere:**
 1. In Drive: both files, and then in the trash **Delete forever**. Files in the trash can still be opened for 30 days.
@@ -88,6 +90,10 @@ can delete.
   about the sender except what they typed. GitHub or Cloudflare sees who opens the site, but not the answers.
 - **A bank's network can block** `script.google.com` or `github.io`. Then nothing arrives. The site keeps the answers in the browser and
   offers them as a file, which can be mailed.
+- **Two addresses, one folder.** Answers and the memory of what was sent stay with the address where a person began. Somebody who sends without getting an
+  answer and then goes on at the other address can arrive twice: compare the names and times before you count.
+- **On the main site, the pages share one browser storage.** The project's other pages could read a draft kept there. They are the same project's code and do not.
+- **Every build uses the same folder.** Pull request previews are switched off. If you switch them on, a test answer from a preview also lands in your Drive.
 - **If sending fails and you want to know why:** run `selfTest` in the editor. It shows Google's own message. For visitors who are not signed in, Google
   shows no log, and the script never writes what somebody sent into one.
 
@@ -103,6 +109,6 @@ ran. From outside, without a Google account: a wrong submission was refused; one
 time and made no second file. From the built site in Chrome, 390 pixels wide: saved after 7.6 seconds, with no error in the browser; before "Send" it had asked no other
 host for anything. Drive showed two files for each of the three tests. The files and the script are open to the owner only.
 
-At its public address on GitHub Pages, one invented answer was sent from Chrome, and both files were in the folder.
+At both public addresses, on GitHub Pages and on the main site, one invented answer was sent from Chrome, and both files were in the folder.
 
 **Not tested:** a real phone, and a bank's network. The names of buttons can change.
