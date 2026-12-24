@@ -1,6 +1,6 @@
 # The first outside user
 
-**Status:** built on 2026-12-23, run once on a real GPU on 2026-12-24. The aim: somebody who does not know the project can install version 1.1.0, run a suite, and
+**Status:** built on 2026-12-23, run once on a real GPU on 2026-12-24, with version 1.1.0. Since the release of 1.2.0 the notebook installs that one; it has not run on a GPU again since. The aim: somebody who does not know the project can install version 1.1.0, run a suite, and
 send the result in, also without a GPU of their own. Decisions are **CLAUDE DECIDED** unless marked **OWNER** and can be reversed in review.
 
 ## What a stranger ran into

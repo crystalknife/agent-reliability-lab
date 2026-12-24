@@ -70,6 +70,8 @@ Add a line to `MODELS` in cell 1: a name, the folder on Hugging Face with a fixe
 file's page shows, and the file name. It must be one GGUF file, support tool calls, and fit the GPU with a context of 32,768 tokens. The name is
 published; do not put anything private into it.
 
-The notebook uses the released package 1.1.0 and `llama-server` b13604, both checked by their sha256. Its settings are temperature 0, sampling
+A run that an older copy of the notebook started (package 1.1.0) has to be finished with that copy: 1.2.0 refuses it.
+
+The notebook uses the released package 1.2.0 and `llama-server` b13604, both checked by their sha256. Its settings are temperature 0, sampling
 seed 7, at most 2,048 tokens a reply, and no prompt cache, so that an episode can be repeated on the same setup. The project's own runs use
 [`scripts/gpu_pilot.sh`](../../scripts/gpu_pilot.sh), described in the [runbook](../experiments/FINREL-COLAB-RUNBOOK.md).

@@ -1,13 +1,13 @@
 # Release plan
 
-**Status:** 24 December 2026, written with release 1.2.0. The owner asked for it. It turns [the next plan](NEXT_PLAN.md) into releases: that page says why each step
-is worth it and when it is done, this one says what ships together and what it waits for. **Only 1.2.0 is approved.** Everything after it starts with the owner's word.
+**Status:** 24 December 2026. Release 1.2.0 is out. The owner asked for this plan. It turns [the next plan](NEXT_PLAN.md) into releases: that page says why each step
+is worth it and when it is done, this one says what ships together and what it waits for. Nothing after 1.2.0 is approved yet: it starts with the owner's word.
 
 ## The releases
 
 | Version | What a user gets | Ready when | Waits for the owner |
 |---|---|---|---|
-| **1.2.0** (now) | A suite with a stricter check of the final report, results of four open models, the review page for bankers, the free-GPU notebook | The steps below are done | Nothing |
+| **1.2.0** ([released](https://github.com/crystalknife/agent-reliability-lab/releases/tag/v1.2.0)) | A suite with a stricter check of the final report, results of four open models, the review page for bankers, the free-GPU notebook | Done on 2026-12-24 | Nothing |
 | **1.2.x** | Corrections only: a fault in the package, or a wrong text on the site | A test shows the fault first | Nothing for the site; a word for the package |
 | **1.3.0: bring your own agent** | A finished agent plays the simulated bank through MCP or plain HTTP, and a quick suite of 105 episodes ([N1](NEXT_PLAN.md)) | One person other than the author has done it from the instructions alone | The answers of 3 to 5 vendors to two questions; the go for N1; the PyPI account |
 | **1.4.0: a result to decide on** | Honest bounds, limits agreed before the run, pass, fail or not enough evidence, and judges that were attacked on purpose (N2, N3) | The bound holds in a simulation; every harmful change is caught or listed | The go for N2 and N3 |
@@ -31,10 +31,10 @@ There are no dates. Building is quick, as the work so far shows; answers from pe
 | Step | State |
 |---|---|
 | The judges corrected and the suite admitted in full on the corrected code ([SCORE_REPAIR.md](SCORE_REPAIR.md)) | done |
-| Version, changelog, documents and site brought up to date | done with this page |
-| CI green on `main`, the site online with that commit | before the tag |
-| Tag `v1.2.0`, wheel and dataset archive on GitHub, both tried after a download | then |
-| The notebook moves to the new wheel | after the release, because it checks the wheel's sha256 |
+| Version, changelog, documents and site brought up to date (#78) | done |
+| CI green on `main` (`a8442f7`), the site online with that commit | done |
+| Tag `v1.2.0`, wheel and dataset archive on GitHub; the wheel installed from there in an empty environment, one suite run and verified | done, 09:17 UTC |
+| The notebook moves to the new wheel, whose sha256 it checks | done; not yet run on a GPU with it |
 
 ## What only the owner can do for the next one
 1. Send the [review page](https://agent-reliability-lab.pages.dev/review/) to at least two people who work in bank payments.

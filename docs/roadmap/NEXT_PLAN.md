@@ -32,7 +32,7 @@ everything right; *careless agents* each make one kind of mistake. *Admission:* 
 | India's payments corporation and NVIDIA opened a training environment for banking assistants. It follows MCP, the common standard for connecting tools to agents | [Business Today](https://www.businesstoday.in/latest/corporate/story/npci-nvidia-unveil-open-ai-training-environment-for-banking-agents-using-synthetic-data-554347-2026-09-09) [C] |
 
 ## First, finish what is open
-The repaired score (`finrel-0.8-dev`), the report on four open models, the free-GPU notebook, and the review website for bankers. Every milestone builds on the repaired score.
+The repaired score (`finrel-0.8-dev`), the report on four open models, the free-GPU notebook, and the review website for bankers. **Done with release 1.2.0 on 2026-12-24.** Every milestone builds on the repaired score.
 
 **And ask first (the owner, this month).** Two questions to three to five vendors or open-source projects: *Does your agent release payments, or only prepare them? Would you run this test, and what would stop you?* Many
 products leave the release to a person [R]. FinRel's tasks expect the agent to release. If the answer is "only prepare", N1 needs tasks of that kind too.
