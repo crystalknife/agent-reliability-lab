@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **A review website for bank practitioners** ([decisions](docs/roadmap/REVIEW_SITE.md)). The kit's questions in the main site's design: a person gives a
+  name, which can be the bank's, answers, and presses "Send". The answers become a Google Doc and a file for the import in the owner's Drive, with
+  the name and the time. When an answer of the receiver is lost, the site asks before it sends again. Hosted on GitHub Pages, free of cost. It is
+  not published yet: the owner has to connect the Drive first ([guide](docs/operations/REVIEW_SITE.md)).
 - **A review kit for bank practitioners.** `annotations kit --out <file>` writes one HTML file with every kind of task of a public suite in a
   banker's words, and the question how serious each kind of mistake is. It works by double-click and sends nothing. `annotations import
   --answers <file>` checks the file that comes back and stores it. No practitioner has been asked yet.

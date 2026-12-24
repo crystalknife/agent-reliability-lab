@@ -1,0 +1,3 @@
+@import "./theme.css";
+/* the review site has its own styles (review/review.css): its class names are not for this site */
+@source not "../{review,e2e/review.spec.ts,vite.review.config.ts,playwright.review.config.ts}";
