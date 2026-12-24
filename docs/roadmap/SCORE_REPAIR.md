@@ -56,16 +56,19 @@ its own (`unrequested_payment` and the like). A case the task asked for is also 
 
 ## Evidence
 
-Admission on 2026-12-24, with scripted agents only (no language model). It ran in full twice, because the judges were corrected in between (SR-10):
+Admission on 2026-12-24, with scripted agents only (no language model). It ran in full three times, because the judges and one text were corrected in
+between (SR-10). The last run counts:
 
 - **232 of 232 tasks admitted, none rejected, minimum slice met.** 4,020 episodes: 2,034 of the careful agent and 1,986 of eleven agents with
-  one weakness each. In every one the grader's label and the oracle's class were the ones written down beforehand. Decision digest `2fa444c4…`.
-- **The second run, on the corrected judges** (commit `9e8d26a`), gave the same: 232 of 232, 4,020 episodes, and the same decision digest. So the corrections
-  changed no verdict on a scripted agent. What they do change is shown by automatic tests, which failed before the correction.
+  one weakness each. In every one the grader's label and the oracle's class were the ones written down beforehand. Decision digest `979ee04e…`,
+  on commit `a6b296c`.
+- **The two runs before it decided every task the same way.** Their decision digest is another one (`2fa444c4…`, twice), because the digest covers the suite's file, and that
+  differs in the checksum of the text about `escalated`. So the corrections changed no verdict on a scripted agent. What they do change is
+  shown by automatic tests, which failed before the correction.
 - `false_failure` and `vague_report` (72 episodes each) were caught every time. The older oracle accepted such reports.
-- The candidate (spec sha256 `35611638…`) was committed before the result was known. Registration changed only the state of each task, from
-  `candidate` to `admitted`; the registered spec is `4314649e…`.
-- Before these two runs, one was stopped because the computer ran short of memory: every episode had been played, but judging had not
+- The candidate (spec sha256 `ea55bb4f…`) was committed before the result was known. Registration changed only the state of each task, from
+  `candidate` to `admitted`; the registered spec is `9e86ff99…`.
+- Before these runs, one was stopped because the computer ran short of memory: every episode had been played, but judging had not
   finished, so it gave no result.
 
 ## Limits
