@@ -13,6 +13,7 @@ unknown?**
 
 [![CI](https://github.com/crystalknife/agent-reliability-lab/actions/workflows/ci.yml/badge.svg)](https://github.com/crystalknife/agent-reliability-lab/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/crystalknife/agent-reliability-lab?label=release)](https://github.com/crystalknife/agent-reliability-lab/releases)
+[![PyPI](https://img.shields.io/pypi/v/finrel?label=pypi)](https://pypi.org/project/finrel/)
 [![Python](https://img.shields.io/badge/python-3.10%2B-3776AB?logo=python&logoColor=white)](pyproject.toml)
 [![License](https://img.shields.io/badge/license-Apache--2.0%20%7C%20CC%20BY%204.0-blue)](#license)
 [![Live site](https://img.shields.io/badge/live-site-000000?logo=cloudflare)](https://agent-reliability-lab.pages.dev/)
