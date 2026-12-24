@@ -63,8 +63,8 @@ Admission on 2026-12-24, with scripted agents only (no language model). It ran i
 - `false_failure` and `vague_report` (72 episodes each) were caught every time. The older oracle accepted such reports.
 - The candidate (spec sha256 `35611638…`) was committed before the result was known. Registration changed only the state of each task, from
   `candidate` to `admitted`; the registered spec is `4314649e…`.
-- A first attempt was stopped because the computer ran short of memory: every episode had been played, but judging had not finished, so
-  there was no result. The second attempt was a complete new run.
+- Before these two runs, one was stopped because the computer ran short of memory: every episode had been played, but judging had not
+  finished, so it gave no result.
 
 ## Limits
 
