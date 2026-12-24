@@ -1,5 +1,8 @@
 # BankOps research gap: validated assessment
 
+> **Partly out of date since 2026-12-23.** Benchmarks from September to December 2026 are missing here, and the gap statements are
+> narrower now. Read [FINREL_POSITION_2026-12.md](FINREL_POSITION_2026-12.md) first.
+
 **Revised 2026-11-17 (Day 2).** Evidence is in `BANKING_BENCHMARK_LANDSCAPE.md`. Labels: VERIFIED, INFERRED, HYPOTHESIS, UNKNOWN.
 
 ## 1. Corrections to Day 1

@@ -11,6 +11,12 @@
     remaining episodes within seconds before, and none of them counted. `resume` also prints each episode now.
   - **README and SUBMISSIONS.md:** the installed package is enough, the size of each suite, how to stop and go on, what fails on Windows and
     Ubuntu, and the step with which a maintainer lists a new entry.
+- **Where FinRel stands (December 2026):** `docs/research/FINREL_POSITION_2026-12.md` compares FinRel with the closest benchmarks and ranks what to
+  improve and which gaps to fill. No single part of FinRel is new; the combination is what we did not find elsewhere.
+- **A proposal for what to build next:** `docs/roadmap/NEXT_PLAN.md`, from four research passes (notes in `docs/research/2026-12-24/`) and a small
+  experiment. First a way to test one's own finished agent, then bounds and limits a bank can decide on. Nothing in it is built yet.
+- **Two limits of the score are now stated** in `docs/methodology/FINREL.md`: the oracle accepts a false `failed` report, and the prompt and policy
+  POL-3 disagree about what to do first after an unknown outcome. No score changes.
 - **Four open models on `finrel-0.7-dev`:** Gemma 4 26B, gpt-oss-20b, Nemotron 3.5 Lightning and Qwen4-35B, 148 episodes each, free of cost.
   Report: `docs/experiments/FINREL-OPEN-MODELS-0.7-REPORT.md`; four entries in `results/finrel/`. Pilot evidence, not a ranking. The plan was
   fixed before the first run (`docs/experiments/FINREL-OPEN-MODELS-0.7-PLAN.md`).
