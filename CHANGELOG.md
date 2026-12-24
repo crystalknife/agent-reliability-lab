@@ -7,6 +7,7 @@
   ranked, and stands in a table of its own. `--quick` (also for local models) plays every situation once without a fault and once with one, a smoke test
   without intervals. No suite, environment, judge or runner changed. [Guide](docs/operations/OWN_AGENT.md),
   [decisions](docs/roadmap/OWN_AGENT.md).
+- **Progress is shown at once,** also when the output goes to a file.
 - **`pip install finrel`.** The package is on PyPI since 24 December 2026, beginning with 1.2.0: the same file as in the GitHub release.
 
 ## v1.2.0: a stricter check of the final report, and a review page for bankers

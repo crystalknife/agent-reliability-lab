@@ -366,6 +366,13 @@ class TheCommandLine(Case):
         self.assertEqual(self.main("verify", bundle)[0], 0)
         self.assertIn("(mine-1.0): verified", self.main("report", bundle)[1])
 
+    def test_a_line_is_out_as_soon_as_an_episode_is_done(self):    # also into a file: a long run on a server is watched there
+        res = {"finbench": {"template_id": "t", "world": "none"}, "seed": 1, "outcome": "success", "execution": {"termination": "finished"}}
+        file = io.TextIOWrapper(raw := io.BytesIO())
+        with contextlib.redirect_stdout(file):
+            cli._print_episode(1, 2, res, None)
+        self.assertIn(b"[1/2] t none", raw.getvalue())
+
     def test_what_it_refuses(self):
         start = ("--start", command("careful"))
         for args, why in ((("--agent", "own:x"), "needs --start"), (("--agent", "own:", *start), "own:<name> is"),

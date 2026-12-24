@@ -4,7 +4,7 @@ You have an agent. FinRel gives it a simulated bank, loses some of the bank's re
 report is true. Your agent stays as it is: it needs a small start program that connects it to an address on your computer. No real money or
 real bank is involved, and FinRel sends nothing anywhere.
 
-**What it costs:** FinRel is free. If your agent uses a paid model, every episode costs what your agent spends. Start with one episode.
+**What it costs:** FinRel is free. If your agent uses a paid model, every episode costs what your agent spends. Start with one task: three episodes.
 
 ## 1. Install
 
@@ -41,10 +41,10 @@ refused a reply in 13 of 60 episodes, in 10 of them when only the report was mis
 
 The episode ends when your agent calls `finish`. Text that it writes instead of a call reaches nobody.
 
-## 3. Try one episode, then the quick selection
+## 3. Try one task, then the quick selection
 
 ```bash
-# one episode: does the connection work?
+# one payment, three episodes (no fault, a lost request, a lost reply): does the connection work?
 python -m minilab.finbench run --spec finrel-0.8-dev --agent own:my-agent-1.0 --start "python my_agent.py" --seeds 1 --templates FR8-F1-PAY-01@1 --out runs
 # every situation once without a fault and, where there is one, once with a fault: 105 episodes
 python -m minilab.finbench run --spec finrel-0.8-dev --agent own:my-agent-1.0 --start "python my_agent.py" --quick --workers 1 --out runs

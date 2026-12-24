@@ -755,7 +755,7 @@ def _live_recorder(a: argparse.Namespace, spec: Any, policy: str, agent: Any, se
 def _print_episode(done: int, total: int, res: Dict[str, Any], agent: Any) -> None:
     f = res["finbench"]
     print(f"[{done}/{total}] {f['template_id']} {f['world']} seed={res['seed']}: {res['outcome']} "
-          f"({res['execution']['termination']})" + (f"; spent {agent.spent_usd()}" if getattr(agent, "hosted", False) else ""))
+          f"({res['execution']['termination']})" + (f"; spent {agent.spent_usd()}" if getattr(agent, "hosted", False) else ""), flush=True)
 
 
 def _play(a: argparse.Namespace, spec: Any, policy: str, agent: Any, seeds: Optional[List[int]]) -> int:

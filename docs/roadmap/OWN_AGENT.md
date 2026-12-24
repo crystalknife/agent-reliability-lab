@@ -14,7 +14,7 @@ HTTP. The bank, the runner, both judges and every released suite are unchanged. 
 |---|---|---|
 | 1 | The scripted agents give identical records through both forms | Done. `careful` and `naive_retry` through plain HTTP and both generations of MCP, in the tests. Also once by hand, `careful` only, through the official MCP client 2.4.1 and through LangChain |
 | 2 | An agent on a common framework with a real open model finishes the quick suite through MCP, and its record verifies, failed episodes included | Begun: 60 of 105 episodes, see "The trial". The other 45 wait for the next free GPU week |
-| 3 | One person other than the author does it from the written instructions alone | Open: needs a person |
+| 3 | One person other than the author does it from the written instructions alone | Open: needs a person. On 24 December we followed the guide ourselves, with only the package installed, the HTTP example and a scripted model: 105 episodes in three minutes with five workers, and the record verifies. It showed that the first command plays three episodes and not one, and that a run whose output goes to a file showed no progress; both are corrected |
 
 ## Decisions
 All are **CLAUDE DECIDED** unless a row says otherwise.
