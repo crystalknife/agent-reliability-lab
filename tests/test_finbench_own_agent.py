@@ -285,6 +285,7 @@ class WhatTheRecordSays(Case):
         SUB.submit(self.bundle, "own-x", "X", out=results, reexecute_n=0)
         built = RES.build(results)
         self.assertEqual((built["entries"], [e["entry_id"] for e in built["own_agents"]]), ([], ["own-x"]))
+        self.assertIn("self_reported", built["notice"])
         cost = built["own_agents"][0]["headline"]["cost_per_success_usd"]
         self.assertEqual((cost["value"], cost["reason"]), (None, RES.OWN_COST))           # and never "it has no cost"
         self.assertNotIn("own_agents", RES.build(self.root / "none"))

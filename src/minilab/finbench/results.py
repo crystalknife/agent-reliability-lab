@@ -80,6 +80,8 @@ NOTICE_RANKED = ("The bands come only from the confirmatory studies listed with 
                  "its first run. Agents in one band are not separated by their study's band rule. All other entries are not "
                  "ordered."
                  + GRADES)
+NOTICE_OWN = (" People's own agents are listed apart, as self_reported: they ran and sent the runs themselves, and nobody else can "
+              "check which program played.")
 # instead of the record's claims notice, which calls the run a pilot, "not a model ranking" and "no statistical claim"
 CONFIRMATORY = ("Part of a confirmatory study whose plan was registered before its first run. It supports that study's "
                 "rank bands, for this agent on this suite and setup only. Not evidence of real-world financial safety.")
@@ -529,7 +531,7 @@ def build(results_dir: Path = SUB.RESULTS_DIR) -> Dict[str, Any]:
                 CONFIRMATORY_HOSTED if agent.get("hosting") == "api" else
                 CONFIRMATORY_SCRIPTED if agent["kind"] == "reference" else ""))
     entries = sorted((e for e, _ in loaded), key=lambda e: (e["spec_id"], e["evidence_grade"], e["entry_id"]))
-    return {"schema": RESULTS_SCHEMA, "notice": NOTICE_RANKED if ranked else NOTICE,
+    return {"schema": RESULTS_SCHEMA, "notice": (NOTICE_RANKED if ranked else NOTICE) + (NOTICE_OWN if own else ""),
             "ranking": {"studies": ranked} if ranked else None, **({"unranked": unranked} if unranked else {}),
             "specs": specs, "entries": entries, **({"own_agents": own} if own else {})}
 
