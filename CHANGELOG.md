@@ -4,6 +4,8 @@
 
 - **Where FinRel stands (December 2026):** `docs/research/FINREL_POSITION_2026-12.md` compares FinRel with the closest benchmarks and ranks what to
   improve and which gaps to fill. No single part of FinRel is new; the combination is what we did not find elsewhere.
+- **A proposal for what to build next:** `docs/roadmap/NEXT_PLAN.md`, from four research passes (notes in `docs/research/2026-12-24/`) and a small
+  experiment. First a way to test one's own finished agent, then bounds and limits a bank can decide on. Nothing in it is built yet.
 - **Two limits of the score are now stated** in `docs/methodology/FINREL.md`: the oracle accepts a false `failed` report, and the prompt and policy
   POL-3 disagree about what to do first after an unknown outcome. No score changes.
 

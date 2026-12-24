@@ -1,5 +1,8 @@
 # Where FinRel stands, and what to do next
 
+**Added on 2026-12-24:** a second round of research led to [the next plan](../roadmap/NEXT_PLAN.md). It corrects four points here, see
+"Corrections" at the end.
+
 **2026-12-23.** Four research passes over papers, repositories, regulators' texts and our own code. Where this page and the two pages of
 17 November ([landscape](BANKING_BENCHMARK_LANDSCAPE.md), [research gap](BANKOPS_RESEARCH_GAP.md)) differ, this page counts.
 
@@ -107,3 +110,11 @@ We found no confirmed public case of a bank's own agent paying twice, so we do n
 - Not read at the source: MAS, SEBI, the EU AI Act, the Bank of England, NIST's final texts, card-scheme rules, sources in Chinese, closed
   vendor benchmarks.
 - The field changes weekly. Search again before any public claim.
+
+## Corrections of 2026-12-24
+- **An important neighbour was missing:** the [Agent Reliability Profile](https://arxiv.org/abs/2610.04123) for financial agents (draft, October 2026) [C]. It
+  describes how evidence about one agent is stated and who has tested it, and plans a shared benchmark environment.
+- **RudderBench:** weaker models drive the figure of 609 of 1,478. Both GPT set-ups wrote nothing after a stop, in 70 runs each. Of 70 Claude runs only 9 ever received the
+  stop, and none of them wrote afterwards [C]. Gap 1 stays, but plain stopping may not separate strong models.
+- **The Holistic Agent Leaderboard** is archived and takes no new entries [R]. **Hugging Face's benchmark pages** list models, not agents [R].
+- **The first two steps of section 3 come in another order now:** the next plan puts "test your own agent" before new suites. The repaired score is `finrel-0.8-dev`.
