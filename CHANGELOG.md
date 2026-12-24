@@ -4,6 +4,7 @@
 
 - **Four open models on `finrel-0.7-dev`:** the plan is fixed before the first run (`docs/experiments/FINREL-OPEN-MODELS-0.7-PLAN.md`).
   `scripts/gpu_pilot.sh` now takes the model as its third argument and plays the plan's 148 episodes.
+  Its copies in the log are no longer one line of millions of characters, over which Kaggle's last step hung for hours.
 - **`run --templates`:** a local model that is too slow for a whole suite plays some of its templates. The choice is recorded, checked by
   `verify`, kept by `resume` and shown in the record, and such a run is never taken for a run of the whole suite.
 - **Local models, `bankops-adapter/0.6.0`:** every episode starts with an empty prompt cache on llama-server, so its cache can stay on

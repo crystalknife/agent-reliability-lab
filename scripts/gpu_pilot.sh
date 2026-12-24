@@ -45,7 +45,7 @@ save() {                                                         # $1: a tempora
   tar czf "$KEEP/$1.tmp" -C $W runs 2>/dev/null || [ $? -eq 1 ] || { echo "SAVE FAILED"; return 1; }
   mv "$KEEP/$1.tmp" "$KEEP/saved.tar.gz"
   echo "SAVED $(date -u +%H:%M) $(cat $W/runs/2*/episodes.jsonl | wc -l) episodes, sha256 $(sha256sum < "$KEEP/saved.tar.gz")"
-  base64 -w0 "$KEEP/saved.tar.gz"; echo
+  base64 -w 1000 "$KEEP/saved.tar.gz"      # one long line keeps the end of a Kaggle session (nbconvert) busy for hours
 }
 
 mkdir -p $W/llama "$KEEP"; cd $W
