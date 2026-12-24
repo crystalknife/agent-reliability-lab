@@ -74,8 +74,8 @@ class Corpus(unittest.TestCase):
         self.assertEqual(set(D.HISTORICAL_SUITES), set(ENV_VERSIONS))
         self.assertEqual(set(D.HISTORICAL_GRADERS), set(g.GRADER_SEMANTICS))
         for env, suite in D.HISTORICAL_SUITES.items():
-            self.assertEqual(g.load_suite(suite)["env_version"], env if env <= "0.6" else "0.6")
-        self.assertEqual((D.INTRODUCED_ENVS, D.INTRODUCED_GRADERS), ((), ()))      # none since B4
+            self.assertEqual(g.load_suite(suite)["env_version"], env if env in ("0.1", "0.2", "0.3", "0.4", "0.5") else "0.6")
+        self.assertEqual((D.INTRODUCED_ENVS, D.INTRODUCED_GRADERS), (("0.10",), ("meridian-grader/0.13.0",)))
 
     def test_a_row_the_base_cannot_produce_is_new_only_for_an_introduced_version(self):
         def line(key, result):

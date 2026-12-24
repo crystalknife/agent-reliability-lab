@@ -37,16 +37,17 @@ HISTORICAL_SUITES = {"0.1": "meridian_v0_pilot", "0.2": "meridian_v0_2_pilot", "
                      # B2: environments 0.7 and 0.8 run the 0.6 pilot's tasks (0.7 keeps 0.5's bank; 0.8 adds rails)
                      "0.7": "meridian_v0_6_pilot", "0.8": "meridian_v0_6_pilot",
                      # B4: environment 0.9 with one agent (its teams have their own tests: the base has nothing to compare)
-                     "0.9": "meridian_v0_6_pilot"}
+                     "0.9": "meridian_v0_6_pilot",
+                     "0.10": "meridian_v0_6_pilot"}         # 0.8 with other texts
 HISTORICAL_GRADERS = ("meridian-grader/0.2.0", "meridian-grader/0.3.0", "meridian-grader/0.4.0",
                       "meridian-grader/0.5.0", "meridian-grader/0.6.0", "meridian-grader/0.7.0",
                       "meridian-grader/0.8.0", "meridian-grader/0.9.0", "meridian-grader/0.10.0",
-                      "meridian-grader/0.10.1", "meridian-grader/0.11.0", "meridian-grader/0.12.0")
-# The versions this change introduces (none since B4): the base tree cannot run them, so where the base records an exception for
+                      "meridian-grader/0.10.1", "meridian-grader/0.11.0", "meridian-grader/0.12.0", "meridian-grader/0.13.0")
+# The versions this change introduces (finrel-0.8-dev's): the base tree cannot run them, so where the base records an exception for
 # one of their rows the row is reported as new, not failed. From the next change on the base has them and their rows
 # compare like every other row (set these to () then; a stale entry never hides a row the base can produce).
-INTRODUCED_ENVS = ()
-INTRODUCED_GRADERS = ()
+INTRODUCED_ENVS = ("0.10",)
+INTRODUCED_GRADERS = ("meridian-grader/0.13.0",)
 FAULT_WORLDS = {      # the CLI's named scenarios, copied so both trees grade the same plans
     "none": [],
     "request_lost": [{"tool": "release_payment", "occurrence": 1, "fault": "fail_before_commit"}],

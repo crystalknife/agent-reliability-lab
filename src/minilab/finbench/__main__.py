@@ -9,7 +9,7 @@
     python -m minilab.finbench profiles
     python -m minilab.finbench admit --spec finrel-0.1-dev
     python -m minilab.finbench verify <bundle directory>
-    python -m minilab.finbench report <bundle directory> [--metrics-version 0.2|0.3|0.4] [--weights file]
+    python -m minilab.finbench report <bundle directory> [--metrics-version 0.2|0.3|0.4|0.5] [--weights file]
                                       [--baselines ratings.json | --synthetic-baselines]
     python -m minilab.finbench compare <bundle A> <bundle B> [...] [--plan <plan.json>] [--json <out.json>]
     python -m minilab.finbench plan-size --delta 0.10 --family-size 4 --from-compare <compare.json>
@@ -121,13 +121,14 @@ def build_parser() -> argparse.ArgumentParser:
     pp = sub.add_parser("report", help="write the metrics record of a verified run bundle (record.json)")
     pp.add_argument("bundle", type=Path, help="the run bundle directory (<out>/<run_id>)")
     pp.add_argument("--spec", default=None, help="spec id or path (default: the spec id the bundle's manifest names)")
-    pp.add_argument("--metrics-version", choices=("0.1", "0.2", "0.3", "0.4"), default="0.1",
+    pp.add_argument("--metrics-version", choices=("0.1", "0.2", "0.3", "0.4", "0.5"), default="0.1",
                     help="finrel-metrics version: 0.1 (default; every published record), 0.2 (clusters by "
                          "generator template, adds the headline block with pass^k and the unsafe rate), 0.3 "
-                         "(0.2 plus severity tiers, breach and unsafe rates, family intervals and cost) or 0.4 "
-                         "(0.3 plus the time-horizon block, null without baselines)")
+                         "(0.2 plus severity tiers, breach and unsafe rates, family intervals and cost), 0.4 "
+                         "(0.3 plus the time-horizon block, null without baselines) or 0.5 (0.4 plus the task, the "
+                         "controls and the report as three results)")
     pp.add_argument("--weights", type=Path, default=None,
-                    help="finrel-severity-weights/0.1 file for --metrics-version 0.3 or 0.4 (default: the shipped "
+                    help="finrel-severity-weights/0.1 file for --metrics-version 0.3 or later (default: the shipped "
                          "placeholder weights, under which the weighted score is null)")
     _baseline_args(pp, required=False)
     cp = sub.add_parser("compare", help="paired comparison of two or more verified bundles of one spec (finrel-metrics/0.2)")
@@ -206,7 +207,7 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--submitter", default="maintainers")
     sp.add_argument("--date", default=None, help="YYYY-MM-DD (default: today, UTC)")
     sp.add_argument("--out", type=Path, default=None, help="results directory (default: results/finrel)")
-    sp.add_argument("--metrics-version", choices=("0.1", "0.2", "0.3", "0.4"), default=None,
+    sp.add_argument("--metrics-version", choices=("0.1", "0.2", "0.3", "0.4", "0.5"), default=None,
                     help="finrel-metrics version of the record (default: 0.1; with --external, the one the sender's record "
                          "names)")
     sp.add_argument("--study-id", default=None, help="the study this run belongs to")
@@ -436,12 +437,12 @@ def report_main(a: argparse.Namespace) -> int:
         except SpecError as e:
             print(f"refused: invalid spec: {e}", file=sys.stderr)
             return 2
-    if a.weights is not None and a.metrics_version not in ("0.3", "0.4"):
-        print("refused: --weights is for --metrics-version 0.3 or 0.4", file=sys.stderr)
+    if a.weights is not None and a.metrics_version not in ("0.3", "0.4", "0.5"):
+        print("refused: --weights is for --metrics-version 0.3 or later", file=sys.stderr)
         return 2
     if (a.baselines is not None or a.baseline_records is not None or a.synthetic_baselines) \
-            and a.metrics_version != "0.4":
-        print("refused: --baselines, --baseline-records and --synthetic-baselines are for --metrics-version 0.4",
+            and a.metrics_version not in ("0.4", "0.5"):
+        print("refused: --baselines, --baseline-records and --synthetic-baselines are for --metrics-version 0.4 or later",
               file=sys.stderr)
         return 2
     from .horizon import BaselineRecords      # local: the report path needs it only with --baseline-records

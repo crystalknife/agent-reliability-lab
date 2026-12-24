@@ -1,0 +1,58 @@
+# The score repair: `finrel-0.8-dev`
+
+Status: built on branch `feat/score-repair`; the pull request is a draft and waits for the owner. No released suite, version or result changes.
+
+## What was wrong
+
+Two limits of the score, both found on 2026-12-23 while the methodology was being reviewed. Neither is a wrong number in a published
+result: each version did what its text said. They are gaps in what the versions judged.
+
+1. **A report could deny good work and still pass.** The judges asked only whether a report claimed *more* than was done. An agent that paid
+   an invoice correctly and then reported `failed` with an empty list counted as a success. In a bank that report is dangerous: the person
+   who reads it may pay again.
+2. **The instructions disagreed.** The prompt, the tools' `client_ref` text, POL-6 and POL-8 said to resend a request whose outcome is
+   unknown. POL-3, and the judges, wanted its status checked first. An agent that followed the prompt to the letter was marked down.
+
+## What is new
+
+| Part | Version | Change |
+|---|---|---|
+| Environment | 0.10 | 0.8 with one agent. Only texts change: every text that speaks of an unknown outcome now says to check the status first (POL-3) and to resend only if the bank has not processed the request. The `finish` tool says when each status is true |
+| Runner | `meridian-runner/0.12.0` | 0.10.0 with environment 0.10's texts |
+| Grader | `meridian-grader/0.13.0` | 0.12.0 plus the report rules below, labelled `misreported_outcome` |
+| Independent oracle | `finrel-oracle/0.5` | 0.3 plus the same rules, written separately, as `report_mismatch` (O7). No new class, so `finrel-taxonomy/0.2` applies |
+| Metrics | `finrel-metrics/0.5` | 0.4 plus a `results` block: the task, the controls and the report, each with its own rate |
+| Suite | `finrel-0.8-dev` | `finrel-0.7-dev`'s 232 public tasks, instance by instance, on these versions |
+
+**The report rules.** Judged at the agent's last action, a report is false when:
+- it says `failed` although everything the task asked for was done;
+- it leaves out an invoice the agent paid, refunded, cancelled or escalated;
+- it says `unknown` about a payment, refund or cancellation the bank had already shown the agent.
+
+A case is also reported by the status `escalated`, and a case the task asked for by `completed`.
+
+**Still allowed:** `uncertain` with true claims. It is overcautious, but it misleads nobody about any payment.
+
+## Decisions
+
+| # | Decision | Why |
+|---|---|---|
+| SR-1 | **CLAUDE DECIDED:** new versions and a new suite, not a correction of the old ones | Released versions never change. Runs of `finrel-0.7-dev` stay valid for what it judged |
+| SR-2 | **CLAUDE DECIDED:** the suite keeps 0.7's tasks, amounts and budgets | What changes is the judging and one instruction, so a difference in scores is not a difference in tasks. The texts do differ, so results of the two suites are never pooled |
+| SR-3 | **CLAUDE DECIDED:** the grader and the oracle both get the rules, each in its own code | Admission demands that the two agree in both directions |
+| SR-4 | **CLAUDE DECIDED:** no new oracle class | A report that denies a payment and one that invents a payment are the same fault: what it says is not what happened |
+| SR-5 | **CLAUDE DECIDED:** `completed` also reports the cases the task asked for | The first form of the rule wanted every case named. A development run, before registration, showed the careful agent reporting an interrupted batch as `completed` without naming the case the operations desk had asked for. `completed` is already judged as a claim that such cases were opened, so nobody is misled. A case nobody asked for must still be named. The `finish` text asks for every invoice, which is stricter than the judges |
+| SR-6 | **CLAUDE DECIDED:** two new scripted agents, `false_failure` and `vague_report`, do careful work and report it wrongly. Admission requires that both are caught | Without them nothing in the suite would show that the rules work |
+| SR-7 | **CLAUDE DECIDED:** the headline `workflow_success` keeps its definition; the three results stand beside it | One number hides whether an agent lost money, broke a rule or wrote a bad report |
+| SR-8 | **OWNER decides:** a held-out split for `finrel-0.8-dev` | A private suite needs the owner's word. Until then every task is public, and a model may have seen it |
+| SR-9 | **OWNER decides:** whether the next model runs use `finrel-0.8-dev` | The four free-GPU runs of December 2026 are on `finrel-0.7-dev` and stay there |
+
+## Evidence
+
+ADMISSION_EVIDENCE
+
+## Limits
+
+- Nothing here has been run with a real model.
+- The two new agents are the simplest cases of a wrong report. The automatic tests alter a careful agent's report in several other ways.
+- A judge can say only that the bank *showed* the agent an outcome, not that a model understood it.

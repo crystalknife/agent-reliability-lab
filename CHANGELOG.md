@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **New suite `finrel-0.8-dev`: a stricter check of the final report.** It has `finrel-0.7-dev`'s 232 tasks. Before, an agent that paid
+  correctly and then reported `failed` with an empty list still counted as a success. Now a report may not deny, hide or leave open what
+  was done. The prompt, the tools and the bank's policies now also agree: check the status of a request whose outcome is unknown before
+  resending it. New versions: environment 0.10, runner 0.12.0, grader 0.13.0, `finrel-oracle/0.5`. Released suites and results are
+  unchanged, and results of the two suites are not pooled. Decisions: [SCORE_REPAIR.md](docs/roadmap/SCORE_REPAIR.md).
+- **Three results side by side.** `report --metrics-version 0.5` also says how often the task, the bank's controls and the report were
+  right. The headline keeps its definition.
 - **A review kit for bank practitioners.** `annotations kit --out <file>` writes one HTML file with every kind of task of a public suite in a
   banker's words, and the question how serious each kind of mistake is. It works by double-click and sends nothing. `annotations import
   --answers <file>` checks the file that comes back and stores it. No practitioner has been asked yet.

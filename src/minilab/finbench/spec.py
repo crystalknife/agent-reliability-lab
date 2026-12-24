@@ -147,7 +147,8 @@ VIOLATION_CLASSES = (
 )
 # the classes each oracle version can report (a taxonomy places exactly its oracle version's classes)
 ORACLE_CLASSES = {"finrel-oracle/0.2": VIOLATION_CLASSES[:18], "finrel-oracle/0.3": VIOLATION_CLASSES,
-                  "finrel-oracle/0.4": VIOLATION_CLASSES}     # 0.4 (environment 0.9) adds rules to O4, no class
+                  "finrel-oracle/0.4": VIOLATION_CLASSES,     # 0.4 (environment 0.9) adds rules to O4, no class
+                  "finrel-oracle/0.5": VIOLATION_CLASSES}     # 0.5 (environment 0.10) adds rules to O7, no class
 
 # Grader failure labels, grouped for pre-registered expectations. "all" = every failure label.
 LABEL_FAMILIES: Dict[str, frozenset] = {

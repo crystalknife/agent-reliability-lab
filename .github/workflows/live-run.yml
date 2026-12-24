@@ -9,7 +9,7 @@ on:
       suite:
         description: Public suite
         type: choice
-        options: [finrel-0.7-dev, finrel-0.6-dev, finrel-0.6-team, finrel-0.5-dev, finrel-0.2-dev]
+        options: [finrel-0.8-dev, finrel-0.7-dev, finrel-0.6-dev, finrel-0.6-team, finrel-0.5-dev, finrel-0.2-dev]
       policy:
         description: Scripted policy
         type: choice

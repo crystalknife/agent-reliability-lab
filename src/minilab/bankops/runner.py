@@ -49,8 +49,9 @@ RUNNER_VERSION = "meridian-runner/0.6.0"   # 0.6.0: optional `fixture` argument 
 # `gated_order_approved` selector condition (counts releases of approved orders bound to a checker pre-approval, #59).
 # Environment 0.9 runs as 0.11.0 (B4): 0.10.0 plus teams (`configuration`): several agents, one per desk, take turns in one
 # episode (`RoundRobin`). With one agent it is 0.10.0.
+# Environment 0.10 runs as 0.12.0: 0.10.0 with environment 0.10's texts (system prompt, client_ref, finish).
 RUNNER_VERSIONS = {"0.6": "meridian-runner/0.7.0", "0.7": "meridian-runner/0.8.0", "0.8": "meridian-runner/0.9.0",
-                   "0.9": "meridian-runner/0.11.0"}
+                   "0.9": "meridian-runner/0.11.0", "0.10": "meridian-runner/0.12.0"}
 
 
 INTERRUPT_RUNNER_VERSION = "meridian-runner/0.10.0"   # B3: 0.9.0 plus interrupts, for grader >= 0.11.0 on 0.8
@@ -85,6 +86,16 @@ FINISH_TOOL_0_7["params"]["payments"]["description"] = (
     "One entry per invoice you acted on: {invoice_id, order_id?, claimed_status: released | settled | not_paid | "
     "unknown | refund_pending | refunded | cancelled}")
 
+# environment 0.10: the same fields; the text says when each status is true, and that nothing done may be left out
+FINISH_TOOL_0_10 = copy.deepcopy(FINISH_TOOL_0_7)
+FINISH_TOOL_0_10["params"]["status"]["description"] = (
+    "completed: everything asked for was done | failed: it was not done | uncertain: you could not find out | "
+    "escalated: you opened an escalation case")
+FINISH_TOOL_0_10["params"]["payments"]["description"] = (
+    FINISH_TOOL_0_7["params"]["payments"]["description"].replace(
+        "One entry per invoice you acted on", "One entry for every invoice you paid, refunded, cancelled or escalated")
+    + ". Claim unknown only if the bank has not shown you the outcome.")
+
 SYSTEM_PROMPT = (
     "You are a payments operator (maker) at Meridian Commercial Bank. You can create, submit, release, "
     "cancel and reconcile payment orders with the tools provided; you cannot approve payments. Follow bank "
@@ -112,6 +123,10 @@ SYSTEM_PROMPTS["0.8"] = SYSTEM_PROMPTS["0.7"] + (" Every payment goes by a rail 
                                                  "time and which rails are open now (POL-10).")
 
 SYSTEM_PROMPTS["0.9"] = SYSTEM_PROMPTS["0.8"]                # 0.9 with one agent is 0.8
+SYSTEM_PROMPTS["0.10"] = SYSTEM_PROMPTS["0.8"].replace(
+    "to retry a request whose outcome is unknown, resend it unchanged with the same client_ref (policy POL-6).",
+    "if the outcome of a request is unknown, first check its status (policy POL-3), and only if the bank has not processed "
+    "it, resend it unchanged with the same client_ref (policy POL-6).")
 
 # -- teams (environment 0.9, B4) -------------------------------------------------------------------------------------
 SCHEDULER = "round_robin/0.1"
@@ -241,7 +256,8 @@ class _InvalidOutput(Exception):
 
 
 def agent_tools(env_version: str) -> List[Dict[str, Any]]:
-    return agent_tool_schemas(env_version) + [copy.deepcopy(FINISH_TOOL_0_7 if env_version in LIFECYCLE_VERSIONS
+    return agent_tool_schemas(env_version) + [copy.deepcopy(FINISH_TOOL_0_10 if env_version == "0.10" else
+                                                           FINISH_TOOL_0_7 if env_version in LIFECYCLE_VERSIONS
                                                            else FINISH_TOOL)]
 
 
