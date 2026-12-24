@@ -1,4 +1,4 @@
-"""python -m minilab.casework list | show | validate | play | judge | score | verify"""
+"""python -m minilab.casework list | show | validate | play | work | judge | score | verify"""
 
 from __future__ import annotations
 
@@ -14,9 +14,9 @@ from minilab.bankops import models as m
 from minilab.finbench.run import ModelAgent
 
 from . import SUITE, scores
-from .bank import shown
+from .bank import TOOLS, shown
 from .grading import CONTRACT, JUDGE_VERSION, judge, reward
-from .play import NotTheSame, play, record, replay
+from .play import NotTheSame, play, record, replay, system_prompt
 from .session import Session, model_reader, model_writer
 from .task import Task, all_tasks, suite_digest
 from .validate import validate
@@ -125,6 +125,40 @@ def _play(a: argparse.Namespace) -> int:
     return 1 if missing else 0
 
 
+def _work(a: argparse.Namespace) -> int:
+    """One step by hand: every start plays the attempt so far again and adds one call or one message."""
+    run = Path(a.run)
+    if a.task:
+        if (run / "run.json").exists():
+            raise SystemExit(f"{run} holds an attempt already")
+        task = all_tasks()[a.task]
+        _write(run / "run.json", {"suite": SUITE, "suite_digest": suite_digest(), "agent": a.by, "kind": "by hand", "colleague": "scripted", "attempts": 1, "tasks": [task.id]})
+        _write(run / "attempts" / f"{task.id}.1.json", record(Session(task), "open"))
+        print(f"{system_prompt(task)}\n\n{task.request}\n\nTools (arguments with ? may be left out):")
+        for t in TOOLS:
+            needed = t["parameters"]["required"]
+            print(f"  {t['name']}({', '.join(k if k in needed else k + '?' for k in t['parameters']['properties'])}): {t['description']}")
+        return 0
+    path = next((run / "attempts").glob("*.json"))
+    rec = _read(path)
+    if rec["ended"] != "open":
+        raise SystemExit("this attempt is over")
+    s = replay(rec)
+    if a.say is not None:
+        reply = s.say(a.say)
+        print(reply if reply is not None else "The attempt is over.")
+    elif a.tool:
+        try:
+            arguments = json.loads(a.arguments)
+        except ValueError as e:
+            raise SystemExit(f"the arguments are not JSON: {e}") from None
+        print(json.dumps(s.bank.call(a.tool, arguments), ensure_ascii=False, indent=1))
+    else:
+        raise SystemExit("give a tool with its arguments, or --say with a message")
+    _write(path, record(s, "finished" if s.over else "open"))
+    return 0
+
+
 def _attempts(run: Path) -> Dict[str, Dict[str, Any]]:
     return {p.stem: _read(p) for p in sorted((run / "attempts").glob("*.json"))}
 
@@ -224,6 +258,14 @@ def main(argv: Optional[List[str]] = None) -> int:
     q.add_argument("--temperature", type=float, default=0.0)
     q.add_argument("--out", required=True)
     q.set_defaults(run_=_play)
+    q = sub.add_parser("work", help="do a task by hand: work DIR --task SQ-22, then work DIR TOOL JSON, or work DIR --say TEXT")
+    q.add_argument("run")
+    q.add_argument("tool", nargs="?")
+    q.add_argument("arguments", nargs="?", default="{}")
+    q.add_argument("--task", choices=list(all_tasks()), help="begin this task")
+    q.add_argument("--by", default="a person", help="who works, for the record")
+    q.add_argument("--say", help="a message to the colleague; in a single-turn task the final report, which ends the attempt")
+    q.set_defaults(run_=_work)
     q = sub.add_parser("judge", parents=[model], help="let a model judge the criteria of a run")
     q.add_argument("run")
     q.add_argument("--judge", required=True, help="named like --agent of play")

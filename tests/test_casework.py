@@ -245,6 +245,17 @@ class Playing(unittest.TestCase):
                 main(["play", "--agent", "reference", "--tasks", "SQ-22", "--attempts", "2", "--out", str(run)])
 
 
+    def test_by_hand(self):
+        with tempfile.TemporaryDirectory() as d:
+            for step in (["--task", "MQ-10"], ["open_record", '{"id": "A-1000"}'], ["--say", "Which account?"], ["open_record", '{"id": "D-1008"}'], ["--say", "Finished."]):
+                self.assertEqual(main(["work", d, *step]), 0)
+            self.assertEqual(main(["verify", d]), 0)
+            rec = json.loads((Path(d) / "attempts" / "MQ-10.1.json").read_text(encoding="utf-8"))
+            self.assertEqual((rec["ended"], len(rec["journal"]), len(rec["talk"])), ("finished", 2, 5))
+            with self.assertRaises(SystemExit):
+                main(["work", d, "open_record", "{}"])
+
+
 class Tasks(unittest.TestCase):
     def test_every_task(self):
         for task in all_tasks().values():
