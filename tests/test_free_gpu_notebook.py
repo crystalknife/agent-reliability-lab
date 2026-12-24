@@ -18,6 +18,7 @@ from unittest import mock
 
 from minilab.finbench import admission
 from minilab.finbench import run as R
+from minilab.finbench import submit
 from minilab.finbench.spec import load_spec
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -95,6 +96,20 @@ class FreeGpuNotebook(unittest.TestCase):
     def test_a_copy_of_a_run_that_still_plays_is_not_marked_as_finished(self):
         play = next(c for c in CELLS if '"resume"' in c)
         self.assertRegex(play, r'(?s)while play\.poll\(\) is None:.*save\("--exclude=summary\.json"\).*finally:.*save\(\)')
+
+    def test_the_archive_holds_only_files_that_a_submission_may_have(self):
+        packed = re.search(r'for name in \((.*?)\)\)', CELLS[-1], re.S).group(1)
+        names = re.findall(r'"([^"]+)"', packed)
+        self.assertEqual(len(names), 5)
+        for name in names:
+            self.assertTrue(submit.BUNDLE_FILE.fullmatch(name), name)
+
+    def test_it_goes_on_from_whatever_has_the_most_episodes(self):
+        copies = {"early": ({"r"}, 20), "late": ({"r"}, 80)}
+        for here, expected in ((None, "late"), (79, "late"), (80, None), (96, None)):
+            best = function("best", bundle=lambda: here is not None, played=lambda: here)
+            self.assertEqual(best(copies), expected, here)
+        self.assertIsNone(function("best", bundle=lambda: False)({}))
 
     @unittest.skipUnless(hasattr(tarfile, "data_filter"), "as in the Python of Kaggle and Colab")
     def test_it_takes_one_run_out_of_a_copy(self):
