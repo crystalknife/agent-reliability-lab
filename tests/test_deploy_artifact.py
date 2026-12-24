@@ -25,7 +25,8 @@ class TestDeployArtifact(unittest.TestCase):
         with site({"index.html": b"<div id=root>", "version.json": b"{}", "assets/index-Ab1.js": b"x",
                    "assets/font.woff2": b"\0", "data/exp-001.json": b"[]",
                    "_headers": b"/*\n  X-Frame-Options: DENY\n",
-                   "_worker.js": b"export default {}", "_routes.json": b"{}"}) as d:
+                   "_worker.js": b"export default {}", "_routes.json": b"{}",
+                   "review/index.html": b"<div id=root>", "review/assets/index-Ab1.js": b"x"}) as d:
             self.assertEqual(check.problems(Path(d)), [])
 
     def test_credential_in_headers_file_is_refused(self):
@@ -53,7 +54,7 @@ class TestDeployArtifact(unittest.TestCase):
             self.assertEqual(check.problems(Path(d)), [])
 
     def test_missing_index_is_refused(self):
-        with site({"assets/app.js": b""}) as d:
+        with site({"assets/app.js": b"", "review/index.html": b""}) as d:
             self.assertEqual(check.problems(Path(d)), ["index.html missing"])
 
 

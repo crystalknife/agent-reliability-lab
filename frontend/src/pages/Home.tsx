@@ -5,7 +5,7 @@ import { Loading } from "../components/display";
 import { Pilots } from "../components/Pilots";
 import { Stage } from "../components/Stage";
 import { TrialWall } from "../components/Trials";
-import { GITHUB, LabShell } from "../layouts/LabShell";
+import { GITHUB, LabShell, REVIEW } from "../layouts/LabShell";
 import { useEpisodes } from "../lib/episodes";
 import { useFinrelResults } from "./FinRel";
 
@@ -147,6 +147,18 @@ export function HomePage() {
           </p>
         </div>
         <TrialWall />
+      </section>
+
+      <section className="on-dark mt-28 bg-[var(--color-stage)] py-24 text-white sm:py-32" aria-labelledby="bankers">
+        <div className="wrap grid items-end gap-x-16 gap-y-8 lg:grid-cols-[3fr_2fr]">
+          <h2 id="bankers" className="h-page">Do you work in bank payments?</h2>
+          <div className="max-w-md">
+            <p className="text-lg leading-relaxed text-white/80">
+              We wrote these tasks without a banker. Look at a few, and tell us where a real operator would do it differently.
+            </p>
+            <Link to={REVIEW} reloadDocument className="btn btn-ink mt-8">Review the tasks</Link>
+          </div>
+        </div>
       </section>
 
       <section className="wrap grid gap-12 pt-28 lg:grid-cols-2 lg:items-center" aria-labelledby="open">

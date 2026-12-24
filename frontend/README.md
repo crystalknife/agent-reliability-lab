@@ -31,6 +31,10 @@ exports are the complete set. `episodes.json` has its own script: `python ../scr
 `/experiments/:id/trials/:runId` trajectory inspector. Any other address
 says that there is no page.
 
+`/review/` is the bank practitioners' review: an app of its own in `review/`, which `npm run build` adds to `dist/`. It is not there under
+`npm run dev`; use `npm run dev:review`. Its browser tests are `npm run e2e:review`. Decisions:
+[`docs/roadmap/REVIEW_SITE.md`](../docs/roadmap/REVIEW_SITE.md).
+
 ## Public API
 
 `public/_worker.js` answers `/api/v1` on Cloudflare Pages, and also under `npm run dev` and `npm run preview`

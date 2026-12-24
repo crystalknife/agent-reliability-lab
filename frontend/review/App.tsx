@@ -1,12 +1,13 @@
 import * as React from "react";
-import { Mark } from "../src/layouts/LabShell";
+import { LINKS, Mark, REVIEW } from "../src/layouts/LabShell";
+import { cn } from "../src/lib/cn";
 import { Rules, RulesPage } from "./Rules";
 import { SendPage, SentPage } from "./Send";
 import { NamePage, StartPage } from "./Start";
 import { TaskPage } from "./Task";
 import { WeightsPage } from "./Weights";
 import content from "./content.json";
-import { END, MINUTES, PARTS, RECEIVER, SHORT, TASKS, useReview } from "./review";
+import { END, PARTS, RECEIVER, SHORT, SITE, TASKS, useReview } from "./review";
 
 /** The step stands in the address (#task-3), so the browser's Back button and a reload lead to where the person was. */
 const listen = (then: () => void) => {
@@ -39,16 +40,32 @@ export function App() {
     : <StartPage review={review} />;
   const working = n >= 1 || ["rules", "weights", "send", "sent"].includes(step);
   const done = review.answered(PARTS[1]);
+  const menu = LINKS.map((l) => {              // the main site's menu; there it is made of the router's links
+    const here = l.to === REVIEW;
+    return (
+      <a key={l.to} href={here ? "#" : SITE + l.to} aria-current={here ? "page" : undefined}
+        className={cn("flex min-h-11 items-center rounded-xl px-3.5 text-[0.95rem] transition-colors hover:bg-white/10",
+          here ? "underline decoration-[var(--color-hot)] decoration-2 underline-offset-8" : "text-white/80")}>{l.label}</a>
+    );
+  });
 
   return (
     <>
       <button type="button" className="btn btn-ink sr-only z-50 focus:not-sr-only focus:fixed focus:top-3 focus:left-3"
         onClick={() => document.querySelector("h1")?.focus()}>Skip to the page</button>
-      <nav aria-label="Review" className="on-dark sticky top-3 z-40 mx-auto flex w-[min(100%-1.5rem,62rem)] items-center gap-1 rounded-2xl bg-[var(--color-ink)] p-1.5 text-white shadow-[0_8px_30px_rgb(0_0_0/0.18)]">
-        <a href="#" aria-label="FinRel review, start" className="mr-auto flex min-h-11 items-center gap-2.5 rounded-xl px-2.5 font-semibold tracking-tight whitespace-nowrap">
-          <Mark /><span className={working ? "max-[24rem]:hidden" : undefined}>FinRel review</span>
+      <nav aria-label={working ? "Review" : "Primary"} className="on-dark sticky top-3 z-40 mx-auto flex w-[min(100%-1.5rem,62rem)] items-center gap-1 rounded-2xl bg-[var(--color-ink)] p-1.5 text-white shadow-[0_8px_30px_rgb(0_0_0/0.18)]">
+        <a href={working ? "#" : `${SITE}/`} aria-label={working ? "FinRel review, start" : "Agent Reliability Lab, home"} className="mr-auto flex min-h-11 items-center gap-2.5 rounded-xl px-2.5 font-semibold tracking-tight whitespace-nowrap">
+          <Mark /><span className={working ? "max-[24rem]:hidden" : undefined}>{working ? "FinRel review" : "Agent Reliability Lab"}</span>
         </a>
-        {!working && <p className="mr-3 text-[0.95rem] text-white/80 max-sm:hidden">About {MINUTES[0] + MINUTES[1]} minutes</p>}
+        {!working && (
+          <>
+            <div className="flex max-lg:hidden">{menu}</div>
+            <details key={step} className="lg:hidden">
+              <summary className="btn btn-line list-none">Menu</summary>
+              <div className="absolute inset-x-0 top-full mt-2 flex flex-col rounded-2xl bg-[var(--color-ink)] p-2">{menu}</div>
+            </details>
+          </>
+        )}
         {working && (
           <>
             <p className="tnum mr-3 text-[0.95rem] text-white/80 max-sm:hidden">{done} of {SHORT} tasks answered</p>
@@ -69,7 +86,13 @@ export function App() {
           <div className="max-w-xl text-[0.95rem] leading-relaxed text-white/75">
             <p>Everything here is invented: the bank, the client, the payees and the payments.</p>
             <p className="mt-2">Made from {content.spec_id}, digest <span className="font-mono text-sm">{content.spec_sha256.slice(0, 12)}</span>.
-              {" "}<a href="https://agent-reliability-lab.pages.dev/" target="_blank" rel="noreferrer" className="text-white underline">About the project</a></p>
+</p>
+            <h2 className="mt-8 text-base font-semibold tracking-normal text-white">Look around the project</h2>
+            <ul className="mt-1 flex flex-wrap gap-x-6">
+              {[{ to: "/", label: "Home" }, ...LINKS.filter((l) => l.to !== REVIEW)].map((l) => (
+                <li key={l.to}><a href={SITE + l.to} className="inline-flex min-h-11 items-center underline hover:text-white">{l.label}</a></li>
+              ))}
+            </ul>
           </div>
           {review.started && (
             <div className="md:justify-self-end">

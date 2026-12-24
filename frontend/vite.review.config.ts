@@ -1,7 +1,8 @@
 import tailwindcss from "@tailwindcss/vite";
 import { defineConfig } from "vite";
 
-/** The review site for bank practitioners (docs/roadmap/REVIEW_SITE.md): a second app beside the main site, on GitHub Pages. */
+/** The review for bank practitioners (docs/roadmap/REVIEW_SITE.md): an app of its own, on GitHub Pages. `npm run build` also puts it
+ *  into the main site, at /review/. */
 export default defineConfig({
   root: "review",
   base: "/agent-reliability-lab/",
