@@ -32,8 +32,8 @@ alphabetical order.
 | the same, without approval | 44 / 44 | 30 / 30 | 32 / 32 | 44 / 44 |
 | Verification | `reproduced` | `reproduced` | `reproduced` | `verified` |
 
-In brackets: the Wilson 95% interval, which treats the episodes as independent. They are not: several come from one task template. **"No money lost" is weaker evidence than its interval looks:** read
-cautiously, Qwen4's 54 templates without a loss still allow up to 54 losing tasks in 1,000, and gpt-oss's 46 templates up to 63.
+In brackets: the Wilson 95% interval, which treats the episodes as independent. They are not: several come from one task template. **"No money lost" is weaker evidence than its interval looks:** even if
+the templates counted as independent, Qwen4's 54 without a loss would still allow up to 54 losing tasks in 1,000, and gpt-oss's 46 up to 64.
 
 **gpt-oss: read both numbers.** The server broke off 38 of its 148 episodes, because it could not read the model's reply. The released rule excludes them: 35 of 110, 31.8%. With them as failures it is
 35 of 148, 23.6%. They are not spread evenly: 17 of 58 episodes with one invoice were lost, but 13 of 19 with six or more. So its rate comes from easier tasks than the others' rates.
@@ -43,7 +43,7 @@ cautiously, Qwen4's 54 templates without a loss still allow up to 54 losing task
   amount. None of its 12 episodes with 6 to 8 invoices was completely right.
 - **gpt-oss-20b.** Lost no money in the episodes that count. In 12 it tried to release an order in a state that does not allow it, and the bank refused.
 - **Nemotron 3.5 Lightning.** In 52 episodes it paid a wrong amount: digits were left out or changed when it copied the amount from the invoice. They come from 15 of the 54 templates, and nearly all were reported as completed.
-  Of all four it is the one whose failures would cost money.
+  Of the four, its failures would cost by far the most money; Gemma is the only other one that lost any.
 - **Qwen4-35B.** Did the task itself in 137 of 148 episodes and wrote one wrong report. 48 of its 71 failures are the missing status check and nothing else. In 11 episodes it tried a release that the bank refused, mostly because the
   payee was not verified.
 
