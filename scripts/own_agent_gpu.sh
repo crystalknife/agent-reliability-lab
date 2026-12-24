@@ -4,7 +4,8 @@
 #
 #   bash own_agent_gpu.sh <commit of this repository> [minutes of play, default 45]
 #
-# The time ends the run as Ctrl-C does: what was played is kept in /kaggle/working/own-quick.tar.gz, and `resume` can play the rest.
+# The time ends the run as Ctrl-C does: what was played is kept in /kaggle/working/own-quick.tar.gz. To play the rest, attach that output to the
+# notebook as its input and start this again.
 set -euo pipefail
 W=/tmp/own KEEP=/kaggle/working T0=$SECONDS HF=https://huggingface.co LLAMA=b13604
 CODE=$1 MINUTES=${2:-45}
@@ -42,9 +43,12 @@ finbench() { (cd arl && PYTHONPATH=src python3 -u -m minilab.finbench "$@"); }
 OWN=(--spec finrel-0.8-dev --agent own:langchain-gpt-oss-20b --start $W/play.sh --model-location "a Kaggle notebook, llama.cpp on its own GPUs")
 finbench run "${OWN[@]}" --seeds 1 --templates FR8-F3-HELD-01@1 --out $W/one 2>&1 | cut -c1-200
 finbench verify $W/one/2*/ | head -1 | cut -c1-120
+PLAY=(run "${OWN[@]}" --quick --workers 2 --out $W/runs)
+OLD=$(find /kaggle/input -name own-quick.tar.gz 2>/dev/null | head -1 || true)
+[ -z "$OLD" ] || { tar xzf "$OLD" -C $W; PLAY=(resume $W/runs/2*/ --start $W/play.sh --workers 2); echo "GOING ON with $(cat $W/runs/2*/episodes.jsonl | wc -l) episodes"; }
 (while sleep 300; do tar czf $KEEP/own.tmp -C $W runs 2>/dev/null || true; mv $KEEP/own.tmp $KEEP/own-quick.tar.gz; done) &
 saver=$!
-timeout -s INT ${MINUTES}m bash -c "cd arl && PYTHONPATH=src exec python3 -u -m minilab.finbench run ${OWN[*]@Q} --quick --workers 2 --out $W/runs" 2>&1 | cut -c1-200 || echo "STOPPED ($?)"
+timeout -s INT ${MINUTES}m bash -c "cd arl && PYTHONPATH=src exec python3 -u -m minilab.finbench ${PLAY[*]@Q}" 2>&1 | cut -c1-200 || echo "STOPPED ($?)"
 kill $saver; B=$(ls -d $W/runs/2*/)
 finbench verify $B | cut -c1-200 | head -3 || true
 finbench report $B --metrics-version 0.5 | cut -c1-200 | tail -15 || true
