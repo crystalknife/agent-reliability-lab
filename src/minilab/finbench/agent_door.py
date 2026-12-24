@@ -162,10 +162,10 @@ class Door:
         if self.process is None:
             self._open(messages, tools)
         else:                                            # the runner answers every call of a turn, in its order
-            answers = [x["content"][len(OBSERVATION):] for x in messages[-2 * len(self.turn):] if x["role"] == "user"]
-            for call, text in zip(self.turn, answers):
+            turn, self.turn = self.turn, []              # first: `close` must not answer them again
+            answers = [x["content"][len(OBSERVATION):] for x in messages[-2 * len(turn):] if x["role"] == "user"]
+            for call, text in zip(turn, answers):
                 call.answer.set_result((text, True))
-        self.turn = []
         self.turn = self._next_turn()
         return {"calls": [{"tool": c.tool, "arguments": c.arguments} for c in self.turn]}
 
@@ -175,12 +175,11 @@ class Door:
         self.server = _Server(self)
         threading.Thread(target=self.server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True).start()
         url = f"http://{BIND}:{self.server.server_port}{self.server.address}"
-        env = {**os.environ, "FINREL_URL": url, "FINREL_MCP_URL": url + "/mcp"}
         # a group of its own: Ctrl-C is FinRel's to handle, and the program ends together with what it started
         group = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == "nt" else {"start_new_session": True}
         self.began = time.monotonic()
         try:
-            self.process = subprocess.Popen(_command(self.agent.start), stdin=subprocess.DEVNULL, env=env, **group)
+            self.process = subprocess.Popen(_command(self.agent.start), stdin=subprocess.DEVNULL, env=_environment(url), **group)
         except (OSError, ValueError) as e:
             raise self._did_not_start(f"the program cannot be started ({e})") from None
 
@@ -256,6 +255,17 @@ class Door:
             call = _Call(tool, arguments, Future())
             self.calls.put(call)
         return call.answer.result()
+
+
+def _environment(url: str) -> Dict[str, str]:
+    """The program's: ours, its address, and, where a proxy for http is set (a company's), that this machine needs none."""
+    env = {**os.environ, "FINREL_URL": url, "FINREL_MCP_URL": url + "/mcp"}
+    direct = env.get("no_proxy") or env.get("NO_PROXY") or ""
+    # only then: on Windows a NO_PROXY alone would switch off the proxy of the system's settings for Python programs
+    if direct != "*" and any(env.get(k) for k in ("http_proxy", "HTTP_PROXY", "all_proxy", "ALL_PROXY")):
+        env.update(dict.fromkeys(("NO_PROXY",) if os.name == "nt" else ("no_proxy", "NO_PROXY"),
+                                 f"{direct},{BIND}".lstrip(",")))
+    return env
 
 
 def _end(process: subprocess.Popen) -> None:

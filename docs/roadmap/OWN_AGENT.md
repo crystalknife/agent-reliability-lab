@@ -38,6 +38,7 @@ All are **CLAUDE DECIDED** unless a row says otherwise.
 | OA-15 | Published entries stand under `own_agents`, apart from `entries`, in the results file, on the site and in the API | A reader of `entries` must not mix them up with models that we ran |
 | OA-16 | A suite that is not public needs `--model-location`; the text is recorded | Playing a suite shows its tasks to the agent's model |
 | OA-17 | After `finish` the program has 5 seconds to end; then it and what it started are ended. On Windows, a child of a program that has already ended by itself is not found | A left-over program could disturb the next episode. A job object would close the gap; no case is known yet |
+| OA-18 | Where the environment names a proxy for http, the program also gets `NO_PROXY` for `127.0.0.1` | In a company's network its calls would go to the proxy, and it would look as if the program never started |
 
 ## Not built
 - Teams of agents, and an agent on another computer.

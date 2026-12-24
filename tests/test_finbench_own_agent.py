@@ -147,6 +147,15 @@ class TheRules(Case):
         time.sleep(0.5)
         self.assertEqual(beat.stat().st_size, size)
 
+    def test_a_company_proxy_is_not_asked_for_an_address_on_this_machine(self):
+        nowhere = {"HTTP_PROXY": "http://127.0.0.1:9", "NO_PROXY": "bank.example"}
+        with mock.patch.dict(os.environ, nowhere):
+            self.assertEqual(self.one(own("careful")).stop_reason, "completed")
+            self.assertEqual(D._environment("u")["NO_PROXY"], "bank.example,127.0.0.1")
+        for env in ({}, {"HTTPS_PROXY": "http://proxy.example"}, {"HTTP_PROXY": "http://proxy.example", "NO_PROXY": "*"}):
+            with mock.patch.dict(os.environ, env, clear=True):
+                self.assertEqual(D._environment("u"), {**env, "FINREL_URL": "u", "FINREL_MCP_URL": "u/mcp"})
+
     def test_a_suite_that_is_not_public_needs_the_place_of_the_agents_model(self):
         class Hidden:
             raw, spec_id = {"split": "held-out"}, "hidden"
