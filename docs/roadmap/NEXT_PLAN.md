@@ -1,7 +1,7 @@
 # The next plan: from a benchmark to a test that a bank can use
 
 **Status:** proposal of 24 December 2026, for the owner's decision. Nothing in it is approved or built. It continues
-[where FinRel stands](../research/FINREL_POSITION_2026-12.md). Four new research passes are in [the notes](../research/2026-12-24/), and a critical reader's
+[where FinRel stands](../research/FINREL_POSITION_2026-12.md). Which release each milestone belongs to is in [the release plan](RELEASE_PLAN.md). Four new research passes are in [the notes](../research/2026-12-24/), and a critical reader's
 15 objections are worked in. Where the notes differ from this page, this page counts.
 
 Marks: **[C]** checked again for this plan, at the source or in the code. **[R]** read in the source by one research pass. "Not found" never means "does not exist".

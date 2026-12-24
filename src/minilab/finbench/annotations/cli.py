@@ -27,8 +27,8 @@ def add_arguments(p: argparse.ArgumentParser) -> None:
     sub = p.add_subparsers(dest="action", required=True)
     kp = sub.add_parser("kit", help="write the review page for bank practitioners: one HTML file to send (PRACTITIONER_REVIEW.md)")
     kp.add_argument("--out", type=Path, required=True, help="the file to write; an existing file is never replaced")
-    # 0.7-dev has every generator template of 0.6-dev, and seven more: one review covers both
-    kp.add_argument("--spec", default="finrel-0.7-dev", help="a public suite of this package (default finrel-0.7-dev)")
+    # 0.8-dev has the tasks of 0.7-dev, which has every generator template of 0.6-dev and seven more: one review covers all three
+    kp.add_argument("--spec", default="finrel-0.8-dev", help="a public suite of this package (default finrel-0.8-dev)")
     ip = sub.add_parser("import", help="add verified run bundles, human baseline records and practitioners' answers to the store")
     ip.add_argument("bundles", nargs="*", type=Path, help="run bundle directories; one already there adds nothing")
     ip.add_argument("--spec", default=None,

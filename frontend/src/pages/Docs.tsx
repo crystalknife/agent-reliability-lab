@@ -40,6 +40,7 @@ export const GUIDES: { title: string; docs: [string, string, string][] }[] = [
     ["Hosting at no cost", "Cloudflare Pages and the free limits", "docs/deployment/ZERO_COST_TARGET_ARCHITECTURE.md"],
     ["Security", "What is checked before every release", "docs/deployment/SECURITY_CHECKLIST.md"],
     ["Changelog", "Every release and what changed", "CHANGELOG.md"],
+    ["What comes next", "The planned releases, and what each one waits for", "docs/roadmap/RELEASE_PLAN.md"],
   ] },
 ];
 

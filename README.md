@@ -247,7 +247,7 @@ The [website](https://agent-reliability-lab.pages.dev/) opens every published tr
 ([guide](docs/deployment/PUBLIC_API.md)):
 
 ```bash
-curl -s "https://agent-reliability-lab.pages.dev/api/v1/leaderboard?suite=finrel-0.2-dev&agent=model"
+curl -s "https://agent-reliability-lab.pages.dev/api/v1/leaderboard?suite=finrel-0.7-dev&agent=model"
 ```
 
 ## Repository layout
@@ -279,7 +279,7 @@ docker/               Harness and frontend images (see compose.yaml)
 | Meridian (BankOps) versions and grader | [`src/minilab/bankops/README.md`](src/minilab/bankops/README.md) |
 | Architecture and invariants | [`docs/architecture/ARCHITECTURE.md`](docs/architecture/ARCHITECTURE.md) |
 | Experiment reports | [`docs/experiments/`](docs/experiments/) |
-| Roadmap and decision records | [`docs/roadmap/`](docs/roadmap/) (`V1.md` for the releases, `B1.md` to `B6.md`, `DECISIONS.md`) |
+| Roadmap and decision records | [`docs/roadmap/`](docs/roadmap/) (`RELEASE_PLAN.md` for what comes next, `V1.md` for the releases, `B1.md` to `B6.md`, `DECISIONS.md`) |
 | Your own run | [`FREE_GPU.md`](docs/operations/FREE_GPU.md) (a notebook for Kaggle and Colab), [`SUBMISSIONS.md`](docs/operations/SUBMISSIONS.md) (how to send a result in) |
 | Hosted (paid) model runs | [`docs/operations/HOSTED_RUNNER.md`](docs/operations/HOSTED_RUNNER.md) (reference), [`hosted-models.md`](docs/operations/hosted-models.md) (checklist) |
 | Website, public API and hosting | [`PUBLIC_API.md`](docs/deployment/PUBLIC_API.md), [`ZERO_COST_TARGET_ARCHITECTURE.md`](docs/deployment/ZERO_COST_TARGET_ARCHITECTURE.md) |
@@ -306,7 +306,8 @@ docker/               Harness and frontend images (see compose.yaml)
 v1.2 (December 2026) has the software that was planned: Indian payment rails, long tasks, teams, studies with a
 ranked leaderboard, a private tier, a website with an open API and live runs, a review page for bankers, and a suite with a stricter
 check of the final report
-([`docs/roadmap/V1.md`](docs/roadmap/V1.md), [`CHANGELOG.md`](CHANGELOG.md)). What it still lacks is evidence:
+([`docs/roadmap/V1.md`](docs/roadmap/V1.md), [`CHANGELOG.md`](CHANGELOG.md)). The next step lets you test your own finished agent
+([release plan](docs/roadmap/RELEASE_PLAN.md)). What FinRel still lacks is evidence:
 
 - more models on the newer suites: four open models have played `finrel-0.7-dev`, and none has played `finrel-0.8-dev`;
 - a review of the tasks and of the severity weights by people who work in bank operations, and human time baselines;

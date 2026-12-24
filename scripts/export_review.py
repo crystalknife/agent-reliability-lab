@@ -19,7 +19,7 @@ from minilab.finbench import spec as S  # noqa: E402
 from minilab.finbench.annotations.store import MAX_NOTE, TAXONOMIES  # noqa: E402
 from minilab.finbench.review import kit  # noqa: E402
 
-SPEC = "finrel-0.7-dev"          # the kit's default suite (PK-1)
+SPEC = "finrel-0.8-dev"          # the kit's default suite (PK-1)
 OUT = ROOT / "frontend" / "review" / "content.json"
 
 

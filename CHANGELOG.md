@@ -27,6 +27,7 @@ adapter changed. Released suites, environments, graders and oracles give the sam
   name, which can be the bank's, answers, and presses "Send". The answers become a Google Doc and a file for the import in the owner's Drive, with
   the name and the time. When an answer of the receiver is lost, the site asks before it sends again. It is part of the main website,
   at [`/review/`](https://agent-reliability-lab.pages.dev/review/) ("For bankers" in the menu), and also on GitHub Pages, free of cost.
+  It asks about the tasks of `finrel-0.8-dev`.
   Setup: [guide](docs/operations/REVIEW_SITE.md). No practitioner has used it yet.
 - **For the first outside user** ([what was found and decided](docs/roadmap/OUTSIDE_USER.md)):
   - **`notebooks/finrel_free_gpu.ipynb`** runs an open model on the whole of `finrel-0.2-dev` on a free Kaggle or Colab GPU, checks the run and packs it
@@ -39,6 +40,9 @@ adapter changed. Released suites, environments, graders and oracles give the sam
     Ubuntu, and the step with which a maintainer lists a new entry.
 - **Where FinRel stands (December 2026):** `docs/research/FINREL_POSITION_2026-12.md` compares FinRel with the closest benchmarks and ranks what to
   improve and which gaps to fill. No single part of FinRel is new; the combination is what we did not find elsewhere.
+- **The site's home page shows the newest results.** It still said that every open model we tried finished fewer than half of the tasks. That held for the
+  first three pilots, but Qwen4-35B finished 77 of 148 on `finrel-0.7-dev`.
+- **A release plan:** `docs/roadmap/RELEASE_PLAN.md`, with what ships together and what each release waits for.
 - **A proposal for what to build next:** `docs/roadmap/NEXT_PLAN.md`, from four research passes (notes in `docs/research/2026-12-24/`) and a small
   experiment. First a way to test one's own finished agent, then bounds and limits a bank can decide on. Nothing in it is built yet.
 - **Two limits of the suites up to 0.7 are now stated** in `docs/methodology/FINREL.md`: their oracle accepts a false `failed` report, and their

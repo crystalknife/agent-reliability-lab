@@ -67,7 +67,7 @@ can be sent too.
 The times are an estimate and nobody has measured them: the words of each part at 200 a minute, half a minute for each answer, rounded up
 to five minutes. Ask the first person how long it took, and correct the invitations.
 
-The suite is `finrel-0.7-dev`: it has every kind of task of `finrel-0.6-dev` and seven more, so one review covers both. The page shows each
+The suite is `finrel-0.8-dev`: it has the tasks of `finrel-0.7-dev`, which has every kind of task of `finrel-0.6-dev` and seven more, so one review covers all three. The page shows each
 of its 57 kinds once, with one of its 232 tasks. `--spec` makes the page for another public suite.
 
 ## 4. What practitioners are told
@@ -99,7 +99,7 @@ Before a review has taken place: nothing, except that practitioners have not rev
 
 After it, only what happened, with real counts and the disagreements, and only if each person agreed to be counted:
 
-> `<n>` bank practitioners (`<fields>`) read `<k>` of the 57 kinds of task of finrel-0.7-dev in `<month and year>`. They found `<j>` of
+> `<n>` bank practitioners (`<fields>`) read `<k>` of the 57 kinds of task of finrel-0.8-dev in `<month and year>`. They found `<j>` of
 > them unrealistic or in need of changes: `<which, and what was done>`.
 
 - Never "validated", "approved" or "certified by bankers", and never a bank's name.
