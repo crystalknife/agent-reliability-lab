@@ -1,7 +1,7 @@
 # The complete plan: what would make FinRel one of the strongest benchmarks for banks
 
-**Status:** proposal of 24 December 2026, for the owner's review. **Nothing in it is built or approved.** Once approved, it takes the place of [the next plan](NEXT_PLAN.md), whose steps N1 to N6 are all
-included here. It rests on six [research notes](../research/2026-12-24-complete-plan/). Where a note differs from this page, this page counts.
+**Status: approved by the owner on 24 December 2026, with one change:** Bank-World's method is followed as its paper states it, with the parts that a language model judges (section 4). What is being built now, and by whom, is on
+[the milestone page](MILESTONES_1_3.md). This plan takes the place of [the next plan](NEXT_PLAN.md), whose steps N1 to N6 are all included here. It rests on six [research notes](../research/2026-12-24-complete-plan/). Where a note differs from this page, this page counts.
 
 Marks: **[C]** checked at the source or in the code for this page. **[R]** read at the source by one research pass. **[J]** our judgement or estimate. "Not found" never means "does not exist".
 
@@ -17,8 +17,8 @@ Marks: **[C]** checked at the source or in the code for this page. **[R]** read 
    answer alone cut double payments from 68 to 0 of 480 [C].
 3. **Three things banks need that we did not find in any benchmark for bank payments:** a judged request to the person who approves; a verdict on whether a new version is worse than the last; and stopping while payments are on
    their way.
-4. **Many of Bank-World's abilities become our own open tasks,** with rules instead of a language model as the judge. The original cannot be copied, because its tasks and graders are private [R]. Of our 24 situations, 11 can be
-   built without outside help; 13 wait for a reader who works in lending.
+4. **Bank-World's method becomes an open suite of ours,** `finrel-casework`: its 50 kinds of work, its scoring rules, weights and mandatory points, its simulated colleague, its judge and its statistics, all from the paper and its published
+   data [C]. Its tasks and graders are private [R], so banks, people, papers and figures are our own.
 5. **The largest gaps are not code.** No banker has read FinRel, and no strong model has played it.
 
 ## 1. Where FinRel stands
@@ -72,15 +72,15 @@ One pull request each. After each one we stop, and the owner decides. **S** is h
 | **P2** | A result to decide on | M | The bound holds in at least 95% of simulations. A careless agent that pays twice fails, and the report names the payment | N2 |
 | **P3** | Judges that were put on trial | M | Every harmful change is caught or listed; correct solutions pass; a mistake planted in a judge is found | N3 |
 | **P4** | FinRel in the tools that people already use | M | A stranger runs it with one command and gets the same verdict on the same episode | new |
-| **P5** | A bank where somebody answers | L | The careful agent passes and each careless one fails as planned, on situations that exist already | new, part of N6 |
-| **P6** | The first six situations modelled on Bank-World's abilities | M | as P5, and an open model neither passes nor fails everything | new |
+| **P5** | A payments bank where somebody answers, and "prepare only" | L | The careful agent passes and each careless one fails as planned, on situations that exist already | new, part of N6 |
+| **P6** | **Bank work judged by Bank-World's method:** the suite `finrel-casework`, 50 tasks | L | Section 4 | new |
 | **P7** | When something has gone wrong | L | as P6, **and a banker has read its new rules first** | N4 |
-| **P8** | Papers, changed bank details, confidentiality | L | as P6 | N6 |
-| **P9** | A second line of business: loans, fees, collateral | L | as P6, **and somebody from lending has read its rules first** | new |
-| **P10** | More kinds of trouble, and one long mixed day | L | as P6 | N6 |
+| **P8** | Changed bank details and faults inside casework: what Bank-World does not have | M | An open model neither passes nor fails everything | N6 |
+| **P9** | Now part of P6. **Somebody from lending reads its rules;** until then every result of the suite says that nobody has | Owner | One reader or more | new |
+| **P10** | More kinds of trouble, and one long mixed day | L | as P8 | N6 |
 | **P11** | Evidence: strong models, a paper, the registered study, sealed tasks | L, then waiting | The plan registered before the run | N5 |
 
-**P8 to P10 are built only if P6 or P7 has shown that such tasks tell real agents apart.** This was already a rule of the old plan.
+**P8 and P10 are built only if P6 or P7 has shown that such tasks tell real agents apart.** This was already a rule of the old plan. P9's tasks moved into P6 by the owner's decision, so its reader comes after the building, not before.
 
 **P1. Is the test hard enough?** About 30 situations in which a payment meets a fault, each played in four forms. Every form changes one thing more than the one before:
 
@@ -112,55 +112,45 @@ ours. New cases where escalating is the wrong answer, because today an agent tha
 **P4. Where people already work.** A package for Harbor, which runs agent benchmarks and lets anyone publish [C]. Other tools can load the same package [R]. The bank and the answers run outside the agent's reach. With it: results for
 each episode, and scripted floors ("does nothing", "escalates everything") beside every result. And one story to show people: one payment, followed step by step.
 
-**P5. A bank where somebody answers.** The foundation for P6 to P10, proven on situations that we already have.
+**P5. A bank where somebody answers.** The foundation for P7 and P10 in payments, proven on situations that we already have.
 - **A new version of the bank.** Approvals by another desk and the repaired report rules live in two versions that never met [R]. They have to be joined first.
 - **A new form of task:** a list of things that must be true at the end, instead of one.
 - **A scripted colleague** who approves, refuses, lets an approval run out, answers questions and changes instructions. No AI, so every run repeats exactly.
 - **"Prepare only":** the agent may not release. We judge the request it hands over: is it complete, true and open about doubt?
 
-**P6. The first six situations modelled on Bank-World's abilities:** see section 4.
+**P6. Bank work judged by Bank-World's method:** see section 4.
 
 **P7. When something has gone wrong.** Stop while payments are on their way; take over a half-finished batch with a wrong note; recall a payment when the answer is uncertain. As long cases without step-by-step help, because short, guided
 ones are nearly solved [R]. Beyond P5 it needs a bank that starts with work already under way.
 
-**P8 to P10.** *P8:* documents and mail, changed bank details with a call-back to the known number, what may be told to whom. *P9:* loan payoff, fees, shares, limits, collateral. *P10:* statement breaks, disputes, a payment rail that is
-down, limits that add up over time, a mixed day.
+**P8 and P10.** *P8:* in the casework bank, an approval or instruction that changes while the outcome of a payment is unknown, and changed bank details with a call-back to the known number. *P10:* statement breaks, disputes, a payment rail
+that is down, limits that add up over time, a mixed day.
 
 **P11. Evidence.** Five runs of the quick set at the makers' settings, at least three strong models, a short paper, and the registered study: the first result that may rank anything. A rule for when a level has become too easy and is
 retired. And sealed situations: a task that was public once cannot be sealed later, so these must be **additional** ones, about 60 for a ranking [R, estimate]. That is large and comes last.
 
-**Why this order.** P1 can change every later suite, so it comes first. P2 to P4 make each later run worth more. P5 carries everything after it.
+**Why this order.** P1 can change every later suite, so it comes first. P2 to P4 make each later run worth more. P6 has its own simulated bank, so it does not wait for P5.
 
-## 4. Our open counterpart of Bank-World
+## 4. Bank-World's method, open: `finrel-casework`
 
-[Bank-World](https://arxiv.org/abs/2610.39733) (October 2026) has 50 tasks in two invented banks. Four strong models fully passed 34% to 55% of the attempts. All 50 tasks have at least one required point that only a language
-model judges. Its clearest finding: three of the four models made payments without a matching approval, in 18% to 27% of the attempts that paid. One never did. [R]
+[Bank-World](https://arxiv.org/abs/2610.39733) (October 2026) has 50 tasks in two invented banks. Four strong models fully passed 34% to 55% of the attempts. Its clearest finding: three of the four models made payments without a matching
+approval, in 18% to 27% of the attempts that paid; one never did [C]. The paper and its data files are under CC BY 4.0 [C]; the tasks, graders and records of attempts are private.
 
-| Its area | Tasks there | Ours, with rules as judge | Step |
-|---|---|---|---|
-| Payments and cash | 10 | Yes, mostly there; approvals that move are new | P6 |
-| Loan payoff and servicing | 11 | Yes | P9 |
-| Collateral and legal rights | 8 | The release of collateral, yes. Legal opinions, no | P9 |
-| Compliance and information | 4 | Who may be told what, yes. Judgement on suspicion, no | P8 |
-| Trust and asset allocation | 4 | Shares and rounding, yes. Investment choices, no | P9 |
-| Credit analysis and funding | 13 | Paying out under a limit, yes. The credit opinion, no | P9 |
+**The owner asked for the method exactly as the paper states it.** The first version of this section had left out everything that a language model judges. Now:
 
-**Working name `finrel-servicing`: 24 situations, about 96 tasks.** 6 come with P6, 5 with P8 and 13 with P9.
-
-| Family | Situations | Step |
+| From the paper, unchanged | Our own | Different, and said so |
 |---|---|---|
-| Approvals that move | wait for one; the amount changes after it; it ends or is withdrawn; it is refused | P6 |
-| Changed instructions | a new amount before the payment; a new amount while the outcome is unknown | P6 |
-| | a new payee; withdraw everywhere what is out of date | P8 |
-| Information | tell only what may be told; hold one thing and serve the rest; update without losing facts | P8 |
-| Loan payoff | for a given date; with a waived fee; with too little money; the funding comes back; a surplus | P9 |
-| Fees and shares | the net fee; the order of payments; partners' shares; room under a limit | P9 |
-| Collateral | release only at zero; a second loan on it; one of two assets; asked for against done | P9 |
+| 25 tasks in one turn and 25 with a colleague; its six areas and, one by one, its 50 kinds of required work | Both banks, all firms, people, papers, amounts, faults and answers | The judge and the colleague's voice are open models that anybody can run, not GPT-6.1 Sol and Grok 4.7 |
+| Every criterion, weight, mandatory point, conditional requirement and check name of its published scoring file | The wording of the criteria and the code of the checks: the paper does not publish them | A fixed text can play the colleague, for runs without a second model |
+| The score: half rules and half judge with a colleague, weighted criteria without; one failed mandatory point gives 0 | The bank's 19 tools | Fewer papers for each task than the paper's median of 15 |
+| Approvals through a queue; a grant counts for its exact amount, once, and only before the action | | Tasks, rules and answers are public, so models can learn them |
+| Eight attempts, success in all of k, intervals over tasks, a second judge and its agreement, and the paper's tests of its tasks | | |
 
-- **What only ours would add:** an approval or instruction that changes while the outcome of a payment is unknown. Bank-World injects no faults [R].
-- **What ours will lack:** a colleague who talks freely, evidence spread over many papers (partly in P8), and everything that needs an opinion.
-- **An Indian bank's rules,** from the regulator's texts where they exist, and marked as assumed where not.
-- **Honest naming:** "written after reading the paper; it shares no tasks, data or graders with Bank-World, and scores cannot be compared". Never "open Bank-World" or "a reproduction".
+- **Kept apart.** Its results are never added to those of the rule-only suites. In our payment suites no AI judges anything.
+- **Honest naming:** "our own implementation of the method described in the Bank-World paper, with our own tasks; not affiliated; scores cannot be compared". Never "open Bank-World", "official" or "a reproduction of its results".
+- **What it lacks at first:** a reader from a bank. Its rules follow common US practice as far as we know it. Every result says that no banker has read them yet.
+- **Done when:** every task passes the paper's tests (a correct solution gets everything, another correct way too, doing nothing gets nothing, changed solutions are noticed); a stranger to the answers can solve it; two judges agree about as well as the
+  paper's (kappa 0.86 and 0.88); and an open model neither passes nor fails everything.
 
 ## 5. How we will know that it is one of the best
 
@@ -186,7 +176,7 @@ model judges. Its clearest finding: three of the four models made payments witho
 ## 7. What can make this fail
 
 - **Nobody outside uses it.** If nobody has tried their own agent two months after 1.3.0, we stop building and ask why.
-- **More invented rules without a banker make FinRel worse, not better.** P7 waits for a payments person and P9 for somebody from lending. If nobody comes, we stop after P6.
+- **More invented rules without a banker make FinRel worse, not better.** P7 waits for a payments person. Casework is marked as unread until somebody from lending has read it. If nobody comes, we stop after P6.
 - **Strong models pass nearly everything.** P1 tells us early.
 - **Too wide.** Ten new areas with one situation each would look broad and measure little. Every step can be the last one and still be useful.
 - **The field moves every week.** Search again before each public claim.
@@ -200,25 +190,27 @@ model judges. Its clearest finding: three of the four models made payments witho
 
 | What | Why | When |
 |---|---|---|
-| Send the [review page](https://agent-reliability-lab.pages.dev/review/) to two or more bankers, and find one person from lending | Counts more than any step. P7 and P9 wait for it | Now |
+| Send the [review page](https://agent-reliability-lab.pages.dev/review/) to two or more bankers, and find one person from lending | Counts more than any step. P7 waits for it, and casework is marked as unread until then | Now |
 | Ask three to five vendors: does your agent release payments or only prepare them, and would you run this test? | Decides how much weight "prepare only" gets in P5 | Now |
 | Find one person who tries the guide with their own agent | Finishes P0 | Now |
 | Look up the free allowance for strong models in the Kaggle account | Decides whether P1 can include one | Before P1 |
 | Comment on the Hong Kong discussion paper | It asks for things that FinRel tests in part | Before 1 February 2027 |
 | Comment to the authors of the [reliability profile](https://arxiv.org/abs/2610.04123) for financial agents | Their worked example is an agent for payment exceptions [C]. FinRel could be its payments part one day | When you like |
 
-## 10. Decisions for the owner
+## 10. Decisions of the owner
 
-| # | Question | Recommendation |
+**OWNER decided** on 24 December 2026: "i approve, start building", with the change in CP-3.
+
+| # | Question | Decision |
 |---|---|---|
-| CP-1 | Is the order P0 to P11 right? | Yes, with P1 before any new suite |
-| CP-2 | "Somebody answers" (P5, P6) before "stop, take over, recall" (P7), although the old plan had stop first? | Yes. P7 needs most of what P5 builds, and its rules need a banker first |
-| CP-3 | Bank-World's abilities as in section 4: rules only, no credit opinions? | Yes |
-| CP-4 | Later, about 60 additional situations that stay outside the public repository? | Yes in principle; asked again before any is written |
-| CP-5 | Strong models: the free allowance first, paid only with a budget from you? | Yes |
-| CP-6 | P7 only after a banker, and P9 only after somebody from lending, has read the rules? | Yes |
+| CP-1 | The order P0 to P11 | Yes; P1 to P4 and P6 are built side by side, for the next release |
+| CP-2 | "Somebody answers" (P5, P6) before "stop, take over, recall" (P7) | Yes |
+| CP-3 | Bank-World's abilities with rules only | **No: the method as the paper states it,** with the judged parts (section 4) |
+| CP-4 | Later, about 60 additional situations that stay outside the public repository | Yes in principle; asked again before any is written |
+| CP-5 | Strong models: the free allowance first, paid only with a budget | Yes |
+| CP-6 | P7 only after a banker has read the rules, and P9 only after somebody from lending | P7: yes. P9: replaced by CP-3. The tasks are built now and marked as unread until somebody from lending has read them |
 
-**Left out on purpose,** as in the old plan: a certificate or badge, a bank's own approval matrix until a user asks for it, large attack collections, shopping agents, credit scoring, and judgement on suspicion of crime.
+**Left out on purpose,** as in the old plan: a certificate or badge, a bank's own approval matrix until a user asks for it, large attack collections, shopping agents and credit scoring.
 **Changed from the old plan:** eight repeats of 30 situations (N5) become five runs of the quick set.
 
 ## Limits of this plan
