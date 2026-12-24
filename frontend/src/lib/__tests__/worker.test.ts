@@ -167,6 +167,13 @@ describe("live runs", () => {
     expect((await (await call("/api/v1/live", {}, env)).json()).experiments).toEqual([]);
   });
 
+  it("keeps a run down that was taken down before its first update arrived", async () => {
+    const env = { LIVE: d1(), LIVE_KEY_SHA256 };
+    expect((await send(env, null, { method: "DELETE" })).status).toBe(204);
+    expect((await send(env)).status).toBe(410);
+    expect((await call(`/api/v1/live/${runId}`, {}, env)).status).toBe(404);
+  });
+
   it("takes only runs of public tasks, whoever sends them", async () => {
     const env = { LIVE: d1(), LIVE_KEY_SHA256 };
     const as = (config: object) => send(env, { ...run, experiment: { ...run.experiment, config: { ...run.experiment.config, ...config } } });

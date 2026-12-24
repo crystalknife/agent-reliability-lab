@@ -9,7 +9,8 @@
 It is a process of its own: a run never waits for the network and never notices a failed upload. The key is read from
 ARL_LIVE_KEY only. What is sent is `snapshot`: totals, one letter for each trial, and names, counts and outcomes of the
 latest trials. Only runs of public tasks can be sent. A bundle has to pass `finbench verify` first; the recorder of `run
---live-db` then goes through its episodes, so the site is sent the same as if the whole run had been recorded live.
+--live-db` then goes through its episodes in the order in which they ended, so the site is sent the same as if the whole run had
+been recorded live (with workers, two that ended at nearly the same moment can stand the other way round).
 """
 
 from __future__ import annotations

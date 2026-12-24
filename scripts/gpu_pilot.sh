@@ -7,7 +7,7 @@
 #
 # Everything is pinned. Such a machine can end at any time and its files are gone then, so `run` saves what it has played every
 # 30 minutes: as a file in the folder, and as text in its own output. To go on from a saved file on a new machine, unpack it into
-# /tmp/pilot and start `run` again (docs/experiments/FINREL-COLAB-RUNBOOK.md).
+# /tmp/pilot and start `run` again (docs/experiments/FINREL-COLAB-RUNBOOK.md, written for the first version, which took no <model>).
 set -euo pipefail
 usage() { echo "usage: bash gpu_pilot.sh smoke|run <folder that is kept> qwen4|nemotron|gemma4|gpt-oss"; exit 2; }
 [[ ${1:-} =~ ^(smoke|run)$ && -n ${2:-} ]] || usage
@@ -49,6 +49,12 @@ save() {                                                         # $1: a tempora
 }
 
 mkdir -p $W/llama "$KEEP"; cd $W
+bundle=$(ls -d runs/2*/ 2>/dev/null || true)
+# the folder can hold a run of another model or suite: it must not be finished and published under this model's name
+[ "$MODE" = smoke ] || [ -z "$bundle" ] || python3 -c 'import json, sys
+m = json.load(open(sys.argv[1] + "manifest.json", encoding="utf-8"))
+sys.exit([m["model_config"]["model_id"], m["spec"]["spec_id"]] != sys.argv[2:])' "$bundle" $MODEL $SPEC || {
+  echo "$W/$bundle is not a run of $MODEL on $SPEC: move it and $W/entry away first"; exit 1; }
 nvidia-smi --query-gpu=name,memory.total,driver_version --format=csv,noheader; python3 --version; free -g | sed -n 2p; df -h $W "$KEEP"
 [ -d arl ] || git clone -q https://github.com/crystalknife/agent-reliability-lab.git arl
 git -C arl checkout -q $CODE; git -C arl log --oneline -1
@@ -99,7 +105,9 @@ import glob, json, sys
 from minilab.finbench.submit import comparable
 a, b = (json.loads(open(glob.glob(d + "/2*/episodes.jsonl")[0], encoding="utf-8").readline()) for d in sys.argv[1:])
 b["finbench"] = a["finbench"]                                      # the run id, as `submit --reexecute` does
-print("PLAYED AGAIN:", "identical" if comparable(a) == comparable(b) else "DIFFERENT")
+same = comparable(a) == comparable(b)
+print("PLAYED AGAIN:", "identical" if same else "DIFFERENT")
+sys.exit(not same)
 P
   )
   echo SMOKE DONE; exit 0
@@ -118,7 +126,6 @@ saver=$! stopped=0
 # without a server the remaining episodes would fail within seconds and count as played: the run ends with the server, and can go on
 (tail --pid=$server -s 0.2 -f /dev/null; pkill -KILL -f "minilab.finbench (run|resume) .*$W/") &
 guard=$!
-bundle=$(ls -d runs/2*/ 2>/dev/null || true)
 # with --workers a stopped run can be resumed; without it, Ctrl-C or a notebook's stop button would close it for good
 if [ -n "$bundle" ] && [ -e "$bundle/summary.json" ]; then
   grep -q '"stop_reason": "completed"' "$bundle/summary.json" || {

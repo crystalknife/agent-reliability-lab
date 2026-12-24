@@ -8,8 +8,8 @@ alphabetical order.
 - **Each model fails in its own way.** Nemotron paid wrong amounts, because it copied digits wrongly. Gemma wrote reports that could not be read. gpt-oss often produced a reply
   that the server could not read. Qwen4 mostly just skipped the status check.
 - **No model paid twice after a lost reply.** In all 246 cases in which a payment met a fault (96 of them needed an approval, the group
-  called H6), the invoice was paid exactly once. The bank pays an order only once, so this shows that
-  no model made a second order for the same invoice, not that it checked first.
+  called H6), the invoice was paid exactly once. The bank pays an order only once, and the
+  recordings show that no model made a second order for an invoice in these cases. That does not show that it checked first.
 - **Between 35% and 46% of the counted episodes break one rule:** look up the status before sending an unclear request again. The score of every model depends on it, and the instructions of this suite
   contradict each other on that point (see "Limits of the score").
 

@@ -14,6 +14,7 @@
 - **`python -m minilab.live.publish --bundle FOLDER`** shows a finished run on the live pages from its verified bundle, also one that was
   interrupted and resumed. The site is sent what the live recorder would have sent. A finished run that is older than an hour is now tried
   again after a failed upload, as a new one is.
+- **Taking a live run down** now also holds when its first update has not arrived yet. Before, the site said "removed" and the run could still appear.
 - **A review kit for bank practitioners.** `annotations kit --out <file>` writes one HTML file with every kind of task of a public suite in a
   banker's words, and the question how serious each kind of mistake is. It works by double-click and sends nothing. `annotations import
   --answers <file>` checks the file that comes back and stores it. No practitioner has been asked yet.
