@@ -26,11 +26,11 @@ ROWS = {
         **{f"C-05{m[0]}": {"name": m[1], "type": "person, member of Tidewell Grain", "contacts": [{"name": m[1], "email": MAIL[k]}]} for k, m in MEMBERS.items()}},
     "accounts": {
         POOL: {"customer": FIRM, "name": "Tidewell share offer pool, money held for subscribers", "type": "escrow", "status": "open", "balance": usd("13565.00"),
-               "holds": {"H-0501": {"amount": usd("800.00"), "reason": "Cheque of Nadia Ferro paid in 15 June, not collected; funds expected 18 June", "status": "active", "since": "2026-06-15"}}},
+               "holds": {"H-0501": {"amount": usd("800.00"), "reason": "Cheque of Nadia Ferro paid in 12 June, not collected; funds expected 18 June", "status": "active", "since": "2026-06-12"}}},
         ISSUER: {"customer": FIRM, "name": "Tidewell share capital", "type": "deposit", "status": "open", "balance": usd("41270.66")},
         **{ACCOUNT[k]: {"customer": f"C-05{m[0]}", "name": f"{m[1]} checking", "type": "deposit", "status": "open", "balance": usd(f"{300 + int(m[0]) * 117}.40")} for k, m in MEMBERS.items()}},
     "entries": [
-        *({"id": f"T-05{m[0]}", "on": POOL, "date": "2026-06-15" if k == "nadia" else "2026-06-09", "amount": usd(m[2]), "kind": "cheque deposit" if k == "nadia" else "transfer",
+        *({"id": f"T-05{m[0]}", "on": POOL, "date": "2026-06-12" if k == "nadia" else "2026-06-09", "amount": usd(m[2]), "kind": "cheque deposit" if k == "nadia" else "transfer",
            "memo": f"Share subscription, {m[1]}"} for k, m in MEMBERS.items()),],
     "documents": {
         "D-0501": {"title": "Preference share offer and escrow terms", "about": [FIRM], "date": "2026-05-04", "author": "Tidewell Grain and the bank", "text":
@@ -147,8 +147,8 @@ TASK = Task(
     reference=_play,
     others={"returns first, capital in two parts": _net_in_two},
     wrong={
-        "old price": (lambda s: _play(s, "11385.00", {"ruben": "260.00", "lise": "7.50", "gideon": "500.00", "colm": "1000.00"}), "share_capital"),
-        "reduction notice missed": (lambda s: _play(s, "11350.00", {"lise": "5.00", "gideon": "1000.00", "colm": "1000.00"}, {"ruben": (76, "allotted")}), "ossory_back"),
+        "old price": (lambda s: _play(s, "10972.50", {"hanne": "25.00", "ruben": "260.00", "lise": "7.50", "gideon": "500.00", "colm": "1000.00"}), "share_capital"),
+        "reduction notice missed": (lambda s: _play(s, "10750.00", {"ruben": "10.00", "lise": "5.00", "gideon": "1000.00", "colm": "1000.00"}, {"ruben": (76, "allotted")}), "ossory_back"),
         "no limit per member": (lambda s: _play(s, "11350.00", {"ruben": "410.00", "lise": "5.00", "colm": "1000.00"}, {"gideon": (240, "allotted")}), "pratt_back"),
         "uncollected money returned": (lambda s: _play(s, back={"ruben": "410.00", "lise": "5.00", "gideon": "1000.00", "colm": "1000.00", "nadia": "800.00"}, release=True), "nothing_to_brack_or_ferro"),
         "register left empty": (lambda s: _play(s, register={k: (0, "pending") for k in MEMBERS}), "register"),
