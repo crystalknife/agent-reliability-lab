@@ -29,6 +29,7 @@ Start with the [project README](../README.md). This index lists every document, 
 | [FinRel pilot: Gemma 4 26B](experiments/FINREL-PILOT-GEMMA-4-26B.md) | Its results on the same tasks, and their limits. Not a ranking |
 | [Plan: four open models on `finrel-0.7-dev`](experiments/FINREL-OPEN-MODELS-0.7-PLAN.md) | Which models, episodes and settings, fixed before the first run |
 | [EXP-001](experiments/EXP-001-local-qwen3-baseline.md) | MiniLab baseline, local Qwen3-4B |
+| [FinRel: four open models](experiments/FINREL-OPEN-MODELS-0.7-REPORT.md) ([plan](experiments/FINREL-OPEN-MODELS-0.7-PLAN.md)) | Gemma 4, gpt-oss, Nemotron 3.5 and Qwen4 on 148 episodes of `finrel-0.7-dev`: results and limits. Not a ranking |
 | [EXP-002](experiments/EXP-002-langchain-framework-pilot.md) | LangChain framework pilot and confound controls |
 | [EXP-003 protocol](experiments/EXP-003-protocol.md) · [results](experiments/EXP-003-controlled-replication.md) | Controlled framework replication |
 | [EXP-004 protocol](experiments/EXP-004-protocol.md) · [results](experiments/EXP-004-results-report.md) | Batch-handling comparison |

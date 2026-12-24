@@ -2,7 +2,9 @@
 
 ## Unreleased
 
-- **Four open models on `finrel-0.7-dev`:** the plan is fixed before the first run (`docs/experiments/FINREL-OPEN-MODELS-0.7-PLAN.md`).
+- **Four open models on `finrel-0.7-dev`:** Gemma 4 26B, gpt-oss-20b, Nemotron 3.5 Lightning and Qwen4-35B, 148 episodes each, free of cost.
+  Report: `docs/experiments/FINREL-OPEN-MODELS-0.7-REPORT.md`; four entries in `results/finrel/`. Pilot evidence, not a ranking. The plan was
+  fixed before the first run (`docs/experiments/FINREL-OPEN-MODELS-0.7-PLAN.md`).
   `scripts/gpu_pilot.sh` now takes the model as its third argument and plays the plan's 148 episodes.
   Its copies in the log are no longer one line of millions of characters, over which Kaggle's last step hung for hours.
 - **`run --templates`:** a local model that is too slow for a whole suite plays some of its templates. The choice is recorded, checked by

@@ -1,0 +1,13 @@
+{
+  "entry_id": "pilot-gpt-oss-20b-mxfp4-finrel-0.7-dev-sample-seed1",
+  "record_sha256": "4c63d97bb0c506fa37492fc23c84c6c4bd53dee5c36d03641ccc4d85fa228fc5",
+  "reexecuted": {
+    "cells": 4,
+    "matched": 4
+  },
+  "schema": "finrel-entry/0.1",
+  "submitted": "2026-12-23",
+  "submitter": "maintainers",
+  "title": "gpt-oss-20b (MXFP4, llama.cpp on 2 x Tesla T4) on finrel-0.7-dev, one instance of 54 of the 57 templates, seed 1",
+  "verification": "reproduced"
+}
