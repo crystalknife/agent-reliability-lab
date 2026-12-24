@@ -93,7 +93,7 @@ The record says **"own agent, self-reported"**. FinRel can compute every verdict
 So these results are never ranked. On the website they stand in a table of their own. To send one, see [SUBMISSIONS.md](SUBMISSIONS.md).
 
 **Not public suites** (your own private one, or a held-out split) are refused unless you say with `--model-location "…"` where your agent's model runs and
-who can read what it is sent. The text is recorded.
+who can read what it is sent. The text is recorded, and published with the result if you send the run in.
 
 **Not possible yet:** a team of agents, and an agent on another computer: the address is open on your own only.
 

@@ -112,11 +112,13 @@ def parse_spend_ledger(data: bytes) -> Tuple[float, List[Optional[str]]]:
 
 
 def run_spend(bundle: Path, agent: Dict[str, Any]) -> Optional[Dict[str, Any]]:
-    """The spend input of `metrics.cost_block`: None for a run that is not hosted (a ledger planted in such a bundle
+    """The spend input of `metrics.cost_block`: unavailable for a tester's own agent; None for a run that is not hosted (a ledger planted in such a bundle
     is ignored); for a hosted run, the committed spend and SHA-256 of ONE bounded read of its ledger (a regular file
     of at most `verify.MAX_FILE_BYTES`, read once, hashed and parsed from the same buffer), with `incomplete` (the
     reason, naming each torn write) when the ledger has torn fragments the runner skipped, or the reason it is unavailable. Never raises: the
     ledger is not a verified file, so it can null the cost but never refuse a record."""
+    if agent.get("kind") == "own":
+        return {"unavailable": "the tester's own program pays for its model: that spend is not seen here"}
     if agent.get("hosting") != "api":
         return None
     try:

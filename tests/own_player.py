@@ -25,7 +25,8 @@ def http(url, body=None, headers=None):
         with urllib.request.urlopen(request, timeout=60) as reply:
             data, status, got = reply.read(), reply.status, reply.headers
     except urllib.error.HTTPError as e:
-        data, status, got = e.read(), e.code, e.headers
+        with e:
+            data, status, got = e.read(), e.code, e.headers
     return status, json.loads(data) if data else None, got
 
 

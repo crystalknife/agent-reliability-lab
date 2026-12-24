@@ -122,6 +122,7 @@ UNDER_8 = "Needs at least 8 counted attempts of the same task instance; no insta
 NO_BASELINES = "Needs the times of skilled people on these tasks, and this entry has none."
 NO_HORIZON = "These attempts do not show a task length at which the agent succeeds 80% of the time."
 FREE = "A reference or local run pays no provider, so it has no cost."
+OWN_COST = "The submitter's own program pays for its model, and we do not see that spend."
 NO_COST_INTERVAL = ("The spend in the run's own ledger, which is not verified, divided by its successes, so there is no "
                     "interval.")
 ALONE = "One agent did the whole task, so nothing was split between desks."
@@ -209,7 +210,9 @@ def _headline(record: Dict[str, Any], spec: Spec) -> Dict[str, Any]:
         out[name] = _rate(record["severity"][name]) if "severity" in record else older
     out["horizon_80_minutes"] = _horizon(record["horizon"]) if "horizon" in record else older
     cost = record.get("cost")
-    if record["agent"].get("hosting") != "api":
+    if record["agent"]["kind"] == "own":
+        out["cost_per_success_usd"] = _column(reason=OWN_COST)
+    elif record["agent"].get("hosting") != "api":
         out["cost_per_success_usd"] = _column(reason=FREE)
     elif cost is None:
         out["cost_per_success_usd"] = older

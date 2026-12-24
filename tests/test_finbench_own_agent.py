@@ -261,6 +261,7 @@ class WhatTheRecordSays(Case):
         record, refused, _ = P.build_record(self.bundle, metrics_version="finrel-metrics/0.4")
         self.assertEqual((refused, record["evidence_grade"], record["claims_notice"]), ([], "self_reported", R.OWN_CLAIMS_NOTICE))
         self.assertEqual((record["agent"]["model_id"], record["agent"]["model_location"]), ("careful-1.0", "this computer"))
+        self.assertIn("not seen", record["cost"]["reason"])
         self.assertIsNone(episodes(self.bundle)[0]["execution"]["temperature"])          # nobody asked, so nobody knows
 
     def test_a_comparison_never_ranks_it(self):
@@ -284,6 +285,8 @@ class WhatTheRecordSays(Case):
         SUB.submit(self.bundle, "own-x", "X", out=results, reexecute_n=0)
         built = RES.build(results)
         self.assertEqual((built["entries"], [e["entry_id"] for e in built["own_agents"]]), ([], ["own-x"]))
+        cost = built["own_agents"][0]["headline"]["cost_per_success_usd"]
+        self.assertEqual((cost["value"], cost["reason"]), (None, RES.OWN_COST))           # and never "it has no cost"
         self.assertNotIn("own_agents", RES.build(self.root / "none"))
         # sent from outside, a part of the suite is refused as for a model
         record = P.build_record(self.bundle, metrics_version="finrel-metrics/0.4")[0]
