@@ -55,6 +55,7 @@ Start with the [project README](../README.md). This index lists every document, 
 | [B4](roadmap/B4.md) | Teams, environment 0.9 and `finrel-0.6-team`: decisions, registration and review |
 | [B5](roadmap/B5.md) | Studies, parallel runs and the ranked leaderboard: interfaces, decisions and review |
 | [B6](roadmap/B6.md) | The private tier: private suites, held-out rotation, annotations, validation report: decisions, checks and what the owner must decide |
+| [The practitioners' review kit](roadmap/PRACTITIONER_KIT.md) | One HTML file for bank practitioners, and the import of their answers: decisions, checks and limits |
 | [Website 2](roadmap/WEBSITE_V2.md) | The redesigned site: what was built, what came from where, decisions and checks |
 | [Live runs](roadmap/LIVE_RUNS.md) | Live runs on the site and submissions: how they work, decisions and checks |
 | [M9](roadmap/M9.md) | Metrics 0.2, paired comparisons, rank bands and the confirmatory plan: decisions |
@@ -94,6 +95,7 @@ Start with the [project README](../README.md). This index lists every document, 
 | [Sending a run from outside](operations/SUBMISSIONS.md) | What to send, and how it is checked |
 | [Private suites and held-out splits](operations/PRIVATE_SUITES.md) | A suite that stays on your PC, a new held-out split, hidden suites and hosted models, looking for leaks |
 | [Annotating runs](operations/ANNOTATIONS.md) | The private annotation store and the local review page |
+| [Asking bank practitioners](operations/PRACTITIONER_REVIEW.md) | The HTML file to send, what people are told, importing their answers, and what may be said about it |
 | [CI/CD and staging](operations/CI_CD_AND_STAGING.md) | Pipeline jobs, the other workflows, Docker, staging, secrets and rollback |
 | [Releasing](operations/RELEASE.md) | How a release is cut and checked |
 | [Public API](deployment/PUBLIC_API.md) | The website's API: endpoints, live runs and their setup, limits, decisions |

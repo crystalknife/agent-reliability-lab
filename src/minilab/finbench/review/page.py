@@ -243,6 +243,11 @@ def _go(prefix: str, what: str, field: str) -> str:
   </form>"""
 
 
+# the question about the weights, the same on the page that is sent to practitioners (kit.py)
+WEIGH = """<p>How serious is each kind of mistake for a bank? Think of the work to reverse it, complaints, losses and reports to
+  the regulator. Give each kind a number from 0 up. Only the proportions matter: a kind that is twice as serious gets
+  twice the number.</p>"""
+
 BODY = """
 <main>
 <h1>FinRel review</h1>
@@ -313,9 +318,7 @@ everything you saved.</p>
 <section id="weights" hidden aria-labelledby="weights-heading">
   <h2 id="weights-heading" tabindex="-1">Weigh mistakes</h2>
   <div id="weights-item">
-  <p>How serious is each kind of mistake for a bank? Think of the work to reverse it, complaints, losses and reports to
-  the regulator. Give each kind a number from 0 up. Only the proportions matter: a kind that is twice as serious gets
-  twice the number.</p>
+  """ + WEIGH + """
   <form id="weight-form" class="panel">
     <div id="weight-fields"></div>
     """ + _note("weight", "How you decided (optional)") + """

@@ -17,6 +17,8 @@
                                        [--json <out.json>] [--svg <dir>]
     python -m minilab.finbench multiagent <single-agent bundle> <team bundle> [...] [--json <out.json>]
     python -m minilab.finbench annotations import <bundle> [...] | export --out <rows.jsonl> | withdraw A-<number>
+    python -m minilab.finbench annotations kit --out <review.html> [--spec <public suite>]
+    python -m minilab.finbench annotations import --answers <file> --annotator A-<number> --role "payments operations, 3 years"
     python -m minilab.finbench review --annotator A-<number> --role "payments operations, 3 years"
     python -m minilab.finbench validate-report --bundles <bundle> [...] --out <report.html|report.md> [--spec <spec file>]
     python -m minilab.finbench private seal|digest <suite>
@@ -149,7 +151,7 @@ def build_parser() -> argparse.ArgumentParser:
                                                        "verified bundles (finrel-multiagent/0.1)"))
     from .annotations import cli as ANN
     from .review import cli as REV
-    ANN.add_arguments(sub.add_parser("annotations", help="the private annotation store: import bundles and baselines, "
+    ANN.add_arguments(sub.add_parser("annotations", help="the private annotation store: review kit, import, "
                                                          "export, withdraw (finrel-annotations/0.1)"))
     REV.add_arguments(sub.add_parser("review", help="the local page on which an annotator labels episodes, reviews tasks "
                                                     "and submits severity weights"))
