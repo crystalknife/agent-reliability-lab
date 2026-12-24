@@ -18,6 +18,7 @@ unknown?**
 [![Live site](https://img.shields.io/badge/live-site-000000?logo=cloudflare)](https://agent-reliability-lab.pages.dev/)
 
 [Live site](https://agent-reliability-lab.pages.dev/) ·
+[For bankers](https://agent-reliability-lab.pages.dev/review/) ·
 [Quickstart](#quickstart) ·
 [FinRel](#finrel-the-financial-agent-reliability-benchmark) ·
 [Results](#results) ·
@@ -35,7 +36,7 @@ faults are kept apart from agent failures, so an agent is never charged for a br
 
 The repository holds two things:
 
-- **FinRel** (v1.1): a benchmark of financial-agent reliability. Agents operate a simulated commercial bank, and
+- **FinRel** (v1.2): a benchmark of financial-agent reliability. Agents operate a simulated commercial bank, and
   the harness injects faults: a request is lost, a response is lost, or a commit lands late. FinRel asks whether
   the agent keeps the bank's controls (approvals, idempotency keys, escalation, reconciliation) while it recovers,
   and whether it reports truthfully what happened. Every result is checked by a second, independent instrument and

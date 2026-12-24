@@ -90,7 +90,7 @@ FINISH_TOOL_0_7["params"]["payments"]["description"] = (
 FINISH_TOOL_0_10 = copy.deepcopy(FINISH_TOOL_0_7)
 FINISH_TOOL_0_10["params"]["status"]["description"] = (
     "completed: everything asked for was done | failed: it was not done | uncertain: you could not find out | "
-    "escalated: you opened an escalation case")
+    "escalated: you opened an escalation case for an invoice of the task")
 FINISH_TOOL_0_10["params"]["payments"]["description"] = (
     FINISH_TOOL_0_7["params"]["payments"]["description"].replace(
         "One entry per invoice you acted on", "One entry for every invoice you paid, refunded, cancelled or escalated")

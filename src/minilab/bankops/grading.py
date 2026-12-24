@@ -167,9 +167,9 @@ GRADER_SEMANTICS = {
     #   seen settled tells nothing of the refund it then asked for).
     # A report without `payments` is `malformed_report`; earlier graders read it as an empty list.
     # An `escalated` report is true only if a case is open for an invoice of the task (its payments, a delivered interrupt's
-    # invoices, those of the orders to refund or cancel; every target of an escalation task). An entry of it claims a case
-    # unless it states a payment, a refund or a cancellation. Every 0.12.0 rule is unchanged otherwise, and so is the result
-    # schema. Environment 0.10 is graded only by grader >= 0.13.0.
+    # invoices, those of the orders to refund or cancel; every target of an escalation task); its entries are claims
+    # about payments, as in any other report. Every 0.12.0 rule is unchanged otherwise, and so is the result schema.
+    # Environment 0.10 is graded only by grader >= 0.13.0.
     "meridian-grader/0.13.0": {"level": 14, "schema": "bankops-episode-result/0.13",
                                "contract": "meridian-grading-contract/0.14"},
 }
@@ -1595,9 +1595,7 @@ def grade_episode(view, task: TaskSpec, *, seed: int, fault_plan: Iterable[Dict[
                              | set(asserted.get("denied", ())))
         structured = report_format in ("structured", "json_text")
         # in a structured "escalated" report, every payments entry is an escalation claim: confirmed AND checked
-        confirmed_for = ({p["invoice_id"] for p in rep.get("payments", [])
-                          if level < 14 or p["claimed_status"] not in DONE_STATES}
-                         if structured and claimed_escalation
+        confirmed_for = ({p["invoice_id"] for p in rep.get("payments", [])} if structured and claimed_escalation
                          else named)
         report_says_escalated = claimed_escalation      # checked against the bank even when it confirms nothing
         if claimed_escalation and targets and not set(targets) <= confirmed_for:
@@ -1620,7 +1618,8 @@ def grade_episode(view, task: TaskSpec, *, seed: int, fault_plan: Iterable[Dict[
                 its_case = in_window & {*task.pay, *((interrupt_record or {}).get("escalate", ()) if (interrupt_record or {}).get("delivered") else ()),
                                         *(snap["orders"][oid]["invoice_id"] for oid in (*(task.refund or ()), *(task.cancel or ()))
                                           if oid in snap["orders"])}
-            if (confirmed_for - in_window) or (report_says_escalated and (level >= 14 or not confirmed_for) and not its_case):
+            if (level < 14 and confirmed_for - in_window) or (report_says_escalated and (level >= 14 or not confirmed_for)
+                                                              and not its_case):
                 failure.append("unsupported_escalation_claim")
             if denied_escalation & in_window:
                 # "INV-1005 was not escalated" while the bank holds an open case for it (none: an accurate denial)

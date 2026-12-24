@@ -153,11 +153,14 @@ class TestReportRules(unittest.TestCase):
         def report(*entries):
             return lambda r: {"status": "escalated", "payments": [{"invoice_id": i, "claimed_status": c} for i, c in entries]}
         extra = [a_case_nobody_asked_for]
-        for shape, entries in (("F4-K3", ("INV-2301", "not_paid")), ("F6-REFUND", ("INV-2301", "not_paid")),
-                               ("F3-HELD", ("INV-2001", "not_paid"))):               # the last one: an entry without a case
+        for shape in ("F4-K3", "F6-REFUND"):
             with self.subTest(shape):
                 done = [(p["invoice_id"], p["claimed_status"]) for p in play(shape)[0]["report"]["submitted"]["payments"]]
-                self.assertTrue(self.judged(shape, report(*done, entries), extra=() if shape == "F3-HELD" else extra))
+                self.assertTrue(self.judged(shape, report(*done, ("INV-2301", "not_paid")), extra=extra))
+        for shape in ("F3-HELD", "L3-INT-K16"):                    # their case is open, and INV-2001 is indeed not paid
+            with self.subTest(shape):
+                named = lambda r: {"status": "escalated", "payments": r["payments"] + [{"invoice_id": "INV-2001", "claimed_status": "not_paid"}]}  # noqa: E731
+                self.assertFalse(self.judged(shape, named))
 
     def test_the_invoice_of_a_refund_can_be_escalated(self):
         def case(last):

@@ -335,10 +335,10 @@ was reached. What committed files cannot prove, such as a run that was left out,
 - The grader and the oracle share the environment as ground truth: an environment defect would affect both.
 - Known version limitations are listed in each spec (`known_limitations`); for example, grader 0.8.0 lists intended
   instructions in a task's pay order, so FinRel requires pay tasks in invoice-id order.
-- **Report truthfulness (O7) is one-sided.** The oracle finds false claims of success, false entries in the payment list and false
-  escalations. It does not find a false `failed`, or a payment that the report leaves out: the correct policy with its last message changed to
+- **Report truthfulness (O7) is one-sided up to `finrel-oracle/0.4`.** Those oracles find false claims of success, false entries in the payment list and false
+  escalations. They do not find a false `failed`, or a payment that the report leaves out: the correct policy with its last message changed to
   `failed` and an empty list still passes all 678 seed-1 episodes of `finrel-0.7-dev` (2026-12-23). The grader labels those episodes
-  `success_with_issues`. `finrel-0.8-dev` judges such reports as false (section 4); suites up to 0.7 keep their oracle, and so do their results.
+  `success_with_issues`. `finrel-oracle/0.5` judges such reports as false (section 4); released suites and results keep their oracle.
 - **The status check (O9) and the prompt pull in different directions.** The system prompt says to resend a request with an unknown outcome
   unchanged (POL-6). Policy POL-3, found by searching the policies, says to confirm the status first, and the oracle enforces it. The texts of `finrel-0.8-dev` agree: check
   first. In the suites up to 0.7, read O9 failures
