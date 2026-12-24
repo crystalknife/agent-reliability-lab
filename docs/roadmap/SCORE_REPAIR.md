@@ -1,6 +1,6 @@
 # The score repair: `finrel-0.8-dev`
 
-Status: built on branch `feat/score-repair`; the pull request is a draft and waits for the owner. No released suite, version or result changes.
+Status: released in v1.2.0 on 2026-12-24 (#75), with the owner's approval. No model has played the suite yet. No earlier released suite, version or result changes.
 
 ## What was wrong
 
