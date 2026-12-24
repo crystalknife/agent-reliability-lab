@@ -1,5 +1,5 @@
 """What FinRel's local pages share: the baseline console (B3) and the review page (B6). One hardened server, one way to
-build a page, and the page's own request code.
+build a page, and the page's own request code. The server also carries the address of a tester's own agent (`agent_door`).
 
 Security posture (that of `minilab.live.server`, whose hardened request handling it reuses, plus a session token):
 - it binds 127.0.0.1 only and refuses any other address;
@@ -24,6 +24,7 @@ import json
 import os
 import secrets
 import socket
+import socketserver
 from http.server import ThreadingHTTPServer
 from typing import Any, Dict, Tuple
 
@@ -39,7 +40,8 @@ class LocalServer(ThreadingHTTPServer):
     def server_bind(self):
         if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):  # Windows only
             self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
-        super().server_bind()
+        socketserver.TCPServer.server_bind(self)     # HTTPServer's also asks the network for this machine's name: seconds, on some
+        self.server_name, self.server_port = self.server_address[:2]
 
     def __init__(self, addr, handler):
         if addr[0] != BIND:

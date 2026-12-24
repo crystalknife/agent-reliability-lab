@@ -125,6 +125,8 @@ def _load(path: Path, given: Sequence[Spec]) -> Dict[str, Any]:
                            f"the bundle is {verification['verdict']}, not verified")
             + ". The reason is not shown here, because it can name a task that is not public: run verify and report on "
               "the bundle to see it. A bundle of a split outside the package needs its spec file (--spec)")
+    if record["agent"].get("templates") == R.QUICK:
+        raise C.CompareError(f"{path}: a quick run is a smoke test, too small for a report: run the whole suite")
     spec = spec or load_spec(record["spec"]["spec_id"])
     data = {name: V.read_bundle_file(path / name) for name in ("manifest.json", "episodes.jsonl")}
     if spec.sha256 != record["spec"]["sha256"] or any(
@@ -193,7 +195,7 @@ def _whole(run: Dict[str, Any]) -> int:
     """How many attempts a run of the whole suite has, with the run's repeats. A scripted policy has tasks of its own."""
     spec, agent = run["spec"], run["record"]["agent"]
     policy = agent["policy"]
-    if agent["kind"] == "model":
+    if agent["kind"] in R.TESTED:
         policy = next(p for p, role in spec.raw["policies"].items()
                       if role == "oracle" and spec.configuration(p)[0] == spec.configuration(policy)[0])
     return len(R.planned_cells(spec, policy, None, agent.get("repeats")))
@@ -222,6 +224,7 @@ def _agent_rows(run: Dict[str, Any], label: str) -> List[List[str]]:
     # whose settings: the agent's, or those of the model at each desk of a team, which has none of its own
     settings = [(f", {desk}", who) for desk, who in sorted((a.get("members") or {}).items())] or [("", a)]
     kind = ("a scripted reference policy, not a language model" if a["kind"] == "reference" else
+            "the tester's own agent, self-reported" if a["kind"] == "own" else
             "a hosted language model" if a.get("hosting") == "api" else "a language model on a local server")
     if a.get("members"):
         kind = "a team, one agent at each desk"
@@ -229,6 +232,7 @@ def _agent_rows(run: Dict[str, Any], label: str) -> List[List[str]]:
             ("Configuration", a.get("configuration") if run["public"] else None),      # its name is the spec's own text
             ("Desks", team_id(a["members"]) if a.get("members") else None), ("Provider", a.get("provider")),
             ("Adapter", a.get("adapter_version")), ("Interface", a.get("interface")),
+            ("Time limits", a.get("limits")), ("Where its model runs, as the tester says", a.get("model_location")),
             *(("Sampling" + desk, who.get("sampling")) for desk, who in settings),
             *(("Server" + desk, who.get("server")) for desk, who in settings),
             ("Agent code SHA-256", a.get("code_sha256"))]
@@ -266,6 +270,9 @@ def _comparison(runs: List[Dict[str, Any]], label: str, published: Dict[str, Any
     """The published entries of the public runs' suite, and the agent's rank band if a study ranked it on exactly these
     runs."""
     spec = runs[0]["spec"]
+    if runs[0]["record"]["agent"]["kind"] == "own":
+        return [("p", "No rank band, and no other agent beside this one. The tester ran their own agent and reports it "
+                      "themselves (self-reported), so it is never ranked.")]
     entries = [e for e in published["entries"] if (e["spec_id"], e["spec_sha256"]) == (spec.spec_id, spec.sha256)]
     digests = {x["record"]["bundle_sha256"] for x in runs}
     out: List[Block] = []

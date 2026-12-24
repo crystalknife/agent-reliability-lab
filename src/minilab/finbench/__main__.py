@@ -4,6 +4,7 @@
     python -m minilab.finbench run --spec finrel-0.2-dev --agent local:qwen3-4b --base-url http://127.0.0.1:8081/v1 --seeds 1
     python -m minilab.finbench run --spec finrel-0.2-dev --agent api:<profile> --seeds 1 --dry-run
     python -m minilab.finbench run --spec finrel-0.2-dev --agent api:<profile> --seeds 1 --budget-usd 5 --approve-paid-run
+    python -m minilab.finbench run --spec finrel-0.8-dev --agent own:my-agent-1.0 --start "python my_agent.py" --quick
     python -m minilab.finbench run --spec finrel-0.6-team --team maker=api:<profile>,checker=reference:careful --dry-run
     python -m minilab.finbench probe <profile> --approve-paid-run
     python -m minilab.finbench profiles
@@ -32,6 +33,10 @@ this repository or another git working tree).
 Hosted (paid) models (`api:<profile>`, profiles in ~/.arl/finbench/profiles.json or `--profiles`): `--dry-run`
 prints a cost estimate and sends nothing; a real run needs `--budget-usd` and `--approve-paid-run`. A run stopped
 by its budget exits 1 and is left resumable (`resume <bundle> --budget-usd <larger> --approve-paid-run`).
+
+Your own agent (`own:<name>` with `--start "<command>"`, docs/operations/OWN_AGENT.md): the command is started once for every
+episode and finds the episode's address in FINREL_URL (plain HTTP) and FINREL_MCP_URL (MCP). The result is self-reported and
+never ranked. `--quick` (also for local models) plays every situation once without a fault and once with one: a smoke test.
 
 Teams (`--team role=kind:name,...`, specs with configurations): the desks named choose the configuration. A team of
 reference policies must be a declared one; any other team runs the cells of the configuration's careful team. Hosted
@@ -78,7 +83,8 @@ from . import hosted as H
 from . import private as PRV
 from . import study as ST
 from . import team as T
-from .run import DEFAULT_OUT, LOOPBACK_ONLY, ModelAgent, RunRefused, planned_cells, repeats_problem, run
+from .agent_door import EPISODE_S, SILENCE_S, OwnAgent
+from .run import DEFAULT_OUT, LOOPBACK_ONLY, QUICK, ModelAgent, RunRefused, planned_cells, repeats_problem, run
 from .spec import SpecError, load_spec
 
 
@@ -91,7 +97,8 @@ def build_parser() -> argparse.ArgumentParser:
     who = rp.add_mutually_exclusive_group(required=True)
     who.add_argument("--agent",
                      help="reference:<policy> (e.g. reference:careful), local:<model_id> for a model behind a local "
-                          "OpenAI-compatible server (no credential), or api:<profile> for a hosted, paid model")
+                          "OpenAI-compatible server (no credential), api:<profile> for a hosted, paid model, or own:<name> "
+                          "for your own agent (with --start)")
     who.add_argument("--team",
                      help="one agent per desk, e.g. maker=api:<profile>,checker=reference:careful (kinds as for --agent)")
     rp.add_argument("--base-url", default=None, help="local:<model_id> only: the server's OpenAI-compatible root")
@@ -99,16 +106,25 @@ def build_parser() -> argparse.ArgumentParser:
                                                   "policy's, which covers every template and world)")
     rp.add_argument("--seeds", default=None, help="model runs only: comma-separated subset of the spec's seeds")
     rp.add_argument("--templates", type=lambda ids: ids.split(","), default=None,
-                    help="local:<model_id> only: comma-separated template ids to play, for a model that is too slow for the "
-                         "whole suite; recorded, and never shown as a run of all of it")
+                    help="local:<model_id> and own:<name> only: comma-separated template ids to play, for an agent that is too "
+                         "slow for the whole suite; recorded, and never shown as a run of all of it")
+    rp.add_argument("--quick", dest="templates", action="store_const", const=QUICK,
+                    help="local:<model_id> and own:<name> only: every situation once without a fault and once with one. A smoke "
+                         "test: no interval, no comparison, never published")
     rp.add_argument("--repeats", type=int, default=None,
                     help="model runs only: play every cell this often (default: the spec's own number; pass^8 needs 8)")
     rp.add_argument("--temperature", type=float, default=None, help="local:<model_id> only (default 0)")
     rp.add_argument("--max-tokens", type=int, default=None, help="local:<model_id> only: per-response output cap "
                                                                  "(default 512)")
     rp.add_argument("--sampling-seed", type=int, default=None, help="local:<model_id> only: sampling seed")
-    rp.add_argument("--timeout", type=float, default=None, help="local:<model_id> only: seconds per model request "
-                                                                "(default 300)")
+    rp.add_argument("--timeout", type=float, default=None, help="local:<model_id>: seconds per model request; own:<name>: "
+                                                                "seconds your agent may take for its next call (default 300)")
+    _start_arg(rp)
+    rp.add_argument("--episode-timeout", type=float, default=None,
+                    help=f"own:<name> only: seconds one episode may take (default {EPISODE_S:g})")
+    rp.add_argument("--model-location", default=None,
+                    help="own:<name> only: where your agent's model runs and who can read what it is sent, in your words; "
+                         "recorded. A suite that is not public needs it")
     rp.add_argument("--out", type=Path, default=None, help=f"output directory (default {DEFAULT_OUT})")
     rp.add_argument("--quiet", action="store_true", help="print only the final line")
     rp.add_argument("--live-db", type=Path, default=None,
@@ -187,6 +203,7 @@ def build_parser() -> argparse.ArgumentParser:
     up = sub.add_parser("resume", help="finish a run stopped before it was finalised: only its missing cells run")
     up.add_argument("bundle", type=Path, help="the stopped run's bundle directory (<out>/<run_id>)")
     up.add_argument("--base-url", default=None, help="a model run's local server: the one the run recorded")
+    _start_arg(up)
     up.add_argument("--spec", default=None, help="the run's spec file when it is not in the package (a held-out split)")
     _workers_arg(up)
     _hosted_args(up, run_args=False)
@@ -218,6 +235,16 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--external", action="store_true",
                     help="the bundle was sent in from outside: stricter checks (docs/operations/SUBMISSIONS.md)")
     return p
+
+
+def _start_arg(p: argparse.ArgumentParser) -> None:
+    p.add_argument("--start", default=None, help="own:<name> only: the command that starts your agent, once for every episode "
+                                                 "(run without a shell; never recorded)")
+
+
+def _own_given(a: argparse.Namespace) -> List[str]:
+    return [f for f, v in (("--start", a.start), ("--episode-timeout", a.episode_timeout), ("--model-location", a.model_location))
+            if v is not None]
 
 
 def _workers_arg(p: argparse.ArgumentParser) -> None:
@@ -266,7 +293,8 @@ def _hosted_given(a: argparse.Namespace) -> List[str]:
 def _local_given(a: argparse.Namespace) -> List[str]:
     return [f for f, given in (("--base-url", a.base_url), ("--temperature", a.temperature),
                                ("--max-tokens", a.max_tokens), ("--sampling-seed", a.sampling_seed),
-                               ("--timeout", a.timeout), ("--templates", getattr(a, "templates", None)))
+                               ("--timeout", a.timeout),
+                               ("--quick" if a.templates == QUICK else "--templates", a.templates))
             if given is not None]
 
 
@@ -362,6 +390,11 @@ def _recorded_team(a: argparse.Namespace, manifest: dict, spec: Any) -> "T.TeamA
                                                 manifest["agent"].get("repeats"))["admission_usd"] if profiles else None)
 
 
+def _own_again(block: Dict[str, Any], start: str) -> OwnAgent:
+    return OwnAgent(block["model_id"], start, block["limits"]["silence_s"], block["limits"]["episode_s"],
+                    block.get("model_location"))
+
+
 def resume_main(a: argparse.Namespace) -> int:
     from . import run as R
     from . import submit as SUB
@@ -379,10 +412,15 @@ def resume_main(a: argparse.Namespace) -> int:
                                  repeats=manifest["agent"].get("repeats"))
             agent = _hosted_agent(a, profile, est["admission_usd"])
         else:
+            kind = manifest["agent"].get("kind")
             if _hosted_given(a):
                 raise ValueError(f"{', '.join(_hosted_given(a))}: for hosted runs only")
+            if (kind == "own") != (a.start is not None):
+                raise ValueError("a run of your own agent goes on with --start, as it began" if kind == "own" else
+                                 "--start is for a run of your own agent (own:<name>)")
             # a model run resumes only on its own model, settings and the server it recorded (as submit re-executes)
-            agent = SUB._model_agent(manifest, a.base_url) if manifest["agent"].get("kind") == "model" else None
+            agent = _own_again(manifest["agent"], a.start) if kind == "own" else \
+                SUB._model_agent(manifest, a.base_url) if kind == "model" else None
         outcome = R.resume(a.bundle, agent, spec=spec, workers=a.workers,
                            progress=lambda done, total, res: _print_episode(done, total, res, agent))
     except (R.RunRefused, SUB.SubmissionRefused, ModelConfigError, SpecError, OSError, ValueError, KeyError) as e:
@@ -610,6 +648,24 @@ def hosted_run_main(a: argparse.Namespace, profile_id: str) -> int:
     return _paid_run(a, spec, policy, seeds, est, lambda: _hosted_agent(a, profile, est["admission_usd"]))
 
 
+def own_main(a: argparse.Namespace, name: str) -> int:
+    """A tester's own agent (N1)."""
+    try:
+        wrong = [f for f in _local_given(a) if f not in ("--timeout", "--templates", "--quick")] + _hosted_given(a)
+        if wrong:
+            raise ValueError(f"{', '.join(wrong)}: not for own:<name>; your agent's model is its own business")
+        if a.start is None:
+            raise ValueError('own:<name> needs --start "<the command that starts your agent>"')
+        agent = OwnAgent(name, a.start, SILENCE_S if a.timeout is None else a.timeout,
+                         EPISODE_S if a.episode_timeout is None else a.episode_timeout, a.model_location)
+        spec = load_spec(a.spec)
+        policy, seeds = a.cells or admission._oracle_policy(spec), _seeds(a, spec)
+    except (SpecError, ValueError) as e:
+        print(f"refused: {e}", file=sys.stderr)
+        return 2
+    return _play(a, spec, policy, agent, seeds)
+
+
 def team_main(a: argparse.Namespace) -> int:
     try:
         members = T.parse_team(a.team)
@@ -620,8 +676,10 @@ def team_main(a: argparse.Namespace) -> int:
             raise ValueError("a local:<model_id> desk needs --base-url")
         if "api" not in kinds and _hosted_given(a):
             raise ValueError(f"{', '.join(_hosted_given(a))}: for teams with an api:<profile> desk")
+        if _own_given(a):
+            raise ValueError(f"{', '.join(_own_given(a))}: for own:<name> only; a team cannot have your own agent yet")
         if "api" in kinds and a.templates:                   # the estimate covers the whole grid
-            raise ValueError("--templates: not for teams with an api:<profile> desk")
+            raise ValueError("--templates and --quick: not for teams with an api:<profile> desk")
         spec = load_spec(a.spec)
         configuration = T.configuration_of(spec, members)
         declared = T.declared_team(members)
@@ -685,9 +743,9 @@ def _live_recorder(a: argparse.Namespace, spec: Any, policy: str, agent: Any, se
     try:
         from ..live.finrel import FinRelRecorder
         from ..live.store import RunStore
+        cells = planned_cells(spec, policy, seeds, a.repeats, a.templates)
         return FinRelRecorder(RunStore(a.live_db), spec, scripted=agent is None, workers=a.workers, agent=a.team or a.agent,
-                              templates=a.templates,
-                              episodes=len(planned_cells(spec, policy, seeds, a.repeats, a.templates)))
+                              templates=a.templates and {c.template_id for c in cells}, episodes=len(cells))
     except Exception as e:  # noqa: BLE001 - another error is named by its class only, as in minilab.runner
         print(f"LIVE RECORDING DISABLED: {e if isinstance(e, ValueError) else type(e).__name__}. The run is not affected.",
               file=sys.stderr)
@@ -697,7 +755,7 @@ def _live_recorder(a: argparse.Namespace, spec: Any, policy: str, agent: Any, se
 def _print_episode(done: int, total: int, res: Dict[str, Any], agent: Any) -> None:
     f = res["finbench"]
     print(f"[{done}/{total}] {f['template_id']} {f['world']} seed={res['seed']}: {res['outcome']} "
-          f"({res['execution']['termination']})" + (f"; spent {agent.spent_usd()}" if getattr(agent, "hosted", False) else ""))
+          f"({res['execution']['termination']})" + (f"; spent {agent.spent_usd()}" if getattr(agent, "hosted", False) else ""), flush=True)
 
 
 def _play(a: argparse.Namespace, spec: Any, policy: str, agent: Any, seeds: Optional[List[int]]) -> int:
@@ -735,6 +793,9 @@ def _play(a: argparse.Namespace, spec: Any, policy: str, agent: Any, seeds: Opti
               "(a larger --budget-usd alone does not help while the pilot cap is spent)")
     elif outcome.stop_reason.startswith("stopped:budget"):
         print("the budget ran out before the next cell: resume with a larger --budget-usd to finish this run")
+    elif outcome.stop_reason == "stopped:agent_did_not_start":
+        print("your agent never opened its address (the reason is above). Correct it, then play the rest: "
+              f"python -m minilab.finbench resume {outcome.run_dir} --start \"<your command>\"")
     elif outcome.stop_reason == "stopped:provider_errors" and not paid:
         print("the model's server does not answer. Start it again, then play the rest: python -m minilab.finbench resume "
               f"{outcome.run_dir} --base-url <the model's server>")
@@ -744,6 +805,7 @@ def _play(a: argparse.Namespace, spec: Any, policy: str, agent: Any, seeds: Opti
     elif a.workers is not None and not outcome.summary_written:
         print(f"what was finished is kept. To play the rest: python -m minilab.finbench resume {outcome.run_dir} --workers "
               f"{a.workers}" + (" --budget-usd <the run's total> --approve-paid-run" if paid else
+                                ' --start "<your command>"' if isinstance(agent, OwnAgent) else
                                 " --base-url <the model's server>" if agent is not None else ""))
     return 0 if outcome.stop_reason == "completed" and outcome.summary_written else 1
 
@@ -795,6 +857,11 @@ def main(argv: Optional[List[str]] = None) -> int:
     if a.team is not None:
         return team_main(a)
     kind, _, name = a.agent.partition(":")
+    if kind == "own":
+        return own_main(a, name)
+    if _own_given(a):
+        print(f"refused: {', '.join(_own_given(a))}: for own:<name> only", file=sys.stderr)
+        return 2
     if kind == "api":
         return hosted_run_main(a, name)
     if _hosted_given(a):
@@ -806,9 +873,9 @@ def main(argv: Optional[List[str]] = None) -> int:
     elif kind == "local" and name and a.base_url:
         agent, seeds, policy = None, None, a.cells
     else:
-        print("refused: --agent must be reference:<policy>, or local:<model_id> with --base-url (hosted, paid profiles "
-              "are not available here; --base-url, --cells, --seeds, --templates, --repeats, --temperature, "
-              "--max-tokens, --sampling-seed and --timeout are for local models)", file=sys.stderr)
+        print("refused: --agent must be reference:<policy>, local:<model_id> with --base-url, or own:<name> with --start "
+              "(hosted, paid profiles are not available here; --base-url, --cells, --seeds, --templates, --quick, --repeats, "
+              "--temperature, --max-tokens, --sampling-seed and --timeout are for local models)", file=sys.stderr)
         return 2
     try:
         spec = load_spec(a.spec)

@@ -763,8 +763,9 @@ def network_imports(tree):
 
 
 class NoModelPath(unittest.TestCase):
-    """The model path is confined (M3): only the runner's ModelAgent (run.py), the hosted-model agent (hosted.py) and the
-    command line (__main__.py) may reach the model adapter; the oracle, reference policies, admission, verification, metrics, report and spec never
+    """The model path is confined (M3): only the runner's ModelAgent (run.py), the hosted-model agent (hosted.py), the door for a
+    tester's own agent (agent_door.py, N1: the adapter's exception and its form of the tools) and the command line
+    (__main__.py) may reach the model adapter; the oracle, reference policies, admission, verification, metrics, report and spec never
     do, and no FinRel module imports network code itself, except the loopback-only server of the local pages, the human
     baseline console and the review page (B3-5, B6: local_page.py may import exactly http.server and socket; the pages'
     tests prove it binds 127.0.0.1 only, refuses foreign Host headers and serves nothing from disk). It still never
@@ -784,7 +785,7 @@ class NoModelPath(unittest.TestCase):
         self.assertEqual(model_references(ast.parse("from ..bankops import runner")), [])
 
     def test_only_the_runner_and_the_cli_reach_the_model_adapter(self):
-        allowed = {"run.py", "hosted.py", "__main__.py"}     # top-level files only (B3 review: by path, not name)
+        allowed = {"run.py", "hosted.py", "agent_door.py", "__main__.py"}     # top-level files only (B3 review: by path, not name)
         local_server = PACKAGE / "local_page.py"              # B3-5, B6: the local pages' loopback-only HTTP server
         self.assertTrue(local_server.is_file())               # the exemption names a file that exists
         for path in PACKAGE.rglob("*.py"):

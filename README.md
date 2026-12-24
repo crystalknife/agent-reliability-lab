@@ -106,6 +106,14 @@ python -m minilab.finbench run --spec finrel-0.2-dev --agent local:<model-id> \
 `--seeds 1` plays a third of the suite, for a first look. Leave it out for a run that you want to
 [send in](docs/operations/SUBMISSIONS.md). Without a GPU of your own, use the [notebook for free GPUs](docs/operations/FREE_GPU.md).
 
+**Test your own agent** (new, from the source until release 1.3.0). FinRel starts your program for every episode and gives it the bank's address, by
+MCP or plain HTTP. `--quick` plays each of the 57 situations once without a fault and, where there is one, once with a fault. The result is
+self-reported and never ranked. [The guide](docs/operations/OWN_AGENT.md), and two [examples](examples/):
+
+```bash
+python -m minilab.finbench run --spec finrel-0.8-dev --agent own:my-agent-1.0 --start "python my_agent.py" --quick --workers 1 --out ~/finrel-runs
+```
+
 **Time horizons and human baselines (B3).** A bank operator works a task in a local console, and the times feed a
 METR-style time horizon per agent:
 

@@ -302,12 +302,22 @@ held-out split (83 / 83). The plan, the evidence trail and every decision are in
   counted in exposure accounting as exercised on another instruction. Its recovery is measured by workflow success, not by the H6 or
   generic recovery metrics.
 
+## The tester's own agent (N1): `--agent own:<name> --start "<command>"`
+
+FinRel starts the command once for every episode and gives it the episode's address in `FINREL_URL` (plain HTTP) and `FINREL_MCP_URL` (MCP). The grid is
+chosen as for a model. The failures of the program are the agent's own (`invalid_model_output`, with the reason in `execution.model_error.kind`). The result
+is `self_reported` and never ranked. How to: [OWN_AGENT.md](../../../docs/operations/OWN_AGENT.md); design: `agent_door.py` and
+[the decisions](../../../docs/roadmap/OWN_AGENT.md).
+
+`--quick` (own agents and local models) plays every situation once without a fault and once with one. It is a smoke test: its record has no interval, and
+`compare`, `submit`, `horizon`, `multiagent` and `validate-report` refuse it.
+
 ## Resuming a stopped run
 
 A run whose process was killed before it was finalised can be finished:
 
 ```bash
-python -m minilab.finbench resume <bundle> [--base-url http://127.0.0.1:8081/v1] [--spec <held-out spec file>]
+python -m minilab.finbench resume <bundle> [--base-url http://127.0.0.1:8081/v1 | --start "<command>"] [--spec <held-out spec file>]
 ```
 
 Only the planned cells the bundle lacks run, under the run's own id, plan and model settings. A bundle can be resumed
@@ -475,7 +485,7 @@ installs it into an isolated directory and runs the CLI from it.
     cannot be inspected), or a run directory that cannot be created.
 - **Agents:** `reference:<policy>`, or (M3) `local:<model_id>` with `--base-url`: a model behind a local
   OpenAI-compatible server (no credential; see "Model runs" below), or `api:<profile>` for a hosted, paid model
-  (see "Hosted model runs" below). For a spec with configurations, `--team role=kind:name,...` puts one such agent at each
+  (see "Hosted model runs" below), or `own:<name>` with `--start`: a program of the tester's (above). For a spec with configurations, `--team role=kind:name,...` puts one such agent at each
   desk (see "B4" above).
 
 The bundle contains:

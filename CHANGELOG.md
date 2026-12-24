@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Test your own agent.** `run --agent own:<name> --start "<command>"` starts your program for every episode and gives it the simulated bank's address, by
+  MCP or plain HTTP. A crash, silence or an end without a report is the agent's failure, each with its own reason. The result is self-reported: it is never
+  ranked, and stands in a table of its own. `--quick` (also for local models) plays every situation once without a fault and once with one, a smoke test
+  without intervals. No suite, environment, judge or runner changed. [Guide](docs/operations/OWN_AGENT.md),
+  [decisions](docs/roadmap/OWN_AGENT.md).
+- **Progress is shown at once,** also when the output goes to a file.
 - **`pip install finrel`.** The package is on PyPI since 24 December 2026, beginning with 1.2.0: the same file as in the GitHub release.
 
 ## v1.2.0: a stricter check of the final report, and a review page for bankers

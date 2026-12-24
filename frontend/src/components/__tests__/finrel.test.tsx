@@ -12,7 +12,7 @@ import { join } from "node:path";
 import { dataUrl } from "../../lib/load";
 import { HEADLINE_COLUMNS, formatRate, isFinrelResults } from "../../lib/finrel";
 import { FinRelPage } from "../../pages/FinRel";
-import { PLAN_SHA256, testResults } from "./finrel-testdata";
+import { ownAgents, PLAN_SHA256, testResults } from "./finrel-testdata";
 
 const REAL = readFileSync(join(process.cwd(), "public", "data", "finrel-results.json"), "utf-8");
 let served: unknown;
@@ -149,6 +149,25 @@ describe("leaderboard with rank bands", () => {
   });
 });
 
+describe("own agents", () => {
+  it("stand in a table of their own, without bands, and never in the leaderboard", async () => {
+    show({ ...testResults(true), own_agents: ownAgents() });
+    const own = await screen.findByRole("table", { name: "Own agents on finrel-0.5-dev" });
+    expect(agents(own)).toEqual(["TEST DATA xray", "TEST DATA yankee"]);
+    expect(headers(own)).not.toContain("Band");
+    expect(within(own).getByText("own agent bot-xray-1.0")).toBeTruthy();
+    expect(within(own).getAllByText("self reported")).toHaveLength(2);
+    expect(agents(await table("finrel-0.5-dev"))).toEqual(["TEST DATA other a", "TEST DATA other b"]);
+    expect(document.getElementById("entry-xray")).toBeTruthy();
+  });
+
+  it("have no section when there are none", async () => {
+    show(testResults(false));
+    await table("finrel-0.5-dev");
+    expect(document.getElementById("own-agents")).toBeNull();
+  });
+});
+
 describe("isFinrelResults", () => {
   it("accepts both states", () => {
     expect(isFinrelResults(testResults(false))).toBe(true);
@@ -192,6 +211,10 @@ describe("isFinrelResults", () => {
     ["a band that names an unknown entry", (d) => { d.ranking.studies[0].bands[0].agents[0].entry_ids = ["nobody"]; }],
     ["an entry in two bands", (d) => { d.ranking.studies[0].bands[1].agents[0].entry_ids = ["zulu"]; }],
     ["a band with an entry outside the study", (d) => { d.ranking.studies[0].bands[0].agents[0].entry_ids = ["alpha"]; }],
+    ["an own agent among the entries", (d) => { d.entries.push(ownAgents()[0]); }],
+    ["a model among the own agents", (d) => { d.own_agents = [{ ...d.entries[0], entry_id: "new", study_id: null }]; }],
+    ["an own agent in a study", (d) => { d.own_agents = [{ ...ownAgents()[0], study_id: "test-study" }]; }],
+    ["an own agent with the id of an entry", (d) => { d.own_agents = [{ ...ownAgents()[0], entry_id: "zulu" }]; }],
     ["a band with an entry of another suite", (d) => { d.ranking.studies[0].spec_id = "finrel-0.5-dev"; }],
   ];
   it.each(MALFORMED)("refuses %s", (_, breakIt) => {

@@ -575,16 +575,17 @@ def _manifest_problems(manifest: bytes, summary: bytes, spec: Spec, policy: str,
     if not isinstance(m, dict) or not isinstance(summ, dict):
         return ["the manifest or summary is not a JSON object"]
     sub = lambda key, field: m[key].get(field) if isinstance(m.get(key), dict) else None  # noqa: E731
-    seeds = sub("agent", "seeds") if sub("agent", "kind") == "model" else None    # a model run's declared selection
+    tested = sub("agent", "kind") in R.TESTED                 # a model or a tester's own agent, not a reference policy
+    seeds = sub("agent", "seeds") if tested else None         # its declared selection
     if seeds is not None and not (isinstance(seeds, list) and seeds and set(seeds) <= set(spec.raw["seeds"])
                                   and seeds == sorted(set(seeds))):
         return ["the manifest's seed selection is not a sorted subset of the spec's seeds"]
     repeats = sub("agent", "repeats")
-    if R.repeats_problem(repeats) or (repeats is not None and sub("agent", "kind") != "model"):
+    if R.repeats_problem(repeats) or (repeats is not None and not tested):
         return ["the manifest's number of repeats is not one a model run can have"]
     templates = sub("agent", "templates")
-    if R.templates_problem(spec, policy, templates) or (templates is not None and (sub("agent", "kind") != "model"
-                                                                                   or templates != sorted(templates))):
+    if R.templates_problem(spec, policy, templates) or (templates is not None and (not tested or templates not in (
+            R.QUICK, sorted(templates)))):
         return ["the manifest's template selection is not one a model run can have"]
     plan = [{"index": i, "template_id": c.template_id, "world": c.world, "seed": c.seed, "repeat": c.repeat}
             for i, c in enumerate(R.planned_cells(spec, policy, seeds, repeats, templates))]
@@ -601,7 +602,9 @@ def _manifest_problems(manifest: bytes, summary: bytes, spec: Spec, policy: str,
                    ("members", len(members), len(team["roles"])))
     else:
         checks += (("members", members, R._team_fields(spec, policy)["members"]),)
-    if sub("agent", "kind") == "model":                       # the name the episodes carry (model_config) is this one
+    if sub("agent", "kind") == "own" and spec.raw["split"] != "public":
+        checks += (("model_location", bool(sub("agent", "model_location")), True),)
+    if tested:                                                # the name the episodes carry (model_config) is this one
         checks += (("model_id", sub("agent", "model_id"), sub("model_config", "model_id")),
                    ("server", isinstance(sub("agent", "server") or {}, dict), True))
     wrong = [name for name, got, want in checks if got != want]

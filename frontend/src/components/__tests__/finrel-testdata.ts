@@ -38,6 +38,12 @@ const spec = (id: string) => ({
   templates: 10, admitted: 10, families: ["F1", "F2"], heldout_registered: null,
 });
 
+/** The submitters' own agents, which the file lists apart from the entries. */
+export const ownAgents = (): FinrelEntry[] => ["yankee", "xray"].map((id) => ({
+  ...entry(id, id, "finrel-0.5-dev", null, headline(0.99)),
+  evidence_grade: "self_reported", agent: { kind: "own", model_id: `bot-${id}-1.0`, adapter_version: "finrel-door/0.1" },
+}));
+
 /** One suite with a ranked study and one without. `ranked: false`: the same entries, no study, no ranking. */
 export function testResults(ranked: boolean): FinrelResults {
   const study = ranked ? "test-study" : null;
