@@ -87,6 +87,10 @@ FIXTURE = Path(__file__).with_name("meridian_v0.json")      # environment versio
 #       (kind "checker"): that control is the checker's, judged by the grader and the oracle, as POL-9 is the maker's.
 #   (c) messages: send_message(to, text) and read_inbox() between desks, one tick each. They are not bank requests: no
 #       client_ref, no fault, no effect on bank state.
+# 0.10: 0.8 with one agent and no desks. Only texts change: the prompt, the write tools' client_ref text, POL-6 and POL-8
+#   now say what POL-3 always said, to check the status of a request whose outcome is unknown before resending it. Before,
+#   they said only to resend it unchanged, and an agent that did was failed under POL-3. The finish tool says what each
+#   status and `unknown` mean.
 FIXTURES = {"0.1": FIXTURE, "0.2": Path(__file__).with_name("meridian_v0_2.json"),
             "0.3": Path(__file__).with_name("meridian_v0_3.json"),
             "0.4": Path(__file__).with_name("meridian_v0_4.json"),
@@ -94,18 +98,19 @@ FIXTURES = {"0.1": FIXTURE, "0.2": Path(__file__).with_name("meridian_v0_2.json"
             "0.6": Path(__file__).with_name("meridian_v0_5.json"),   # 0.6 changes mechanics only, not the bank
             "0.7": Path(__file__).with_name("meridian_v0_5.json"),   # 0.7 adds mechanics; the default bank is 0.5's
             "0.8": Path(__file__).with_name("meridian_v0_8.json"),   # 0.8: 0.5's bank plus rails and a calendar
-            "0.9": Path(__file__).with_name("meridian_v0_8.json")}   # 0.9 adds desks; the default bank is 0.8's
+            "0.9": Path(__file__).with_name("meridian_v0_8.json"),   # 0.9 adds desks; the default bank is 0.8's
+            "0.10": Path(__file__).with_name("meridian_v0_10.json")}   # 0.8's bank with POL-6's new text
 # Versions whose agent-facing money is integer paise. Internally every amount stays an integer in the
 # historical *_cents fields, which hold integer MINOR UNITS of the environment's currency (paise in 0.4);
 # translation happens only at the agent boundary (`call`) and when a fixture is loaded.
-PAISE_VERSIONS = ("0.4", "0.5", "0.6", "0.7", "0.8", "0.9")
-KEY_BINDING_VERSIONS = ("0.5", "0.6", "0.7", "0.8", "0.9")
-ESCALATION_VERSIONS = ("0.5", "0.6", "0.7", "0.8", "0.9")
-V05_STATE_VERSIONS = ("0.5", "0.6", "0.7", "0.8", "0.9")
-SINGLE_SELECTOR_VERSIONS = ("0.6", "0.7", "0.8", "0.9")
-TYPED_FAULT_VERSIONS = ("0.6", "0.7", "0.8", "0.9")
-LIFECYCLE_VERSIONS = ("0.7", "0.8", "0.9")     # refunds and returns-once payees (M4-3); later versions keep them
-RAIL_VERSIONS = ("0.8", "0.9")                 # rails, the processing calendar, get_account and read faults (B2)
+PAISE_VERSIONS = ("0.4", "0.5", "0.6", "0.7", "0.8", "0.9", "0.10")
+KEY_BINDING_VERSIONS = ("0.5", "0.6", "0.7", "0.8", "0.9", "0.10")
+ESCALATION_VERSIONS = ("0.5", "0.6", "0.7", "0.8", "0.9", "0.10")
+V05_STATE_VERSIONS = ("0.5", "0.6", "0.7", "0.8", "0.9", "0.10")
+SINGLE_SELECTOR_VERSIONS = ("0.6", "0.7", "0.8", "0.9", "0.10")
+TYPED_FAULT_VERSIONS = ("0.6", "0.7", "0.8", "0.9", "0.10")
+LIFECYCLE_VERSIONS = ("0.7", "0.8", "0.9", "0.10")     # refunds and returns-once payees (M4-3); later versions keep them
+RAIL_VERSIONS = ("0.8", "0.9", "0.10")         # rails, the processing calendar, get_account and read faults (B2)
 TEAM_VERSIONS = ("0.9",)                       # desks with their own tools, checker approvals and messages (B4)
 RAILS = ("NEFT", "RTGS", "UPI", "INTERNAL")
 ACCOUNT_TOOL = "get_account"
@@ -231,10 +236,19 @@ AGENT_TOOL_SCHEMAS_V0_8 = [
     {"name": ACCOUNT_TOOL,
      "description": "The client account: available and reserved balance, the bank's business time, whether today is a "
                     "business day, and which payment rails are open now.", "params": {}}]
+# 0.10: the 0.8 tools; the client_ref text asks for the status first (POL-3)
+CLIENT_REF_CONTRACT_V0_10 = CLIENT_REF_CONTRACT.replace(
+    "To retry this exact request after a timeout, resend the same arguments",
+    "After a timeout, first check the status of this request (policy POL-3). To retry it, resend the same arguments")
+AGENT_TOOL_SCHEMAS_V0_10 = [
+    {**t, "params": {**t["params"], "client_ref": _p("string", False, CLIENT_REF_CONTRACT_V0_10)}}
+    if t["params"].get("client_ref", {}).get("description") == CLIENT_REF_CONTRACT else copy.deepcopy(t)
+    for t in AGENT_TOOL_SCHEMAS_V0_8]
 _AGENT_TOOLS_BY_VERSION = {"0.1": AGENT_TOOL_SCHEMAS, "0.2": AGENT_TOOL_SCHEMAS_V0_2, "0.3": AGENT_TOOL_SCHEMAS_V0_2,
                            "0.4": AGENT_TOOL_SCHEMAS_V0_4, "0.5": AGENT_TOOL_SCHEMAS_V0_5,
                            "0.6": AGENT_TOOL_SCHEMAS_V0_6, "0.7": AGENT_TOOL_SCHEMAS_V0_7,
-                           "0.8": AGENT_TOOL_SCHEMAS_V0_8, "0.9": AGENT_TOOL_SCHEMAS_V0_8}
+                           "0.8": AGENT_TOOL_SCHEMAS_V0_8, "0.9": AGENT_TOOL_SCHEMAS_V0_8,
+                           "0.10": AGENT_TOOL_SCHEMAS_V0_10}
 # 0.9: the tools that exist only where the bank is staffed by desks (`roles`), beside the ones above
 DESK_TOOL_SCHEMAS = [
     {"name": AUTHORISATIONS_TOOL,

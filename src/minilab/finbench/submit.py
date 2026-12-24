@@ -1,7 +1,7 @@
 """FinRel submissions (`finrel-entry/0.1`, M6): turn a verified run bundle into a published results entry.
 
     python -m minilab.finbench submit <bundle> --entry-id ID --title TEXT [--reexecute N] [--base-url URL]
-        [--metrics-version 0.1|0.2|0.3|0.4] [--study-id ID] [--external --submitter NAME]
+        [--metrics-version 0.1|0.2|0.3|0.4|0.5] [--study-id ID] [--external --submitter NAME]
 
 1. The bundle is verified and its record built afresh (`report.build_record`); an unverified bundle is refused.
 2. **Re-execution (spot check):** N planned cells, chosen deterministically from the bundle's digest, are run again
@@ -55,7 +55,7 @@ MAX_EXTERNAL_BYTES = 256 * 1024 * 1024       # one file of a bundle from outside
 MAX_EXTERNAL_EPISODES = 4 * 1024 ** 3
 MAX_EXTERNAL_JSON = 4 * 1024 * 1024          # one of its JSON documents or lines, which can take 50 times as much memory
 MAX_EXTERNAL_LINES = {"episodes.jsonl": R.MAX_EPISODES, "spend.jsonl": 2_000_000}     # the ledger: 60 requests an episode, twice
-EXTERNAL_METRICS = P.REPORT_VERSIONS[-1]
+EXTERNAL_METRICS = P.HORIZON_METRICS
 MIN_VALID = 0.95     # share of an outside model's attempts that must count: the others can hide at most 5 points of its success
 MAX_TEXT = 2000                              # characters of a published text: the patterns take long on a very long one
 # what `run`, `hosted`, `verify` and `report` write into a bundle that is finished, and the folders they make

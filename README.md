@@ -56,8 +56,8 @@ The repository holds two things:
 | **Two independent instruments** | A versioned grader and a separate oracle that re-executes every episode from scratch. A crosswalk requires them to agree before a task is admitted. |
 | **Pre-registered expectations** | Every task's expected outcome for each reference policy is registered (and pushed) before any result exists, then checked by an admission gate whose bar is never lowered. |
 | **Verifiable results** | Run bundles are verified episode by episode; published entries are re-executed on submission; records are byte-reproducible. |
-| **Versioned semantics** | Environments 0.1–0.9, graders 0.2.0–0.12.0: a historical version never changes behaviour, and a CI differential checks it on every pull request. |
-| **Held-out splits** | Every generated suite except `finrel-0.6-team` has a held-out split, created from a secret seed and published only as a digest. |
+| **Versioned semantics** | Environments 0.1–0.10, graders 0.2.0–0.13.0: a historical version never changes behaviour, and a CI differential checks it on every pull request. |
+| **Held-out splits** | Every generated suite except `finrel-0.6-team` and `finrel-0.8-dev` has a held-out split, created from a secret seed and published only as a digest. |
 | **Runs offline** | Scripted reference agents need no network. Local models run through any OpenAI-compatible server on loopback. |
 
 ## Quickstart
@@ -184,6 +184,7 @@ loses its request or its response, or commits late.
 | `finrel-0.5-dev` | 166 | 12 | 0.7 / 0.9.0 | 38 generator templates (M10): delayed commits on a later gated release, approval-gated batches and gated twins (F4G), same-payee invoices (D3), two holds or two refunds in one instruction, refunding a duplicate debit; held-out split of 146. Not for reported results: use `finrel-0.6-dev` |
 | `finrel-0.6-dev` | 214 | 15 | 0.8 / 0.10.1 | Payment rails, value dates and cut-offs, UPI pending, stale and failed reads (B2); held-out split of 182 |
 | `finrel-0.7-dev` | 232 | 18 | 0.8 / 0.11.0 | Three long-task families (L1–L3) for the time horizon (B3); held-out split of 200 |
+| `finrel-0.8-dev` | 232 | 18 | 0.10 / 0.13.0 | 0.7's tasks with a stricter check of the final report and one clear instruction about unknown outcomes; no held-out split |
 | `finrel-0.6-team` | 98 | 15 | 0.9 / 0.12.0 | Up to two instances of each 0.6 generator template, run by one agent, a maker and checker, and three desks (B4); no held-out split |
 
 Every instance of every suite is admitted: both instruments agree with the pre-registered expectation in every cell.

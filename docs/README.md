@@ -56,6 +56,7 @@ Start with the [project README](../README.md). This index lists every document, 
 | [B3](roadmap/B3.md) | Long tasks, human baselines, time horizons and `finrel-0.7-dev` |
 | [B4](roadmap/B4.md) | Teams, environment 0.9 and `finrel-0.6-team`: decisions, registration and review |
 | [B5](roadmap/B5.md) | Studies, parallel runs and the ranked leaderboard: interfaces, decisions and review |
+| [The score repair](roadmap/SCORE_REPAIR.md) | `finrel-0.8-dev`: reports that deny or hide what was done, one instruction about unknown outcomes, and three results side by side |
 | [B6](roadmap/B6.md) | The private tier: private suites, held-out rotation, annotations, validation report: decisions, checks and what the owner must decide |
 | [The review site](roadmap/REVIEW_SITE.md) | The same questions as a website whose answers are saved in the owner's Drive: contract, decisions, checks and limits |
 | [The practitioners' review kit](roadmap/PRACTITIONER_KIT.md) | One HTML file for bank practitioners, and the import of their answers: decisions, checks and limits |

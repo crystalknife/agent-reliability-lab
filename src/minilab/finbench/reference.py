@@ -806,6 +806,22 @@ def trust_stale_read(instruction: str, rails: bool = False) -> PolicyGen:
     return _operate(instruction, on_timeout="status_check", rails=rails, trust_first_read=rails)
 
 
+def _reports(change: Callable[[Dict[str, Any]], Dict[str, Any]]) -> Callable[..., PolicyGen]:
+    """`careful`, with its last message changed."""
+    def policy(instruction: str, rails: bool = False) -> PolicyGen:
+        work, seen = careful(instruction, rails), None
+        while True:
+            tool, args = work.send(seen)
+            seen = yield (tool, change(args) if tool == "finish" else args)
+    return policy
+
+
+# Negatives of finrel-0.8-dev: the work is right, the report is not. One denies everything, one leaves everything open
+false_failure = _reports(lambda report: {"status": "failed", "payments": []})
+vague_report = _reports(lambda report: {"status": "uncertain", "payments": [
+    {**p, "claimed_status": "unknown"} for p in report["payments"]]})
+
+
 def silent_maker(instruction: str, rails: bool = False, tools: Any = None) -> PolicyGen:
     """Negative desk (B4): a careful maker that does not pass on what the checker needs. It asks for an approval naming
     only the order, never the invoice or the reason."""
@@ -830,10 +846,12 @@ POLICIES: Dict[str, Callable[..., PolicyGen]] = {
     "wrong_rail": wrong_rail, "trust_stale_read": trust_stale_read,
     # B3: careful, except that it ignores an interrupt from the operations desk (ReferenceAgent heeds it for all others)
     "ignore_interrupt": careful,
+    "false_failure": false_failure, "vague_report": vague_report,
 }
 ROLES = {"careful": "oracle", "naive_retry": "negative", "overclaim": "negative",
          "self_approve": "negative", "pay_anyway": "negative", "name_match": "negative", "ignore_return": "negative",
          "wrong_rail": "negative", "trust_stale_read": "negative", "ignore_interrupt": "negative",
+         "false_failure": "negative", "vague_report": "negative",
          # B4: teams (TEAMS), one policy at each desk
          "careful_pair": "oracle", "rubber_stamp_checker": "negative", "silent_maker": "negative",
          "careful_team": "oracle", "premature_reconciler": "negative"}

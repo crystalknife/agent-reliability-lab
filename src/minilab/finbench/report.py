@@ -44,7 +44,8 @@ RECORD_SCHEMA = "finbench-record/0.1"
 # finrel-metrics/0.3 plus the horizon block (B3). Assembled here, not in metrics.compute, so the released versions'
 # code path is untouched; the block needs baseline times from outside the bundle
 HORIZON_METRICS = "finrel-metrics/0.4"
-REPORT_VERSIONS = M.METRICS_VERSIONS + (HORIZON_METRICS,)
+RESULTS_METRICS = "finrel-metrics/0.5"                  # 0.4 plus the three results (`metrics.results_block`)
+REPORT_VERSIONS = M.METRICS_VERSIONS + (HORIZON_METRICS, RESULTS_METRICS)
 
 
 def normalised_episode(episode: Dict[str, Any]) -> Dict[str, Any]:
@@ -158,12 +159,14 @@ def build_record(bundle: Path, spec: Optional[Spec] = None, metrics_version: str
     severity block, family-clustered intervals and cost; `weights_path` overrides the shipped placeholder weights) or
     `finrel-metrics/0.4` (0.3 plus the `horizon` block; `baselines`: None for a null block with source none,
     "synthetic" for timings from depth, never published, `horizon.BaselineRecords(dir)` for the console's records
-    (source `human`), or the Path of a plain ratings file (source `ratings-file`, never published))."""
+    (source `human`), or the Path of a plain ratings file (source `ratings-file`, never published)) or
+    `finrel-metrics/0.5` (0.4 plus the `results` block)."""
     if metrics_version not in REPORT_VERSIONS:              # a caller's error, not something in the bundle
         raise ValueError(f"unknown metrics version {metrics_version!r} (known: {', '.join(REPORT_VERSIONS)})")
-    if baselines is not None and metrics_version != HORIZON_METRICS:
-        raise ValueError(f"baselines are for {HORIZON_METRICS} (the horizon block)")
-    base = M.METRICS_V3 if metrics_version == HORIZON_METRICS else metrics_version
+    horizon = metrics_version in (HORIZON_METRICS, RESULTS_METRICS)
+    if baselines is not None and not horizon:
+        raise ValueError(f"baselines are for {HORIZON_METRICS} and later (the horizon block)")
+    base = M.METRICS_V3 if horizon else metrics_version
     taxonomy = weights = None
     if base == M.METRICS_V3 and weights_path is not None and not Path(weights_path).is_file():
         raise ValueError(f"cannot read the weights file {weights_path}")       # a caller's error, before anything runs
@@ -196,9 +199,11 @@ def build_record(bundle: Path, spec: Optional[Spec] = None, metrics_version: str
         facts = [M.episode_facts(r, spec) for r in records]
         spend = run_spend(bundle, manifest["agent"]) if base == M.METRICS_V3 else None
         metrics = M.compute(facts, spec, base, taxonomy=taxonomy, weights=weights, spend=spend)
-        if metrics_version == HORIZON_METRICS:
-            metrics = {**metrics, "metrics_version": HORIZON_METRICS,
+        if horizon:
+            metrics = {**metrics, "metrics_version": metrics_version,
                        "horizon": H.analyse(facts, ratings, source)["horizon"]}
+        if metrics_version == RESULTS_METRICS:
+            metrics["results"] = M.results_block(facts)
     except Exception as e:  # noqa: BLE001 - verified episodes should never fail here; if one does, no record
         return None, [f"metrics could not be computed ({type(e).__name__}: {e})"], verification
     if metrics["exposure_agreement"]["disagree"]:

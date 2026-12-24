@@ -470,6 +470,8 @@ def minimum_slice(spec: Spec, admitted: List[str]) -> Tuple[bool, List[str]]:
                           any(by[t].family == "F5I" and declared(t, "ignore_return") for t in ok)))
         if "F6" in families:
             rules.append(("negatives: overclaim on F6", any(by[t].family == "F6" and declared(t, "overclaim") for t in ok)))
+        rules += [(f"negatives: {p}", any(declared(t, p) for t in ok))      # finrel-0.8-dev: reports that deny or hide
+                  for p in ("false_failure", "vague_report") if p in spec.raw["policies"]]
         if "configurations" in spec.raw:                 # teams (B4): each negative desk is caught where its duty matters
             rules += [
                 ("negatives: rubber_stamp_checker on F3",
