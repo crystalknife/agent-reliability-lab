@@ -71,6 +71,8 @@ Start with the [project README](../README.md). This index lists every document, 
 
 | Document | What it covers |
 |---|---|
+| [Where FinRel stands (December 2026)](research/FINREL_POSITION_2026-12.md) | Closest benchmarks, defects of our score, what to improve and which gaps to fill |
+| [The next plan](roadmap/NEXT_PLAN.md) ([research notes](research/2026-12-24/)) | Proposal: test your own agent, honest bounds, tested judges, new situations. Waits for the owner |
 | [Benchmark landscape](research/BANKING_BENCHMARK_LANDSCAPE.md) | Banking and financial agent benchmarks, validated |
 | [Research gap](research/BANKOPS_RESEARCH_GAP.md) | Where BankOps fits |
 | [Failure taxonomy (v2 proposal)](research/BANKOPS_FAILURE_TAXONOMY.md) | Annotation handbook proposal |
