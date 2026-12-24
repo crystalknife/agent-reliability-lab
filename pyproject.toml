@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 # Published as `finrel`, imported as `minilab`: on PyPI, `minilab` and `agent-reliability-lab` are other people's projects.
 name = "finrel"
-version = "1.1.0"
+version = "1.2.0"
 description = "FinRel: a verifiable benchmark of AI-agent reliability in payment operations, when a tool call's outcome is unknown"
 requires-python = ">=3.10"
 license = "Apache-2.0 AND CC-BY-4.0"      # the code; the benchmark's tasks and fixtures (LICENSE, LICENSE-DATA)

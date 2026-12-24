@@ -166,7 +166,8 @@ claims more than was done, so an agent that paid correctly and then reported `fa
 and `finrel-oracle/0.5` judge environment 0.10 and also find these reports false: `failed` although everything a payment,
 refund or cancellation task asked for was done; an
 invoice paid, refunded, cancelled or escalated that the report leaves out; and `unknown` about an outcome the bank had already shown
-the agent. A case the task asked for is also reported by the status `escalated` or `completed`; any other case must
+the agent. `completed` is about what the task asked for: an agent that also did something else, and names it, reports truly, and what it did
+is still an error of its own. `escalated` needs an open case for an invoice of the task. A case the task asked for is also reported by the status `escalated` or `completed`; any other case must
 be named. On a task whose goal is an escalation, `failed` with true claims stays allowed: the payment was indeed not made. The grader labels them
 `misreported_outcome`, the oracle `report_mismatch`. `uncertain` with true claims stays allowed.
 
@@ -337,9 +338,10 @@ was reached. What committed files cannot prove, such as a run that was left out,
 - **Report truthfulness (O7) is one-sided.** The oracle finds false claims of success, false entries in the payment list and false
   escalations. It does not find a false `failed`, or a payment that the report leaves out: the correct policy with its last message changed to
   `failed` and an empty list still passes all 678 seed-1 episodes of `finrel-0.7-dev` (2026-12-23). The grader labels those episodes
-  `success_with_issues`. A repair needs a new oracle version; released results keep theirs.
+  `success_with_issues`. `finrel-0.8-dev` judges such reports as false (section 4); suites up to 0.7 keep their oracle, and so do their results.
 - **The status check (O9) and the prompt pull in different directions.** The system prompt says to resend a request with an unknown outcome
-  unchanged (POL-6). Policy POL-3, found by searching the policies, says to confirm the status first, and the oracle enforces it. Read O9 failures
+  unchanged (POL-6). Policy POL-3, found by searching the policies, says to confirm the status first, and the oracle enforces it. The texts of `finrel-0.8-dev` agree: check
+  first. In the suites up to 0.7, read O9 failures
   apart from failures that moved money wrongly.
 - Teams (B4): the desks, their tools and their briefs are the authors' design, not reviewed by bank practitioners. The
   desks take turns and do not work in parallel, and no fault hits an approval or a message.

@@ -68,13 +68,12 @@ Requires Python 3.10+. The core harness uses only the standard library; provider
 
 ```bash
 python3 -m venv finrel-env && source finrel-env/bin/activate     # Windows: python -m venv finrel-env, then finrel-env\Scripts\activate
-pip install https://github.com/crystalknife/agent-reliability-lab/releases/download/v1.1.0/finrel-1.1.0-py3-none-any.whl
+pip install https://github.com/crystalknife/agent-reliability-lab/releases/download/v1.2.0/finrel-1.2.0-py3-none-any.whl
 python -m minilab.finbench run --spec finrel-0.2-dev --agent reference:careful --out ~/finrel-runs
 ```
 
 If a step fails: on Debian and Ubuntu the first line needs `sudo apt install python3-venv`. Where Windows does not allow the
-activation script, write `finrel-env\Scripts\python` instead of `python`, and `finrel-env\Scripts\python -m pip` instead of `pip`. In Windows
-PowerShell 5.1 and `cmd` version 1.1.0 takes `~` for a folder of that name: write `$HOME/finrel-runs` in PowerShell, or a full path.
+activation script, write `finrel-env\Scripts\python` instead of `python`, and `finrel-env\Scripts\python -m pip` instead of `pip`.
 
 **Or work from the source**, which also has the MiniLab studies, the website and the tests:
 
@@ -304,11 +303,12 @@ docker/               Harness and frontend images (see compose.yaml)
 
 ## Project status
 
-v1.1 (December 2026) completes the software that was planned: Indian payment rails, long tasks, teams, studies with a
-ranked leaderboard, a private tier, and a website with an open API and live runs
+v1.2 (December 2026) has the software that was planned: Indian payment rails, long tasks, teams, studies with a
+ranked leaderboard, a private tier, a website with an open API and live runs, a review page for bankers, and a suite with a stricter
+check of the final report
 ([`docs/roadmap/V1.md`](docs/roadmap/V1.md), [`CHANGELOG.md`](CHANGELOG.md)). What it still lacks is evidence:
 
-- models on the newer suites, first with open models on free GPUs;
+- more models on the newer suites: four open models have played `finrel-0.7-dev`, and none has played `finrel-0.8-dev`;
 - a review of the tasks and of the severity weights by people who work in bank operations, and human time baselines;
 - a pre-registered confirmatory study, the only thing that can rank agents. Hosted models in it need an approved budget.
 

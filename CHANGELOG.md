@@ -2,11 +2,25 @@
 
 ## Unreleased
 
+## v1.2.0: a stricter check of the final report, and a review page for bankers
+
+In short:
+- **A new suite, `finrel-0.8-dev`,** with a stricter check of what the agent reports at the end. No model has played it yet.
+- **The first results of open models on 232 public tasks:** four models on `finrel-0.7-dev`. Pilot evidence; there is still no ranking.
+- **A page where people who work in bank payments tell us what is wrong with the tasks:** <https://agent-reliability-lab.pages.dev/review/>.
+- **An easier start for outsiders:** a notebook for a free GPU, and the faults of 1.1.0 that a first user met.
+
+**Upgrading:** install the new wheel over the old one. A run of a model that v1.1.0 started has to be finished with v1.1.0, because the model
+adapter changed. Released suites, environments, graders and oracles give the same results as before.
+
+### Changes
+
 - **New suite `finrel-0.8-dev`: a stricter check of the final report.** It has `finrel-0.7-dev`'s 232 tasks. Before, an agent that paid
   correctly and then reported `failed` with an empty list still counted as a success. Now a report may not deny, hide or leave open what
   was done. The prompt, the tools and the bank's policies now also agree: check the status of a request whose outcome is unknown before
   resending it. New versions: environment 0.10, runner 0.12.0, grader 0.13.0, `finrel-oracle/0.5`. Released suites and results are
-  unchanged, and results of the two suites are not pooled. Decisions: [SCORE_REPAIR.md](docs/roadmap/SCORE_REPAIR.md).
+  unchanged, and results of the two suites are not pooled. Both judges were given about 2,700 random reports, and every disagreement this
+  showed is removed in the new suite. Decisions: [SCORE_REPAIR.md](docs/roadmap/SCORE_REPAIR.md).
 - **Three results side by side.** `report --metrics-version 0.5` also says how often the task, the bank's controls and the report were
   right. The headline keeps its definition.
 - **A review website for bank practitioners** ([decisions](docs/roadmap/REVIEW_SITE.md)). The kit's questions in the main site's design: a person gives a
@@ -27,8 +41,8 @@
   improve and which gaps to fill. No single part of FinRel is new; the combination is what we did not find elsewhere.
 - **A proposal for what to build next:** `docs/roadmap/NEXT_PLAN.md`, from four research passes (notes in `docs/research/2026-12-24/`) and a small
   experiment. First a way to test one's own finished agent, then bounds and limits a bank can decide on. Nothing in it is built yet.
-- **Two limits of the score are now stated** in `docs/methodology/FINREL.md`: the oracle accepts a false `failed` report, and the prompt and policy
-  POL-3 disagree about what to do first after an unknown outcome. No score changes.
+- **Two limits of the suites up to 0.7 are now stated** in `docs/methodology/FINREL.md`: their oracle accepts a false `failed` report, and their
+  prompt and policy POL-3 disagree about what to do first after an unknown outcome. Their scores do not change; the new suite has neither.
 - **Four open models on `finrel-0.7-dev`:** Gemma 4 26B, gpt-oss-20b, Nemotron 3.5 Lightning and Qwen4-35B, 148 episodes each, free of cost.
   Report: `docs/experiments/FINREL-OPEN-MODELS-0.7-REPORT.md`; four entries in `results/finrel/`. Pilot evidence, not a ranking. The plan was
   fixed before the first run (`docs/experiments/FINREL-OPEN-MODELS-0.7-PLAN.md`).
