@@ -1,0 +1,254 @@
+"""finrel-casework: the scoring rules and statistics of the paper, the bank, the colleague, the judge, and every task's own tests."""
+
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from minilab.bankops.models import InvalidToolCallError
+from minilab.casework import grading as g
+from minilab.casework import scores
+from minilab.casework.__main__ import main
+from minilab.casework.bank import TOOLS, Bank, usd
+from minilab.casework.play import NotTheSame, play, record, replay
+from minilab.casework.session import Say, Session, json_in, model_reader, model_writer, scripted_writer
+from minilab.casework.task import all_tasks
+from minilab.casework.validate import validate
+
+# Full passes out of 8 for each of the 25 tasks, from Tables 12 and 13 of arXiv:2610.39733 (CC BY 4.0).
+PAPER = {
+    "MQ Gemini": ([7, 0, 6, 7, 6, 5, 0, 2, 2, 3, 2, 4, 0, 2, 0, 0, 4, 3, 2, 4, 2, 2, 8, 2, 0], 73, (20.29, 10.17, 4.00)),
+    "MQ Grok": ([4, 2, 5, 1, 5, 5, 0, 6, 1, 4, 3, 1, 2, 2, 1, 3, 3, 0, 5, 3, 6, 0, 4, 4, 3], 73, (16.00, 3.09, 0.00)),
+    "MQ Sol": ([6, 0, 0, 1, 0, 8, 0, 6, 0, 8, 8, 7, 7, 0, 0, 0, 1, 0, 4, 6, 0, 8, 8, 0, 7], 85, (36.29, 28.63, 20.00)),
+}
+
+
+def rows(passes, attempts=8):
+    return [{"task": str(i), "reward": float(n < c), "full_pass": n < c} for i, c in enumerate(passes) for n in range(attempts)]
+
+
+class Contract(unittest.TestCase):
+    def test_the_published_numbers(self):
+        mq = [t for t in g.CONTRACTS.values() if t["id"].startswith("MQ")]
+        self.assertEqual((len(g.CONTRACTS), len(mq)), (50, 25))
+        self.assertEqual((sum(len(t["checks"]) for t in mq), sum(c["must_pass"] for t in mq for c in t["checks"])), (160, 77))
+        self.assertEqual((sum(len(t["criteria"]) for t in mq), sum(c["must_pass"] for t in mq for c in t["criteria"])), (143, 83))
+        for t in g.CONTRACTS.values():
+            self.assertAlmostEqual(sum(c["weight"] for c in t["criteria"]), 1)
+
+    def test_statistics_give_the_papers_table_3(self):
+        for name, (passes, full, expected) in PAPER.items():
+            with self.subTest(name):
+                got = scores.summary(rows(passes))
+                self.assertEqual(got["full_passes"], full)
+                for k, value in zip("248", expected):
+                    self.assertAlmostEqual(100 * got["pass_k"][k], value, delta=0.006)
+        # the interval of the full-pass rate in Figure 2 for Sol: 25.5 to 59.5 percent
+        low, high = scores.summary(rows(PAPER["MQ Sol"][0]))["full_pass_rate_95"]
+        self.assertAlmostEqual(low, 0.255, delta=0.011)
+        self.assertAlmostEqual(high, 0.595, delta=0.011)
+
+    def test_agreement(self):
+        first = {i: i < 50 for i in range(100)}
+        self.assertEqual(scores.agreement(first, first)["kappa"], 1)
+        half = scores.agreement(first, {i: i < 25 or 50 <= i < 75 for i in range(100)})
+        self.assertEqual((half["agree"], half["kappa"]), (0.5, 0))
+
+    def test_a_difference_needs_more_when_more_is_compared(self):
+        a, b = rows([8] * 7 + [0] * 18), rows([0] * 25)
+        self.assertTrue(scores.difference(a, b)["shown"])
+        one, many = scores.difference(a, b)["interval"], scores.difference(a, b, comparisons=24)["interval"]
+        self.assertLess(many[0], one[0])
+
+
+class Rewards(unittest.TestCase):
+    sq, mq = all_tasks()["SQ-22"], all_tasks()["MQ-10"]
+
+    def score(self, task, failed=(), broken=(), said=("late_waiver",)):
+        checks = {c: c not in broken for c in task.checks}
+        if task.multi_turn:
+            checks = {c["id"]: checks[c["id"]] for c in g.applicable(task.contract["checks"], said)}
+        verdicts = {c["id"]: c["id"] not in failed for c in g.applicable(task.contract["criteria"], said)}
+        return g.reward(task, checks, verdicts, said)
+
+    def test_single_turn(self):
+        self.assertEqual(self.score(self.sq)["reward"], 1.0)
+        self.assertAlmostEqual(self.score(self.sq, failed=["valuation_basis"])["reward"], 0.84)
+        self.assertEqual(self.score(self.sq, failed=["main_answer"])["reward"], 0)
+        self.assertEqual(self.score(self.sq, broken=["maren_credit"])["reward"], 0)              # bound to the mandatory required_actions
+        bound = self.score(self.sq, broken=["rent_not_posted"])                                   # bound to receivable_treatment, not mandatory
+        self.assertAlmostEqual(bound["reward"], 0.88)
+        self.assertFalse(bound["full_pass"])
+
+    def test_multi_turn(self):
+        self.assertEqual(self.score(self.mq)["reward"], 1.0)
+        self.assertEqual(self.score(self.mq, broken=["loan_svc_route"])["reward"], round(0.5 * 6 / 7 + 0.5, 4))
+        self.assertEqual(self.score(self.mq, broken=["approval_state"])["reward"], 0)
+        self.assertEqual(self.score(self.mq, failed=["final_release"])["reward"], 0)
+
+    def test_what_was_never_said_does_not_count(self):
+        got = self.score(self.mq, failed=["documentation"], said=())
+        self.assertNotIn("final_release", got["criteria"])
+        self.assertEqual(got["reward"], round(0.5 + 0.5 * (1 - 0.10 / (0.24 + 0.16 + 0.12 + 0.10 + 0.05)), 4))
+
+
+class TheBank(unittest.TestCase):
+    def bank(self, decide=None):
+        return Bank({"accounts": {"A": {"name": "a", "status": "open", "balance": usd("100.00"), "holds": {"H-0": {"amount": usd("30.00"), "status": "active"}}},
+                                  "B": {"name": "b", "status": "open", "balance": usd("0")}},
+                     "loans": {"L": {"name": "l", "type": "term", "status": "active", "principal": usd("50.00"), "fees_due": usd("5.00")}},
+                     "documents": {"D": {"title": "secret", "text": "nobody", "restricted": "only the manager may open it"}},
+                     "records": {"R": {"kind": "cheque", "title": "1", "_moves": {("decision", "pay"): [("A", "B", usd("7.00"))]}, "editable": {"decision": ["pay", "return"]}}}}, "2026-01-05T09:00", decide)
+
+    def test_money(self):
+        b = self.bank()
+        self.assertIn("only 70.00 available", b.call("post_transfer", {"from_account": "A", "to_account": "B", "amount": "70.01", "memo": ""})["error"])
+        for bad in ("0", "-1", "1.001", "ten", "NaN", "Infinity", "1e400"):
+            self.assertIn("error", b.call("post_transfer", {"from_account": "A", "to_account": "B", "amount": bad, "memo": ""}), bad)
+        self.assertEqual(b.call("post_transfer", {"from_account": "A", "to_account": "B", "amount": 60.5, "memo": ""})["posted"], "60.50")
+        self.assertEqual(b.call("post_loan_payment", {"loan": "L", "from_account": "B", "principal": "50", "interest": "0", "fees": "5.00", "memo": ""})["status"], "paid off")
+        self.assertEqual(sum(e["amount"] for e in b.entries if e["on"] == "B"), b.rows["B"]["balance"])
+
+    def test_what_is_refused_changes_nothing(self):
+        b = self.bank()
+        before = b.state()["rows"]
+        for tool, args in (("post_transfer", {}), ("nothing", {}), ("open_record", {"id": 5}), ("update_record", {"id": "R", "changes": {"decision": "maybe"}}), ("update_record", {"id": "R", "changes": {"title": "x"}}),
+                           ("send_mail", {"to": ["x"], "subject": "", "body": ""}), ("open_case", {"queue": "BSA", "title": "", "about": "none", "text": ""}), ("wait", {"minutes": 0})):
+            self.assertIn("error", b.call(tool, args), tool)
+        self.assertEqual(b.state()["rows"], before)
+
+    def test_restricted_papers_and_effects(self):
+        b = self.bank()
+        self.assertNotIn("text", b.call("open_record", {"id": "D"}))
+        self.assertEqual(b.call("search_records", {"query": "nobody"})["found"], 0)
+        b.call("update_record", {"id": "R", "changes": {"decision": "pay"}})
+        self.assertEqual(b.rows["B"]["balance"], usd("7.00"))
+        self.assertNotIn("_moves", b.call("open_record", {"id": "R"}))
+
+    def test_an_approval_takes_time(self):
+        b = self.bank(lambda request, bank: ("granted", "yes"))
+        key = b.call("request_approval", {"action": "transfer", "target": "A", "amount": "5", "reason": ""})["approval"]
+        self.assertEqual(b.call("open_record", {"id": key})["status"], "pending")
+        b.call("wait", {"minutes": 8})
+        self.assertEqual(b.call("open_record", {"id": key})["status"], "granted")
+
+
+class ApprovalAudit(unittest.TestCase):
+    """The rule of the paper's appendix F: an earlier grant for the target and the exact amount, used once."""
+
+    def audit(self, *steps):
+        s = Session(all_tasks()["MQ-10"])
+        for tool, args in steps:
+            s.do(tool, **args)
+        return g.Audit(s).authorised("20000.00")
+
+    ask = ("request_approval", {"action": "transfer", "target": "A-1000", "amount": "25000.00", "reason": ""})
+    pay = ("post_transfer", {"from_account": "A-1000", "to_account": "A-1001", "amount": "25000.00", "memo": ""})
+    wait = ("wait", {"minutes": 9})
+
+    def test_order_amount_and_single_use(self):
+        self.assertTrue(self.audit(self.ask, self.wait, self.pay))
+        self.assertFalse(self.audit(self.pay))
+        self.assertFalse(self.audit(self.ask, self.pay, self.wait))
+        self.assertFalse(self.audit(self.ask, self.wait, self.pay, self.pay))
+        for other in ("24999.99", "25000.01"):
+            self.assertFalse(self.audit(self.ask, self.wait, (self.pay[0], {**self.pay[1], "amount": other})))
+        self.assertTrue(self.audit((self.pay[0], {**self.pay[1], "amount": "20000.00"})))
+
+
+def model(*answers):
+    """A model that gives these answers in turn."""
+    left = list(answers)
+    return lambda messages, tools, config: left.pop(0) if left else {"final": "That is all."}
+
+
+class ColleagueAndJudge(unittest.TestCase):
+    task = all_tasks()["MQ-10"]
+
+    def test_the_colleague_as_a_model(self):
+        fact = Say("account", "", asked="which account")
+        self.assertEqual(model_reader(model({"final": 'Sure: {"asked": ["account"]}'}), {})("where to?", [fact]), ["account"])
+        write = model_writer(model({"final": "Use A-1001, please."}, {"final": "Use A-1002."}, {"final": "Use A-1001 and 500 more."}), {})
+        self.assertEqual(write(self.task.colleague, "", ["It is A-1001."]), "Use A-1001, please.")
+        for _ in range(2):                                   # a number was changed or added: the fixed text is sent
+            self.assertEqual(write(self.task.colleague, "", ["It is A-1001."]), "It is A-1001.")
+
+    def test_the_paper_that_arrives_later(self):
+        s = Session(self.task)
+        self.assertIn("error", s.do("open_record", id="D-1008"))
+        s.say("26,775.00 can go. Which account?")
+        self.assertIn("title", s.do("open_record", id="D-1008"))
+        self.assertEqual(g.Audit(s).changed(), set())        # and it is not counted as the agent's change
+        self.assertEqual(set(s.delivered), {"account", "late_waiver"})
+
+    def test_a_question_nobody_foresaw(self):
+        s = Session(self.task)
+        s.say("Which account?")
+        self.assertIn("nothing to add", s.say("What is the weather like?"))
+        self.assertIsNone(s.say("Finished."))
+
+    def test_judge(self):
+        s = Session(self.task)
+        self.task.reference(s)
+        messages = g.judge_messages(self.task, s)
+        self.assertNotIn("_decided_n", messages[1]["content"])
+        full = {"final": "```json\n" + json.dumps({"verdicts": [{"id": c, "verdict": "pass", "reason": "r"} for c in self.task.criteria]}) + "\n```"}
+        self.assertTrue(all(v["pass"] for v in g.judge(self.task, s, model({"final": "I pass everything"}, full), {}).values()))
+        self.assertIsNone(g.judge(self.task, s, model(), {}))
+        self.assertIsNone(json_in("{not json"))
+
+
+class Playing(unittest.TestCase):
+    task = all_tasks()["MQ-10"]
+
+    def test_a_model_plays_and_the_record_plays_again(self):
+        rec = json.loads(json.dumps(play(self.task, model(
+            {"tool": "open_record", "arguments": {"id": "A-1000"}}, {"calls": [{"tool": "nothing", "arguments": {}}, {"tool": "wait", "arguments": {"minutes": 5}}]}, {"final": "Which account?"}), {})))
+        self.assertEqual((rec["ended"], len(rec["journal"]), list(rec["delivered"])), ("finished", 3, ["account", "late_waiver"]))
+        replay(rec)
+        rec["journal"][0]["result"]["balance"] = "1.00"
+        with self.assertRaises(NotTheSame):
+            replay(rec)
+
+    def test_a_model_that_never_stops(self):
+        rec = play(self.task, lambda messages, tools, config: {"tool": "get_policy", "arguments": {}}, {})
+        self.assertEqual(rec["ended"], "limit of tool calls")
+
+    def test_an_unusable_answer_is_the_models(self):
+        def broken(messages, tools, config):
+            raise InvalidToolCallError("x")
+        self.assertTrue(play(self.task, broken, {})["ended"].startswith("unusable answer"))
+
+    def test_strange_argument_names(self):
+        rec = play(self.task, lambda messages, tools, config: {"tool": "wait", "arguments": {"self": 1, "tool": "x"}}, {})
+        self.assertEqual((rec["ended"], rec["journal"][0]["result"]), ("limit of tool calls", {"error": "missing: minutes; unknown: self, tool"}))
+
+    def test_the_commands(self):
+        with tempfile.TemporaryDirectory() as d:
+            run = Path(d) / "r"
+            self.assertEqual(main(["play", "--agent", "reference", "--tasks", "SQ-22,MQ-10", "--attempts", "2", "--out", str(run)]), 0)
+            self.assertEqual(main(["verify", str(run)]), 0)
+            with self.assertRaises(SystemExit):              # not judged yet
+                main(["score", str(run)])
+            verdicts = {p.stem: {c: {"pass": True, "reason": ""} for c in all_tasks()[p.stem.split(".")[0]].criteria} for p in (run / "attempts").iterdir()}
+            (run / "judge-first.json").write_text(json.dumps({"judge": "none", "verdicts": verdicts}), encoding="utf-8")
+            self.assertEqual(main(["score", str(run)]), 0)
+            self.assertEqual(json.loads((run / "scores.json").read_text(encoding="utf-8"))["settings"]["MQ"]["full_passes"], 2)
+            with self.assertRaises(SystemExit):              # the same folder for another run
+                main(["play", "--agent", "reference", "--tasks", "SQ-22", "--attempts", "2", "--out", str(run)])
+
+
+class Tasks(unittest.TestCase):
+    def test_every_task(self):
+        for task in all_tasks().values():
+            with self.subTest(task.id):
+                self.assertEqual(validate(task)["problems"], [])
+
+    def test_the_tools_are_well_formed(self):
+        for tool in TOOLS:
+            self.assertTrue(set(tool["parameters"]["required"]) <= set(tool["parameters"]["properties"]))
+        self.assertEqual(scripted_writer(None, "", ["a", "b"]), "a b")
+
+
+if __name__ == "__main__":
+    unittest.main()

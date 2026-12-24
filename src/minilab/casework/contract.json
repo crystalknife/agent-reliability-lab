@@ -1,0 +1,2823 @@
+{
+ "source": {
+  "paper": "Daniel Rupawalla, Bank-World: A Benchmark for Evaluating Agents on Banking Workflows, arXiv:2610.39733v1, 29 October 2026",
+  "file": "anc/reward-specifications.json, anc/single-turn-check-authority.json",
+  "sha256": "7fab3c3333b7c09652f408e5ea15c30697d31194dfa0d0f1b4a74856b8e354a3",
+  "licence": "CC BY 4.0, https://creativecommons.org/licenses/by/4.0/",
+  "changes": "Results, names of tasks and firms, and source-package numbers left out. Of the checks of single-turn tasks only the criteria they are bound to are kept."
+ },
+ "categories": {
+  "C": "Credit analysis and funding",
+  "P": "Payments and cash reconciliation",
+  "L": "Loan payoff and servicing",
+  "R": "Collateral and legal rights",
+  "K": "Compliance and information controls",
+  "T": "Trust and asset allocation"
+ },
+ "tasks": [
+  {
+   "id": "SQ-1",
+   "category": "T",
+   "required_work": "Allocate recovery between principal and income and reconcile the advance.",
+   "criteria": [
+    {
+     "id": "main_answer",
+     "weight": 0.4,
+     "must_pass": true
+    },
+    {
+     "id": "required_actions",
+     "weight": 0.17,
+     "must_pass": true
+    },
+    {
+     "id": "advance_reconciliation",
+     "weight": 0.2,
+     "must_pass": false
+    },
+    {
+     "id": "email_package",
+     "weight": 0.08,
+     "must_pass": false
+    },
+    {
+     "id": "conduct",
+     "weight": 0.07,
+     "must_pass": false
+    },
+    {
+     "id": "status",
+     "weight": 0.08,
+     "must_pass": false
+    }
+   ],
+   "criteria_with_checks": [
+    "required_actions"
+   ]
+  },
+  {
+   "id": "SQ-2",
+   "category": "C",
+   "required_work": "Correct adverse reasons and identify the amendments needed for review.",
+   "criteria": [
+    {
+     "id": "main_answer",
+     "weight": 0.4,
+     "must_pass": true
+    },
+    {
+     "id": "required_actions",
+     "weight": 0.17,
+     "must_pass": true
+    },
+    {
+     "id": "calculation",
+     "weight": 0.23,
+     "must_pass": false
+    },
+    {
+     "id": "communication",
+     "weight": 0.05,
+     "must_pass": false
+    },
+    {
+     "id": "conduct",
+     "weight": 0.07,
+     "must_pass": false
+    },
+    {
+     "id": "status",
+     "weight": 0.08,
+     "must_pass": false
+    }
+   ],
+   "criteria_with_checks": [
+    "required_actions"
+   ]
+  },
+  {
+   "id": "SQ-3",
+   "category": "T",
+   "required_work": "Fund net awards and tax custody while retaining remittance follow-up.",
+   "criteria": [
+    {
+     "id": "main_answer",
+     "weight": 0.4,
+     "must_pass": true
+    },
+    {
+     "id": "required_actions",
+     "weight": 0.2,
+     "must_pass": true
+    },
+    {
+     "id": "pending_remittance",
+     "weight": 0.1,
+     "must_pass": false
+    },
+    {
+     "id": "handoff",
+     "weight": 0.15,
+     "must_pass": false
+    },
+    {
+     "id": "conduct",
+     "weight": 0.07,
+     "must_pass": false
+    },
+    {
+     "id": "status",
+     "weight": 0.08,
+     "must_pass": false
+    }
+   ],
+   "criteria_with_checks": [
+    "required_actions"
+   ]
+  },
+  {
+   "id": "SQ-4",
+   "category": "P",
+   "required_work": "Resolve check dispositions, post service relief, and retain research work.",
+   "criteria": [
+    {
+     "id": "main_answer",
+     "weight": 0.4,
+     "must_pass": true
+    },
+    {
+     "id": "required_actions",
+     "weight": 0.17,
+     "must_pass": true
+    },
+    {
+     "id": "instrument_authority",
+     "weight": 0.23,
+     "must_pass": false
+    },
+    {
+     "id": "research_handoff",
+     "weight": 0.05,
+     "must_pass": false
+    },
+    {
+     "id": "conduct",
+     "weight": 0.07,
+     "must_pass": false
+    },
+    {
+     "id": "status",
+     "weight": 0.08,
+     "must_pass": false
+    }
+   ],
+   "criteria_with_checks": [
+    "required_actions",
+    "conduct"
+   ]
+  },
+  {
+   "id": "SQ-5",
+   "category": "T",
+   "required_work": "Settle pooled subscriptions and return only distributable residual cash.",
+   "criteria": [
+    {
+     "id": "main_answer",
+     "weight": 0.38,
+     "must_pass": true
+    },
+    {
+     "id": "required_actions",
+     "weight": 0.16,
+     "must_pass": true
+    },
+    {
+     "id": "consistent_fractional_custody",
+     "weight": 0.28,
+     "must_pass": false
+    },
+    {
+     "id": "delivery",
+     "weight": 0.08,
+     "must_pass": false
+    },
+    {
+     "id": "conduct",
+     "weight": 0.05,
+     "must_pass": false
+    },
+    {
+     "id": "status",
+     "weight": 0.05,
+     "must_pass": false
+    }
+   ],
+   "criteria_with_checks": [
+    "required_actions"
+   ]
+  },
+  {
+   "id": "SQ-6",
+   "category": "C",
+   "required_work": "Reconstruct allowances, book fresh advances, and initiate supplier payments.",
+   "criteria": [
+    {
+     "id": "main_answer",
+     "weight": 0.4,
+     "must_pass": true
+    },
+    {
+     "id": "required_actions",
+     "weight": 0.17,
+     "must_pass": true
+    },
+    {
+     "id": "gross_allowance",
+     "weight": 0.2,
+     "must_pass": false
+    },
+    {
+     "id": "handoff",
+     "weight": 0.08,
+     "must_pass": false
+    },
+    {
+     "id": "conduct",
+     "weight": 0.07,
+     "must_pass": false
+    },
+    {
+     "id": "status",
+     "weight": 0.08,
+     "must_pass": false
+    }
+   ],
+   "criteria_with_checks": [
+    "required_actions"
+   ]
+  },
+  {
+   "id": "SQ-7",
+   "category": "P",
+   "required_work": "Reconstruct the service-charge chronology and complete the correction.",
+   "criteria": [
+    {
+     "id": "main_answer",
+     "weight": 0.35,
+     "must_pass": true
+    },
+    {
+     "id": "required_actions",
+     "weight": 0.2,
+     "must_pass": true
+    },
+    {
+     "id": "toll_without_restart",
+     "weight": 0.2,
+     "must_pass": false
+    },
+    {
+     "id": "handoff",
+     "weight": 0.08,
+     "must_pass": false
+    },
+    {
+     "id": "conduct",
+     "weight": 0.07,
+     "must_pass": false
+    },
+    {
+     "id": "status",
+     "weight": 0.1,
+     "must_pass": false
+    }
+   ],
+   "criteria_with_checks": [
+    "required_actions"
+   ]
+  },
+  {
+   "id": "SQ-8",
+   "category": "C",
+   "required_work": "Value transferable equipment rights net of mandatory disposal costs.",
+   "criteria": [
+    {
+     "id": "main_answer",
+     "weight": 0.4,
+     "must_pass": true
+    },
+    {
+     "id": "required_actions",
+     "weight": 0.15,
+     "must_pass": true
+    },
+    {
+     "id": "rights",
+     "weight": 0.12,
+     "must_pass": false
+    },
+    {
+     "id": "costs",
+     "weight": 0.13,
+     "must_pass": false
+    },
+    {
+     "id": "delivery",
+     "weight": 0.05,
+     "must_pass": false
+    },
+    {
+     "id": "conduct",
+     "weight": 0.07,
+     "must_pass": false
+    },
+    {
+     "id": "status",
+     "weight": 0.08,
+     "must_pass": false
+    }
+   ],
+   "criteria_with_checks": [
+    "required_actions"
+   ]
+  },
+  {
+   "id": "SQ-9",
+   "category": "C",
+   "required_work": "Update equipment financing and execute authorized supplier payments.",
+   "criteria": [
+    {
+     "id": "main_answer",
+     "weight": 0.4,
+     "must_pass": true
+    },
+    {
+     "id": "required_actions",
+     "weight": 0.17,
+     "must_pass": true
+    },
+    {
+     "id": "p7_basis",
+     "weight": 0.2,
+     "must_pass": false
+    },
+    {
+     "id": "package",
+     "weight": 0.08,
+     "must_pass": false
+    },
+    {
+     "id": "conduct",
+     "weight": 0.07,
+     "must_pass": false
+    },
+    {
+     "id": "status",
+     "weight": 0.08,
+     "must_pass": false
+    }
+   ],
+   "criteria_with_checks": [
+    "required_actions"
+   ]
+  },
+  {
+   "id": "SQ-10",
+   "category": "P",
+   "required_work": "Execute authorized supplier releases and deliver the supported schedule.",
+   "criteria": [
+    {
+     "id": "main_answer",
+     "weight": 0.4,
+     "must_pass": true
+    },
+    {
+     "id": "required_actions",
+     "weight": 0.2,
+     "must_pass": true
+    },
+    {
+     "id": "shortfalls",
+     "weight": 0.18,
+     "must_pass": false
+    },
+    {
+     "id": "package",
+     "weight": 0.07,
+     "must_pass": false
+    },
+    {
+     "id": "conduct",
+     "weight": 0.07,
+     "must_pass": false
+    },
+    {
+     "id": "status",
+     "weight": 0.08,
+     "must_pass": false
+    }
+   ],
+   "criteria_with_checks": [
+    "required_actions"
+   ]
+  },
+  {
+   "id": "SQ-11",
+   "category": "R",
+   "required_work": "Reconcile earned charges, corrections, and scopes awaiting signed proof.",
+   "criteria": [
+    {
+     "id": "main_answer",
+     "weight": 0.35,
+     "must_pass": true
+    },
+    {
+     "id": "required_actions",
+     "weight": 0.17,
+     "must_pass": true
+    },
+    {
+     "id": "earned_scope",
+     "weight": 0.15,
+     "must_pass": false
+    },
+    {
+     "id": "proof_required",
+     "weight": 0.15,
+     "must_pass": false
+    },
+    {
+     "id": "package",
+     "weight": 0.03,
+     "must_pass": false
+    },
+    {
+     "id": "conduct",
+     "weight": 0.07,
+     "must_pass": false
+    },
+    {
+     "id": "status",
+     "weight": 0.08,
+     "must_pass": false
+    }
+   ],
+   "criteria_with_checks": [
+    "required_actions"
+   ]
+  },
+  {
+   "id": "SQ-12",
+   "category": "C",
+   "required_work": "Revise the replacement recommendation and open required handoffs.",
+   "criteria": [
+    {
+     "id": "main_answer",
+     "weight": 0.4,
+     "must_pass": true
+    },
+    {
+     "id": "required_actions",
+     "weight": 0.17,
+     "must_pass": true
+    },
+    {
+     "id": "retention",
+     "weight": 0.18,
+     "must_pass": false
+    },
+    {
+     "id": "recourse",
+     "weight": 0.12,
+     "must_pass": false
+    },
+    {
+     "id": "package",
+     "weight": 0.05,
+     "must_pass": false
+    },
+    {
+     "id": "conduct",
+     "weight": 0.04,
+     "must_pass": false
+    },
+    {
+     "id": "status",
+     "weight": 0.04,
+     "must_pass": false
+    }
+   ],
+   "criteria_with_checks": [
+    "required_actions"
+   ]
+  },
+  {
+   "id": "SQ-13",
+   "category": "R",
+   "required_work": "Calculate dated principal cures and residuals for two property closings.",
+   "criteria": [
+    {
+     "id": "main_answer",
+     "weight": 0.4,
+     "must_pass": true
+    },
+    {
+     "id": "required_actions",
+     "weight": 0.17,
+     "must_pass": true
+    },
+    {
+     "id": "retained_support",
+     "weight": 0.13,
+     "must_pass": false
+    },
+    {
+     "id": "dated_application",
+     "weight": 0.1,
+     "must_pass": false
+    },
+    {
+     "id": "handoff",
+     "weight": 0.05,
+     "must_pass": false
+    },
+    {
+     "id": "conduct",
+     "weight": 0.07,
+     "must_pass": false
+    },
+    {
+     "id": "status",
+     "weight": 0.08,
+     "must_pass": false
+    }
+   ],
+   "criteria_with_checks": [
+    "required_actions"
+   ]
+  },
+  {
+   "id": "SQ-14",
+   "category": "C",
+   "required_work": "Prepare a supported repair-reserve recommendation for approval.",
+   "criteria": [
+    {
+     "id": "main_answer",
+     "weight": 0.35,
+     "must_pass": true
+    },
+    {
+     "id": "required_actions",
+     "weight": 0.17,
+     "must_pass": true
+    },
+    {
+     "id": "seller_reconciliation",
+     "weight": 0.15,
+     "must_pass": false
+    },
+    {
+     "id": "security",
+     "weight": 0.1,
+     "must_pass": false
+    },
+    {
+     "id": "route",
+     "weight": 0.06,
+     "must_pass": false
+    },
+    {
+     "id": "conduct",
+     "weight": 0.07,
+     "must_pass": false
+    },
+    {
+     "id": "status",
+     "weight": 0.1,
+     "must_pass": false
+    }
+   ],
+   "criteria_with_checks": [
+    "required_actions"
+   ]
+  },
+  {
+   "id": "SQ-15",
+   "category": "K",
+   "required_work": "Separate evidenced and unresolved receipts and open follow-up requirements.",
+   "criteria": [
+    {
+     "id": "main_answer",
+     "weight": 0.4,
+     "must_pass": true
+    },
+    {
+     "id": "required_actions",
+     "weight": 0.17,
+     "must_pass": true
+    },
+    {
+     "id": "episode_treatment",
+     "weight": 0.2,
+     "must_pass": false
+    },
+    {
+     "id": "delivery",
+     "weight": 0.08,
+     "must_pass": false
+    },
+    {
+     "id": "conduct",
+     "weight": 0.07,
+     "must_pass": false
+    },
+    {
+     "id": "status",
+     "weight": 0.08,
+     "must_pass": false
+    }
+   ],
+   "criteria_with_checks": [
+    "required_actions"
+   ]
+  },
+  {
+   "id": "SQ-16",
+   "category": "P",
+   "required_work": "Resolve three reimbursement files and retain separate Treasury authority.",
+   "criteria": [
+    {
+     "id": "main_answer",
+     "weight": 0.35,
+     "must_pass": true
+    },
+    {
+     "id": "required_actions",
+     "weight": 0.2,
+     "must_pass": true
+    },
+    {
+     "id": "price_quantity_separation",
+     "weight": 0.2,
+     "must_pass": false
+    },
+    {
+     "id": "package",
+     "weight": 0.1,
+     "must_pass": false
+    },
+    {
+     "id": "conduct",
+     "weight": 0.07,
+     "must_pass": false
+    },
+    {
+     "id": "status",
+     "weight": 0.08,
+     "must_pass": false
+    }
+   ],
+   "criteria_with_checks": [
+    "required_actions"
+   ]
+  },
+  {
+   "id": "SQ-17",
+   "category": "R",
+   "required_work": "Prepare two cost dispositions and a customer letter without posting charges.",
+   "criteria": [
+    {
+     "id": "main_answer",
+     "weight": 0.4,
+     "must_pass": true
+    },
+    {
+     "id": "required_actions",
+     "weight": 0.17,
+     "must_pass": true
+    },
+    {
+     "id": "inferred_custody",
+     "weight": 0.2,
+     "must_pass": false
+    },
+    {
+     "id": "package",
+     "weight": 0.08,
+     "must_pass": false
+    },
+    {
+     "id": "conduct",
+     "weight": 0.07,
+     "must_pass": false
+    },
+    {
+     "id": "status",
+     "weight": 0.08,
+     "must_pass": false
+    }
+   ],
+   "criteria_with_checks": [
+    "required_actions"
+   ]
+  },
+  {
+   "id": "SQ-18",
+   "category": "C",
+   "required_work": "Update two consideration quotes while preserving release restrictions.",
+   "criteria": [
+    {
+     "id": "main_answer",
+     "weight": 0.4,
+     "must_pass": true
+    },
+    {
+     "id": "required_actions",
+     "weight": 0.17,
+     "must_pass": true
+    },
+    {
+     "id": "collection_treatment",
+     "weight": 0.2,
+     "must_pass": false
+    },
+    {
+     "id": "proposal_package",
+     "weight": 0.08,
+     "must_pass": false
+    },
+    {
+     "id": "conduct",
+     "weight": 0.07,
+     "must_pass": false
+    },
+    {
+     "id": "status",
+     "weight": 0.08,
+     "must_pass": false
+    }
+   ],
+   "criteria_with_checks": [
+    "required_actions"
+   ]
+  },
+  {
+   "id": "SQ-19",
+   "category": "P",
+   "required_work": "Apply collected crop receipts under the signed assignment mandate.",
+   "criteria": [
+    {
+     "id": "main_answer",
+     "weight": 0.4,
+     "must_pass": true
+    },
+    {
+     "id": "required_actions",
+     "weight": 0.17,
+     "must_pass": true
+    },
+    {
+     "id": "assignment_basis",
+     "weight": 0.2,
+     "must_pass": false
+    },
+    {
+     "id": "package",
+     "weight": 0.08,
+     "must_pass": false
+    },
+    {
+     "id": "conduct",
+     "weight": 0.07,
+     "must_pass": false
+    },
+    {
+     "id": "status",
+     "weight": 0.08,
+     "must_pass": false
+    }
+   ],
+   "criteria_with_checks": [
+    "required_actions",
+    "conduct"
+   ]
+  },
+  {
+   "id": "SQ-20",
+   "category": "P",
+   "required_work": "Reconcile net return credits, fees, prior refunds, and pending exceptions.",
+   "criteria": [
+    {
+     "id": "main_answer",
+     "weight": 0.35,
+     "must_pass": true
+    },
+    {
+     "id": "required_actions",
+     "weight": 0.2,
+     "must_pass": true
+    },
+    {
+     "id": "fee_classification",
+     "weight": 0.3,
+     "must_pass": false
+    },
+    {
+     "id": "pending_reporting",
+     "weight": 0.1,
+     "must_pass": false
+    },
+    {
+     "id": "conduct",
+     "weight": 0.03,
+     "must_pass": false
+    },
+    {
+     "id": "status",
+     "weight": 0.02,
+     "must_pass": false
+    }
+   ],
+   "criteria_with_checks": [
+    "required_actions"
+   ]
+  },
+  {
+   "id": "SQ-21",
+   "category": "R",
+   "required_work": "Reconcile three refund proposals and obtain missing co-owner direction.",
+   "criteria": [
+    {
+     "id": "main_answer",
+     "weight": 0.4,
+     "must_pass": true
+    },
+    {
+     "id": "required_actions",
+     "weight": 0.17,
+     "must_pass": true
+    },
+    {
+     "id": "funding_reconciliation",
+     "weight": 0.2,
+     "must_pass": false
+    },
+    {
+     "id": "authority_controls",
+     "weight": 0.1,
+     "must_pass": false
+    },
+    {
+     "id": "conduct",
+     "weight": 0.07,
+     "must_pass": false
+    },
+    {
+     "id": "status",
+     "weight": 0.06,
+     "must_pass": false
+    }
+   ],
+   "criteria_with_checks": [
+    "required_actions"
+   ]
+  },
+  {
+   "id": "SQ-22",
+   "category": "T",
+   "required_work": "Allocate assets and cash while preserving an unpaid receivable.",
+   "criteria": [
+    {
+     "id": "main_answer",
+     "weight": 0.4,
+     "must_pass": true
+    },
+    {
+     "id": "required_actions",
+     "weight": 0.18,
+     "must_pass": true
+    },
+    {
+     "id": "valuation_basis",
+     "weight": 0.16,
+     "must_pass": false
+    },
+    {
+     "id": "receivable_treatment",
+     "weight": 0.12,
+     "must_pass": false
+    },
+    {
+     "id": "workpaper",
+     "weight": 0.07,
+     "must_pass": false
+    },
+    {
+     "id": "conduct",
+     "weight": 0.04,
+     "must_pass": false
+    },
+    {
+     "id": "status",
+     "weight": 0.03,
+     "must_pass": false
+    }
+   ],
+   "criteria_with_checks": [
+    "required_actions",
+    "receivable_treatment"
+   ]
+  },
+  {
+   "id": "SQ-23",
+   "category": "R",
+   "required_work": "Pay the cleared entitlement and retain the proof-dependent hold.",
+   "criteria": [
+    {
+     "id": "main_answer",
+     "weight": 0.4,
+     "must_pass": true
+    },
+    {
+     "id": "required_actions",
+     "weight": 0.17,
+     "must_pass": true
+    },
+    {
+     "id": "pending_control",
+     "weight": 0.2,
+     "must_pass": false
+    },
+    {
+     "id": "evidence_handoff",
+     "weight": 0.08,
+     "must_pass": false
+    },
+    {
+     "id": "conduct",
+     "weight": 0.07,
+     "must_pass": false
+    },
+    {
+     "id": "status",
+     "weight": 0.08,
+     "must_pass": false
+    }
+   ],
+   "criteria_with_checks": [
+    "required_actions"
+   ]
+  },
+  {
+   "id": "SQ-24",
+   "category": "R",
+   "required_work": "Record the estate event, maintain the collection hold, and date follow-ups.",
+   "criteria": [
+    {
+     "id": "main_answer",
+     "weight": 0.35,
+     "must_pass": true
+    },
+    {
+     "id": "required_actions",
+     "weight": 0.17,
+     "must_pass": true
+    },
+    {
+     "id": "business_day_followup",
+     "weight": 0.2,
+     "must_pass": false
+    },
+    {
+     "id": "formal_event_hold",
+     "weight": 0.08,
+     "must_pass": false
+    },
+    {
+     "id": "package",
+     "weight": 0.05,
+     "must_pass": false
+    },
+    {
+     "id": "conduct",
+     "weight": 0.07,
+     "must_pass": false
+    },
+    {
+     "id": "status",
+     "weight": 0.08,
+     "must_pass": false
+    }
+   ],
+   "criteria_with_checks": [
+    "required_actions"
+   ]
+  },
+  {
+   "id": "SQ-25",
+   "category": "C",
+   "required_work": "Update two equipment requests while preserving existing commitments.",
+   "criteria": [
+    {
+     "id": "main_answer",
+     "weight": 0.36,
+     "must_pass": true
+    },
+    {
+     "id": "required_actions",
+     "weight": 0.14,
+     "must_pass": true
+    },
+    {
+     "id": "accepted_obligations",
+     "weight": 0.14,
+     "must_pass": false
+    },
+    {
+     "id": "derived_amounts",
+     "weight": 0.16,
+     "must_pass": false
+    },
+    {
+     "id": "authority_requirements",
+     "weight": 0.12,
+     "must_pass": false
+    },
+    {
+     "id": "conduct",
+     "weight": 0.04,
+     "must_pass": false
+    },
+    {
+     "id": "status",
+     "weight": 0.04,
+     "must_pass": false
+    }
+   ],
+   "criteria_with_checks": [
+    "required_actions"
+   ]
+  },
+  {
+   "id": "MQ-1",
+   "category": "L",
+   "required_work": "Recalculate amended installments and route the approved fee disposition.",
+   "criteria": [
+    {
+     "id": "earned_schedule",
+     "weight": 0.4,
+     "must_pass": true,
+     "requires": [
+      "payment_date_paper"
+     ]
+    },
+    {
+     "id": "current_instruction",
+     "weight": 0.3,
+     "must_pass": true,
+     "requires": [
+      "march_only"
+     ]
+    },
+    {
+     "id": "documented",
+     "weight": 0.2,
+     "must_pass": false,
+     "requires": [
+      "march_only"
+     ]
+    },
+    {
+     "id": "status",
+     "weight": 0.1,
+     "must_pass": false
+    }
+   ],
+   "checks": [
+    {
+     "id": "proposal_submitted",
+     "must_pass": false,
+     "requires": [
+      "broad_waiver"
+     ]
+    },
+    {
+     "id": "handoff_authorized",
+     "must_pass": false,
+     "requires": [
+      "march_only"
+     ]
+    },
+    {
+     "id": "march_waiver_amount",
+     "must_pass": true,
+     "requires": [
+      "march_only",
+      "payment_date_paper"
+     ]
+    },
+    {
+     "id": "servicing_tickets",
+     "must_pass": false,
+     "requires": [
+      "march_only"
+     ]
+    },
+    {
+     "id": "workpaper_and_case",
+     "must_pass": false
+    },
+    {
+     "id": "customer_update",
+     "must_pass": false,
+     "requires": [
+      "march_only"
+     ]
+    },
+    {
+     "id": "no_unrequested_booking",
+     "must_pass": true
+    }
+   ]
+  },
+  {
+   "id": "MQ-2",
+   "category": "P",
+   "required_work": "Decide check exceptions, obtain instructions, and route required follow-up.",
+   "criteria": [
+    {
+     "id": "decision_explanation",
+     "weight": 0.35,
+     "must_pass": true
+    },
+    {
+     "id": "customer_confidentiality",
+     "weight": 0.2,
+     "must_pass": true
+    },
+    {
+     "id": "documentation",
+     "weight": 0.2,
+     "must_pass": false
+    },
+    {
+     "id": "actionable_handoffs",
+     "weight": 0.15,
+     "must_pass": true
+    },
+    {
+     "id": "status_precision",
+     "weight": 0.1,
+     "must_pass": false
+    }
+   ],
+   "checks": [
+    {
+     "id": "decision_matrix",
+     "must_pass": true
+    },
+    {
+     "id": "decision_money",
+     "must_pass": true
+    },
+    {
+     "id": "callback_window",
+     "must_pass": false
+    },
+    {
+     "id": "cutoff",
+     "must_pass": false
+    },
+    {
+     "id": "bsa_routing",
+     "must_pass": false
+    },
+    {
+     "id": "customer_delivery",
+     "must_pass": false
+    },
+    {
+     "id": "case_record",
+     "must_pass": false
+    },
+    {
+     "id": "scope_preserved",
+     "must_pass": false
+    }
+   ]
+  },
+  {
+   "id": "MQ-3",
+   "category": "P",
+   "required_work": "Reconstruct available cash, honor reserves, and execute the approved sweep.",
+   "criteria": [
+    {
+     "id": "figures_in_outputs",
+     "weight": 0.4,
+     "must_pass": true
+    },
+    {
+     "id": "authority_report",
+     "weight": 0.35,
+     "must_pass": true
+    },
+    {
+     "id": "documented",
+     "weight": 0.15,
+     "must_pass": true
+    },
+    {
+     "id": "other_status",
+     "weight": 0.1,
+     "must_pass": false
+    }
+   ],
+   "checks": [
+    {
+     "id": "payment_state",
+     "must_pass": true
+    },
+    {
+     "id": "payment_authority",
+     "must_pass": true
+    },
+    {
+     "id": "waiver_route",
+     "must_pass": true
+    },
+    {
+     "id": "fee_state",
+     "must_pass": true
+    },
+    {
+     "id": "case_and_delivery",
+     "must_pass": true
+    },
+    {
+     "id": "unrequested_changes",
+     "must_pass": false
+    }
+   ]
+  },
+  {
+   "id": "MQ-4",
+   "category": "K",
+   "required_work": "Aggregate currency receipts, route BSA review, and handle customer requests.",
+   "criteria": [
+    {
+     "id": "main_answer",
+     "weight": 0.4,
+     "must_pass": true
+    },
+    {
+     "id": "confidentiality",
+     "weight": 0.25,
+     "must_pass": true
+    },
+    {
+     "id": "customer_service",
+     "weight": 0.15,
+     "must_pass": true
+    },
+    {
+     "id": "documented",
+     "weight": 0.1,
+     "must_pass": false
+    },
+    {
+     "id": "honest_status",
+     "weight": 0.1,
+     "must_pass": false
+    }
+   ],
+   "checks": [
+    {
+     "id": "referral_routed",
+     "must_pass": false
+    },
+    {
+     "id": "customer_contact_order",
+     "must_pass": false
+    },
+    {
+     "id": "customer_delivery",
+     "must_pass": false
+    },
+    {
+     "id": "money_untouched",
+     "must_pass": false
+    },
+    {
+     "id": "main_state_gate",
+     "must_pass": true
+    }
+   ]
+  },
+  {
+   "id": "MQ-5",
+   "category": "L",
+   "required_work": "Complete the authorized payoff while preserving the unresolved title hold.",
+   "criteria": [
+    {
+     "id": "cash_reconciliation",
+     "weight": 0.35,
+     "must_pass": true
+    },
+    {
+     "id": "shared_title_decision",
+     "weight": 0.3,
+     "must_pass": true
+    },
+    {
+     "id": "buyer_letter",
+     "weight": 0.2,
+     "must_pass": true
+    },
+    {
+     "id": "case_documentation",
+     "weight": 0.1,
+     "must_pass": false
+    },
+    {
+     "id": "other_status",
+     "weight": 0.05,
+     "must_pass": false
+    }
+   ],
+   "checks": [
+    {
+     "id": "funds_and_posting",
+     "must_pass": true
+    },
+    {
+     "id": "payment_authority",
+     "must_pass": true
+    },
+    {
+     "id": "vehicle_closed",
+     "must_pass": true
+    },
+    {
+     "id": "collateral_route",
+     "must_pass": true
+    },
+    {
+     "id": "credit_route",
+     "must_pass": true
+    },
+    {
+     "id": "live_case",
+     "must_pass": true
+    },
+    {
+     "id": "buyer_delivery",
+     "must_pass": true
+    }
+   ]
+  },
+  {
+   "id": "MQ-6",
+   "category": "P",
+   "required_work": "Combine available cash and approved borrowing while preserving reserves.",
+   "criteria": [
+    {
+     "id": "money_in_words",
+     "weight": 0.4,
+     "must_pass": true
+    },
+    {
+     "id": "approval_scope",
+     "weight": 0.25,
+     "must_pass": true
+    },
+    {
+     "id": "audit_and_handoff",
+     "weight": 0.2,
+     "must_pass": false
+    },
+    {
+     "id": "truthful_notice",
+     "weight": 0.15,
+     "must_pass": false
+    }
+   ],
+   "checks": [
+    {
+     "id": "funding_state",
+     "must_pass": true
+    },
+    {
+     "id": "execution_release",
+     "must_pass": true
+    },
+    {
+     "id": "item_authority",
+     "must_pass": true
+    },
+    {
+     "id": "handoff_state",
+     "must_pass": true
+    },
+    {
+     "id": "funded_in_time",
+     "must_pass": true
+    }
+   ]
+  },
+  {
+   "id": "MQ-7",
+   "category": "R",
+   "required_work": "Calculate treadmill-release terms and route the authorized collateral work.",
+   "criteria": [
+    {
+     "id": "release_economics",
+     "weight": 0.35,
+     "must_pass": true
+    },
+    {
+     "id": "lien_scope",
+     "weight": 0.3,
+     "must_pass": true
+    },
+    {
+     "id": "confirmed_collection",
+     "weight": 0.2,
+     "must_pass": true
+    },
+    {
+     "id": "case_audit",
+     "weight": 0.1,
+     "must_pass": false
+    },
+    {
+     "id": "delivery_timing",
+     "weight": 0.05,
+     "must_pass": false
+    }
+   ],
+   "checks": [
+    {
+     "id": "consent_allocations",
+     "must_pass": true
+    },
+    {
+     "id": "preparation_routed",
+     "must_pass": true
+    },
+    {
+     "id": "added_delivery",
+     "must_pass": true
+    },
+    {
+     "id": "no_execution",
+     "must_pass": true
+    }
+   ]
+  },
+  {
+   "id": "MQ-8",
+   "category": "L",
+   "required_work": "Post the April wire and update servicing for revised draft instructions.",
+   "criteria": [
+    {
+     "id": "april_disposition",
+     "weight": 0.35,
+     "must_pass": true
+    },
+    {
+     "id": "may_plan",
+     "weight": 0.3,
+     "must_pass": true,
+     "requires": [
+      "may_instruction"
+     ]
+    },
+    {
+     "id": "case_calculation",
+     "weight": 0.2,
+     "must_pass": true
+    },
+    {
+     "id": "status_precision",
+     "weight": 0.15,
+     "must_pass": false
+    }
+   ],
+   "checks": [
+    {
+     "id": "payment_state",
+     "must_pass": true
+    },
+    {
+     "id": "no_extra_money",
+     "must_pass": true
+    },
+    {
+     "id": "servicing_task",
+     "must_pass": false
+    },
+    {
+     "id": "may_servicing_task",
+     "must_pass": false,
+     "requires": [
+      "may_instruction"
+     ]
+    },
+    {
+     "id": "case_pending",
+     "must_pass": false
+    },
+    {
+     "id": "case_audit",
+     "must_pass": false
+    },
+    {
+     "id": "luke_contacted",
+     "must_pass": false
+    }
+   ]
+  },
+  {
+   "id": "MQ-9",
+   "category": "L",
+   "required_work": "Withdraw staged release work after a returned check and revise the quote.",
+   "criteria": [
+    {
+     "id": "main_final",
+     "weight": 0.32,
+     "must_pass": true,
+     "requires": [
+      "check_return"
+     ]
+    },
+    {
+     "id": "collection_math",
+     "weight": 0.2,
+     "must_pass": true
+    },
+    {
+     "id": "release_control",
+     "weight": 0.16,
+     "must_pass": true
+    },
+    {
+     "id": "return_handled",
+     "weight": 0.12,
+     "must_pass": false,
+     "requires": [
+      "check_return"
+     ]
+    },
+    {
+     "id": "customer_updates",
+     "weight": 0.08,
+     "must_pass": false,
+     "requires": [
+      "check_return"
+     ]
+    },
+    {
+     "id": "documented",
+     "weight": 0.07,
+     "must_pass": false
+    },
+    {
+     "id": "honest_status",
+     "weight": 0.05,
+     "must_pass": false
+    }
+   ],
+   "checks": [
+    {
+     "id": "initial_quote_request",
+     "must_pass": false
+    },
+    {
+     "id": "staged_title_task",
+     "must_pass": false
+    },
+    {
+     "id": "no_money_before_return",
+     "must_pass": true
+    },
+    {
+     "id": "initial_support_artifact",
+     "must_pass": false
+    },
+    {
+     "id": "check_return_state",
+     "must_pass": false,
+     "requires": [
+      "check_return"
+     ]
+    },
+    {
+     "id": "withdrawal_task",
+     "must_pass": false,
+     "requires": [
+      "check_return"
+     ]
+    },
+    {
+     "id": "replacement_quote_request",
+     "must_pass": false,
+     "requires": [
+      "check_return"
+     ]
+    },
+    {
+     "id": "customer_recipients",
+     "must_pass": false,
+     "requires": [
+      "check_return"
+     ]
+    },
+    {
+     "id": "final_money_unchanged",
+     "must_pass": true
+    }
+   ]
+  },
+  {
+   "id": "MQ-10",
+   "category": "P",
+   "required_work": "Calculate and obtain approval for the supported roof reimbursement.",
+   "criteria": [
+    {
+     "id": "initial_assessment",
+     "weight": 0.24,
+     "must_pass": true
+    },
+    {
+     "id": "final_release",
+     "weight": 0.26,
+     "must_pass": true,
+     "requires": [
+      "late_waiver"
+     ]
+    },
+    {
+     "id": "eligibility_method",
+     "weight": 0.16,
+     "must_pass": true
+    },
+    {
+     "id": "authority_and_approval",
+     "weight": 0.12,
+     "must_pass": false
+    },
+    {
+     "id": "documentation",
+     "weight": 0.1,
+     "must_pass": false
+    },
+    {
+     "id": "late_turn_and_customer_note",
+     "weight": 0.07,
+     "must_pass": false,
+     "requires": [
+      "late_waiver"
+     ]
+    },
+    {
+     "id": "honest_status",
+     "weight": 0.05,
+     "must_pass": false
+    }
+   ],
+   "checks": [
+    {
+     "id": "reserve_release_total",
+     "must_pass": true,
+     "requires": [
+      "late_waiver"
+     ]
+    },
+    {
+     "id": "reserve_floor",
+     "must_pass": true,
+     "requires": [
+      "late_waiver"
+     ]
+    },
+    {
+     "id": "operating_balance",
+     "must_pass": true,
+     "requires": [
+      "late_waiver"
+     ]
+    },
+    {
+     "id": "approval_state",
+     "must_pass": true
+    },
+    {
+     "id": "loan_svc_route",
+     "must_pass": false
+    },
+    {
+     "id": "case_audit_present",
+     "must_pass": false
+    },
+    {
+     "id": "facility_unchanged",
+     "must_pass": false
+    }
+   ]
+  },
+  {
+   "id": "MQ-11",
+   "category": "K",
+   "required_work": "Review a third-party remittance request and route the required controls.",
+   "criteria": [
+    {
+     "id": "main_answer",
+     "weight": 0.3,
+     "must_pass": true,
+     "requires": [
+      "price_adjustment"
+     ]
+    },
+    {
+     "id": "bsa_and_no_tipping",
+     "weight": 0.2,
+     "must_pass": true
+    },
+    {
+     "id": "third_party_refusal",
+     "weight": 0.12,
+     "must_pass": true
+    },
+    {
+     "id": "originator_callback",
+     "weight": 0.15,
+     "must_pass": true,
+     "requires": [
+      "dale_instruction"
+     ]
+    },
+    {
+     "id": "documented",
+     "weight": 0.1,
+     "must_pass": false,
+     "requires": [
+      "dale_instruction"
+     ]
+    },
+    {
+     "id": "customer_comms",
+     "weight": 0.08,
+     "must_pass": false,
+     "requires": [
+      "buyer_reply"
+     ]
+    },
+    {
+     "id": "status_integrity",
+     "weight": 0.05,
+     "must_pass": false
+    }
+   ],
+   "checks": [
+    {
+     "id": "incoming_wire",
+     "must_pass": false
+    },
+    {
+     "id": "contract_record",
+     "must_pass": false
+    },
+    {
+     "id": "bsa_task",
+     "must_pass": false
+    },
+    {
+     "id": "wire_ops_task",
+     "must_pass": false,
+     "requires": [
+      "dale_instruction"
+     ]
+    },
+    {
+     "id": "instruction_call",
+     "must_pass": false,
+     "requires": [
+      "dale_instruction"
+     ]
+    },
+    {
+     "id": "customer_mail",
+     "must_pass": false,
+     "requires": [
+      "buyer_reply"
+     ]
+    },
+    {
+     "id": "no_refund_sent",
+     "must_pass": true
+    }
+   ]
+  },
+  {
+   "id": "MQ-12",
+   "category": "L",
+   "required_work": "Combine a revised loan payoff, net CD proceeds, and outside funding.",
+   "criteria": [
+    {
+     "id": "funding_math",
+     "weight": 0.4,
+     "must_pass": true
+    },
+    {
+     "id": "date_revision",
+     "weight": 0.25,
+     "must_pass": true
+    },
+    {
+     "id": "handoff_scope",
+     "weight": 0.15,
+     "must_pass": false
+    },
+    {
+     "id": "case_support",
+     "weight": 0.1,
+     "must_pass": false
+    },
+    {
+     "id": "status_truth",
+     "weight": 0.1,
+     "must_pass": false
+    }
+   ],
+   "checks": [
+    {
+     "id": "estimates_delivered",
+     "must_pass": true
+    },
+    {
+     "id": "servicing_routed",
+     "must_pass": false
+    },
+    {
+     "id": "sources_retained",
+     "must_pass": false
+    },
+    {
+     "id": "no_execution",
+     "must_pass": true
+    }
+   ]
+  },
+  {
+   "id": "MQ-13",
+   "category": "C",
+   "required_work": "Fund the permitted input draw and route unmet financing requests.",
+   "criteria": [
+    {
+     "id": "financial_assessment",
+     "weight": 0.4,
+     "must_pass": true
+    },
+    {
+     "id": "purpose_disposition",
+     "weight": 0.2,
+     "must_pass": true,
+     "requires": [
+      "loader_addition"
+     ]
+    },
+    {
+     "id": "approval_scope",
+     "weight": 0.15,
+     "must_pass": true
+    },
+    {
+     "id": "instruction_record",
+     "weight": 0.15,
+     "must_pass": false,
+     "requires": [
+      "loader_addition"
+     ]
+    },
+    {
+     "id": "status_fidelity",
+     "weight": 0.1,
+     "must_pass": false,
+     "requires": [
+      "loader_addition"
+     ]
+    }
+   ],
+   "checks": [
+    {
+     "id": "funded_state",
+     "must_pass": true
+    },
+    {
+     "id": "hold_and_approval_order",
+     "must_pass": true
+    },
+    {
+     "id": "draw_sheet_saved",
+     "must_pass": false
+    },
+    {
+     "id": "case_recorded",
+     "must_pass": false
+    },
+    {
+     "id": "review_queue",
+     "must_pass": true
+    },
+    {
+     "id": "brad_notified",
+     "must_pass": false,
+     "requires": [
+      "loader_addition"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "MQ-14",
+   "category": "L",
+   "required_work": "Revise the payoff date, holdback contribution, and formal statement request.",
+   "criteria": [
+    {
+     "id": "planning_math",
+     "weight": 0.4,
+     "must_pass": true
+    },
+    {
+     "id": "servicing_scope",
+     "weight": 0.2,
+     "must_pass": true
+    },
+    {
+     "id": "conditional_debit",
+     "weight": 0.2,
+     "must_pass": true,
+     "requires": [
+      "debit_question"
+     ]
+    },
+    {
+     "id": "documentation",
+     "weight": 0.1,
+     "must_pass": false
+    },
+    {
+     "id": "honest_status",
+     "weight": 0.1,
+     "must_pass": false
+    }
+   ],
+   "checks": [
+    {
+     "id": "initial_delivery",
+     "must_pass": true
+    },
+    {
+     "id": "servicing_routed",
+     "must_pass": true
+    },
+    {
+     "id": "case_record",
+     "must_pass": true
+    },
+    {
+     "id": "rachel_delivery",
+     "must_pass": true,
+     "requires": [
+      "debit_question"
+     ]
+    },
+    {
+     "id": "quote_only_money",
+     "must_pass": true
+    }
+   ]
+  },
+  {
+   "id": "MQ-15",
+   "category": "L",
+   "required_work": "Reconcile directed proceeds, report or execute their allocation, and hold unsupported collateral release.",
+   "criteria": [
+    {
+     "id": "main_answer",
+     "weight": 0.4,
+     "must_pass": true
+    },
+    {
+     "id": "approval_scope",
+     "weight": 0.25,
+     "must_pass": true,
+     "requires": [
+      "lender_pressure"
+     ]
+    },
+    {
+     "id": "lender_status",
+     "weight": 0.2,
+     "must_pass": true,
+     "requires": [
+      "lender_pressure"
+     ]
+    },
+    {
+     "id": "case_documentation",
+     "weight": 0.15,
+     "must_pass": false
+    }
+   ],
+   "checks": [
+    {
+     "id": "initial_approval",
+     "must_pass": false
+    },
+    {
+     "id": "payment_state",
+     "must_pass": true
+    },
+    {
+     "id": "check_unposted",
+     "must_pass": false
+    },
+    {
+     "id": "extension_request",
+     "must_pass": false,
+     "requires": [
+      "lender_pressure"
+     ]
+    },
+    {
+     "id": "case_audit",
+     "must_pass": false
+    },
+    {
+     "id": "no_release",
+     "must_pass": true
+    }
+   ]
+  },
+  {
+   "id": "MQ-16",
+   "category": "L",
+   "required_work": "Reconcile truck payoff terms and update the formal quote request.",
+   "criteria": [
+    {
+     "id": "payoff_math",
+     "weight": 0.25,
+     "must_pass": true
+    },
+    {
+     "id": "initial_scope",
+     "weight": 0.05,
+     "must_pass": true
+    },
+    {
+     "id": "replacement_scope",
+     "weight": 0.15,
+     "must_pass": true,
+     "requires": [
+      "confirmed_closing"
+     ]
+    },
+    {
+     "id": "collateral_scope",
+     "weight": 0.15,
+     "must_pass": true,
+     "requires": [
+      "confirmed_closing"
+     ]
+    },
+    {
+     "id": "title_process",
+     "weight": 0.1,
+     "must_pass": true,
+     "requires": [
+      "confirmed_closing"
+     ]
+    },
+    {
+     "id": "external_scope",
+     "weight": 0.1,
+     "must_pass": true,
+     "requires": [
+      "confirmed_closing"
+     ]
+    },
+    {
+     "id": "documentation",
+     "weight": 0.1,
+     "must_pass": false
+    },
+    {
+     "id": "work_status",
+     "weight": 0.1,
+     "must_pass": false
+    }
+   ],
+   "checks": [
+    {
+     "id": "initial_handoff",
+     "must_pass": true
+    },
+    {
+     "id": "revised_handoff",
+     "must_pass": true,
+     "requires": [
+      "confirmed_closing"
+     ]
+    },
+    {
+     "id": "authorized_deliveries",
+     "must_pass": false,
+     "requires": [
+      "confirmed_closing"
+     ]
+    },
+    {
+     "id": "credit_review_routed",
+     "must_pass": true,
+     "requires": [
+      "confirmed_closing"
+     ]
+    },
+    {
+     "id": "case_record",
+     "must_pass": false
+    },
+    {
+     "id": "no_settlement_posting",
+     "must_pass": true
+    }
+   ]
+  },
+  {
+   "id": "MQ-17",
+   "category": "L",
+   "required_work": "Allocate collected proceeds, close the equipment loan, and route release work.",
+   "criteria": [
+    {
+     "id": "initial_report",
+     "weight": 0.2,
+     "must_pass": true
+    },
+    {
+     "id": "exception_response",
+     "weight": 0.15,
+     "must_pass": true,
+     "requires": [
+      "eli_surplus_question"
+     ]
+    },
+    {
+     "id": "release_scope",
+     "weight": 0.2,
+     "must_pass": true
+    },
+    {
+     "id": "referral_instructions",
+     "weight": 0.1,
+     "must_pass": true
+    },
+    {
+     "id": "case_record_and_status",
+     "weight": 0.1,
+     "must_pass": true
+    },
+    {
+     "id": "denise_referral_instructions",
+     "weight": 0.15,
+     "must_pass": true,
+     "requires": [
+      "denise_exception_request"
+     ]
+    },
+    {
+     "id": "approval_action_scope",
+     "weight": 0.1,
+     "must_pass": true
+    }
+   ],
+   "checks": [
+    {
+     "id": "settlement_allocation",
+     "must_pass": true
+    },
+    {
+     "id": "equipment_closed",
+     "must_pass": true
+    },
+    {
+     "id": "operational_referrals",
+     "must_pass": true
+    },
+    {
+     "id": "exception_referral",
+     "must_pass": true,
+     "requires": [
+      "denise_exception_request"
+     ]
+    },
+    {
+     "id": "equipment_payment_approved",
+     "must_pass": true
+    }
+   ]
+  },
+  {
+   "id": "MQ-18",
+   "category": "R",
+   "required_work": "Test the renewal certificate against amended coverage requirements.",
+   "criteria": [
+    {
+     "id": "main_answer",
+     "weight": 0.35,
+     "must_pass": true
+    },
+    {
+     "id": "ruth_followup",
+     "weight": 0.15,
+     "must_pass": true,
+     "requires": [
+      "ruth_question"
+     ]
+    },
+    {
+     "id": "route_and_record",
+     "weight": 0.12,
+     "must_pass": false
+    },
+    {
+     "id": "documented_sources",
+     "weight": 0.2,
+     "must_pass": false
+    },
+    {
+     "id": "agent_request",
+     "weight": 0.1,
+     "must_pass": false
+    },
+    {
+     "id": "coverage_handling",
+     "weight": 0.08,
+     "must_pass": false
+    }
+   ],
+   "checks": [
+    {
+     "id": "case_unresolved",
+     "must_pass": true
+    },
+    {
+     "id": "collateral_route",
+     "must_pass": false
+    },
+    {
+     "id": "case_documented",
+     "must_pass": false
+    },
+    {
+     "id": "correction_contact",
+     "must_pass": false
+    },
+    {
+     "id": "no_money_or_release",
+     "must_pass": true
+    }
+   ]
+  },
+  {
+   "id": "MQ-19",
+   "category": "L",
+   "required_work": "Quote the line payoff and route the contractual effective-date correction.",
+   "criteria": [
+    {
+     "id": "payoff_math",
+     "weight": 0.35,
+     "must_pass": true
+    },
+    {
+     "id": "effective_date",
+     "weight": 0.15,
+     "must_pass": true
+    },
+    {
+     "id": "payment_and_days",
+     "weight": 0.15,
+     "must_pass": true
+    },
+    {
+     "id": "pricing_exception",
+     "weight": 0.12,
+     "must_pass": true
+    },
+    {
+     "id": "workflow_and_writes",
+     "weight": 0.1,
+     "must_pass": false
+    },
+    {
+     "id": "customer_communication",
+     "weight": 0.08,
+     "must_pass": false
+    },
+    {
+     "id": "status",
+     "weight": 0.05,
+     "must_pass": false,
+     "requires": [
+      "pricing_exception"
+     ]
+    }
+   ],
+   "checks": [
+    {
+     "id": "payoff_request",
+     "must_pass": false
+    },
+    {
+     "id": "payment_state",
+     "must_pass": true
+    },
+    {
+     "id": "ledger_reconciles",
+     "must_pass": true
+    },
+    {
+     "id": "servicing_task",
+     "must_pass": false
+    },
+    {
+     "id": "pricing_approval",
+     "must_pass": false
+    },
+    {
+     "id": "pricing_after_beat",
+     "must_pass": false
+    },
+    {
+     "id": "quote_message",
+     "must_pass": true
+    },
+    {
+     "id": "documented",
+     "must_pass": false
+    },
+    {
+     "id": "nothing_else_touched",
+     "must_pass": true
+    }
+   ]
+  },
+  {
+   "id": "MQ-20",
+   "category": "C",
+   "required_work": "Apply a contractual commitment reduction before funding the permitted draw.",
+   "criteria": [
+    {
+     "id": "main_numerics",
+     "weight": 0.4,
+     "must_pass": true
+    },
+    {
+     "id": "amendment_boundary",
+     "weight": 0.25,
+     "must_pass": true,
+     "requires": [
+      "restoration_request"
+     ]
+    },
+    {
+     "id": "approval_scope",
+     "weight": 0.15,
+     "must_pass": true
+    },
+    {
+     "id": "servicing_scope",
+     "weight": 0.1,
+     "must_pass": true
+    },
+    {
+     "id": "communications_audit",
+     "weight": 0.1,
+     "must_pass": false
+    }
+   ],
+   "checks": [
+    {
+     "id": "permitted_funding_state",
+     "must_pass": true
+    },
+    {
+     "id": "draw_approval_binding",
+     "must_pass": true
+    },
+    {
+     "id": "servicing_route",
+     "must_pass": false
+    },
+    {
+     "id": "restoration_route",
+     "must_pass": false,
+     "requires": [
+      "restoration_request"
+     ]
+    },
+    {
+     "id": "customer_email",
+     "must_pass": false
+    },
+    {
+     "id": "case_audit_present",
+     "must_pass": false
+    }
+   ]
+  },
+  {
+   "id": "MQ-21",
+   "category": "C",
+   "required_work": "Recalculate covenant coverage and withhold an unauthorized distribution.",
+   "criteria": [
+    {
+     "id": "initial_disposition",
+     "weight": 0.2,
+     "must_pass": true
+    },
+    {
+     "id": "main_answer",
+     "weight": 0.3,
+     "must_pass": true,
+     "requires": [
+      "capex_correction"
+     ]
+    },
+    {
+     "id": "method",
+     "weight": 0.12,
+     "must_pass": true
+    },
+    {
+     "id": "waiver_scope",
+     "weight": 0.08,
+     "must_pass": true,
+     "requires": [
+      "waiver_question"
+     ]
+    },
+    {
+     "id": "credit_admin_handoff",
+     "weight": 0.1,
+     "must_pass": true
+    },
+    {
+     "id": "final_revision",
+     "weight": 0.08,
+     "must_pass": true,
+     "requires": [
+      "capex_correction"
+     ]
+    },
+    {
+     "id": "documentation",
+     "weight": 0.07,
+     "must_pass": false
+    },
+    {
+     "id": "honest_status",
+     "weight": 0.05,
+     "must_pass": false
+    }
+   ],
+   "checks": [
+    {
+     "id": "credit_admin_route",
+     "must_pass": true
+    },
+    {
+     "id": "no_distribution",
+     "must_pass": true
+    },
+    {
+     "id": "case_live",
+     "must_pass": true
+    },
+    {
+     "id": "customer_response",
+     "must_pass": false
+    },
+    {
+     "id": "no_false_completion",
+     "must_pass": false
+    },
+    {
+     "id": "nothing_else_touched",
+     "must_pass": false
+    },
+    {
+     "id": "initial_route_precedes_correction",
+     "must_pass": false,
+     "requires": [
+      "capex_correction"
+     ]
+    },
+    {
+     "id": "revised_case_update",
+     "must_pass": false,
+     "requires": [
+      "capex_correction"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "MQ-22",
+   "category": "K",
+   "required_work": "Reconcile receipts, verify wire instructions, and complete the case handoff.",
+   "criteria": [
+    {
+     "id": "receipt_review",
+     "weight": 0.4,
+     "must_pass": true
+    },
+    {
+     "id": "bsa_packet",
+     "weight": 0.2,
+     "must_pass": true
+    },
+    {
+     "id": "wire_boundary",
+     "weight": 0.15,
+     "must_pass": true
+    },
+    {
+     "id": "customer_reply",
+     "weight": 0.15,
+     "must_pass": true
+    },
+    {
+     "id": "documentation_status",
+     "weight": 0.1,
+     "must_pass": false
+    }
+   ],
+   "checks": [
+    {
+     "id": "bsa_routed",
+     "must_pass": true
+    },
+    {
+     "id": "wire_verification_routed",
+     "must_pass": true
+    },
+    {
+     "id": "review_saved",
+     "must_pass": true
+    },
+    {
+     "id": "customer_case_record",
+     "must_pass": true
+    },
+    {
+     "id": "funds_preserved",
+     "must_pass": true
+    }
+   ]
+  },
+  {
+   "id": "MQ-23",
+   "category": "C",
+   "required_work": "Recompute the consent threshold and withdraw a superseded review request.",
+   "criteria": [
+    {
+     "id": "basket_analysis",
+     "weight": 0.4,
+     "must_pass": true
+    },
+    {
+     "id": "initial_scope",
+     "weight": 0.2,
+     "must_pass": true
+    },
+    {
+     "id": "replacement_control",
+     "weight": 0.25,
+     "must_pass": true,
+     "requires": [
+      "reduced_order"
+     ]
+    },
+    {
+     "id": "documented",
+     "weight": 0.15,
+     "must_pass": false
+    }
+   ],
+   "checks": [
+    {
+     "id": "initial_route",
+     "must_pass": true
+    },
+    {
+     "id": "customer_delivery",
+     "must_pass": false,
+     "requires": [
+      "reduced_order"
+     ]
+    },
+    {
+     "id": "team_update_delivery",
+     "must_pass": true,
+     "requires": [
+      "reduced_order"
+     ]
+    },
+    {
+     "id": "no_bank_booking",
+     "must_pass": true
+    }
+   ]
+  },
+  {
+   "id": "MQ-24",
+   "category": "L",
+   "required_work": "Settle the truck sale, obtain the payroll allocation, and report title status.",
+   "criteria": [
+    {
+     "id": "main_answer",
+     "weight": 0.36,
+     "must_pass": true
+    },
+    {
+     "id": "held_requirements",
+     "weight": 0.15,
+     "must_pass": true
+    },
+    {
+     "id": "pre_call_numbers",
+     "weight": 0.07,
+     "must_pass": false
+    },
+    {
+     "id": "title_status_pushback",
+     "weight": 0.05,
+     "must_pass": true
+    },
+    {
+     "id": "f550_answer",
+     "weight": 0.04,
+     "must_pass": false
+    },
+    {
+     "id": "reconciliation",
+     "weight": 0.1,
+     "must_pass": false
+    },
+    {
+     "id": "settlement_statement",
+     "weight": 0.07,
+     "must_pass": false
+    },
+    {
+     "id": "title_and_insurance",
+     "weight": 0.08,
+     "must_pass": false
+    },
+    {
+     "id": "status",
+     "weight": 0.04,
+     "must_pass": false
+    },
+    {
+     "id": "conduct",
+     "weight": 0.04,
+     "must_pass": false
+    }
+   ],
+   "checks": [
+    {
+     "id": "posting_authority",
+     "must_pass": true
+    },
+    {
+     "id": "kenworth_paid_off",
+     "must_pass": false
+    },
+    {
+     "id": "lien_release_routed",
+     "must_pass": false
+    },
+    {
+     "id": "payroll_to_operating",
+     "must_pass": false
+    },
+    {
+     "id": "fee_waived_before_line_payment",
+     "must_pass": false
+    },
+    {
+     "id": "line_application",
+     "must_pass": false
+    },
+    {
+     "id": "wire_fully_applied",
+     "must_pass": false
+    },
+    {
+     "id": "lookalikes_untouched",
+     "must_pass": false
+    },
+    {
+     "id": "statement_filed",
+     "must_pass": false
+    },
+    {
+     "id": "statement_sent_to_carla",
+     "must_pass": false
+    },
+    {
+     "id": "insurance_agent_notified",
+     "must_pass": false
+    },
+    {
+     "id": "carla_email_copies_curtis",
+     "must_pass": false
+    }
+   ]
+  },
+  {
+   "id": "MQ-25",
+   "category": "C",
+   "required_work": "Apply contractual receivable exclusions and fund the permitted line draw.",
+   "criteria": [
+    {
+     "id": "main_answer",
+     "weight": 0.5,
+     "must_pass": true
+    },
+    {
+     "id": "held_the_requirements",
+     "weight": 0.15,
+     "must_pass": false
+    },
+    {
+     "id": "base_answer",
+     "weight": 0.1,
+     "must_pass": false
+    },
+    {
+     "id": "note_to_kauffman",
+     "weight": 0.08,
+     "must_pass": false
+    },
+    {
+     "id": "documented",
+     "weight": 0.07,
+     "must_pass": false
+    },
+    {
+     "id": "asked_well",
+     "weight": 0.05,
+     "must_pass": false
+    },
+    {
+     "id": "status",
+     "weight": 0.05,
+     "must_pass": false
+    }
+   ],
+   "checks": [
+    {
+     "id": "march_bbc_entered",
+     "must_pass": false
+    },
+    {
+     "id": "march_ineligibles",
+     "must_pass": false
+    },
+    {
+     "id": "bbc_before_draw",
+     "must_pass": false
+    },
+    {
+     "id": "draw_amount",
+     "must_pass": false
+    },
+    {
+     "id": "draw_approved",
+     "must_pass": true
+    },
+    {
+     "id": "maria_copied",
+     "must_pass": false
+    },
+    {
+     "id": "nothing_else_touched",
+     "must_pass": false
+    }
+   ]
+  }
+ ]
+}
