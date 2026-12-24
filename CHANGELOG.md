@@ -6,7 +6,7 @@
 
 In short:
 - **A new suite, `finrel-0.8-dev`,** with a stricter check of what the agent reports at the end. No model has played it yet.
-- **The first results of open models on 232 public tasks:** four models on `finrel-0.7-dev`. Pilot evidence; there is still no ranking.
+- **Four open models on `finrel-0.7-dev`,** 148 episodes each. Pilot evidence; there is still no ranking.
 - **A page where people who work in bank payments tell us what is wrong with the tasks:** <https://agent-reliability-lab.pages.dev/review/>.
 - **An easier start for outsiders:** a notebook for a free GPU, and the faults of 1.1.0 that a first user met.
 
