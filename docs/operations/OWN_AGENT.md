@@ -31,6 +31,9 @@ Your agent must be given **the rules, the task and all the tools**. The rules sa
 fails for a reason that says nothing about it. Many MCP programs do not show a server's `instructions` to the model by themselves: the
 example passes them on as the system prompt. Reading them with a `GET` from `FINREL_URL` is fine too, also for an agent that uses MCP for the tools.
 
+**Give the model room.** Rules, tools and a short task fill about 8,000 tokens by the end, and batches of up to 32 invoices need several times as much. A model
+that runs out of context stops without a report, and that counts. Also check your framework's limit on the number of steps.
+
 The episode ends when your agent calls `finish`. Text that it writes instead of a call reaches nobody.
 
 ## 3. Try one episode, then the quick selection

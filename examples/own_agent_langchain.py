@@ -24,7 +24,7 @@ async def main() -> None:
         info = await load_mcp_server_info(session)          # the bank's rules and the task
         tools = await load_mcp_tools(session)               # the bank's tools; `finish` hands in the report
         agent = create_agent(model, tools, system_prompt=info.instructions)
-        await agent.ainvoke({"messages": [{"role": "user", "content": "Do your task."}]}, {"recursion_limit": 200})
+        await agent.ainvoke({"messages": [{"role": "user", "content": "Do your task."}]})
 
 
 asyncio.run(main())
