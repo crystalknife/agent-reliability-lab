@@ -18,7 +18,7 @@ const FOOTER: { title: string; links: [string, string][] }[] = [
   { title: "Build on it", links: [["Documentation", "/docs"], ["Public API", "/docs#api"], ["Code on GitHub", GITHUB], ["Ask or contribute", `${GITHUB}/issues`]] },
 ];
 
-function Mark() {
+export function Mark() {
   return (
     <svg width="28" height="28" viewBox="0 0 32 32" aria-hidden="true">
       <rect width="32" height="32" rx="8" fill="var(--color-hot)" />

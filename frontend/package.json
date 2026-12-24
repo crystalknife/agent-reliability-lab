@@ -11,6 +11,9 @@
     "data": "python ../scripts/export_task_catalog.py public/data/tasks.json && node scripts/export-data.mjs",
     "test": "vitest run",
     "e2e": "playwright test",
+    "dev:review": "vite -c vite.review.config.ts",
+    "build:review": "tsc -p tsconfig.json && vite build -c vite.review.config.ts",
+    "e2e:review": "playwright test -c playwright.review.config.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {

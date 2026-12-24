@@ -1,0 +1,10 @@
+{
+  "timeZone": "Asia/Kolkata",
+  "runtimeVersion": "V8",
+  "exceptionLogging": "NONE",
+  "oauthScopes": ["https://www.googleapis.com/auth/drive.file"],
+  "dependencies": {
+    "enabledAdvancedServices": [{"userSymbol": "Drive", "version": "v3", "serviceId": "drive"}]
+  },
+  "webapp": {"access": "ANYONE_ANONYMOUS", "executeAs": "USER_DEPLOYING"}
+}

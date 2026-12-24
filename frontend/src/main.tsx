@@ -3,7 +3,7 @@ import { createRoot } from "react-dom/client";
 import { MotionConfig } from "motion/react";
 import "@fontsource-variable/host-grotesk";
 import "@fontsource-variable/geist-mono";
-import "./theme.css";
+import "./main.css";
 import { App } from "./App";
 
 createRoot(document.getElementById("root")!).render(

@@ -37,6 +37,9 @@ push to main / manual run ► same checks ─► deploy-cloudflare (only if ever
 | `Deploy to Cloudflare Pages` | push to `main` or a manual run on `main`; see section 6 | no |
 | `Cloudflare Pages preview` | same-repository pull requests, only if previews are enabled | no |
 
+The [review site](REVIEW_SITE.md) has its own workflow, `review-site.yml`: pull requests build it and test it in a browser, and `main` puts it on GitHub
+Pages once the variable `REVIEW_RECEIVER_URL` is set.
+
 Two more workflows are started by hand and call no model:
 
 | Workflow | What it does | Needs, once |

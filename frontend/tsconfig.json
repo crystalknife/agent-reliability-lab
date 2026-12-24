@@ -12,5 +12,5 @@
     "noUnusedParameters": true,
     "types": ["vite/client"]
   },
-  "include": ["src", "scripts", "vite.config.ts"]
+  "include": ["src", "review", "scripts", "vite.config.ts", "vite.review.config.ts"]
 }
