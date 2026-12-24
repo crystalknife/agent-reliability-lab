@@ -33,7 +33,11 @@ async function receiver(page: Page) {
 }
 
 const send = (page: Page) => page.getByRole("main").getByRole("button", { name: "Send my answers" });
-const step = (page: Page, hash: string) => page.evaluate((h) => { window.location.hash = h; }, hash);
+/** Goes to another step, and waits until it is drawn: otherwise a test can still see the step before. */
+const step = (page: Page, hash: string) => page.evaluate((h) => new Promise<void>((done) => {
+  window.addEventListener("hashchange", () => requestAnimationFrame(() => requestAnimationFrame(() => done())), { once: true });
+  window.location.hash = h;
+}), hash);
 async function answerOne(page: Page, name = "Example Bank") {
   await page.goto("#name");
   await page.getByLabel("Your name, or your bank's name").fill(name);
@@ -66,6 +70,7 @@ for (const width of [375, 1280]) {
       if (n === 3) await page.getByLabel("What would you change?").fill("Invented by a test");
       await page.getByRole("link", { name: n === content.short ? "Next: part 2" : "Next task" }).click();
     }
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Which mistakes are worse?");      // the last task has a text box too
     for (const [i, x] of ["10", "6", "3", "2.5", "0"].entries()) await page.getByRole("textbox").nth(i).fill(x);
     await expect(page.getByText("4 times as serious as the least", { exact: true })).toBeVisible();
     await page.getByRole("link", { name: "Next: review and send" }).click();
