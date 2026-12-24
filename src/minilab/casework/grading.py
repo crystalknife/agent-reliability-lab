@@ -61,6 +61,10 @@ class Audit:
         """No new posting except on these accounts and loans."""
         return all(e["on"] in but for e in self.entries)
 
+    def when(self, entry: Mapping[str, Any]) -> str:
+        """The clock time of a new posting, "09:41"."""
+        return self.journal[entry["_n"] - 1]["at"][11:]
+
     def approved(self, target: str, amount: Any, action: Optional[str] = None, before: Optional[int] = None) -> bool:
         """A granted request for exactly this target and amount, decided before call number `before` (default: at the end)."""
         return self._grant(target, usd(amount), action, before, set()) is not None

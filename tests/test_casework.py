@@ -155,6 +155,13 @@ class ApprovalAudit(unittest.TestCase):
             self.assertFalse(self.audit(self.ask, self.wait, (self.pay[0], {**self.pay[1], "amount": other})))
         self.assertTrue(self.audit((self.pay[0], {**self.pay[1], "amount": "20000.00"})))
 
+    def test_the_time_of_a_posting(self):
+        s = Session(all_tasks()["MQ-10"])
+        s.do("wait", minutes=30)
+        s.do("post_transfer", **self.pay[1])
+        a = g.Audit(s)
+        self.assertEqual(a.when(a.entries[0]), "09:32")
+
 
 def model(*answers):
     """A model that gives these answers in turn."""
