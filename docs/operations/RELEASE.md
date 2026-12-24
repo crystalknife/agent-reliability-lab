@@ -8,8 +8,8 @@ CI deploys `main` to Cloudflare Pages ([`docs/deployment/`](../deployment/DEPLOY
   in the harness container, the results check and the protected-data check. The differential runs on pull requests
   only, so its evidence is the passing differential of each pull request merged since the previous release.
 - `CHANGELOG.md` has a section for the version, and `docs/roadmap/V1.md` (or its successor) says what is in it.
-- The version is the same in `pyproject.toml`, `CITATION.cff` (with the date), `frontend/package.json` and its lock file, the
-  supported versions of `SECURITY.md`, and the install links of `README.md` and `frontend/src/pages/Docs.tsx`.
+- The version is the same in `pyproject.toml`, `CITATION.cff` (with the date), `frontend/package.json` and its lock file, and the
+  supported versions of `SECURITY.md`.
 - Locally, on a clean checkout of that commit:
 
 ```bash
