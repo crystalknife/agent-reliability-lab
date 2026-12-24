@@ -217,8 +217,9 @@ async function publish(request, env, id, data) {
   if (Array.from(digest, (b) => b.toString(16).padStart(2, "0")).join("") !== wanted) throw new Refused(401, "wrong or missing key");
   if (!RUN_ID.test(id)) throw new Refused(400, "a run id has at most 64 letters, digits, - and _");
   if (request.method === "DELETE") {
-    // an empty row stays, from the year 1970: a sender that goes on must not bring the run back
-    await stored(env.LIVE.prepare("UPDATE live_runs SET created_at = 0, experiment = '', detail = '' WHERE id = ?").bind(id).run());
+    // an empty row stays, from the year 1970, also for a run that has not arrived yet: a sender that goes on must not bring it back
+    await stored(env.LIVE.prepare(`INSERT INTO live_runs (id, created_at, received_at, experiment, detail) VALUES (?1, 0, ?2, '', '')
+      ON CONFLICT (id) DO UPDATE SET created_at = 0, experiment = '', detail = ''`).bind(id, now()).run());
   } else {
     if (Number(request.headers.get("Content-Length")) > 4 * MAX_RUN) throw new Refused(413, `a run may have ${MAX_RUN} characters`);
     const run = await checked(await request.text(), id, data);

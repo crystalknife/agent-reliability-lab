@@ -222,8 +222,11 @@ re-executed records (`results/finrel/`). Each entry carries its evidence grade, 
   oracle it succeeded in 11 of 30. No money was lost or paid twice.
 - *Pilot:* [Gemma 4 26B](docs/experiments/FINREL-PILOT-GEMMA-4-26B.md) on the same cells, on Kaggle's free GPUs. By the oracle it
   succeeded in 14 of 32.
+- *Pilot:* [four open models](docs/experiments/FINREL-OPEN-MODELS-0.7-REPORT.md) on 148 episodes of `finrel-0.7-dev`, on Kaggle's free
+  GPUs. By the oracle, in alphabetical order: Gemma 4 26B 38 of 148, gpt-oss-20b 35 of the 110 that count, Nemotron 3.5 Lightning 43 of 148,
+  Qwen4-35B 77 of 148. Each fails in its own way: unreadable reports, broken replies, wrong amounts, a skipped status check. Not a ranking.
 
-No language model has been run on the newer suites yet, and no bank has reviewed the tasks.
+No bank has reviewed the tasks yet.
 
 **MiniLab.** Four studies on the MiniBank question-answering suite, all with a local Qwen3-4B at temperature 0:
 

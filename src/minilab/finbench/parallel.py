@@ -48,13 +48,15 @@ _worker: Dict[str, Any] = {}         # in a worker: its job, or the reason it ca
 
 
 def pack(spec: Spec, policy: str, agent: Any, cfg: Dict[str, Any], seeds: Optional[Sequence[int]],
-         repeats: Optional[int], wall_clock: Callable[[], float], workers: Any) -> bytes:
+         repeats: Optional[int], templates: Optional[Sequence[str]], wall_clock: Callable[[], float],
+         workers: Any) -> bytes:
     """What a worker needs, or RunRefused, before anything is written."""
     if type(workers) is not int or not 1 <= workers <= MAX_WORKERS:
         raise R.RunRefused(f"workers must be a whole number from 1 to {MAX_WORKERS}")
     try:
         return pickle.dumps({"spec_path": str(spec.path), "spec_sha256": spec.sha256, "policy": policy, "agent": agent,
-                             "cfg": cfg, "seeds": seeds, "repeats": repeats, "wall_clock": wall_clock})
+                             "cfg": cfg, "seeds": seeds, "repeats": repeats, "templates": templates,
+                             "wall_clock": wall_clock})
     except Exception as e:  # noqa: BLE001 - whatever a caller's agent holds
         raise R.RunRefused(f"this agent or clock cannot be sent to a worker process ({type(e).__name__})") from None
 
@@ -78,7 +80,7 @@ def _start(job: bytes, run_dir: str, source: Any, leash: Any, crew: Any) -> None
         if spec.sha256 != _worker["spec_sha256"] or run_manifest.source_manifest() != source:
             _worker["problem"] = "error:worker_code_or_spec_changed"
             return
-        _worker.update(spec=spec, cells=R.planned_cells(spec, _worker["policy"], _worker["seeds"], _worker["repeats"]),
+        _worker.update(spec=spec, cells=R.planned_cells(spec, *(_worker[k] for k in ("policy", "seeds", "repeats", "templates"))),
                        run_id=Path(run_dir).name, pins=spec.pins_of(_worker["policy"]),
                        configuration=spec.configuration(_worker["policy"])[1])
         if R._is_hosted(_worker["agent"]):

@@ -271,11 +271,21 @@ class ModelAgent:
         return cfg
 
 
+def templates_problem(spec: Spec, policy: str, templates: Any) -> Optional[str]:
+    """Why this is not a model run's selection of templates (None: it is; None itself: all of them)."""
+    if templates is not None and not (isinstance(templates, list) and templates and all(type(t) is str for t in templates)
+                                      and len(set(templates)) == len(templates)
+                                      and set(templates) <= {c.template_id for c in spec.cells(policy)}):
+        return f"templates must be distinct templates that {spec.spec_id} has cells of for {policy!r}"
+    return None
+
+
 def planned_cells(spec: Spec, policy: str, seeds: Optional[Sequence[int]] = None,
-                  repeats: Optional[int] = None) -> List[Any]:
-    """A policy's cells in the spec's fixed order, restricted to `seeds` (None = every seed), each played `repeats` times
-    (None = as often as the spec says)."""
-    cells = [c for c in spec.cells(policy) if seeds is None or c.seed in seeds]
+                  repeats: Optional[int] = None, templates: Optional[Sequence[str]] = None) -> List[Any]:
+    """A policy's cells in the spec's fixed order, restricted to `seeds` and `templates` (None = all of them), each played
+    `repeats` times (None = as often as the spec says)."""
+    cells = [c for c in spec.cells(policy) if (seeds is None or c.seed in seeds)
+             and (templates is None or c.template_id in templates)]
     return cells if repeats is None else [replace(c, repeat=n) for c in cells if c.repeat == 0 for n in range(repeats)]
 
 
@@ -535,10 +545,10 @@ def run(spec: Spec, policy: str, out: Optional[Path] = None, *,
         progress: Optional[Callable[[int, int, Dict[str, Any]], None]] = None,
         agent: Optional[ModelAgent] = None, seeds: Optional[Sequence[int]] = None,
         repeats: Optional[int] = None, workers: Optional[int] = None,
-        attestations: Sequence[Dict[str, Any]] = ()) -> RunOutcome:
+        attestations: Sequence[Dict[str, Any]] = (), templates: Optional[Sequence[str]] = None) -> RunOutcome:
     """`progress(done, total, episode)` receives a detached copy of each persisted episode. `agent`: a model runs
-    `policy`'s cell grid instead of the reference policy; `seeds` (model runs only) restricts the grid, and `repeats` (model
-    runs only) plays each of its cells that often. `workers`: play the cells on that many processes (`parallel`).
+    `policy`'s cell grid instead of the reference policy; `seeds` and `templates` (model runs only) restrict the grid, and
+    `repeats` (model runs only) plays each of its cells that often. `workers`: play the cells on that many processes (`parallel`).
     `attestations`: a study's, for a hosted model on a split that is not public (`attested`)."""
     if spec.pin_mismatches:
         raise RunRefused("the installed code does not match the spec's pins: " + "; ".join(
@@ -567,7 +577,13 @@ def run(spec: Spec, policy: str, out: Optional[Path] = None, *,
         if repeats_problem(repeats):
             raise RunRefused(repeats_problem(repeats))
         repeats = None if repeats == spec.raw["repeats"] else repeats
-    cells = planned_cells(spec, policy, seeds, repeats)
+    if templates is not None:
+        if agent is None:
+            raise RunRefused("a template selection is for model runs; a reference run covers its whole cell grid")
+        templates = sorted(templates)
+        if templates_problem(spec, policy, templates):
+            raise RunRefused(templates_problem(spec, policy, templates))
+    cells = planned_cells(spec, policy, seeds, repeats, templates)
     if not cells:
         raise RunRefused(f"spec {spec.spec_id} declares no cells for policy {policy!r}")
     if len(cells) > MAX_EPISODES:
@@ -600,7 +616,7 @@ def run(spec: Spec, policy: str, out: Optional[Path] = None, *,
         raise RunRefused(str(e)) from None
     if workers is not None:
         from . import parallel
-        job = parallel.pack(spec, policy, agent, cfg, seeds, repeats, wall_clock, workers)
+        job = parallel.pack(spec, policy, agent, cfg, seeds, repeats, templates, wall_clock, workers)
     pins = spec.pins                                        # one copy, used for the manifest
     shown, configuration = spec.pins_of(policy), spec.configuration(policy)[1]     # what every episode is checked against
     plan = [{"index": i, "template_id": c.template_id, "world": c.world, "seed": c.seed, "repeat": c.repeat}
@@ -617,7 +633,8 @@ def run(spec: Spec, policy: str, out: Optional[Path] = None, *,
                        **_team_fields(spec, policy)} if agent is None else
                       {"kind": "model", "policy": policy, "role": "subject (the cell grid of this policy)",
                        "interface": MODEL_INTERFACE, "code_sha256": None, "seeds": seeds,
-                       **({} if repeats is None else {"repeats": repeats}), **model_fields(agent),
+                       **({} if repeats is None else {"repeats": repeats}),
+                       **({} if templates is None else {"templates": templates}), **model_fields(agent),
                        **_model_team_fields(spec, policy, agent),
                        **(agent.manifest_fields() if _is_hosted(agent) else {})}),
             "model_config": g.sanitize_model_config(cfg),
@@ -820,10 +837,11 @@ def _resume_locked(run_dir: Path, agent: Optional["ModelAgent"], spec: Optional[
     cfg = model_config(policy, env, grader) if agent is None else agent.config(env, grader)
     if g.sanitize_model_config(cfg) != manifest["model_config"]:
         raise RunRefused("the agent's settings differ from the model settings the run recorded")
-    seeds, repeats = (manifest["agent"].get(k) if model else None for k in ("seeds", "repeats"))
-    if repeats_problem(repeats):
-        raise RunRefused(repeats_problem(repeats))
-    cells = planned_cells(spec, policy, seeds, repeats)
+    seeds, repeats, templates = (manifest["agent"].get(k) if model else None for k in ("seeds", "repeats", "templates"))
+    problem = repeats_problem(repeats) or templates_problem(spec, policy, templates)
+    if problem:
+        raise RunRefused(problem)
+    cells = planned_cells(spec, policy, seeds, repeats, templates)
     plan = [{"index": i, "template_id": c.template_id, "world": c.world, "seed": c.seed, "repeat": c.repeat}
             for i, c in enumerate(cells)]
     if plan != manifest["plan"]:
@@ -838,7 +856,7 @@ def _resume_locked(run_dir: Path, agent: Optional["ModelAgent"], spec: Optional[
                             or any("workers" in x for x in [manifest, *manifest.get("resumed", [])])):
         workers = 1
     if workers is not None:
-        job = parallel.pack(spec, policy, agent, cfg, seeds, repeats, wall_clock, workers)
+        job = parallel.pack(spec, policy, agent, cfg, seeds, repeats, templates, wall_clock, workers)
     recorded, records = len(records), None               # lets go of the file (`episodes_bytes`)
     if torn:
         with open(run_dir / "episodes.jsonl", "r+b") as fh:

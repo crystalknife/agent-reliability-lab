@@ -14,11 +14,13 @@ from unittest import mock
 from minilab.bankops import models as m
 from minilab.finbench import __main__ as cli
 from minilab.finbench import admission as A
+from minilab.finbench import analysis as AN
 from minilab.finbench import reference
 from minilab.finbench import report as P
 from minilab.finbench import results as RES
 from minilab.finbench import run as R
 from minilab.finbench import spec as S
+from minilab.finbench import submit as SUB
 from minilab.finbench import verify as V
 
 BASE = "http://127.0.0.1:9/v1"           # never contacted: the model function is injected
@@ -104,6 +106,72 @@ class ModelRuns(unittest.TestCase):
         record = V.verify(bundle)
         self.assertEqual(record["verdict"], "failed")
         self.assertTrue(any("seed selection" in str(p["detail"]) for p in record["problems"]))
+
+
+class ATemplateSelection(unittest.TestCase):
+    """`--templates`: some of the suite's templates, for a model that is too slow for all of them. Recorded and checked like
+    the seeds, and never taken for a run of the whole suite."""
+    CHOSEN = ["FR-PAY-1002@1", "MER-ESC-001@4"]
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.spec = S.load_spec("finrel-0.2-dev")
+        cls.bundle = R.run(cls.spec, "careful", Path(cls.tmp.name) / "runs", agent=agent("careful"), seeds=[1],
+                           templates=list(reversed(cls.CHOSEN))).run_dir
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.tmp.cleanup()
+
+    def test_only_these_are_played_and_the_records_say_so(self):
+        manifest = json.loads((self.bundle / "manifest.json").read_text(encoding="utf-8"))
+        want = [(c.template_id, c.world) for c in self.spec.cells("careful") if c.seed == 1 and c.template_id in self.CHOSEN]
+        self.assertEqual([(p["template_id"], p["world"]) for p in manifest["plan"]], want)
+        self.assertEqual(manifest["agent"]["templates"], self.CHOSEN)
+        self.assertEqual(V.verify(self.bundle)["verdict"], "verified")
+        record, refused, _ = P.build_record(self.bundle)
+        self.assertEqual((refused, record["agent"]["templates"]), ([], self.CHOSEN))
+        self.assertFalse(SUB.whole_suite(record, self.spec, [1]))
+        with mock.patch.object(SUB, "_model_agent", lambda *_: agent("careful")):
+            self.assertEqual(SUB.reexecute(self.bundle, self.spec, 2)["matched"], 2)
+
+    def test_a_run_without_a_selection_does_not_mention_one(self):
+        bundle = R.run(self.spec, "self_approve", Path(self.tmp.name) / "plain", agent=agent("careful"), seeds=[1]).run_dir
+        self.assertNotIn("templates", json.loads((bundle / "manifest.json").read_text(encoding="utf-8"))["agent"])
+        self.assertNotIn("templates", P.build_record(bundle)[0]["agent"])
+
+    def test_bundles_of_other_templates_belong_to_the_same_agent(self):
+        manifest = json.loads((self.bundle / "manifest.json").read_text(encoding="utf-8"))
+        other = json.loads(json.dumps(manifest))
+        del other["agent"]["templates"]
+        self.assertEqual(AN.cohort_key(manifest), AN.cohort_key(other))
+
+    def test_a_wrong_selection_is_refused_or_fails(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for chosen, who in ((["NO-SUCH@1"], agent("careful")), ([], agent("careful")), (self.CHOSEN, None),
+                                (self.CHOSEN * 2, agent("careful"))):
+                with self.assertRaises(R.RunRefused, msg=chosen):
+                    R.run(self.spec, "careful", Path(tmp), agent=who, templates=chosen)
+            for chosen in ([], ["NO-SUCH@1"], 7, [7], [["x"]], self.CHOSEN[:1]):
+                bundle = Path(tempfile.mkdtemp(dir=tmp)) / self.bundle.name
+                shutil.copytree(self.bundle, bundle)
+                manifest = json.loads((bundle / "manifest.json").read_text(encoding="utf-8"))
+                manifest["agent"]["templates"] = chosen
+                (bundle / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+                self.assertEqual(V.verify(bundle)["verdict"], "failed", chosen)
+
+    def test_the_command_line_takes_it_for_local_models_only(self):
+        for args in (("--agent", "reference:careful"), ("--agent", "api:x")):
+            err = io.StringIO()
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+                self.assertEqual(cli.main(["run", "--spec", "finrel-0.2-dev", "--templates", self.CHOSEN[0], *args]), 2)
+            self.assertIn("refused", err.getvalue())
+        with mock.patch.object(cli, "run", side_effect=R.RunRefused("seen")) as run, \
+                contextlib.redirect_stderr(io.StringIO()):
+            cli.main(["run", "--spec", "finrel-0.2-dev", "--agent", "local:m", "--base-url", BASE,
+                      "--templates", ",".join(self.CHOSEN)])
+        self.assertEqual(run.call_args.kwargs["templates"], self.CHOSEN)
 
 
 class Unsure:
