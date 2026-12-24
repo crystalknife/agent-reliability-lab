@@ -65,6 +65,8 @@ function leaderboard(results, query) {
     evidence: [(e) => e.evidence_grade, ["harness_validation", "pilot", "confirmatory"]],
     agent: [(e) => e.agent.kind, ["model", "reference"]],
   };
+  const row = ({ entry_id, title, spec_id, agent, evidence_grade, verification, submitted, episodes, headline }) =>
+    ({ entry_id, title, suite: spec_id, agent, evidence_grade, verification, submitted, episodes, headline });
   let entries = results.entries;
   for (const [name, value] of query) {
     if (!Object.hasOwn(filters, name)) throw new Refused(400, `unknown filter; use ${Object.keys(filters).join(", ")}`);
@@ -76,10 +78,10 @@ function leaderboard(results, query) {
     notice: results.notice,
     ranking: results.ranking,
     order: "by suite, then by title; the order means nothing",
-    entries: entries
-      .map(({ entry_id, title, spec_id, agent, evidence_grade, verification, submitted, episodes, headline }) =>
-        ({ entry_id, title, suite: spec_id, agent, evidence_grade, verification, submitted, episodes, headline }))
+    entries: entries.map(row)
       .sort((a, b) => a.suite.localeCompare(b.suite, "en") || a.title.localeCompare(b.title, "en")),
+    // self-reported results of people's own agents: apart from the others, and not filtered
+    ...(results.own_agents && { own_agents: results.own_agents.map(row) }),
   };
 }
 
@@ -243,7 +245,10 @@ async function answer(request, env) {
     }
     if (kind === "suites" && !id) return json({ suites: (await data("finrel-results.json")).specs });
     if (kind === "leaderboard" && !id) return json(leaderboard(await data("finrel-results.json"), url.searchParams));
-    if (kind === "entries" && id && !action) return json(find((await data("finrel-results.json")).entries, id, "entry"));
+    if (kind === "entries" && id && !action) {
+      const { entries, own_agents = [] } = await data("finrel-results.json");
+      return json(find([...entries, ...own_agents], id, "entry"));
+    }
     if (kind === "experiments" && !action) {
       const list = await data("manifest.json");
       if (!id) return json({ experiments: list });

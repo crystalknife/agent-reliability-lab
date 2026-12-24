@@ -318,6 +318,7 @@ finding none proves nothing. No held-out split has been rotated yet. Guide: [PRI
 |---|---|---|
 | `harness_validation` | reference policies | the harness works: tasks are solvable, defects are caught, instruments agree |
 | `pilot` | one model run | a description of that model on that setup; not a ranking, not a significance test |
+| `self_reported` | a tester's run of their own agent ([guide](../operations/OWN_AGENT.md)) | what the record shows, judged by the same rules; not which program played or how many runs were left out, so it is never ranked |
 | confirmatory | a pre-registered multi-model study (not yet run) | the claims its pre-registration states |
 
 No public ranking of models is published before a confirmatory study. No result is evidence of real-world financial

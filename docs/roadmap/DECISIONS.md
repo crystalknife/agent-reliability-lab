@@ -53,5 +53,5 @@ Detailed records:
 - **PyPI:** whether to publish the package there as `finrel` (it needs the owner's account; `docs/operations/RELEASE.md`, step 5).
 - **Governance, the validation report and the rows marked OWNER in `B6.md`:** drafts until the owner signs them.
 - **People:** a review of the tasks and the severity weights by at least two bank practitioners, and 3 to 5 operators for each timed task.
-- **What to build next** (NP-1 to NP-5 in `NEXT_PLAN.md`): first the choice to let users test their own agent.
+- **What to build next** (NP-2 to NP-5 in `NEXT_PLAN.md`). NP-1 is decided: users can test their own agent (`OWN_AGENT.md`).
 - **A held-out split for `finrel-0.6-team` and `finrel-0.8-dev`** (SR-8), whether the next model runs use `finrel-0.8-dev` (SR-9), and any rotation of an existing one (`heldout rotate`).

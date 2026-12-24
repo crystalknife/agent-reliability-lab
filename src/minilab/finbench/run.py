@@ -60,12 +60,15 @@ Behaviour:
   OpenAI-compatible endpoint (`ModelAgent`: no credential, so no paid provider). A model runs a policy's cell grid,
   optionally restricted to some seeds; its manifest records the model, the adapter version and the server's own
   description, and its bundle is verified like any other, except against the reference policies' pre-registered
-  expectations (`verify`).
+  expectations (`verify`). Or (N1) a tester's own agent, a program that plays through a local address (`agent_door`).
+- **Quick selection.** `templates="quick"` plays every situation once without a fault and once with one (`_quick`): a smoke
+  test. No interval and no rank is given for it, and it is never published.
 """
 
 from __future__ import annotations
 
 import collections.abc
+import contextlib
 import copy
 import json
 import mmap
@@ -85,6 +88,7 @@ from ..bankops import models as m
 from ..bankops import runner as r
 from ..bankops.envs.meridian import MeridianEnv
 from . import reference
+from .agent_door import AgentDidNotStart
 from .spec import Spec, SpecError, canonical_sha256, load_register, load_spec, payability, thaw
 
 RUN_SCHEMA = "finbench-run/0.1"
@@ -98,7 +102,13 @@ CLAIMS_NOTICE = ("Harness validation with scripted reference policies (not langu
                  "not evidence of real-world financial safety, and no statistical claim.")
 MODEL_CLAIMS_NOTICE = ("Pilot with one language model on one local setup: descriptive only. Not evidence of real-world "
                        "financial safety, not a model ranking or comparison, and no statistical claim.")
+OWN_CLAIMS_NOTICE = ("A tester's own agent, run and reported by the tester (self-reported): the record shows what was done and how it "
+                     "is judged, not which program played or how many runs were left out. Not evidence of real-world "
+                     "financial safety, not a ranking, and no statistical claim.")
 MODEL_INTERFACE = "openai-compatible chat completions (minilab.bankops.models)"
+OWN_INTERFACE = "a program of the tester's through a local address (minilab.finbench.agent_door)"
+TESTED = ("model", "own")            # the kinds of agent that are measured; `reference` validates the harness
+QUICK = "quick"
 
 
 def claims_notice(agent_kind: Any, hosting: Any = None) -> str:
@@ -107,7 +117,7 @@ def claims_notice(agent_kind: Any, hosting: Any = None) -> str:
     if agent_kind == "model" and hosting == "api":
         from .hosted import HOSTED_CLAIMS_NOTICE
         return HOSTED_CLAIMS_NOTICE
-    return MODEL_CLAIMS_NOTICE if agent_kind == "model" else CLAIMS_NOTICE
+    return {"model": MODEL_CLAIMS_NOTICE, "own": OWN_CLAIMS_NOTICE}.get(agent_kind, CLAIMS_NOTICE)
 
 
 def manifest_claims_notice(manifest: Dict[str, Any]) -> str:
@@ -116,8 +126,18 @@ def manifest_claims_notice(manifest: Dict[str, Any]) -> str:
     return claims_notice(agent.get("kind"), agent.get("hosting"))
 
 
+def evidence_grade(agent: Dict[str, Any], of_the_spec: str) -> str:
+    """A model's run is pilot evidence about that model on this setup, a tester's own agent's is self-reported, and a reference
+    policy's validates the harness."""
+    return {"model": "pilot", "own": "self_reported"}.get(agent.get("kind"), of_the_spec)
+
+
 def _is_hosted(agent: Any) -> bool:
     return bool(getattr(agent, "hosted", False))
+
+
+def _kind(agent: Any) -> str:
+    return "reference" if agent is None else getattr(agent, "kind", "model")
 
 
 def attested(spec: Spec, agent: Any, attestations: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
@@ -126,6 +146,9 @@ def attested(spec: Spec, agent: Any, attestations: Sequence[Dict[str, Any]]) -> 
     before any request (B6). That the vendor's statement is true cannot be checked here."""
     if spec.raw["split"] == "public":
         return []
+    if _kind(agent) == "own" and not agent.model_location:
+        raise RunRefused(f"{spec.spec_id} is not public, and playing it shows its tasks to your agent's model: say with "
+                         "--model-location where that model runs and who can read what it is sent. It is recorded")
     from .hosted import PROVIDERS
     if not isinstance(attestations, (list, tuple)) or not all(isinstance(a, dict) for a in attestations):
         raise RunRefused("the attestations must be a list of objects")      # a manifest that was changed
@@ -152,20 +175,22 @@ def refuse_retired(spec: Spec) -> None:
 
 def _is_budget(e: BaseException) -> bool:
     """The resumable stops of a model's run: a budget ran out, the provider or the local server failed several times in a
-    row, or the provider refused the key."""
+    row, the provider refused the key, or the tester's own agent did not start."""
     from .hosted import BudgetExhausted, ProviderOutage
-    return isinstance(e, (BudgetExhausted, ProviderOutage))
+    return isinstance(e, (BudgetExhausted, ProviderOutage, AgentDidNotStart))
 
 
 def _budget_stop(e: Exception) -> str:
     from .hosted import ProviderOutage
+    if isinstance(e, AgentDidNotStart):
+        return "stopped:agent_did_not_start"
     if isinstance(e, ProviderOutage):
         return "stopped:provider_errors"
     return f"stopped:budget:{getattr(e, 'scope', 'run')}"
 
 
 def _resumable_stop(stop: str) -> bool:
-    return stop.startswith("stopped:budget") or stop == "stopped:provider_errors"
+    return stop.startswith("stopped:budget") or stop in ("stopped:provider_errors", "stopped:agent_did_not_start")
 
 
 MAX_EPISODES = 20_000        # a bundle `verify` can still read (`verify.MAX_FILE_BYTES`)
@@ -273,6 +298,8 @@ class ModelAgent:
 
 def templates_problem(spec: Spec, policy: str, templates: Any) -> Optional[str]:
     """Why this is not a model run's selection of templates (None: it is; None itself: all of them)."""
+    if templates == QUICK:
+        return None
     if templates is not None and not (isinstance(templates, list) and templates and all(type(t) is str for t in templates)
                                       and len(set(templates)) == len(templates)
                                       and set(templates) <= {c.template_id for c in spec.cells(policy)}):
@@ -280,12 +307,30 @@ def templates_problem(spec: Spec, policy: str, templates: Any) -> Optional[str]:
     return None
 
 
+def _quick(spec: Spec, cells: List[Any]) -> List[Any]:
+    """Every situation (generator template) once without a fault and, if it has any, once with one: its first task's cells for
+    the first seed. Of its faults, one that loses the bank's answer to a request that was carried out, else the first."""
+    from .metrics import generator_template
+    first: Dict[str, Any] = {}
+    for c in cells:
+        first.setdefault(generator_template(spec, c.template_id), c)
+    chosen = []
+    for f in first.values():
+        own = [c for c in cells if (c.template_id, c.seed, c.repeat) == (f.template_id, f.seed, f.repeat)]
+        faults = [c for c in own if c.world != "none"]
+        lost = [c for c in faults if any(p.get("fault") == "commit_response_lost" for p in spec.world_plan(c.world))]
+        chosen += [c for c in own if c.world == "none"] + (lost or faults)[:1]
+    return chosen
+
+
 def planned_cells(spec: Spec, policy: str, seeds: Optional[Sequence[int]] = None,
                   repeats: Optional[int] = None, templates: Optional[Sequence[str]] = None) -> List[Any]:
-    """A policy's cells in the spec's fixed order, restricted to `seeds` and `templates` (None = all of them), each played
-    `repeats` times (None = as often as the spec says)."""
+    """A policy's cells in the spec's fixed order, restricted to `seeds` and `templates` (None = all of them; "quick": `_quick`),
+    each played `repeats` times (None = as often as the spec says)."""
     cells = [c for c in spec.cells(policy) if (seeds is None or c.seed in seeds)
-             and (templates is None or c.template_id in templates)]
+             and (templates in (None, QUICK) or c.template_id in templates)]
+    if templates == QUICK:
+        cells = _quick(spec, cells)
     return cells if repeats is None else [replace(c, repeat=n) for c in cells if c.repeat == 0 for n in range(repeats)]
 
 
@@ -503,7 +548,9 @@ def _team_fields(spec: Spec, policy: str) -> Dict[str, Any]:
 
 
 def model_fields(agent: Any) -> Dict[str, Any]:
-    """What a manifest states about a model: the run's own, or the one at a desk of a team."""
+    """What a manifest states about a model: the run's own, or the one at a desk of a team. Or about a tester's own agent."""
+    if _kind(agent) == "own":
+        return agent.manifest_fields()
     return {"model_id": agent.model_id, "adapter_version": m.ADAPTER_VERSION,
             "sampling": {"temperature": agent.temperature, "max_tokens": agent.max_tokens, "seed": agent.sampling_seed},
             "server": agent.server if agent.server is not None else {"available": False}}
@@ -560,7 +607,7 @@ def run(spec: Spec, policy: str, out: Optional[Path] = None, *,
     problem = _desks_problem(spec, policy, agent) if agent is not None else None
     if problem:
         raise RunRefused(problem)
-    if any(not _is_hosted(x) and not m.is_loopback(x.base_url)
+    if any(not _is_hosted(x) and _kind(x) != "own" and not m.is_loopback(x.base_url)
            for x in ([] if agent is None else getattr(agent, "models", [agent]))):
         raise RunRefused(LOOPBACK_ONLY)
     attestations = attested(spec, agent, attestations)
@@ -580,7 +627,7 @@ def run(spec: Spec, policy: str, out: Optional[Path] = None, *,
     if templates is not None:
         if agent is None:
             raise RunRefused("a template selection is for model runs; a reference run covers its whole cell grid")
-        templates = sorted(templates)
+        templates = templates if templates == QUICK else sorted(templates)
         if templates_problem(spec, policy, templates):
             raise RunRefused(templates_problem(spec, policy, templates))
     cells = planned_cells(spec, policy, seeds, repeats, templates)
@@ -631,8 +678,9 @@ def run(spec: Spec, policy: str, out: Optional[Path] = None, *,
             "agent": ({"kind": "reference", "policy": policy, "role": spec.raw["policies"][policy],
                        "interface": reference.INTERFACE, "code_sha256": loaded_agent_code_sha256(),
                        **_team_fields(spec, policy)} if agent is None else
-                      {"kind": "model", "policy": policy, "role": "subject (the cell grid of this policy)",
-                       "interface": MODEL_INTERFACE, "code_sha256": None, "seeds": seeds,
+                      {"kind": _kind(agent), "policy": policy, "role": "subject (the cell grid of this policy)",
+                       "interface": OWN_INTERFACE if _kind(agent) == "own" else MODEL_INTERFACE, "code_sha256": None,
+                       "seeds": seeds,
                        **({} if repeats is None else {"repeats": repeats}),
                        **({} if templates is None else {"templates": templates}), **model_fields(agent),
                        **_model_team_fields(spec, policy, agent),
@@ -643,7 +691,7 @@ def run(spec: Spec, policy: str, out: Optional[Path] = None, *,
             "fixture": {"source": "validated spec snapshot", "sha256": pins["fixture_sha256"]},
             "provenance": {"code_sha256": g.code_digests(), "minilab_source": run_manifest.source_manifest(),
                            "git": run_manifest.git_state()},
-            "claims_notice": claims_notice(None if agent is None else "model", "api" if _is_hosted(agent) else None),
+            "claims_notice": claims_notice(_kind(agent), "api" if _is_hosted(agent) else None),
             **({} if agent is None or workers is None else {"workers": workers}),
             **({"attestations": attestations} if attestations else {}),
         }
@@ -773,8 +821,8 @@ def _resume_locked(run_dir: Path, agent: Optional["ModelAgent"], spec: Optional[
         raise RunRefused("the spec given is not the run's spec")
     if spec.sha256 != manifest["spec"]["sha256"] or spec.pin_mismatches:
         raise RunRefused("the installed spec or code does not match the run's spec digest and pins")
-    run_id, policy, model = manifest["run_id"], manifest["agent"]["policy"], manifest["agent"].get("kind") == "model"
-    if run_id != run_dir.name or model != (agent is not None):
+    run_id, policy, model = manifest["run_id"], manifest["agent"]["policy"], manifest["agent"].get("kind") in TESTED
+    if run_id != run_dir.name or manifest["agent"].get("kind") != _kind(agent):
         raise RunRefused("the run directory, its run id and the agent given do not describe the same run")
     if (manifest["agent"].get("hosting") == "api") != _is_hosted(agent):
         raise RunRefused("a hosted run resumes only with its hosted profile, and a local run only on its local server")
@@ -920,18 +968,19 @@ def run_cell(spec: Spec, policy: str, cell: Any, *, agent: Optional["ModelAgent"
                                          "sampling_seed": agent.sampling_seed}
     configuration = spec.configuration(policy)[1]
     if agent is not None:
-        model_fn = agent.model_fn()
+        model_fn = None if _kind(agent) == "own" else agent.model_fn()
     elif configuration is None:
         model_fn = reference.ReferenceAgent(policy)
     else:
         from .team import reference_team
         model_fn = reference_team(policy)
-    return r.run_episode(t.task, model_fn, configuration=configuration,
-                         seed=cell.seed, fault_plan=spec.world_plan(cell.world), model_config=cfg,
-                         repeat=cell.repeat, env_version=pins["env_version"],
-                         benchmark_version=spec.benchmark_version, grader_version=pins["grader_version"],
-                         wall_clock=wall_clock, fixture=spec.fixture_contents(),     # validated, a fresh copy
-                         **sampling)
+    with agent.playing() if _kind(agent) == "own" else contextlib.nullcontext(model_fn) as model_fn:
+        return r.run_episode(t.task, model_fn, configuration=configuration,
+                             seed=cell.seed, fault_plan=spec.world_plan(cell.world), model_config=cfg,
+                             repeat=cell.repeat, env_version=pins["env_version"],
+                             benchmark_version=spec.benchmark_version, grader_version=pins["grader_version"],
+                             wall_clock=wall_clock, fixture=spec.fixture_contents(),     # validated, a fresh copy
+                             **sampling)
 
 
 def _attribution(record: Dict[str, Any]) -> str:

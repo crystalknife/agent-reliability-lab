@@ -214,8 +214,7 @@ def build_record(bundle: Path, spec: Optional[Spec] = None, metrics_version: str
         "benchmark": thaw(spec.raw["benchmark"]), "benchmark_version": spec.benchmark_version,
         "spec": {"spec_id": spec.spec_id, "sha256": spec.sha256, "status": spec.status,
                  **({"split": "private"} if spec.raw["split"] == "private" else {})},      # never published (`submit`, `results`)
-        # a model's run is pilot evidence about that model on this setup; a reference run validates the harness
-        "evidence_grade": "pilot" if manifest["agent"].get("kind") == "model" else spec.raw["evidence_grade"],
+        "evidence_grade": R.evidence_grade(manifest["agent"], spec.raw["evidence_grade"]),
         "claims_notice": R.manifest_claims_notice(manifest),
         "run_id": verification["run_id"],
         "bundle_sha256": verification["bundle_sha256"],
@@ -228,9 +227,16 @@ def build_record(bundle: Path, spec: Optional[Spec] = None, metrics_version: str
         "pins": manifest["pins"],
         "normalised_episodes_sha256": _list_sha256(normalised_episode(r) for r in records),
         "known_limitations": thaw(spec.raw["known_limitations"]),
-        **metrics,
+        **(_without_intervals(metrics) if manifest["agent"].get("templates") == R.QUICK else metrics),
     }
     return record, [], verification
+
+
+def _without_intervals(node: Any) -> Any:
+    """The metrics with every interval null: a quick run is a smoke test, and its few episodes support none."""
+    if isinstance(node, dict):
+        return {k: None if k.endswith("95") and not isinstance(v, str) else _without_intervals(v) for k, v in node.items()}
+    return [_without_intervals(v) for v in node] if isinstance(node, list) else node
 
 
 SERVER_FIELDS = ("available", "build_info", "model_ftype", "n_ctx", "total_slots", "chat_template_sha256",
@@ -257,6 +263,8 @@ def _agent_identity(agent: Dict[str, Any]) -> Dict[str, Any]:
         out["repeats"] = agent["repeats"]
     if agent.get("templates") is not None:                   # only when the run did not play all of them
         out["templates"] = agent["templates"]
+    if agent.get("kind") == "own":
+        out.update({k: agent.get(k) for k in ("model_id", "adapter_version", "seeds", "limits", "model_location") if k in agent})
     if agent.get("kind") == "model":
         server = agent.get("server") if isinstance(agent.get("server"), dict) else {}
         out.update({k: agent.get(k) for k in ("model_id", "adapter_version", "seeds", "sampling")},

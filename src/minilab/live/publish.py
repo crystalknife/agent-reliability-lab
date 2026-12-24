@@ -87,7 +87,7 @@ def from_bundle(bundle, db):
     recorder = FinRelRecorder(
         store, load_spec(suite["spec_id"]), agent=agent["model_id"] if agent["kind"] == "team" else agent["profile_id"],
         scripted=manifest["agent"]["kind"] == "reference", episodes=len(episodes), workers=manifest.get("workers"),
-        templates=manifest["agent"].get("templates"),
+        templates=manifest["agent"].get("templates") and {p["template_id"] for p in manifest["plan"]},      # "quick" is a rule
         experiment_id=f"finrel-{manifest['run_id']}", origin={"git": origin["git"], "source": origin["minilab_source"]})
     for done, i in enumerate(sorted(range(len(episodes)), key=ended.__getitem__), 1):   # workers finish out of the plan's order
         now[0] = ended[i]

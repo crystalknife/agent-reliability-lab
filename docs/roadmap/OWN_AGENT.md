@@ -1,0 +1,45 @@
+# N1: bring your own agent
+
+**Status:** built on 24 December 2026 on the branch `feat/own-agent`, for release 1.3.0. The owner started it that day (NP-1, RP-4), before the vendors were
+asked; their answers can still change it. How to use it: [the guide](../operations/OWN_AGENT.md).
+
+## What it is
+`run --agent own:<name> --start "<command>"` starts the tester's program once for every episode and gives it the address of a simulated bank, by MCP and by plain
+HTTP. The bank, the runner, both judges and every released suite are unchanged. New are the door (`agent_door.py`), a third kind of agent beside
+`reference` and `model`, and the quick selection.
+
+## Done when
+
+| | Condition (from [the plan](NEXT_PLAN.md)) | State |
+|---|---|---|
+| 1 | The scripted agents give identical records through both forms | Done. `careful` and `naive_retry` through plain HTTP and both generations of MCP, in the tests. Also once by hand, `careful` only, through the official MCP client 2.4.1 and through LangChain |
+| 2 | An agent on a common framework with a real open model finishes the quick suite through MCP, and its record verifies, failed episodes included | Open |
+| 3 | One person other than the author does it from the written instructions alone | Open: needs a person |
+
+## Decisions
+All are **CLAUDE DECIDED** unless a row says otherwise.
+
+| # | Decision | Why |
+|---|---|---|
+| OA-1 | **OWNER decided (2026-12-24):** N1 starts now | Asked in the session; the vendors have not been asked yet |
+| OA-2 | A program of the tester's is started by FinRel, once for every episode | Nothing can be carried from one episode into the next, a crash has a clear cause, and both forms work the same way |
+| OA-3 | One address for each episode, with a random secret in its path; no token in a header and no session | Every client can use it. LangChain's adapter opens a new session for each tool call, so the episode cannot live in the session |
+| OA-4 | MCP is answered with the standard library: the revision of July 2026 and those before it | The core has no dependencies. What a server without streams needs is small, and the official clients check it |
+| OA-5 | A turn is every call that arrives until the address has been quiet for 0.25 seconds, at most 5 seconds long | The program does not say when it has sent everything. The wait adds a quarter of a second to each turn. Calls further apart count as two turns, which can only matter when a stop order arrives between them |
+| OA-6 | One client plays: the form and, over MCP, the client's name. Reading the task by `GET` is always allowed | It finds a second program that joins by mistake. Two copies of one program cannot be told apart |
+| OA-7 | A failure of the program is `invalid_model_output`, attributed to the agent, with its own reason | The judges and measures know this ending already. No new version of the runner is needed |
+| OA-8 | A program that never opened its address is not a failure: the run stops and can go on | A typing error in the command must not count as 2,034 failed episodes |
+| OA-9 | The agent's name is recorded as `model_id`, its kind as `own`. An older version of FinRel refuses such a bundle | Every place that finds an agent by name works as it did, and nothing old can take it for a model |
+| OA-10 | The command is never recorded | It can hold a path, a name or a key |
+| OA-11 | The form (MCP or HTTP) is not recorded in an episode | Both must give identical records, and the tests compare them |
+| OA-12 | The quick selection is a rule (`templates: "quick"`), not a new suite: for each situation its first task and first seed, without a fault and with one. Of the faults, one that loses the bank's answer to a request that was carried out, else the first | It works on every suite, nothing released changes, and `verify` computes it again. The digest of today's 105 episodes is in the tests, so the rule cannot drift |
+| OA-13 | A quick run has no interval, and cannot be compared, published or put into a validation report | A smoke test must not become a result |
+| OA-14 | Evidence grade `self_reported`. `compare` works between a tester's own runs but never gives bands; a study and a registered plan refuse own agents | Nobody can check which program played |
+| OA-15 | Published entries stand under `own_agents`, apart from `entries`, in the results file, on the site and in the API | A reader of `entries` must not mix them up with models that we ran |
+| OA-16 | A suite that is not public needs `--model-location`; the text is recorded | Playing a suite shows its tasks to the agent's model |
+| OA-17 | After `finish` the program has 5 seconds to end; then it and what it started are ended. On Windows, a child of a program that has already ended by itself is not found | A left-over program could disturb the next episode. A job object would close the gap; no case is known yet |
+
+## Not built
+- Teams of agents, and an agent on another computer.
+- Tasks for agents that only prepare a payment and leave the release to a person. The vendors' answers decide whether they are needed.
+- Any proof of which program played.

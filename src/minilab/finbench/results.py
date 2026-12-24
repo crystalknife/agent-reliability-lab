@@ -14,6 +14,9 @@ published (each with numerator, denominator, Wilson and cluster-bootstrap interv
 `{value, ci95, clusters, reason}`. A null value always says why. Entries are sorted by spec, then evidence grade, then
 entry id.
 
+**Own agents** (N1). An entry of a tester's own agent is self-reported. It never stands among the others: `own_agents` lists these
+entries (present only when there are any), and no study can hold one.
+
 **Studies** (`results/finrel-studies/<study id>/`: `study.json`, `plan.json`, `compare-<spec id>.json`, and one
 `multiagent-<spec id>--<agent>.json` per agent) give a team's multi-agent loss and the only possible ranking.
 `ranking` is null unless a comparison `as_planned` earns rank bands. Comparisons that are exploratory, or of reference
@@ -56,6 +59,7 @@ from . import compare as C
 from . import metrics as M
 from . import multiagent_metrics as MM
 from . import report as P
+from . import run as R
 from . import submit as SUB
 from .spec import SPEC_DIR, Spec, _no_constant, _object_without_duplicates, is_published, load_spec
 
@@ -265,6 +269,8 @@ def _load(directory: Path) -> Tuple[Dict[str, Any], Dict[str, Any]]:
     if study_id is not None and not (isinstance(study_id, str) and re.fullmatch(SUB.ENTRY_ID, study_id)):
         raise ResultsError(f"{directory.name}: study_id must match {SUB.ENTRY_ID}")
     agent = record["agent"]
+    if agent.get("templates") == R.QUICK or (agent["kind"] == "own" and study_id is not None):
+        raise ResultsError(f"{directory.name}: a quick run is never published, and a tester's own agent is never part of a study")
     return {
         "entry_id": entry["entry_id"], "title": entry["title"], "submitter": entry["submitter"],
         "study_id": study_id, "submitted": entry["submitted"],
@@ -508,6 +514,8 @@ def build(results_dir: Path = SUB.RESULTS_DIR) -> Dict[str, Any]:
             "admitted": sum(1 for t in spec.templates if t.state == "admitted"),
             "heldout_registered": (spec.raw.get("heldout") or {}).get("templates"),
         }
+    own = sorted((e for e, r in loaded if r["agent"]["kind"] == "own"), key=lambda e: (e["spec_id"], e["entry_id"]))
+    loaded = [x for x in loaded if x[1]["agent"]["kind"] != "own"]
     studies = _add_studies(results_dir.with_name(STUDIES), loaded, specs)
     ranked, unranked = [s for s in studies if "bands" in s], [s for s in studies if "bands" not in s]
     banded = {e for study in ranked for band in study["bands"] for agent in band["agents"] for e in agent["entry_ids"]}
@@ -520,7 +528,7 @@ def build(results_dir: Path = SUB.RESULTS_DIR) -> Dict[str, Any]:
     entries = sorted((e for e, _ in loaded), key=lambda e: (e["spec_id"], e["evidence_grade"], e["entry_id"]))
     return {"schema": RESULTS_SCHEMA, "notice": NOTICE_RANKED if ranked else NOTICE,
             "ranking": {"studies": ranked} if ranked else None, **({"unranked": unranked} if unranked else {}),
-            "specs": specs, "entries": entries}
+            "specs": specs, "entries": entries, **({"own_agents": own} if own else {})}
 
 
 def render(results: Dict[str, Any]) -> bytes:

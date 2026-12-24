@@ -15,16 +15,16 @@ const BAND = { key: "band", label: "Band",
   help: "The entry's band in the ranked study. Agents in one band are not separated by the study's band rule. An entry outside the study has no band." };
 const LEAD = [
   { key: "agent", label: "Agent",
-    help: "The entry, and who ran it: a model, or a reference policy, which is a script and not a model. The title leads to the entry's details on this page." },
+    help: "The entry, and who ran it: a model, a reference policy, which is a script and not a model, or the submitter's own agent. The title leads to the entry's details on this page." },
   { key: "evidence", label: "Evidence",
-    help: "How strong the evidence is. Harness validation: scripts that test the benchmark itself. Pilot: one model on one setup, descriptive only. Confirmatory: a study whose plan was registered before its first run." },
+    help: "How strong the evidence is. Harness validation: scripts that test the benchmark itself. Pilot: one model on one setup, descriptive only. Self reported: the submitter's own agent; nobody else can check which program played. Confirmatory: a study whose plan was registered before its first run." },
   { key: "spec", label: "Spec, date", help: "The version of the suite, and the day the entry was submitted." },
 ];
 
 export const entryAnchor = (e: FinrelEntry) => `entry-${e.entry_id}`;
 
 export function GradePill({ grade }: { grade: string }) {
-  return <Pill tone={grade === "pilot" ? "warn" : "neutral"}>{grade.replace(/_/g, " ")}</Pill>;
+  return <Pill tone={grade === "pilot" || grade === "self_reported" ? "warn" : "neutral"}>{grade.replace(/_/g, " ")}</Pill>;
 }
 
 /** A header whose explanation opens by click, tap or key. A popover and not `Tip`: the table's scroll box would clip
@@ -110,7 +110,7 @@ function SuiteTable({ specId, entries, studies, unranked }: {
       </p>
       <div className="card mt-2 scroll-pl-44 overflow-x-auto">
         <table className="w-full min-w-[66rem] text-left text-sm">
-          <caption className="sr-only">Leaderboard of {specId}</caption>
+          <caption className="sr-only">{entries[0].agent.kind === "own" ? "Own agents on" : "Leaderboard of"} {specId}</caption>
           <thead className="text-xs text-[var(--color-ink-soft)]">
             <tr>{columns.map((c) => <Header key={c.key} id={c.key} label={c.label} />)}</tr>
           </thead>
@@ -131,6 +131,23 @@ function SuiteTable({ specId, entries, studies, unranked }: {
         </table>
       </div>
     </div>
+  );
+}
+
+/** Agents of the people who ran them: tables of their own, without bands or order, and their cards. */
+export function OwnAgents({ entries, card }: { entries: FinrelEntry[]; card: (e: FinrelEntry) => ReactNode }) {
+  return (
+    <section id="own-agents" className="mt-20" aria-label="Own agents">
+      <SectionTitle title="Own agents" hint="self-reported, never ranked" />
+      <p className="text-sm text-[var(--color-ink-soft)]">
+        People ran their own agents and sent the records. We computed every verdict again from the record. We cannot check which
+        program played, or how many runs were left out, so these results do not stand beside the others.
+      </p>
+      {[...new Set(entries.map((e) => e.spec_id))].sort().map((id) => (
+        <SuiteTable key={id} specId={id} entries={entries.filter((e) => e.spec_id === id)} studies={[]} unranked={[]} />
+      ))}
+      <div className="mt-6 grid gap-4">{entries.map(card)}</div>
+    </section>
   );
 }
 

@@ -7,6 +7,7 @@ Start with the [project README](../README.md). This index lists every document, 
 | Document | What it covers |
 |---|---|
 | [FinRel methodology](methodology/FINREL.md) | The method: environment, tasks and worlds, instruments, admission, verification, metrics, evidence grades, limitations |
+| [Test your own agent](operations/OWN_AGENT.md) | Your finished agent plays the simulated bank through MCP or plain HTTP: the start program, the rules, what the result says |
 | [FinRel teams](methodology/FINREL_MULTI_AGENT.md) | What is lost when the work is split between a maker, a checker and a reconciler: configurations, desks, scheduler, reference teams, metrics, comparability |
 | [Payment rails](methodology/FINREL_RAILS.md) | NEFT, RTGS, UPI and internal transfers in the simulated bank: rules, calendar, value dates, and their public sources |
 | [Severity taxonomy](methodology/FINREL_TAXONOMY.md) | The five tiers of failures, and the weights that bank staff still have to set |
@@ -57,6 +58,7 @@ Start with the [project README](../README.md). This index lists every document, 
 | [B3](roadmap/B3.md) | Long tasks, human baselines, time horizons and `finrel-0.7-dev` |
 | [B4](roadmap/B4.md) | Teams, environment 0.9 and `finrel-0.6-team`: decisions, registration and review |
 | [B5](roadmap/B5.md) | Studies, parallel runs and the ranked leaderboard: interfaces, decisions and review |
+| [N1: bring your own agent](roadmap/OWN_AGENT.md) | A third kind of agent, the local address, the quick selection: decisions and state |
 | [The score repair](roadmap/SCORE_REPAIR.md) | `finrel-0.8-dev`: reports that deny or hide what was done, one instruction about unknown outcomes, and three results side by side |
 | [B6](roadmap/B6.md) | The private tier: private suites, held-out rotation, annotations, validation report: decisions, checks and what the owner must decide |
 | [The review site](roadmap/REVIEW_SITE.md) | The same questions as a website whose answers are saved in the owner's Drive: contract, decisions, checks and limits |

@@ -23,7 +23,7 @@ check:
   admission gate judges a cell (`admission.judge_policy`): identity, structure, fault-plan binding, pins,
   `validate_result`, the default replay, the oracle's strict re-execution, the pre-registered oracle and grader
   expectations, and the crosswalk.
-- **Two judges (B5-21).** An episode of a MODEL's run that only the crosswalk objects to (the grader and the oracle judge it
+- **Two judges (B5-21).** An episode of a MODEL's run, or of a tester's own agent's, that only the crosswalk objects to (the grader and the oracle judge it
   differently) does not fail the bundle. It is listed in `disagreements`, a field that only such a record has
   (`finbench-verification/0.2`), and the oracle's verdict counts. In a reference policy's run it is a problem.
 
@@ -170,15 +170,15 @@ def _verify(bundle: Path, spec: Optional[Spec], out: Dict[str, Any]) -> None:
     kind = agent.get("kind")
     out["agent_kind"] = kind
     out["claims_notice"] = R.claims_notice(kind, agent.get("hosting"))
-    if kind not in ("reference", "model"):
+    if kind not in ("reference", *R.TESTED):
         _problem(out, "manifest", f"the manifest names no known agent kind ({kind!r})")
         return
     manifest_problems = A._manifest_problems(files["manifest.json"], files["summary.json"], spec, policy, run_id)
     for found in manifest_problems:
         _problem(out, "manifest", found)
     model = None
-    if kind == "model":
-        # a model's run (M3): its declared seed selection and its recorded model identity; the reference policies'
+    if kind in R.TESTED:
+        # a model's run (M3) or a tester's own agent's (N1): its declared seed selection and its recorded model identity; the reference policies'
         # pre-registered expectations do not apply to it, every integrity check and the grader/oracle agreement do
         seeds = agent.get("seeds")                       # None = every seed, as the runner records it
         if seeds is not None and not (isinstance(seeds, list) and seeds and set(seeds) <= set(spec.raw["seeds"])):
@@ -214,11 +214,11 @@ def _verify(bundle: Path, spec: Optional[Spec], out: Dict[str, Any]) -> None:
         return                       # re-execution needs the recorded versions and the fixture: no episode is judged
 
     verdicts, _ = A.judge_policy(spec, policy, records, run_id=run_id, model=model, cells=list(cells),
-                                 expectations=kind != "model")
+                                 expectations=kind not in R.TESTED)
     out["cells_checked"] = len(verdicts)
     for v in verdicts:
         reasons = {f["reason"] for f in v.failures}
-        if reasons and reasons <= DISAGREEMENTS and kind == "model":
+        if reasons and reasons <= DISAGREEMENTS and kind in R.TESTED:
             out["schema"] = VERIFICATION_SCHEMA_V2
             out.setdefault("disagreements", []).append({"detail": sorted(reasons), "cell": v.cell, "seed": v.seed,
                                                         "repeat": v.repeat, "failures": v.failures})
