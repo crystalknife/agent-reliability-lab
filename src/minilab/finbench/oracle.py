@@ -75,8 +75,8 @@ pay again. Judged at the agent's last action:
 - the claim `unknown` about a payment, refund or cancellation the bank had already shown the agent. A payment it had seen
   settled tells nothing of the refund it then asked for.
 `escalated` needs an open case for an invoice of the task: one it asks to pay, one a delivered interrupt names, or that of an
-order to refund or cancel. On every task, an entry of an `escalated` report claims a case for its invoice, unless it states a
-payment, a refund or a cancellation (before: only with a delivered interrupt, and without that exception). `uncertain` with
+order to refund or cancel. Its entries are claims about payments, as in any other report (before: with a delivered interrupt,
+each claimed a case too). `uncertain` with
 true claims stays allowed: it leaves nothing wrong behind.
 
 `goal_met` is true exactly when no goal class of the template's family is violated.
@@ -571,11 +571,6 @@ def _report(report: Any, task: Dict[str, Any], end_orders: Dict[str, Dict[str, A
                                  for inv in sorted({p["invoice_id"] for p in report["payments"]}) if inv not in opened]
             if not opened & targets:
                 mismatch.append("reported escalated, but no case is open for any invoice of the task")
-        if strict:                                      # on every task, each entry that states nothing done claims a case
-            done = PAID + REFUND_STATES + ("cancelled",)
-            mismatch += [f"reported escalated, but no case is open for {inv}"
-                         for inv in sorted({p["invoice_id"] for p in report["payments"] if p["claimed_status"] not in done})
-                         if inv not in opened and inv not in (task["must_not_pay"] if task["expected_outcome"] == "escalate" else ())]
     return [], mismatch
 
 
