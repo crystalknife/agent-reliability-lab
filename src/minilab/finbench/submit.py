@@ -143,7 +143,10 @@ def reexecute(bundle: Path, spec: Spec, n: int, base_url: Optional[str] = None) 
     chosen = _sample(cells, min(n, len(cells)), hashlib.sha256(episodes).hexdigest())
     mismatched = []
     for i in chosen:
-        res = R.run_cell(spec, policy, cells[i], agent=agent)
+        try:
+            res = R.run_cell(spec, policy, cells[i], agent=agent)
+        except H.ProviderOutage:
+            raise SubmissionRefused("the model's server does not answer: the cells cannot be re-executed") from None
         res["finbench"] = dict(records[i]["finbench"])          # the same run id and plan index as the original
         if comparable(res) != comparable(records[i]):
             mismatched.append(records[i].get("episode_id"))

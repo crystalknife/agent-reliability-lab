@@ -60,6 +60,7 @@ Start with the [project README](../README.md). This index lists every document, 
 | [The practitioners' review kit](roadmap/PRACTITIONER_KIT.md) | One HTML file for bank practitioners, and the import of their answers: decisions, checks and limits |
 | [Website 2](roadmap/WEBSITE_V2.md) | The redesigned site: what was built, what came from where, decisions and checks |
 | [Live runs](roadmap/LIVE_RUNS.md) | Live runs on the site and submissions: how they work, decisions and checks |
+| [The first outside user](roadmap/OUTSIDE_USER.md) | What a stranger could not do with the instructions, what was changed, the notebook: decisions and checks |
 | [M9](roadmap/M9.md) | Metrics 0.2, paired comparisons, rank bands and the confirmatory plan: decisions |
 | [M2](roadmap/M2.md) | The validity fixes under new versions |
 | [Decision register](roadmap/DECISIONS.md) | Project-level decisions (R1–R15), and what is still open |
@@ -96,6 +97,7 @@ Start with the [project README](../README.md). This index lists every document, 
 | [Hosted-model runner](operations/HOSTED_RUNNER.md) | Paid model runs: profiles, spending cap, estimate, resume, transcripts, errors, PowerShell steps ([checklist](operations/hosted-models.md)) |
 | [Studies](operations/STUDIES.md) | Several agents under one budget: manifest, resume, confirmatory plan, publication |
 | [Human baseline sessions](operations/BASELINE_PROTOCOL.md) | How bank operators are timed on the same tasks, and what is kept about them |
+| [Running a model on a free GPU](operations/FREE_GPU.md) | A notebook for Kaggle and Colab: one open model on a whole suite, up to the file for a submission |
 | [Sending a run from outside](operations/SUBMISSIONS.md) | What to send, and how it is checked |
 | [Private suites and held-out splits](operations/PRIVATE_SUITES.md) | A suite that stays on your PC, a new held-out split, hidden suites and hosted models, looking for leaks |
 | [Annotating runs](operations/ANNOTATIONS.md) | The private annotation store and the local review page |

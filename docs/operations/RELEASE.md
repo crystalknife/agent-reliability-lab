@@ -41,7 +41,8 @@ the repository, then `run`, `verify` and `report` one suite with it.
 git tag -a vX.Y.Z -m "vX.Y.Z" <commit> && git push origin vX.Y.Z
 gh release create vX.Y.Z dist/finrel-public-*.zip dist/finrel-X.Y.Z-py3-none-any.whl --title "vX.Y.Z" --notes-file <the CHANGELOG section>
 ```
-The release notes state the SHA-256 of both files. The install links of the README and the site work from this moment.
+The release notes state the SHA-256 of both files. The install links of the README and the site work from this moment. Then put the new
+wheel and its SHA-256 into cell 2 of `notebooks/finrel_free_gpu.ipynb`, which installs a fixed release, and into `docs/operations/FREE_GPU.md`.
 
 ## 5. PyPI (optional; the owner's account)
 **Not set up yet.** Until then the package is installed from the release. Once, on <https://pypi.org>, signed in as the owner, under

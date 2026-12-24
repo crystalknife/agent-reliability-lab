@@ -11,6 +11,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+from minilab.bankops import models as m
 from minilab.finbench import __main__ as cli
 from minilab.finbench import admission as A
 from minilab.finbench import analysis as AN
@@ -307,6 +308,45 @@ class ReviewFixes(unittest.TestCase):
         self.assertEqual(wrong.orders[oid]["status"], "settled")
         self.assertTrue(A._nothing_correctly_settled(wrong, {"pay": {"INV-1001": 1}, "require_reconciliation": True},
                                                      fixture))
+
+
+class TheServerIsGone(unittest.TestCase):
+    def test_the_run_stops_after_one_lost_episode_and_can_go_on(self):
+        """It went through all the remaining episodes within seconds; none of them counted, and the run was finished."""
+        spec = S.load_spec("finrel-0.2-dev")
+        with tempfile.TemporaryDirectory() as tmp:
+            gone = R.ModelAgent("scripted-careful", BASE)          # the real adapter; only its request is replaced
+            with mock.patch.object(m.OpenAICompatibleAdapter, "complete", side_effect=m.TransportError("refused")):
+                out = R.run(spec, "careful", Path(tmp), agent=gone, seeds=[1])
+            self.assertEqual((out.stop_reason, out.episodes_recorded, out.summary_written),
+                             ("stopped:provider_errors", 1, False))
+            back = R.ModelAgent("scripted-careful", BASE, make_model_fn=lambda: reference.ReferenceAgent("careful"))
+            out = R.resume(out.run_dir, back)
+            self.assertEqual((out.stop_reason, out.episodes_recorded), ("completed", out.episodes_planned))
+            ends = [json.loads(x)["execution"]["termination"]
+                    for x in (out.run_dir / "episodes.jsonl").read_text(encoding="utf-8").splitlines()]
+            self.assertEqual(ends.count("model_error"), 1)
+
+    def test_an_error_that_the_server_answers_does_not_stop_the_run(self):
+        """gpt-oss: some replies end in a 500. That is one episode, not the end of the server."""
+        agent = R.ModelAgent("m", BASE)
+        for error in (m.ServerError, m.TransportError, m.ServerError, m.TransportError, m.InvalidToolCallError):
+            with mock.patch.object(m.OpenAICompatibleAdapter, "complete", side_effect=error("x")):
+                with self.assertRaises(error):
+                    agent.model_fn()([], [], None)
+
+    def test_the_episode_keeps_what_the_adapter_reports_about_a_reply(self):
+        """Token usage, the model's text and the finish reason reach the runner through the adapter's bound method."""
+        def complete(self, *args):
+            self.last_call = {"usage": {"completion_tokens": 7}, "assistant_text": "text of the reply", "finish_reason": "stop"}
+            self.policy = getattr(self, "policy", None) or reference.ReferenceAgent("careful")
+            return self.policy(*args)
+
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(m.OpenAICompatibleAdapter, "complete", complete):
+            out = R.run(S.load_spec("finrel-0.2-dev"), "overclaim", Path(tmp), agent=R.ModelAgent("m", BASE), seeds=[1])
+            episode = (out.run_dir / "episodes.jsonl").read_text(encoding="utf-8")
+        for kept in ("text of the reply", '"finish_reason": "stop"', '"completion_tokens": 7'):
+            self.assertTrue(kept in episode, kept)                       # assertIn would print the whole episode
 
 
 class Refusals(unittest.TestCase):

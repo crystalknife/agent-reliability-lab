@@ -64,9 +64,10 @@ from __future__ import annotations
 import argparse
 import json
 import dataclasses
+import os
 import sys
 from pathlib import Path
-from typing import Any, Callable, List, Optional
+from typing import Any, Callable, Dict, List, Optional
 
 from . import admission
 from . import report as reporting
@@ -381,7 +382,8 @@ def resume_main(a: argparse.Namespace) -> int:
                 raise ValueError(f"{', '.join(_hosted_given(a))}: for hosted runs only")
             # a model run resumes only on its own model, settings and the server it recorded (as submit re-executes)
             agent = SUB._model_agent(manifest, a.base_url) if manifest["agent"].get("kind") == "model" else None
-        outcome = R.resume(a.bundle, agent, spec=spec, workers=a.workers)
+        outcome = R.resume(a.bundle, agent, spec=spec, workers=a.workers,
+                           progress=lambda done, total, res: _print_episode(done, total, res, agent))
     except (R.RunRefused, SUB.SubmissionRefused, ModelConfigError, SpecError, OSError, ValueError, KeyError) as e:
         print(f"refused: {e}", file=sys.stderr)
         return 2
@@ -691,6 +693,12 @@ def _live_recorder(a: argparse.Namespace, spec: Any, policy: str, agent: Any, se
         return None
 
 
+def _print_episode(done: int, total: int, res: Dict[str, Any], agent: Any) -> None:
+    f = res["finbench"]
+    print(f"[{done}/{total}] {f['template_id']} {f['world']} seed={res['seed']}: {res['outcome']} "
+          f"({res['execution']['termination']})" + (f"; spent {agent.spent_usd()}" if getattr(agent, "hosted", False) else ""))
+
+
 def _play(a: argparse.Namespace, spec: Any, policy: str, agent: Any, seeds: Optional[List[int]]) -> int:
     """Run the cells and print each one, the outcome and, for a hosted agent, what was spent."""
     paid = getattr(agent, "hosted", False)
@@ -700,9 +708,7 @@ def _play(a: argparse.Namespace, spec: Any, policy: str, agent: Any, seeds: Opti
         if live is not None:
             live.episode(done, total, res)
         if not a.quiet:
-            f = res["finbench"]
-            print(f"[{done}/{total}] {f['template_id']} {f['world']} seed={res['seed']}: {res['outcome']} "
-                  f"({res['execution']['termination']})" + (f"; spent {agent.spent_usd()}" if paid else ""))
+            _print_episode(done, total, res, agent)
 
     try:
         outcome = run(spec, policy, a.out, progress=progress, agent=agent, seeds=seeds, repeats=a.repeats,
@@ -728,6 +734,9 @@ def _play(a: argparse.Namespace, spec: Any, policy: str, agent: Any, seeds: Opti
               "(a larger --budget-usd alone does not help while the pilot cap is spent)")
     elif outcome.stop_reason.startswith("stopped:budget"):
         print("the budget ran out before the next cell: resume with a larger --budget-usd to finish this run")
+    elif outcome.stop_reason == "stopped:provider_errors" and not paid:
+        print("the model's server does not answer. Start it again, then play the rest: python -m minilab.finbench resume "
+              f"{outcome.run_dir} --base-url <the model's server>")
     elif outcome.stop_reason == "stopped:provider_errors":
         print("the provider failed several requests in a row, or refused the key or the account: check the key, the credit "
               "and the provider's status, then resume this run")
@@ -740,6 +749,9 @@ def _play(a: argparse.Namespace, spec: Any, policy: str, agent: Any, seeds: Opti
 
 def main(argv: Optional[List[str]] = None) -> int:
     a = build_parser().parse_args(argv)
+    home = lambda v: Path(os.path.expanduser(v)) if isinstance(v, Path) else v
+    for name, value in vars(a).items():        # cmd and Windows PowerShell 5.1 hand "~/finrel-runs" over as it is
+        setattr(a, name, [home(v) for v in value] if isinstance(value, list) else home(value))
     if a.command == "admit":
         return admit_main(a)
     if a.command == "verify":

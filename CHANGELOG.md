@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- **For the first outside user** ([what was found and decided](docs/roadmap/OUTSIDE_USER.md)):
+  - **`notebooks/finrel_free_gpu.ipynb`** runs an open model on the whole of `finrel-0.2-dev` on a free Kaggle or Colab GPU, checks the run and packs it
+    for a submission ([guide](docs/operations/FREE_GPU.md)). Tested once on a real Kaggle GPU, with gpt-oss-20b.
+  - **A path that starts with `~`** means the home folder in every `finbench` command. In `cmd` and Windows PowerShell 5.1 it became a folder
+    named `~`.
+  - **A run of a local model stops when its server is gone,** after the second failed connection in a row, and `resume` goes on. It went through all
+    remaining episodes within seconds before, and none of them counted. `resume` also prints each episode now.
+  - **README and SUBMISSIONS.md:** the installed package is enough, the size of each suite, how to stop and go on, what fails on Windows and
+    Ubuntu, and the step with which a maintainer lists a new entry.
 - **Where FinRel stands (December 2026):** `docs/research/FINREL_POSITION_2026-12.md` compares FinRel with the closest benchmarks and ranks what to
   improve and which gaps to fill. No single part of FinRel is new; the combination is what we did not find elsewhere.
 - **A proposal for what to build next:** `docs/roadmap/NEXT_PLAN.md`, from four research passes (notes in `docs/research/2026-12-24/`) and a small

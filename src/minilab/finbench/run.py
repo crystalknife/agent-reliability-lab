@@ -75,7 +75,7 @@ import shutil
 import tempfile
 import time
 from collections import Counter
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
@@ -151,7 +151,8 @@ def refuse_retired(spec: Spec) -> None:
 
 
 def _is_budget(e: BaseException) -> bool:
-    """A hosted run's resumable stops: a budget ran out, the provider failed several times in a row, or it refused the key."""
+    """The resumable stops of a model's run: a budget ran out, the provider or the local server failed several times in a
+    row, or the provider refused the key."""
     from .hosted import BudgetExhausted, ProviderOutage
     return isinstance(e, (BudgetExhausted, ProviderOutage))
 
@@ -207,6 +208,32 @@ LOOPBACK_ONLY = ("a model run is local: --base-url must be a loopback address (1
                  "prompts and observations never leave this machine")
 
 
+def _local_health() -> Any:
+    """Two failed connections in a row: the first may be one episode's bad luck, the second means that no server is there."""
+    from .hosted import Health
+    return Health(2)
+
+
+class _LocalAdapter(m.OpenAICompatibleAdapter):
+    """The adapter of a local model. A server that is gone stops the run (ProviderOutage), or every episode left would fail."""
+
+    def __init__(self, profile: "m.ModelProfile", health: Any):
+        super().__init__(profile)
+        self.health = health
+
+    def complete(self, *args: Any) -> Any:
+        try:
+            reply = super().complete(*args)
+        except m.TransportError as e:
+            self.health.failed(e.kind)
+            raise
+        except m.ModelError:
+            self.health.ok()                                 # it answered, or was only slow
+            raise
+        self.health.ok()
+        return reply
+
+
 @dataclass(frozen=True)
 class ModelAgent:
     """A language model behind an OpenAI-compatible endpoint with a local profile: no credential is ever sent, so no
@@ -220,6 +247,7 @@ class ModelAgent:
     timeout_s: float = 300.0
     server: Optional[Dict[str, Any]] = None
     make_model_fn: Optional[Callable[[], Callable]] = None
+    health: Any = field(default_factory=_local_health, compare=False, repr=False)      # one for all episodes of a run
 
     def profile(self) -> "m.ModelProfile":
         return m.local_profile(self.model_id, base_url=self.base_url, timeout_s=self.timeout_s, max_retries=0)
@@ -227,7 +255,7 @@ class ModelAgent:
     def model_fn(self) -> Callable:
         if self.make_model_fn is not None:
             return self.make_model_fn()
-        return m.OpenAICompatibleAdapter(self.profile()).as_model_fn()
+        return _LocalAdapter(self.profile(), self.health).as_model_fn()
 
     def config(self, env_version: str, grader_version: Optional[str] = None) -> Dict[str, Any]:
         """The model identity every episode records (the bankops CLI's fields)."""
