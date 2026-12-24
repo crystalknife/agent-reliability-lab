@@ -49,10 +49,18 @@ A case is also reported by the status `escalated`, and a case the task asked for
 
 ## Evidence
 
-ADMISSION_EVIDENCE
+Admission on 2026-12-24, with scripted agents only (no language model):
+
+- **232 of 232 tasks admitted, none rejected, minimum slice met.** 4,020 episodes: 2,034 of the careful agent and 1,986 of eleven agents with
+  one weakness each. In every one the grader's label and the oracle's class were the ones written down beforehand. Decision digest `2fa444c4…`.
+- `false_failure` and `vague_report` (72 episodes each) were caught every time. The older oracle accepted such reports.
+- The candidate (spec sha256 `35611638…`) was committed before the result was known. Registration changed only the state of each task, from
+  `candidate` to `admitted`; the registered spec is `4314649e…`.
+- A first attempt was stopped because the computer ran short of memory: every episode had been played, but judging had not finished, so
+  there was no result. The second attempt was a complete new run.
 
 ## Limits
 
-- Nothing here has been run with a real model.
+- No real model has played this suite.
 - The two new agents are the simplest cases of a wrong report. The automatic tests alter a careful agent's report in several other ways.
 - A judge can say only that the bank *showed* the agent an outcome, not that a model understood it.
