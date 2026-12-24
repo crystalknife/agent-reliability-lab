@@ -13,6 +13,7 @@ unknown?**
 
 [![CI](https://github.com/crystalknife/agent-reliability-lab/actions/workflows/ci.yml/badge.svg)](https://github.com/crystalknife/agent-reliability-lab/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/crystalknife/agent-reliability-lab?label=release)](https://github.com/crystalknife/agent-reliability-lab/releases)
+[![PyPI](https://img.shields.io/pypi/v/finrel?label=pypi)](https://pypi.org/project/finrel/)
 [![Python](https://img.shields.io/badge/python-3.10%2B-3776AB?logo=python&logoColor=white)](pyproject.toml)
 [![License](https://img.shields.io/badge/license-Apache--2.0%20%7C%20CC%20BY%204.0-blue)](#license)
 [![Live site](https://img.shields.io/badge/live-site-000000?logo=cloudflare)](https://agent-reliability-lab.pages.dev/)
@@ -69,7 +70,7 @@ Requires Python 3.10+. The core harness uses only the standard library; provider
 
 ```bash
 python3 -m venv finrel-env && source finrel-env/bin/activate     # Windows: python -m venv finrel-env, then finrel-env\Scripts\activate
-pip install https://github.com/crystalknife/agent-reliability-lab/releases/download/v1.2.0/finrel-1.2.0-py3-none-any.whl
+pip install finrel
 python -m minilab.finbench run --spec finrel-0.2-dev --agent reference:careful --out ~/finrel-runs
 ```
 

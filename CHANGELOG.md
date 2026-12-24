@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **`pip install finrel`.** The package is on PyPI since 24 December 2026, beginning with 1.2.0: the same file as in the GitHub release.
+
 ## v1.2.0: a stricter check of the final report, and a review page for bankers
 
 In short:

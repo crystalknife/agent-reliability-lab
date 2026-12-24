@@ -9,7 +9,7 @@ is worth it and when it is done, this one says what ships together and what it w
 |---|---|---|---|
 | **1.2.0** ([released](https://github.com/crystalknife/agent-reliability-lab/releases/tag/v1.2.0)) | A suite with a stricter check of the final report, results of four open models, the review page for bankers, the free-GPU notebook | Done on 2026-12-24 | Nothing |
 | **1.2.x** | Corrections only: a fault in the package, or a wrong text on the site | A test shows the fault first | Nothing for the site; a word for the package |
-| **1.3.0: bring your own agent** | A finished agent plays the simulated bank through MCP or plain HTTP, and a quick suite of 105 episodes ([N1](NEXT_PLAN.md)) | One person other than the author has done it from the instructions alone | The answers of 3 to 5 vendors to two questions; the go for N1; the PyPI account |
+| **1.3.0: bring your own agent** | A finished agent plays the simulated bank through MCP or plain HTTP, and a quick suite of 105 episodes ([N1](NEXT_PLAN.md)) | One person other than the author has done it from the instructions alone | The answers of 3 to 5 vendors to two questions; the go for N1 |
 | **1.4.0: a result to decide on** | Honest bounds, limits agreed before the run, pass, fail or not enough evidence, and judges that were attacked on purpose (N2, N3) | The bound holds in a simulation; every harmful change is caught or listed | The go for N2 and N3 |
 | **1.5.0: when something has gone wrong** | A new suite `finrel-0.9-dev`: stop, take over, recall (N4) | Every task is admitted, and an open model neither passes nor fails everything | A banker has read its three new rules |
 | **The first study** | Models compared by a plan registered beforehand: the first result that may rank anything (N5) | The plan's own rules | The models, and a budget if hosted ones take part |
@@ -40,7 +40,8 @@ There are no dates. Building is quick, as the work so far shows; answers from pe
 1. Send the [review page](https://agent-reliability-lab.pages.dev/review/) to at least two people who work in bank payments.
 2. Ask three to five vendors: *Does your agent release payments, or only prepare them? Would you run this test, and what would stop you?*
 3. Decide NP-1: start N1 or not.
-4. Set up PyPI ([how](../operations/RELEASE.md), step 5), so that `pip install finrel` works.
+
+PyPI is set up since 24 December 2026, and `pip install finrel` gives 1.2.0 ([how](../operations/RELEASE.md), step 5).
 
 ## Decisions
 

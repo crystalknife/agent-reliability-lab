@@ -19,7 +19,7 @@ export const LINKS = [
 const FOOTER: { title: string; links: [string, string][] }[] = [
   { title: "Results", links: [["Benchmark", "/finrel"], ["Leaderboard", "/finrel#leaderboard"], ["Experiments", "/experiments"], ["Baseline experiment", "/dashboard"]] },
   { title: "Watch", links: [["Recorded episodes", "/episodes"], ["Live runs", "/live"]] },
-  { title: "Build on it", links: [["Documentation", "/docs"], ["Public API", "/docs#api"], ["Review the tasks", REVIEW], ["Code on GitHub", GITHUB], ["Ask or contribute", `${GITHUB}/issues`]] },
+  { title: "Build on it", links: [["Documentation", "/docs"], ["Public API", "/docs#api"], ["Review the tasks", REVIEW], ["Code on GitHub", GITHUB], ["Package on PyPI", "https://pypi.org/project/finrel/"], ["Ask or contribute", `${GITHUB}/issues`]] },
 ];
 
 export function Mark() {

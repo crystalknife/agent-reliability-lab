@@ -106,7 +106,7 @@ One pull request each. After each one we stop, and the owner decides. Sizes are 
 | The two questions to vendors (above) | The cheapest test of whether anybody wants this | Now, before N1 |
 | A comment to the authors of the reliability profile | Their draft is open for comment. FinRel could be its payments part one day; a self-reported run on a public suite cannot carry its benchmark flag | Now |
 | A comment on the Hong Kong paper | It asks for things FinRel tests in part: limits, failed systems, true reports | Before 1 February 2027 |
-| The package on PyPI | Today an outsider installs from a file on GitHub | Before N1 is released |
+| The package on PyPI | An outsider had to install from a file on GitHub | Done on 24 December 2026: `pip install finrel` |
 | A short paper on arXiv | The register of the test tool Inspect asks for one [R]. A first author may need an endorser | After N5 |
 | A budget for strong models | See N5 | Open |
 
