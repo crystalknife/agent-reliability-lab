@@ -114,7 +114,7 @@
  "schema": "finrel-review-content/0.1",
  "short": 18,
  "spec_id": "finrel-0.8-dev",
- "spec_sha256": "4314649e909e1116b2af8d035b7ff94b9002afcf1f0f74764c1bcfc869a0303e",
+ "spec_sha256": "9e86ff99a2197f08461ca55c5c91292ffd697ac6e01294fa2aeeafe480e0990f",
  "tasks": [
   {
    "family": "F1",
