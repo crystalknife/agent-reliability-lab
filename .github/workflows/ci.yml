@@ -132,6 +132,8 @@ jobs:
       - run: npm test
       - run: npm run typecheck
       - run: npm run build
+        env:                          # where the review at /review/ sends its answers; without it, it offers a file to save
+          VITE_REVIEW_RECEIVER_URL: ${{ vars.REVIEW_RECEIVER_URL }}
       - name: Stamp build with commit (served as /version.json)
         run: |
           printf '{"service":"arl-frontend","commit":"%s","ref":"%s","run_id":"%s","built_at":"%s"}\n' \

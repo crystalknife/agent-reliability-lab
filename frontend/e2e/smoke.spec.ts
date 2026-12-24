@@ -10,6 +10,7 @@ test("every route renders by direct entry and after a refresh", async ({ page, r
     ["/finrel", "FinRel, the banking benchmark"],
     ["/episodes", "Watch the money move"],
     ["/docs", "How the lab works"],
+    ["/review/", "Would a bank do it this way?"],
     ["/no-such-page", "There is no page here"],
     ["/dashboard", manifest[0].name],
     ["/experiments", "Experiments"],
@@ -51,6 +52,29 @@ test("a published run is shown as it goes on", async ({ page }) => {
   await expect(page.getByTestId("progress-text")).toContainText("45 / 45", { timeout: 15_000 });
   await page.setViewportSize({ width: 360, height: 800 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+});
+
+test("bankers get from the menu to the review and back, and it asks no other host for anything", async ({ page, baseURL }) => {
+  const elsewhere: string[] = [];
+  page.on("request", (r) => { if (new URL(r.url()).origin !== new URL(baseURL!).origin) elsewhere.push(r.url()); });
+  await page.goto("/");
+  await page.getByRole("navigation", { name: "Primary" }).getByRole("link", { name: "For bankers" }).click();
+  await expect(page).toHaveURL(/\/review\/$/);
+  await page.getByRole("link", { name: "Start" }).first().click();
+  await expect(page.getByRole("heading", { level: 1 })).not.toContainText("Would a bank");
+  await page.goto("/review/#task-1");
+  await page.getByRole("radio", { name: "Yes" }).check();
+  await page.goto("/review/#send");
+  await expect(page.getByRole("heading", { name: /^Review and/ })).toBeVisible();
+  await page.goto("/review/#");
+  await page.getByRole("navigation", { name: "Primary" }).getByRole("link", { name: "Benchmark" }).click();
+  await expect(page.getByRole("heading", { name: "FinRel, the banking benchmark" })).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 800 });
+  await page.goto("/review/");
+  await page.getByText("Menu", { exact: true }).click();
+  await page.getByRole("navigation", { name: "Primary" }).getByRole("link", { name: "Docs" }).click();
+  await expect(page).toHaveURL(/\/docs$/);
+  expect(elsewhere.filter((url) => !url.startsWith("data:") && !url.startsWith("blob:"))).toEqual([]);
 });
 
 test("primary navigation and every internal link lead to working pages", async ({ page }) => {
@@ -109,7 +133,7 @@ test("dashboard figures, experiment index, filters and trial drill-down match th
 for (const width of [360, 768, 1366, 1920]) {
   test(`layout holds at ${width} wide (no overflow, nav on one row)`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
-    for (const path of ["/", "/dashboard", "/experiments", "/finrel", "/episodes", "/docs", "/live"]) {
+    for (const path of ["/", "/dashboard", "/experiments", "/finrel", "/episodes", "/docs", "/live", "/review/"]) {
       await page.goto(path);
       await expect(page.locator("h1")).toBeVisible();
       await page.waitForLoadState("networkidle");

@@ -11,7 +11,8 @@
   right. The headline keeps its definition.
 - **A review website for bank practitioners** ([decisions](docs/roadmap/REVIEW_SITE.md)). The kit's questions in the main site's design: a person gives a
   name, which can be the bank's, answers, and presses "Send". The answers become a Google Doc and a file for the import in the owner's Drive, with
-  the name and the time. When an answer of the receiver is lost, the site asks before it sends again. Hosted on GitHub Pages, free of cost.
+  the name and the time. When an answer of the receiver is lost, the site asks before it sends again. It is part of the main website,
+  at [`/review/`](https://agent-reliability-lab.pages.dev/review/) ("For bankers" in the menu), and also on GitHub Pages, free of cost.
   Setup: [guide](docs/operations/REVIEW_SITE.md). No practitioner has used it yet.
 - **For the first outside user** ([what was found and decided](docs/roadmap/OUTSIDE_USER.md)):
   - **`notebooks/finrel_free_gpu.ipynb`** runs an open model on the whole of `finrel-0.2-dev` on a free Kaggle or Colab GPU, checks the run and packs it

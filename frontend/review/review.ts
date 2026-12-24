@@ -8,6 +8,8 @@ export type Task = (typeof content.tasks)[number];
 export const { tasks: TASKS, tiers: TIERS, short: SHORT, minutes: MINUTES } = content;
 export const PARTS = { 1: TASKS.slice(0, SHORT), 3: TASKS.slice(SHORT) } as const;
 export const RECEIVER = receiver(import.meta.env.VITE_REVIEW_RECEIVER_URL, import.meta.env.DEV);
+/** The main site: this one when the review is a part of it (/review/), and its address on GitHub Pages. */
+export const SITE = import.meta.env.BASE_URL === "/review/" ? "" : "https://agent-reliability-lab.pages.dev";
 /** What the last step does: without a receiver the site never speaks of sending. */
 export const END = RECEIVER ? "send" : "save";
 export const NAME_MAX = 80;

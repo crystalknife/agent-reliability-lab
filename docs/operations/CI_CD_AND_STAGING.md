@@ -38,7 +38,7 @@ push to main / manual run ► same checks ─► deploy-cloudflare (only if ever
 | `Cloudflare Pages preview` | same-repository pull requests, only if previews are enabled | no |
 
 The [review site](REVIEW_SITE.md) has its own workflow, `review-site.yml`: pull requests build it and test it in a browser, and `main` puts it on GitHub
-Pages once the variable `REVIEW_RECEIVER_URL` is set.
+Pages once the variable `REVIEW_RECEIVER_URL` is set. The main site has the same review at `/review/`: `npm run build` makes both.
 
 Two more workflows are started by hand and call no model:
 

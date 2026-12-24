@@ -227,7 +227,7 @@ re-executed records (`results/finrel/`). Each entry carries its evidence grade, 
   GPUs. By the oracle, in alphabetical order: Gemma 4 26B 38 of 148, gpt-oss-20b 35 of the 110 that count, Nemotron 3.5 Lightning 43 of 148,
   Qwen4-35B 77 of 148. Each fails in its own way: unreadable reports, broken replies, wrong amounts, a skipped status check. Not a ranking.
 
-No bank has reviewed the tasks yet.
+No bank has reviewed the tasks yet. Do you work in bank payments? [Tell us where they are wrong](https://agent-reliability-lab.pages.dev/review/).
 
 **MiniLab.** Four studies on the MiniBank question-answering suite, all with a local Qwen3-4B at temperature 0:
 

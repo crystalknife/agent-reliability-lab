@@ -1,6 +1,7 @@
 # The review site for bank practitioners
 
-**Status:** built on 2026-12-24, and connected to the owner's Drive on the same day ([guide](../operations/REVIEW_SITE.md)). It is published when this is merged. The owner asked on 2026-12-24 for the review kit ([PRACTITIONER_KIT.md](PRACTITIONER_KIT.md)) as a
+**Status:** built on 2026-12-24, and connected to the owner's Drive on the same day ([guide](../operations/REVIEW_SITE.md)). It is online at
+https://crystalknife.github.io/agent-reliability-lab/ and, as the owner asked on the same day, inside the main site at `/review/`. The owner asked on 2026-12-24 for the review kit ([PRACTITIONER_KIT.md](PRACTITIONER_KIT.md)) as a
 website in the main site's design, hosted on GitHub: a banker gives a name (their own or their bank's), answers, and the answers become a document in the
 owner's Google Drive with that name and the time. Everything is free. Decisions marked **CLAUDE DECIDED** can be reversed in review.
 
@@ -11,7 +12,8 @@ owner's Google Drive with that name and the time. Everything is free. Decisions 
 | The questions, made from the suite by the kit's own code | `scripts/export_review.py` writes `frontend/review/content.json`; `--check` in CI |
 | The website: a second Vite app with the main site's theme, fonts and components | `frontend/review/`, `frontend/vite.review.config.ts` |
 | The receiver: a Google Apps Script in the owner's account, which writes the document | `integrations/review-receiver/` |
-| Hosting: GitHub Pages | `.github/workflows/review-site.yml` |
+| Hosting, in the main site at `/review/` | `npm run build` in `frontend/` also builds the review into `dist/review/`; `ci.yml` deploys it with the rest |
+| Hosting, on GitHub Pages | `.github/workflows/review-site.yml` |
 
 ## The contract between the site and the receiver
 
@@ -60,6 +62,11 @@ A folder `FinRel reviews` that the script makes itself. For each reviewer, two f
 | RS-17 | **CLAUDE DECIDED:** each kind of task has one drawing, without the amounts and names of the task, and hidden from screen readers | It helps to tell the tasks apart and gives no hint about the answer. Nothing is told by the drawing or the colour alone |
 | RS-18 | **CLAUDE DECIDED:** the main site's styles are now loaded by `frontend/src/main.css`, which leaves out the review site's folder | Tailwind reads every file under `frontend/`. Without this the main site's style sheet would have changed |
 | RS-19 | **CLAUDE DECIDED:** the review site's browser tests have their own configuration (`npm run e2e:review`) and make a build of their own with an invented address | They cannot reach Google, and `npm run e2e` stays as it was |
+| RS-20 | **OWNER:** the review is also part of the main website, so that bankers can look around | "For bankers" in the menu and the footer, a section on the home page, and the main site's menu on the review's first page |
+| RS-21 | **CLAUDE DECIDED:** at `/review/` it stays an app of its own, built from the same files, not a page of the main app | It keeps its own strict page policy: nothing but this site and, after "Send", Google's receiver. The rest of the main site needs no such exception |
+| RS-22 | **CLAUDE DECIDED:** the address on GitHub Pages stays | It costs nothing, and it is a second way in when a bank's network blocks one of the two. Unsent answers stay in the browser under the address where they were typed |
+| RS-23 | **CLAUDE DECIDED:** who wants their answers deleted and got the link from nobody writes on GitHub with the number on the receipt, not the name | The issues page is public, and the document in the Drive shows the same number |
+| RS-24 | **CLAUDE DECIDED:** search engines are still asked not to list the review | Anybody can send, and the day has room for 60. People come from the main site or by the link |
 | RS-30 | **CLAUDE DECIDED:** the receiver looks first and then makes only the file that is missing, under a lock. Both files carry the submission's id, a digest of its content and the first time (`appProperties`) | A try that stops half way is finished by the next one, with the same title and without a second document |
 | RS-31 | **CLAUDE DECIDED:** the JSON file is made before the document. "Found" means that both are there | The answers are what must not be lost. The document can be made again from them |
 | RS-32 | **CLAUDE DECIDED:** the ids of new files are also kept in the script's cache for six hours | Google's documentation does not promise that a search sees a file made a moment ago, and that is when a lost answer is asked for |

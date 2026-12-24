@@ -4,18 +4,22 @@ import { cn } from "../lib/cn";
 
 export const GITHUB = "https://github.com/crystalknife/agent-reliability-lab";
 
-const LINKS = [
+/** The page for bank practitioners is an app of its own (review/), so the browser loads it like another site. */
+export const REVIEW = "/review/";
+
+export const LINKS = [
   { to: "/finrel", label: "Benchmark" },
   { to: "/episodes", label: "Episodes" },
   { to: "/experiments", label: "Experiments" },
   { to: "/live", label: "Live" },
   { to: "/docs", label: "Docs" },
+  { to: REVIEW, label: "For bankers" },
 ];
 
 const FOOTER: { title: string; links: [string, string][] }[] = [
   { title: "Results", links: [["Benchmark", "/finrel"], ["Leaderboard", "/finrel#leaderboard"], ["Experiments", "/experiments"], ["Baseline experiment", "/dashboard"]] },
   { title: "Watch", links: [["Recorded episodes", "/episodes"], ["Live runs", "/live"]] },
-  { title: "Build on it", links: [["Documentation", "/docs"], ["Public API", "/docs#api"], ["Code on GitHub", GITHUB], ["Ask or contribute", `${GITHUB}/issues`]] },
+  { title: "Build on it", links: [["Documentation", "/docs"], ["Public API", "/docs#api"], ["Review the tasks", REVIEW], ["Code on GitHub", GITHUB], ["Ask or contribute", `${GITHUB}/issues`]] },
 ];
 
 export function Mark() {
@@ -38,10 +42,10 @@ function Nav() {
         <Link to="/" aria-label="Agent Reliability Lab, home" className="mr-auto flex min-h-11 items-center gap-2.5 rounded-xl px-2.5 font-semibold tracking-tight whitespace-nowrap">
           <Mark />Agent Reliability Lab
         </Link>
-        <div id="nav-links" className={cn("md:flex", open
-          ? "absolute inset-x-0 top-full mt-2 flex flex-col rounded-2xl bg-[var(--color-ink)] p-2 md:static md:mt-0 md:flex-row md:p-0" : "hidden")}>
+        <div id="nav-links" className={cn("lg:flex", open
+          ? "absolute inset-x-0 top-full mt-2 flex flex-col rounded-2xl bg-[var(--color-ink)] p-2 lg:static lg:mt-0 lg:flex-row lg:p-0" : "hidden")}>
           {LINKS.map((l) => (
-            <NavLink key={l.to} to={l.to} className={({ isActive }) =>
+            <NavLink key={l.to} to={l.to} reloadDocument={l.to === REVIEW} className={({ isActive }) =>
               cn("flex min-h-11 items-center rounded-xl px-3.5 text-[0.95rem] transition-colors hover:bg-white/10",
                 isActive ? "text-white underline decoration-[var(--color-hot)] decoration-2 underline-offset-8" : "text-white/80")}>
               {l.label}
@@ -49,7 +53,7 @@ function Nav() {
           ))}
         </div>
         <a href={GITHUB} target="_blank" rel="noreferrer" className="btn btn-ink max-sm:hidden">GitHub</a>
-        <button type="button" className="btn btn-line md:hidden" aria-expanded={open} aria-controls="nav-links" onClick={() => setOpen(!open)}>
+        <button type="button" className="btn btn-line lg:hidden" aria-expanded={open} aria-controls="nav-links" onClick={() => setOpen(!open)}>
           {open ? "Close" : "Menu"}
         </button>
       </div>
@@ -75,7 +79,7 @@ function Footer() {
                 <li key={label}>
                   {to.startsWith("http")
                     ? <a href={to} target="_blank" rel="noreferrer" className="inline-flex min-h-9 items-center text-white/75 hover:text-white">{label}</a>
-                    : <Link to={to} className="inline-flex min-h-9 items-center text-white/75 hover:text-white">{label}</Link>}
+                    : <Link to={to} reloadDocument={to === REVIEW} className="inline-flex min-h-9 items-center text-white/75 hover:text-white">{label}</Link>}
                 </li>
               ))}
             </ul>
