@@ -69,7 +69,7 @@ Requires Python 3.10+. The core harness uses only the standard library; provider
 
 ```bash
 python3 -m venv finrel-env && source finrel-env/bin/activate     # Windows: python -m venv finrel-env, then finrel-env\Scripts\activate
-pip install https://github.com/crystalknife/agent-reliability-lab/releases/download/v1.2.0/finrel-1.2.0-py3-none-any.whl
+pip install finrel
 python -m minilab.finbench run --spec finrel-0.2-dev --agent reference:careful --out ~/finrel-runs
 ```
 

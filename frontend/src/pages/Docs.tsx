@@ -1,7 +1,7 @@
 import * as React from "react";
 import { Link } from "react-router-dom";
 import { PageTitle } from "../components/display";
-import { GITHUB, LabShell } from "../layouts/LabShell";
+import { LabShell } from "../layouts/LabShell";
 import { REPO } from "../lib/finrel";
 
 /** The same list as in public/_worker.js (a test compares them), with an address to try. */
@@ -133,7 +133,7 @@ export function DocsPage() {
       <section id="run" aria-labelledby="run-title" className="pt-24">
         <h2 id="run-title" className="h-band">Run it on your own machine</h2>
         <div className="mt-8 grid gap-10 lg:grid-cols-2">
-          <pre className="rounded-2xl bg-[var(--color-stage)] p-6 font-mono text-sm leading-loose whitespace-pre-wrap wrap-anywhere text-white sm:p-8"><code>{`pip install ${GITHUB}/releases/download/v1.2.0/finrel-1.2.0-py3-none-any.whl
+          <pre className="rounded-2xl bg-[var(--color-stage)] p-6 font-mono text-sm leading-loose whitespace-pre-wrap wrap-anywhere text-white sm:p-8"><code>{`pip install finrel
 
 python -m minilab.finbench run --spec finrel-0.2-dev --agent reference:careful`}</code></pre>
           <div className="space-y-4 self-center leading-relaxed text-[var(--color-ink-soft)]">

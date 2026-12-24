@@ -45,7 +45,7 @@ Two more workflows are started by hand and call no model:
 | Workflow | What it does | Needs, once |
 |---|---|---|
 | `Live run` (`live-run.yml`) | Plays a scripted policy on a public suite and shows it on `/live` | The environment `live-runs` with the secret `ARL_LIVE_KEY` ([PUBLIC_API.md](../deployment/PUBLIC_API.md#switch-it-on-once-the-owner)) |
-| `Publish to PyPI` (`pypi.yml`) | Builds the package from a release tag and puts it on PyPI | The owner's PyPI account and a trusted publisher ([RELEASE.md](RELEASE.md)) |
+| `Publish to PyPI` (`pypi.yml`) | Takes the package of a GitHub release, tries it and puts that same file on PyPI | Set up on 2026-12-24: a trusted publisher in the owner's PyPI account, and the environment `pypi` ([RELEASE.md](RELEASE.md)) |
 
 Standards: workflow token is `contents: read`; actions are pinned to commit SHAs (Dependabot updates them);
 every job has a timeout; PR runs cancel superseded runs; deployments are serialised and never cancelled.

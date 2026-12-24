@@ -50,7 +50,6 @@ Detailed records:
 - **Stage 1 paid smoke test:** a hosted model and a token budget (R7).
 - **Raw trajectory publication:** a privacy and security review (R8) before any public trajectory export.
 - **A model ranking** waits for a pre-registered confirmatory study (R7). The releases are described in `V1.md`, the planned ones in `RELEASE_PLAN.md`.
-- **PyPI:** whether to publish the package there as `finrel` (it needs the owner's account; `docs/operations/RELEASE.md`, step 5).
 - **Governance, the validation report and the rows marked OWNER in `B6.md`:** drafts until the owner signs them.
 - **People:** a review of the tasks and the severity weights by at least two bank practitioners, and 3 to 5 operators for each timed task.
 - **What to build next** (NP-2 to NP-5 in `NEXT_PLAN.md`). NP-1 is decided: users can test their own agent (`OWN_AGENT.md`).

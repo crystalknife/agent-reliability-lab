@@ -41,12 +41,15 @@ the repository, then `run`, `verify` and `report` one suite with it.
 git tag -a vX.Y.Z -m "vX.Y.Z" <commit> && git push origin vX.Y.Z
 gh release create vX.Y.Z dist/finrel-public-*.zip dist/finrel-X.Y.Z-py3-none-any.whl --title "vX.Y.Z" --notes-file <the CHANGELOG section>
 ```
-The release notes state the SHA-256 of both files. The install links of the README and the site work from this moment. Then put the new
+The release notes state the SHA-256 of both files. Then put the new
 wheel and its SHA-256 into cell 2 of `notebooks/finrel_free_gpu.ipynb`, which installs a fixed release, and into `docs/operations/FREE_GPU.md`.
 
-## 5. PyPI (optional; the owner's account)
-**Not set up yet.** Until then the package is installed from the release. Once, on <https://pypi.org>, signed in as the owner, under
-**Your account → Publishing → Add a new pending publisher** (GitHub):
+## 5. PyPI
+The README and the site say `pip install finrel`, so a release reaches users with this step. For each release, on GitHub: **Actions → Publish to PyPI → Run workflow** on `main`,
+with the tag. It takes the wheel of the GitHub release, plays a suite with it, and uploads that same file: PyPI must show the SHA-256 of the release notes. A version on PyPI
+can be withdrawn but never replaced.
+
+**The setup, done on 2026-12-24.** On <https://pypi.org>, in the owner's account, under **Publishing**, one publisher (GitHub):
 
 | Field | Value |
 |---|---|
@@ -55,11 +58,7 @@ wheel and its SHA-256 into cell 2 of `notebooks/finrel_free_gpu.ipynb`, which in
 | Workflow name | `pypi.yml` |
 | Environment name | `pypi` |
 
-And on GitHub, **Settings → Environments → New environment** `pypi`, with `main` as the only deployment branch. There is no password or
-token to store. A pending publisher does not reserve the name: until the first upload somebody else can take it.
-
-Then, for each release, **Actions → Publish to PyPI → Run workflow** with the tag. It takes the wheel of the GitHub release, plays a suite
-with it, and uploads that same file: PyPI must show the SHA-256 of the release notes. A version on PyPI can be withdrawn but never replaced.
+And on GitHub the environment `pypi`, with `main` as the only deployment branch. There is no password or token to store.
 
 ## 6. Production
 CI deploys `main` to Cloudflare Pages after every check passes, and stamps `/version.json` with the deployed commit,
