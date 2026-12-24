@@ -1,6 +1,6 @@
 # The review site for bank practitioners
 
-**Status:** built on 2026-12-24, not published yet: the owner first connects the Drive ([guide](../operations/REVIEW_SITE.md)). The owner asked on 2026-12-24 for the review kit ([PRACTITIONER_KIT.md](PRACTITIONER_KIT.md)) as a
+**Status:** built on 2026-12-24, and connected to the owner's Drive on the same day ([guide](../operations/REVIEW_SITE.md)). It is published when this is merged. The owner asked on 2026-12-24 for the review kit ([PRACTITIONER_KIT.md](PRACTITIONER_KIT.md)) as a
 website in the main site's design, hosted on GitHub: a banker gives a name (their own or their bank's), answers, and the answers become a document in the
 owner's Google Drive with that name and the time. Everything is free. Decisions marked **CLAUDE DECIDED** can be reversed in review.
 
@@ -73,7 +73,7 @@ A folder `FinRel reviews` that the script makes itself. For each reviewer, two f
 
 ## Checks
 
-The site, 2026-12-24, on one Windows PC with Chrome. Every name and answer was invented, and nothing was sent to Google. The receiver's own checks are in
+The site, 2026-12-24, on one Windows PC with Chrome. Every name and answer was invented, and in the tests of this table nothing was sent to Google. The receiver's own checks are in
 [the setup guide](../operations/REVIEW_SITE.md).
 
 | What | Result |
@@ -87,5 +87,7 @@ The site, 2026-12-24, on one Windows PC with Chrome. Every name and answer was i
 | Text size and contrast at 375 pixels, measured on eight steps | Nothing smaller than 14 pixels; all text at least 4.5:1 (large text 3:1), except the decorative word in the footer, which the main site has too. Not measured: the rules panel, the messages after "Send", the thank-you page |
 | Pictures of every step at 375 and 1280 pixels | Looked at; what was ugly was changed |
 
-**Not checked:** the real Google service and GitHub Pages; Firefox, Safari and a real phone; a screen reader; a bank's network. No practitioner has used the
+The real Google service was tested on the same day ([the guide, section 7](../operations/REVIEW_SITE.md#7-what-was-tested)).
+
+**Not checked:** GitHub Pages; Firefox, Safari and a real phone; a screen reader; a bank's network. No practitioner has used the
 site.

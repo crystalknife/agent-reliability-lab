@@ -97,6 +97,9 @@ can delete.
 point between the files, the daily limit, and the site's own sending code with lost answers. The `.json` file is taken by the real import
 (`tests/test_review_receiver.py`).
 
-**Not tested, because it needs a Google account:** the permission page, how the Google Doc looks, the sending from a browser to Google and back,
-and how fast Drive finds a new file. Steps 1.8, 2.4 and 3.4 test these. The names of buttons are from Google's and GitHub's documentation or
-from memory, and can change.
+**Tested with the real Google, 2026-12-24, with invented answers:** steps 1 and 2 as written here. Google asked the owner for permission, and `setUp` and `selfTest`
+ran. From outside, without a Google account: a wrong submission was refused; one set of answers was saved in 5 seconds, and sent again it gave the same
+time and made no second file. From the built site in Chrome, 390 pixels wide: saved after 7.6 seconds, with no error in the browser; before "Send" it had asked no other
+host for anything. Drive showed two files for each of the three tests. The files and the script are open to the owner only.
+
+**Not tested:** the site at its address on GitHub Pages (step 3.4), a real phone, and a bank's network. The names of buttons can change.
