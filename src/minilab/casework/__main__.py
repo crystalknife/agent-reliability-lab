@@ -1,4 +1,4 @@
-"""python -m minilab.casework list | show | validate | play | work | judge | score | verify"""
+"""python -m minilab.casework list | show | validate | play | work | controls | judge | score | verify"""
 
 from __future__ import annotations
 
@@ -159,6 +159,42 @@ def _work(a: argparse.Namespace) -> int:
     return 0
 
 
+def _controls(a: argparse.Namespace) -> int:
+    """Solutions whose right verdict is known: all correct ones, and those with one fault that only a reader can see."""
+    out, tasks = Path(a.out), _tasks(a.tasks)
+    if (out / "run.json").exists():
+        raise SystemExit(f"{out} holds a run already")
+    count = 0
+    for t in tasks:
+        known = [("reference", t.reference, None), *((n, p, None) for n, p in t.others.items()), *((n, p, e) for n, (p, e) in t.wrong.items() if e in t.criteria)]
+        for n, (name, solution, expect) in enumerate(known, 1):
+            s = Session(t)
+            solution(s)
+            _write(out / "attempts" / f"{t.id}.{n}.json", {**record(s), "solution": name, "must_fail": expect})
+            count += 1
+    _write(out / "run.json", {"suite": SUITE, "suite_digest": suite_digest(), "agent": "known solutions", "kind": "controls", "colleague": "scripted", "tasks": [t.id for t in tasks]})
+    print(f"{count} solutions in {out}. Next: judge them, then score")
+    return 0
+
+
+def _score_controls(run: Path, attempts: Dict[str, Dict[str, Any]], judged: Dict[str, Dict[str, Any]]) -> int:
+    """How often each judge rejects correct work, and how often it misses a known fault."""
+    out: Dict[str, Any] = {}
+    for name, d in judged.items():
+        right = [(k, c, v) for k, vs in d["verdicts"].items() if attempts[k]["must_fail"] is None for c, v in vs.items()]
+        wrong = [(k, attempts[k]["must_fail"], d["verdicts"][k][attempts[k]["must_fail"]]) for k in d["verdicts"] if attempts[k]["must_fail"]]
+        rejected, missed = [x for x in right if not x[2]["pass"]], [x for x in wrong if x[2]["pass"]]
+        out[name] = {"judge": d["judge"], "criteria_of_correct_work": len(right), "rejected": [[k, c, v["reason"]] for k, c, v in rejected],
+                     "known_faults": len(wrong), "missed": [[k, attempts[k]["solution"], c, v["reason"]] for k, c, v in missed], "not_judged": len(attempts) - len(d["verdicts"])}
+        print(f"{d['judge']}: rejects {len(rejected)} of {len(right)} criteria of correct work, misses {len(missed)} of {len(wrong)} known faults" + (f", {out[name]['not_judged']} not judged" if out[name]["not_judged"] else ""))
+        for k, solution, c, _ in out[name]["missed"]:
+            print(f"  missed {k} {c}: {solution}")
+        for k, c, _ in out[name]["rejected"]:
+            print(f"  rejected {k} {c}: {attempts[k]['solution']}")
+    _write(run / "scores.json", {"suite": SUITE, "suite_digest": suite_digest(), "controls": out})
+    return 0
+
+
 def _attempts(run: Path) -> Dict[str, Dict[str, Any]]:
     return {p.stem: _read(p) for p in sorted((run / "attempts").glob("*.json"))}
 
@@ -208,6 +244,8 @@ def _score(a: argparse.Namespace) -> int:
     judged = {p.stem[6:]: _read(p) for p in sorted(run.glob("judge-*.json"))}
     if not judged:
         raise SystemExit("not judged yet: python -m minilab.casework judge")
+    if head["kind"] == "controls":
+        return _score_controls(run, attempts, judged)
     first = a.name or next(iter(judged))
     out: Dict[str, Any] = {**{k: head[k] for k in ("suite", "suite_digest", "agent", "kind", "colleague")}, "judge": judged[first]["judge"], "settings": {}, "attempts": {}}
     for name, rec in attempts.items():
@@ -266,6 +304,9 @@ def main(argv: Optional[List[str]] = None) -> int:
     q.add_argument("--by", default="a person", help="who works, for the record")
     q.add_argument("--say", help="a message to the colleague; in a single-turn task the final report, which ends the attempt")
     q.set_defaults(run_=_work)
+    q = sub.add_parser("controls", parents=[tasks], help="write solutions whose right verdict is known, to try a judge on")
+    q.add_argument("--out", required=True)
+    q.set_defaults(run_=_controls)
     q = sub.add_parser("judge", parents=[model], help="let a model judge the criteria of a run")
     q.add_argument("run")
     q.add_argument("--judge", required=True, help="named like --agent of play")

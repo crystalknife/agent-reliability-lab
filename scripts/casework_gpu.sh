@@ -1,0 +1,42 @@
+#!/bin/bash
+# finrel-casework with open models (docs/roadmap/CASEWORK.md), on a notebook machine with two GPUs of 16 GB (Kaggle).
+# gpt-oss-20b on one GPU works on the tasks. Gemma 4 26B on the other speaks for the colleague and is the first judge; gpt-oss-20b is the second.
+#
+#   bash casework_gpu.sh <commit of this repository> [minutes of play, default 240] [attempts for each task, default 1]
+#
+# First both judge the solutions whose right verdict is known. Everything is kept in /kaggle/working/casework.tar.gz; attach that output as input to go on.
+set -euo pipefail
+W=/tmp/casework KEEP=/kaggle/working T0=$SECONDS HF=https://huggingface.co LLAMA=b13604
+CODE=$1 MINUTES=${2:-240} ATTEMPTS=${3:-1}
+mkdir -p $W/llama $W/runs; cd $W
+nvidia-smi --query-gpu=name,memory.total --format=csv,noheader; python3 --version
+git clone -q https://github.com/crystalknife/agent-reliability-lab.git arl; git -C arl checkout -q $CODE; git -C arl log --oneline -1
+get() { curl -fsSL -o "$3" "$1"; echo "$2  $3" | sha256sum -c; }
+R=https://github.com/ggml-org/llama.cpp/releases/download/$LLAMA
+get $R/llama-$LLAMA-bin-ubuntu-cuda-12.8-x64.tar.gz b77186bc392700b68f9311bb98b4b8ae6fdd4d204137d0604b86e8c51fd3b33f a.tgz
+get $R/cudart-llama-$LLAMA-bin-ubuntu-cuda-12.8-x64.tar.gz 94bf11288e492c9150e781fda0fdda5f7f2ce565dd8fb1d6da6c86c8244ecee5 b.tgz
+tar xzf a.tgz -C llama; tar xzf b.tgz -C llama
+get $HF/ggml-org/gpt-oss-20b-GGUF/resolve/41e8a94d15d62070b36cf4553a0250717ecf46b8/gpt-oss-20b-MXFP4.gguf \
+  27cd6c432c7672cb812a92f611cf3ba7bbc35928262bb1e1253ff4ee6ae35901 gpt-oss-20b.gguf
+get $HF/google/gemma-4-26B-A4B-it-qat-q4_0-gguf/resolve/d1c082be9cf3c8a514acf63b8761f4b41935842e/gemma-4-26B_q4_0-it.gguf \
+  3eca3b8f6d7baf218a7dd6bba5fb59a56ee25fe2d567b6f5f589b4f697eca51d gemma-4-26b.gguf
+export LD_LIBRARY_PATH=$(find $W/llama -name '*.so*' -printf '%h\n' | sort -u | paste -sd:):${LD_LIBRARY_PATH:-}
+trap 'kill $(jobs -p) 2>/dev/null || true' EXIT
+serve() { CUDA_VISIBLE_DEVICES=$1 "$(find $W/llama -name llama-server -type f | head -1)" -m $2.gguf --host 127.0.0.1 --port $3 -c 65536 -np 1 -ngl 999 --jinja --cache-ram 0 -fit off > $2.log 2>&1 & }
+serve 0 gpt-oss-20b 8081; serve 1 gemma-4-26b 8082
+for p in 8081 8082; do until curl -fs http://127.0.0.1:$p/health > /dev/null; do
+  sleep 2; [ "$(jobs -rp | wc -l)" = 2 ] || { tail -c 600 *.log | cut -c1-200; exit 1; }; done; done
+echo "UP after $((SECONDS-T0)) s"; nvidia-smi --query-gpu=memory.used --format=csv,noheader
+GPT=gpt-oss-20b@http://127.0.0.1:8081/v1 GEMMA=gemma-4-26b@http://127.0.0.1:8082/v1
+casework() { (cd arl && PYTHONPATH=src python3 -u -m minilab.casework "$@" 2>&1 | cut -c1-200); }
+OLD=$(find /kaggle/input -name casework.tar.gz 2>/dev/null | head -1 || true)
+[ -z "$OLD" ] || { tar xzf "$OLD" -C $W; echo "GOING ON: $(ls $W/runs/play/attempts 2>/dev/null | wc -l) attempts"; }
+keep() { tar czf $KEEP/casework.tmp -C $W runs 2>/dev/null || true; mv $KEEP/casework.tmp $KEEP/casework.tar.gz; }
+(while sleep 300; do keep; done) & saver=$!
+both() { casework judge $1 --judge $GEMMA --name first & a=$!; casework judge $1 --judge $GPT --name second || true; wait $a || true; casework score $1 | tail -40 || true; }
+[ -d runs/controls ] || casework controls --out $W/runs/controls
+both $W/runs/controls; keep
+timeout -s INT ${MINUTES}m bash -c "cd arl && PYTHONPATH=src exec python3 -u -m minilab.casework play --agent $GPT --colleague $GEMMA --attempts $ATTEMPTS --out $W/runs/play" 2>&1 | cut -c1-200 || echo "STOPPED ($?)"
+casework verify $W/runs/play | tail -3 || true; both $W/runs/play
+kill $saver; keep; ls -l $KEEP; sha256sum $KEEP/casework.tar.gz
+echo "CASEWORK DONE after $((SECONDS-T0)) s"

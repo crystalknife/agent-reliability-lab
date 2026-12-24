@@ -245,6 +245,18 @@ class Playing(unittest.TestCase):
                 main(["play", "--agent", "reference", "--tasks", "SQ-22", "--attempts", "2", "--out", str(run)])
 
 
+    def test_a_judge_on_trial(self):
+        with tempfile.TemporaryDirectory() as d:
+            run = Path(d) / "c"
+            self.assertEqual(main(["controls", "--tasks", "SQ-22,MQ-10", "--out", str(run)]), 0)
+            attempts = {p.stem: json.loads(p.read_text(encoding="utf-8")) for p in (run / "attempts").iterdir()}
+            self.assertEqual(sum(r["must_fail"] is not None for r in attempts.values()), 3)
+            generous = {k: {c: {"pass": c != "status" or k != "SQ-22.1", "reason": ""} for c in all_tasks()[r["task"]].criteria} for k, r in attempts.items()}
+            (run / "judge-first.json").write_text(json.dumps({"judge": "generous", "verdicts": generous}), encoding="utf-8")
+            self.assertEqual(main(["score", str(run)]), 0)
+            got = json.loads((run / "scores.json").read_text(encoding="utf-8"))["controls"]["first"]
+            self.assertEqual((len(got["missed"]), got["known_faults"], [x[:2] for x in got["rejected"]]), (3, 3, [["SQ-22.1", "status"]]))
+
     def test_by_hand(self):
         with tempfile.TemporaryDirectory() as d:
             for step in (["--task", "MQ-10"], ["open_record", '{"id": "A-1000"}'], ["--say", "Which account?"], ["open_record", '{"id": "D-1008"}'], ["--say", "Finished."]):
