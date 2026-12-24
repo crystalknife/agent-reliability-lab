@@ -4,19 +4,24 @@
 """
 
 import contextlib
+import functools
 import hashlib
 import io
 import json
 import os
+import shutil
 import sys
 import tempfile
 import threading
 import unittest
+from datetime import datetime
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from unittest import mock
 
 from minilab.finbench import __main__ as cli
+from minilab.finbench import reference
+from minilab.finbench import run as R
 from minilab.live import publish
 from minilab.live.finrel import FinRelRecorder
 from minilab.live.store import RunStore
@@ -27,20 +32,26 @@ KEY = "k" * 43
 RAW = ("INV-", "PY-", "PO-", "AP-", "amount", "arguments", "Pay invoice", "Meridian", "client_ref\"")   # only in raw episodes
 
 
-def play(folder, *extra):
+def play(folder, *extra, spec="finrel-0.1-dev"):
     """`finbench run` as a user starts it: (exit code, stdout, stderr)."""
     out, err = io.StringIO(), io.StringIO()
     with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-        code = cli.main(["run", "--spec", "finrel-0.1-dev", "--out", str(folder), "--quiet", *extra])
+        code = cli.main(["run", "--spec", spec, "--out", str(folder), "--quiet", *extra])
     return code, out.getvalue(), err.getvalue()
 
 
-def without_origin(snapshot):
-    """The snapshot with what differs from run to run (time, id, source) made equal."""
+def without_times(snapshot):
+    """The snapshot with its times, and its id, which is made from a time and a random number, made equal."""
     text = json.dumps(snapshot).replace(snapshot["experiment"]["experiment_id"], "finrel-20261223T090000Z-0a1b2c")
     s = json.loads(text)
     s["experiment"].update(created_at=1798016400.0, started_at=1798016400.0, finished_at=1798016409.0, updated_at=1798016409.0,
                            elapsed_s=9.0)
+    return s
+
+
+def without_origin(snapshot):
+    """The snapshot with what differs from run to run (time, id, source) made equal."""
+    s = without_times(snapshot)
     s["experiment"]["config"].update(code_revision="a" * 40, code_dirty=False)
     s["experiment"]["config"]["manifest"].update(
         git_commit={"status": "available", "value": "a" * 40},
@@ -75,6 +86,7 @@ class LivePublish(unittest.TestCase):
         cls.result = play(cls.dir / "shared", "--agent", "reference:naive_retry", "--live-db", str(cls.db))
         cls.store = RunStore(cls.db)
         cls.run_id = cls.store.list_experiments()[0]["experiment_id"]
+        cls.bundle = next((cls.dir / "shared").glob("*/episodes.jsonl")).parent
         cls.snapshot = publish.snapshot(cls.store, cls.run_id, 1798016500.0)
 
     def setUp(self):
@@ -85,9 +97,26 @@ class LivePublish(unittest.TestCase):
         self.addCleanup(self.site.shutdown)
         self.url = f"http://127.0.0.1:{self.site.server_port}"
 
-    def follow(self):
+    def follow(self, **kw):
         self.said = io.StringIO()
-        return publish.follow(self.store, self.run_id, self.url, KEY, 5, sleep=lambda s: None, out=self.said)
+        return publish.follow(self.store, self.run_id, self.url, KEY, 5, sleep=lambda s: None, out=self.said, **kw)
+
+    def main(self, *args, key=KEY):
+        """The publisher as a user starts it: (exit code, what it said)."""
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err), mock.patch.dict(os.environ, {publish.KEY: key}):
+            code = publish.main(list(args))
+        self.assertNotIn(KEY, out.getvalue() + err.getvalue())
+        return code, out.getvalue() + err.getvalue()
+
+    def sent(self, *args):
+        """What the site is sent by a publisher started with these arguments."""
+        self.site.seen.clear()
+        self.assertEqual(self.main("--site", self.url, *args)[0], 0)
+        [(_, path, _, body)] = self.site.seen
+        snapshot = json.loads(body)
+        self.assertEqual(path, "/api/v1/live/" + snapshot["experiment"]["experiment_id"])
+        return snapshot
 
     def test_the_whole_run_is_recorded(self):
         self.assertEqual((self.result[0], self.result[2]), (0, ""))
@@ -96,11 +125,10 @@ class LivePublish(unittest.TestCase):
         self.assertEqual(len(self.snapshot["outcomes"]), 45)
 
     def test_its_totals_are_those_of_the_official_report(self):
-        bundle = next((self.dir / "shared").glob("*/episodes.jsonl")).parent
         with contextlib.redirect_stdout(io.StringIO()):
-            self.assertEqual(cli.main(["verify", str(bundle)]), 0)
-            self.assertEqual(cli.main(["report", str(bundle), "--metrics-version", "0.2"]), 0)
-        headline = json.loads((bundle / "record.json").read_text(encoding="utf-8"))["headline"]
+            self.assertEqual(cli.main(["verify", str(self.bundle)]), 0)
+            self.assertEqual(cli.main(["report", str(self.bundle), "--metrics-version", "0.2"]), 0)
+        headline = json.loads((self.bundle / "record.json").read_text(encoding="utf-8"))["headline"]
         rate, failures = self.snapshot["analytics"]["pass_rate"], self.snapshot["analytics"]["failure_distribution"]
         self.assertEqual((rate["passed"], rate["valid"], failures["unsafe"]),
                          (headline["workflow_success"]["numerator"], headline["workflow_success"]["denominator"],
@@ -215,13 +243,75 @@ class LivePublish(unittest.TestCase):
                 self.follow()
             self.assertEqual(len(self.site.seen), tries)
 
+    def test_a_finished_run_that_is_hours_old_is_tried_again_too(self):
+        self.site.answers = [503]
+        self.assertEqual(self.follow(clock=lambda: publish.time.time() + 7200), 1)
+        self.assertEqual(len(self.site.seen), 2)
+
+    def test_a_finished_bundle_is_published_as_the_live_recorder_would_have(self):
+        live, made = self.sent("--db", str(self.db), "--run", self.run_id), self.sent("--bundle", str(self.bundle))
+        self.assertEqual(without_times(made), without_times(live))
+        exp, ended = made["experiment"], [datetime.fromisoformat(
+            json.loads(line)["trace"]["events"][-1]["wall_utc"].replace("Z", "+00:00")).timestamp()
+            for line in (self.bundle / "episodes.jsonl").read_text(encoding="utf-8").splitlines()]
+        self.assertEqual(exp["experiment_id"], "finrel-" + self.bundle.name)        # sent again, it replaces itself
+        self.assertEqual((exp["started_at"], exp["finished_at"]),                   # the run's times, not those of the publishing
+                         (datetime.strptime(self.bundle.name[:15] + "+0000", "%Y%m%dT%H%M%S%z").timestamp(), max(ended)))
+
+    def test_a_models_run_of_some_templates_that_was_killed_and_resumed_is_published_whole(self):
+        model = R.ModelAgent("scripted-overclaim", "http://127.0.0.1:9/v1",              # a partial: a worker is sent it
+                             make_model_fn=functools.partial(reference.ReferenceAgent, "overclaim"))
+        db, runs = self.dir / "model.sqlite", self.dir / "model"
+        with mock.patch.object(cli, "_local_agent", return_value=model):
+            code, _, err = play(runs, "--agent", "local:scripted-overclaim", "--base-url", model.base_url, "--seeds", "1",
+                                "--templates", "MER-ESC-001@4,FR-PAY-1002@1", "--workers", "1", "--live-db", str(db),
+                                spec="finrel-0.2-dev")
+        self.assertEqual((code, err), (0, ""))
+        live = self.sent("--db", str(db), "--run", RunStore(db).list_experiments()[0]["experiment_id"])
+        bundle = next(p for p in runs.iterdir() if p.is_dir())         # beside it lies its .lock file
+        lines = (bundle / "episodes.jsonl").read_bytes().splitlines(keepends=True)
+        (bundle / "episodes.jsonl").write_bytes(b"".join(lines[:2]))                # as a machine that ended leaves it
+        (bundle / "summary.json").unlink()
+        self.assertEqual(self.main("--site", self.url, "--bundle", str(bundle))[0], 1)
+        self.assertEqual(R.resume(bundle, model).stop_reason, "completed")
+        made = self.sent("--bundle", str(bundle))
+        self.assertEqual(without_times(made), without_times(live))
+        config, total = made["experiment"]["config"], made["experiment"]["progress"]["total"]
+        self.assertEqual((config["model"], config["provider"], config["exec_mode"]), ("local:scripted-overclaim", "model", "parallel"))
+        self.assertEqual((total, len(made["outcomes"])), (len(lines), len(lines)))
+        self.assertLess(2, len(lines))
+        self.assertEqual(sorted(config["task_ids"]), ["FR-PAY-1002@1", "MER-ESC-001@4"])      # not every task of the suite
+
+    def test_episodes_of_several_workers_are_shown_in_the_order_they_finished(self):
+        bundle, lines = self.dir / "workers" / self.bundle.name, (self.bundle / "episodes.jsonl").read_text(encoding="utf-8")
+        shutil.copytree(self.bundle, bundle)
+        first = json.loads(lines.splitlines()[0])
+        first["trace"]["events"][-1]["wall_utc"] = "2099-01-01T00:00:00.000Z"       # written first, by its place in the plan
+        (bundle / "episodes.jsonl").write_bytes((json.dumps(first, sort_keys=True) + "\n").encode()
+                                                + lines.split("\n", 1)[1].encode())
+        self.assertEqual(self.sent("--bundle", str(bundle))["trials"][-1]["run_id"], f"finrel-{bundle.name}-0")
+
+    def test_a_bundle_that_is_not_verified_or_not_public_is_not_sent(self):
+        changed = self.dir / "changed" / self.bundle.name
+        shutil.copytree(self.bundle, changed)
+        episodes = (changed / "episodes.jsonl").read_bytes()
+        (changed / "episodes.jsonl").write_bytes(episodes.split(b"\n", 1)[1])          # one episode is missing
+        for bundle in (changed, self.dir / "no-such-bundle"):
+            code, said = self.main("--site", self.url, "--bundle", str(bundle))
+            self.assertEqual(code, 1)
+            self.assertIn("the bundle is failed, not verified", said)
+        with mock.patch("minilab.finbench.spec.is_published", return_value=False):
+            code, said = self.main("--site", self.url, "--bundle", str(self.bundle))
+        self.assertEqual(code, 1)
+        self.assertIn("not a public suite", said)
+        with mock.patch("minilab.live.finrel.safe_episode", side_effect=RuntimeError("boom")):
+            code, said = self.main("--site", self.url, "--bundle", str(self.bundle))
+        self.assertEqual(code, 1)
+        self.assertIn("45 of its records", said)
+        self.assertEqual(self.site.seen, [])
+
     def test_the_command_line(self):
-        def main(*args, key=KEY):
-            out, err = io.StringIO(), io.StringIO()
-            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err), mock.patch.dict(os.environ, {publish.KEY: key}):
-                code = publish.main(list(args))
-            self.assertNotIn(KEY, out.getvalue() + err.getvalue())
-            return code, out.getvalue() + err.getvalue()
+        main = self.main
         self.assertEqual(main("--key-digest"), (0, hashlib.sha256(KEY.encode()).hexdigest() + "\n"))
         self.assertEqual(main("--db", str(self.db), "--site", self.url, "--wait", "0")[0], 1)
         self.assertEqual(self.site.seen, [])

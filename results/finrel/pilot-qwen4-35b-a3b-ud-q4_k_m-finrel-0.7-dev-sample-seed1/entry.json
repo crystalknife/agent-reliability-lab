@@ -1,0 +1,13 @@
+{
+  "entry_id": "pilot-qwen4-35b-a3b-ud-q4_k_m-finrel-0.7-dev-sample-seed1",
+  "record_sha256": "fa02437db321aedcc6db0a0c6607b6f0d48cdb467a157710491a2f0e4dbcaf20",
+  "reexecuted": {
+    "cells": 0,
+    "matched": 0
+  },
+  "schema": "finrel-entry/0.1",
+  "submitted": "2026-12-23",
+  "submitter": "maintainers",
+  "title": "Qwen4-35B-A3B (UD-Q4_K_M, llama.cpp on 2 x Tesla T4) on finrel-0.7-dev, one instance of 54 of the 57 templates, seed 1",
+  "verification": "verified"
+}

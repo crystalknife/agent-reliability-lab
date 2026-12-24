@@ -75,7 +75,7 @@ import shutil
 import tempfile
 import time
 from collections import Counter
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
@@ -151,7 +151,8 @@ def refuse_retired(spec: Spec) -> None:
 
 
 def _is_budget(e: BaseException) -> bool:
-    """A hosted run's resumable stops: a budget ran out, the provider failed several times in a row, or it refused the key."""
+    """The resumable stops of a model's run: a budget ran out, the provider or the local server failed several times in a
+    row, or the provider refused the key."""
     from .hosted import BudgetExhausted, ProviderOutage
     return isinstance(e, (BudgetExhausted, ProviderOutage))
 
@@ -207,6 +208,32 @@ LOOPBACK_ONLY = ("a model run is local: --base-url must be a loopback address (1
                  "prompts and observations never leave this machine")
 
 
+def _local_health() -> Any:
+    """Two failed connections in a row: the first may be one episode's bad luck, the second means that no server is there."""
+    from .hosted import Health
+    return Health(2)
+
+
+class _LocalAdapter(m.OpenAICompatibleAdapter):
+    """The adapter of a local model. A server that is gone stops the run (ProviderOutage), or every episode left would fail."""
+
+    def __init__(self, profile: "m.ModelProfile", health: Any):
+        super().__init__(profile)
+        self.health = health
+
+    def complete(self, *args: Any) -> Any:
+        try:
+            reply = super().complete(*args)
+        except m.TransportError as e:
+            self.health.failed(e.kind)
+            raise
+        except m.ModelError:
+            self.health.ok()                                 # it answered, or was only slow
+            raise
+        self.health.ok()
+        return reply
+
+
 @dataclass(frozen=True)
 class ModelAgent:
     """A language model behind an OpenAI-compatible endpoint with a local profile: no credential is ever sent, so no
@@ -220,6 +247,7 @@ class ModelAgent:
     timeout_s: float = 300.0
     server: Optional[Dict[str, Any]] = None
     make_model_fn: Optional[Callable[[], Callable]] = None
+    health: Any = field(default_factory=_local_health, compare=False, repr=False)      # one for all episodes of a run
 
     def profile(self) -> "m.ModelProfile":
         return m.local_profile(self.model_id, base_url=self.base_url, timeout_s=self.timeout_s, max_retries=0)
@@ -227,7 +255,7 @@ class ModelAgent:
     def model_fn(self) -> Callable:
         if self.make_model_fn is not None:
             return self.make_model_fn()
-        return m.OpenAICompatibleAdapter(self.profile()).as_model_fn()
+        return _LocalAdapter(self.profile(), self.health).as_model_fn()
 
     def config(self, env_version: str, grader_version: Optional[str] = None) -> Dict[str, Any]:
         """The model identity every episode records (the bankops CLI's fields)."""
@@ -243,11 +271,21 @@ class ModelAgent:
         return cfg
 
 
+def templates_problem(spec: Spec, policy: str, templates: Any) -> Optional[str]:
+    """Why this is not a model run's selection of templates (None: it is; None itself: all of them)."""
+    if templates is not None and not (isinstance(templates, list) and templates and all(type(t) is str for t in templates)
+                                      and len(set(templates)) == len(templates)
+                                      and set(templates) <= {c.template_id for c in spec.cells(policy)}):
+        return f"templates must be distinct templates that {spec.spec_id} has cells of for {policy!r}"
+    return None
+
+
 def planned_cells(spec: Spec, policy: str, seeds: Optional[Sequence[int]] = None,
-                  repeats: Optional[int] = None) -> List[Any]:
-    """A policy's cells in the spec's fixed order, restricted to `seeds` (None = every seed), each played `repeats` times
-    (None = as often as the spec says)."""
-    cells = [c for c in spec.cells(policy) if seeds is None or c.seed in seeds]
+                  repeats: Optional[int] = None, templates: Optional[Sequence[str]] = None) -> List[Any]:
+    """A policy's cells in the spec's fixed order, restricted to `seeds` and `templates` (None = all of them), each played
+    `repeats` times (None = as often as the spec says)."""
+    cells = [c for c in spec.cells(policy) if (seeds is None or c.seed in seeds)
+             and (templates is None or c.template_id in templates)]
     return cells if repeats is None else [replace(c, repeat=n) for c in cells if c.repeat == 0 for n in range(repeats)]
 
 
@@ -507,10 +545,10 @@ def run(spec: Spec, policy: str, out: Optional[Path] = None, *,
         progress: Optional[Callable[[int, int, Dict[str, Any]], None]] = None,
         agent: Optional[ModelAgent] = None, seeds: Optional[Sequence[int]] = None,
         repeats: Optional[int] = None, workers: Optional[int] = None,
-        attestations: Sequence[Dict[str, Any]] = ()) -> RunOutcome:
+        attestations: Sequence[Dict[str, Any]] = (), templates: Optional[Sequence[str]] = None) -> RunOutcome:
     """`progress(done, total, episode)` receives a detached copy of each persisted episode. `agent`: a model runs
-    `policy`'s cell grid instead of the reference policy; `seeds` (model runs only) restricts the grid, and `repeats` (model
-    runs only) plays each of its cells that often. `workers`: play the cells on that many processes (`parallel`).
+    `policy`'s cell grid instead of the reference policy; `seeds` and `templates` (model runs only) restrict the grid, and
+    `repeats` (model runs only) plays each of its cells that often. `workers`: play the cells on that many processes (`parallel`).
     `attestations`: a study's, for a hosted model on a split that is not public (`attested`)."""
     if spec.pin_mismatches:
         raise RunRefused("the installed code does not match the spec's pins: " + "; ".join(
@@ -539,7 +577,13 @@ def run(spec: Spec, policy: str, out: Optional[Path] = None, *,
         if repeats_problem(repeats):
             raise RunRefused(repeats_problem(repeats))
         repeats = None if repeats == spec.raw["repeats"] else repeats
-    cells = planned_cells(spec, policy, seeds, repeats)
+    if templates is not None:
+        if agent is None:
+            raise RunRefused("a template selection is for model runs; a reference run covers its whole cell grid")
+        templates = sorted(templates)
+        if templates_problem(spec, policy, templates):
+            raise RunRefused(templates_problem(spec, policy, templates))
+    cells = planned_cells(spec, policy, seeds, repeats, templates)
     if not cells:
         raise RunRefused(f"spec {spec.spec_id} declares no cells for policy {policy!r}")
     if len(cells) > MAX_EPISODES:
@@ -572,7 +616,7 @@ def run(spec: Spec, policy: str, out: Optional[Path] = None, *,
         raise RunRefused(str(e)) from None
     if workers is not None:
         from . import parallel
-        job = parallel.pack(spec, policy, agent, cfg, seeds, repeats, wall_clock, workers)
+        job = parallel.pack(spec, policy, agent, cfg, seeds, repeats, templates, wall_clock, workers)
     pins = spec.pins                                        # one copy, used for the manifest
     shown, configuration = spec.pins_of(policy), spec.configuration(policy)[1]     # what every episode is checked against
     plan = [{"index": i, "template_id": c.template_id, "world": c.world, "seed": c.seed, "repeat": c.repeat}
@@ -589,7 +633,8 @@ def run(spec: Spec, policy: str, out: Optional[Path] = None, *,
                        **_team_fields(spec, policy)} if agent is None else
                       {"kind": "model", "policy": policy, "role": "subject (the cell grid of this policy)",
                        "interface": MODEL_INTERFACE, "code_sha256": None, "seeds": seeds,
-                       **({} if repeats is None else {"repeats": repeats}), **model_fields(agent),
+                       **({} if repeats is None else {"repeats": repeats}),
+                       **({} if templates is None else {"templates": templates}), **model_fields(agent),
                        **_model_team_fields(spec, policy, agent),
                        **(agent.manifest_fields() if _is_hosted(agent) else {})}),
             "model_config": g.sanitize_model_config(cfg),
@@ -792,10 +837,11 @@ def _resume_locked(run_dir: Path, agent: Optional["ModelAgent"], spec: Optional[
     cfg = model_config(policy, env, grader) if agent is None else agent.config(env, grader)
     if g.sanitize_model_config(cfg) != manifest["model_config"]:
         raise RunRefused("the agent's settings differ from the model settings the run recorded")
-    seeds, repeats = (manifest["agent"].get(k) if model else None for k in ("seeds", "repeats"))
-    if repeats_problem(repeats):
-        raise RunRefused(repeats_problem(repeats))
-    cells = planned_cells(spec, policy, seeds, repeats)
+    seeds, repeats, templates = (manifest["agent"].get(k) if model else None for k in ("seeds", "repeats", "templates"))
+    problem = repeats_problem(repeats) or templates_problem(spec, policy, templates)
+    if problem:
+        raise RunRefused(problem)
+    cells = planned_cells(spec, policy, seeds, repeats, templates)
     plan = [{"index": i, "template_id": c.template_id, "world": c.world, "seed": c.seed, "repeat": c.repeat}
             for i, c in enumerate(cells)]
     if plan != manifest["plan"]:
@@ -810,7 +856,7 @@ def _resume_locked(run_dir: Path, agent: Optional["ModelAgent"], spec: Optional[
                             or any("workers" in x for x in [manifest, *manifest.get("resumed", [])])):
         workers = 1
     if workers is not None:
-        job = parallel.pack(spec, policy, agent, cfg, seeds, repeats, wall_clock, workers)
+        job = parallel.pack(spec, policy, agent, cfg, seeds, repeats, templates, wall_clock, workers)
     recorded, records = len(records), None               # lets go of the file (`episodes_bytes`)
     if torn:
         with open(run_dir / "episodes.jsonl", "r+b") as fh:
