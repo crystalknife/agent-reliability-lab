@@ -367,7 +367,7 @@ python -m minilab.finbench study plan|run|status|compare|plan-size|register-plan
 python -m minilab.finbench private seal <suite>                        # a suite of your own; again after every change
 python -m minilab.finbench heldout rotate --spec finrel-0.6-dev        # a new secret held-out split; retires the old one
 python -m minilab.finbench canary-scan <file or folder> ...            # does a text show a suite's canary?
-python -m minilab.finbench annotations import|export|withdraw ...
+python -m minilab.finbench annotations kit|import|export|withdraw ...
 python -m minilab.finbench review --annotator A-007 --role "payments operations, 3 years"
 python -m minilab.finbench validate-report --bundles <bundle> ... --out <report.html|report.md>
 ```
@@ -386,7 +386,9 @@ python -m minilab.finbench validate-report --bundles <bundle> ... --out <report.
   Guide to all of this: [PRIVATE_SUITES.md](../../../docs/operations/PRIVATE_SUITES.md).
 - **Annotations** (`annotations/`, `review/`, `finrel-annotations/0.1`): one private SQLite file with runs, episodes, labels, task reviews
   and severity-weight submissions. The page shows the benchmark's verdict only after the annotator's own label is saved.
-  Guide: [ANNOTATIONS.md](../../../docs/operations/ANNOTATIONS.md).
+  `annotations kit` writes the task reviews and the weights as one HTML file for bank practitioners, and `import --answers` takes the file
+  they send back (`finrel-review-answers/0.1`).
+  Guides: [ANNOTATIONS.md](../../../docs/operations/ANNOTATIONS.md), [PRACTITIONER_REVIEW.md](../../../docs/operations/PRACTITIONER_REVIEW.md).
 - **Validation report** (`validation_report.py`, `finrel-validation-report/0.1`): one agent's public and hidden results in one file. Of a
   hidden split it shows only counts, rates and digests. Format: [VALIDATION_REPORT.md](../../../docs/product/VALIDATION_REPORT.md).
 - CI runs `scripts/ci/check_private_data.py`, which fails if private data, a held-out spec, a held-out seed or a JSON file about a suite
