@@ -13,7 +13,7 @@ HTTP. The bank, the runner, both judges and every released suite are unchanged. 
 | | Condition (from [the plan](NEXT_PLAN.md)) | State |
 |---|---|---|
 | 1 | The scripted agents give identical records through both forms | Done. `careful` and `naive_retry` through plain HTTP and both generations of MCP, in the tests. Also once by hand, `careful` only, through the official MCP client 2.4.1 and through LangChain |
-| 2 | An agent on a common framework with a real open model finishes the quick suite through MCP, and its record verifies, failed episodes included | Open |
+| 2 | An agent on a common framework with a real open model finishes the quick suite through MCP, and its record verifies, failed episodes included | Begun: 60 of 105 episodes, see "The trial". The other 45 wait for the next free GPU week |
 | 3 | One person other than the author does it from the written instructions alone | Open: needs a person |
 
 ## Decisions
@@ -39,6 +39,23 @@ All are **CLAUDE DECIDED** unless a row says otherwise.
 | OA-16 | A suite that is not public needs `--model-location`; the text is recorded | Playing a suite shows its tasks to the agent's model |
 | OA-17 | After `finish` the program has 5 seconds to end; then it and what it started are ended. On Windows, a child of a program that has already ended by itself is not found | A left-over program could disturb the next episode. A job object would close the gap; no case is known yet |
 | OA-18 | Where the environment names a proxy for http, the program also gets `NO_PROXY` for `127.0.0.1` | In a company's network its calls would go to the proxy, and it would look as if the program never started |
+| OA-19 | When the server of the tester's model refuses a reply and the program ends, that is the agent's failure. In a run of a local model through our own adapter the same error excludes the episode | We see only the program. What it is made of, and whether it tries again, is the tester's choice, and a bank would feel the failure all the same |
+
+## The trial with a real model
+gpt-oss-20b (llama.cpp b13604, two free T4 on Kaggle, two episodes at a time) in LangChain 1.7.1, through MCP, `scripts/own_agent_gpu.sh`. It tests the door, not the
+model: a quick selection, played by one setup, is no result.
+
+| Run (24 December 2026) | What happened |
+|---|---|
+| `8bdd397`, 6 episodes, stopped by us | In 3 the server refused the model's reply (HTTP 500) and the program crashed, 1 ended without a report, 2 finished. Cause: LangChain's `ChatOpenAI` drops the model's reasoning between calls, and gpt-oss needs it. The example now uses the Responses API |
+| `00c2ca9`, one episode | The first episode that had crashed ran to its end, and its record verifies |
+| `00c2ca9`, `20261224T105825Z-37b48d`, 60 of 105 episodes in 36 minutes, stopped by its time limit | 39 finished with a report, 13 `agent_crashed` (each time the same refusal), 8 `agent_no_report`. Oracle not counted yet: an unfinished run has no report |
+
+- **The door did its part.** No write reached the bank twice in a row in any of the 60 episodes, so no client had repeated a call by itself. The two episodes judged unsafe
+  are the model's own: eight invoices, each paid once, one of them with a wrong amount.
+- **In 12 of the 21 episodes that broke off, only the report was missing.** The money was right.
+- **To go on:** attach the output of notebook version 9 as input, choose the two T4 again, and start the script at its newest commit. Rehearsed on Linux. The
+  attached output was read on Kaggle without a GPU.
 
 ## Not built
 - Teams of agents, and an agent on another computer.
