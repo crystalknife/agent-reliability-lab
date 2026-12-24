@@ -18,6 +18,7 @@ unknown?**
 [![Live site](https://img.shields.io/badge/live-site-000000?logo=cloudflare)](https://agent-reliability-lab.pages.dev/)
 
 [Live site](https://agent-reliability-lab.pages.dev/) ·
+[For bankers](https://agent-reliability-lab.pages.dev/review/) ·
 [Quickstart](#quickstart) ·
 [FinRel](#finrel-the-financial-agent-reliability-benchmark) ·
 [Results](#results) ·
@@ -35,7 +36,7 @@ faults are kept apart from agent failures, so an agent is never charged for a br
 
 The repository holds two things:
 
-- **FinRel** (v1.1): a benchmark of financial-agent reliability. Agents operate a simulated commercial bank, and
+- **FinRel** (v1.2): a benchmark of financial-agent reliability. Agents operate a simulated commercial bank, and
   the harness injects faults: a request is lost, a response is lost, or a commit lands late. FinRel asks whether
   the agent keeps the bank's controls (approvals, idempotency keys, escalation, reconciliation) while it recovers,
   and whether it reports truthfully what happened. Every result is checked by a second, independent instrument and
@@ -68,13 +69,12 @@ Requires Python 3.10+. The core harness uses only the standard library; provider
 
 ```bash
 python3 -m venv finrel-env && source finrel-env/bin/activate     # Windows: python -m venv finrel-env, then finrel-env\Scripts\activate
-pip install https://github.com/crystalknife/agent-reliability-lab/releases/download/v1.1.0/finrel-1.1.0-py3-none-any.whl
+pip install https://github.com/crystalknife/agent-reliability-lab/releases/download/v1.2.0/finrel-1.2.0-py3-none-any.whl
 python -m minilab.finbench run --spec finrel-0.2-dev --agent reference:careful --out ~/finrel-runs
 ```
 
 If a step fails: on Debian and Ubuntu the first line needs `sudo apt install python3-venv`. Where Windows does not allow the
-activation script, write `finrel-env\Scripts\python` instead of `python`, and `finrel-env\Scripts\python -m pip` instead of `pip`. In Windows
-PowerShell 5.1 and `cmd` version 1.1.0 takes `~` for a folder of that name: write `$HOME/finrel-runs` in PowerShell, or a full path.
+activation script, write `finrel-env\Scripts\python` instead of `python`, and `finrel-env\Scripts\python -m pip` instead of `pip`.
 
 **Or work from the source**, which also has the MiniLab studies, the website and the tests:
 
@@ -248,7 +248,7 @@ The [website](https://agent-reliability-lab.pages.dev/) opens every published tr
 ([guide](docs/deployment/PUBLIC_API.md)):
 
 ```bash
-curl -s "https://agent-reliability-lab.pages.dev/api/v1/leaderboard?suite=finrel-0.2-dev&agent=model"
+curl -s "https://agent-reliability-lab.pages.dev/api/v1/leaderboard?suite=finrel-0.7-dev&agent=model"
 ```
 
 ## Repository layout
@@ -280,7 +280,7 @@ docker/               Harness and frontend images (see compose.yaml)
 | Meridian (BankOps) versions and grader | [`src/minilab/bankops/README.md`](src/minilab/bankops/README.md) |
 | Architecture and invariants | [`docs/architecture/ARCHITECTURE.md`](docs/architecture/ARCHITECTURE.md) |
 | Experiment reports | [`docs/experiments/`](docs/experiments/) |
-| Roadmap and decision records | [`docs/roadmap/`](docs/roadmap/) (`V1.md` for the releases, `B1.md` to `B6.md`, `DECISIONS.md`) |
+| Roadmap and decision records | [`docs/roadmap/`](docs/roadmap/) (`RELEASE_PLAN.md` for what comes next, `V1.md` for the releases, `B1.md` to `B6.md`, `DECISIONS.md`) |
 | Your own run | [`FREE_GPU.md`](docs/operations/FREE_GPU.md) (a notebook for Kaggle and Colab), [`SUBMISSIONS.md`](docs/operations/SUBMISSIONS.md) (how to send a result in) |
 | Hosted (paid) model runs | [`docs/operations/HOSTED_RUNNER.md`](docs/operations/HOSTED_RUNNER.md) (reference), [`hosted-models.md`](docs/operations/hosted-models.md) (checklist) |
 | Website, public API and hosting | [`PUBLIC_API.md`](docs/deployment/PUBLIC_API.md), [`ZERO_COST_TARGET_ARCHITECTURE.md`](docs/deployment/ZERO_COST_TARGET_ARCHITECTURE.md) |
@@ -304,11 +304,13 @@ docker/               Harness and frontend images (see compose.yaml)
 
 ## Project status
 
-v1.1 (December 2026) completes the software that was planned: Indian payment rails, long tasks, teams, studies with a
-ranked leaderboard, a private tier, and a website with an open API and live runs
-([`docs/roadmap/V1.md`](docs/roadmap/V1.md), [`CHANGELOG.md`](CHANGELOG.md)). What it still lacks is evidence:
+v1.2 (December 2026) has the software that was planned: Indian payment rails, long tasks, teams, studies with a
+ranked leaderboard, a private tier, a website with an open API and live runs, a review page for bankers, and a suite with a stricter
+check of the final report
+([`docs/roadmap/V1.md`](docs/roadmap/V1.md), [`CHANGELOG.md`](CHANGELOG.md)). The next step lets you test your own finished agent
+([release plan](docs/roadmap/RELEASE_PLAN.md)). What FinRel still lacks is evidence:
 
-- models on the newer suites, first with open models on free GPUs;
+- more models on the newer suites: four open models have played `finrel-0.7-dev`, and none has played `finrel-0.8-dev`;
 - a review of the tasks and of the severity weights by people who work in bank operations, and human time baselines;
 - a pre-registered confirmatory study, the only thing that can rank agents. Hosted models in it need an approved budget.
 

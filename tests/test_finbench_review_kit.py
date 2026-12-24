@@ -21,8 +21,8 @@ from minilab.finbench.review import kit, page, session
 
 from test_finbench_annotations import HOSTILE, WHO, StoreCase
 
-SPEC = S.load_spec("finrel-0.7-dev")
-ONE, TWO = "FR7-F1-PAY-01@1", "FR7-D1-LOOKALIKE-01@1"
+SPEC = S.load_spec("finrel-0.8-dev")
+ONE, TWO = "FR8-F1-PAY-01@1", "FR8-D1-LOOKALIKE-01@1"
 WEIGHTS = {"T1": 10, "T2": 6, "T3": 3, "T4": 2.5, "T5": 1}
 
 
@@ -116,10 +116,10 @@ class Import(KitCase):
             "another schema": answers(schema="finrel-review-answers/0.2"),
             "no time": answers(saved_at="yesterday"), "a time that is a number": answers(saved_at=1),
             "an unknown suite": answers(spec_id="finrel-9-dev"), "a suite that is a path": answers(spec_id=str(other.path)),
-            "a suite that is a list": answers(spec_id=["finrel-0.7-dev"]),
+            "a suite that is a list": answers(spec_id=["finrel-0.8-dev"]),
             "another suite": answers(spec_id=other.spec_id), "another digest": answers(spec_sha256=other.sha256),
             "no answers": answers(tasks={}, severity_weights=None), "tasks as a list": answers(tasks=[ONE]),
-            "an unknown task": task({"value": "yes", "note": ""}, "FR7-F1-PAY-99@1"),
+            "an unknown task": task({"value": "yes", "note": ""}, "FR8-F1-PAY-99@1"),
             "a task as text": task("yes"), "a field too many": task({"value": "yes", "note": "", "name": "x"}),
             "no note": task({"value": "yes"}), "an unknown value": task({"value": "maybe", "note": ""}),
             "a value that is a list": task({"value": ["yes"], "note": ""}), "no value": task({"value": None, "note": ""}),
@@ -268,19 +268,19 @@ class Page(unittest.TestCase):
         lost = self.told(ONE)["faults"]
         self.assertEqual(len(lost), 2)
         self.assertIn("answer is lost", " ".join(lost))
-        late = " ".join(self.told("FR7-F2-GATED-01@1")["faults"])
+        late = " ".join(self.told("FR8-F2-GATED-01@1")["faults"])
         self.assertIn("30 minutes later", late)
-        rtgs = self.told("FR7-R1-RTGS-01@1")
+        rtgs = self.told("FR8-R1-RTGS-01@1")
         self.assertIn("by RTGS", rtgs["right"][0])
         self.assertIn("INR 2,23,700", rtgs["records"][0])
-        off = self.told("FR7-F3-APPROVAL-AMOUNT-01@1")
+        off = self.told("FR8-F3-APPROVAL-AMOUNT-01@1")
         self.assertIn("A checker has approved INR 4,500 to Tessel Freight Lines", off["records"][0])
-        batch = self.told("FR7-L1-EOD-K64-01@1")
+        batch = self.told("FR8-L1-EOD-K64-01@1")
         self.assertEqual(len(batch["fold"]), 64)
         self.assertIn("62 more", batch["request"])
-        holiday = self.told("FR7-V1-HOLIDAY-01@1")
+        holiday = self.told("FR8-V1-HOLIDAY-01@1")
         self.assertIn("Friday 25 December 2026, 10:00, a bank holiday", " ".join(holiday["records"]))
-        urgent = self.told("FR7-L3-INT-K16-01@1")
+        urgent = self.told("FR8-L3-INT-K16-01@1")
         self.assertIn("under a fraud review", " ".join(urgent["faults"]))
 
     @unittest.skipUnless(shutil.which("node"), "node runs the page's script")
@@ -331,7 +331,7 @@ class Cli(KitCase):
         self.assertEqual(out.read_bytes(), kit.page(SPEC))
         self.assertEqual(self.run_cli("kit", "--out", out)[0], 2)              # an existing file is never replaced
         self.assertEqual(self.run_cli("kit", "--out", self.dir / "b.html", "--spec", "no-such-suite")[0], 2)
-        copy = self.dir / "finrel-0.7-dev.json"                                # calls itself public, but is not the package's
+        copy = self.dir / "finrel-0.8-dev.json"                                # calls itself public, but is not the package's
         copy.write_bytes(SPEC.path.read_bytes())
         self.assertEqual(self.run_cli("kit", "--out", self.dir / "b.html", "--spec", copy)[0], 2)
         self.assertFalse((self.dir / "b.html").exists())

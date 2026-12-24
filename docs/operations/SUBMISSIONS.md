@@ -60,14 +60,12 @@ python -m minilab.finbench report ~/finrel-runs/<run id> --metrics-version 0.4
 The last line of `run` shows the run id: it is the name of the bundle folder. `report` writes `record.json` into it. Give it no `--weights`
 and no baselines: we could not rebuild that record. Keep `--metrics-version 0.4`: without it, `report` writes an older record, which is refused.
 
-- **On Windows:** in PowerShell write each command on one line, without the `\`. In Windows PowerShell 5.1 write `$HOME/finrel-runs` instead of
-  `~/finrel-runs`, which version 1.1.0 takes for a folder named `~`.
+- **On Windows:** in PowerShell write each command on one line, without the `\`.
 - **If it stops:** `--workers 1` lets you stop with Ctrl-C and go on with
   `python -m minilab.finbench resume ~/finrel-runs/<run id> --base-url http://127.0.0.1:8080/v1`. Without it, Ctrl-C ends the run for good.
   This works only with llama.cpp's `llama-server`, which describes itself. With another server, such as Ollama, start the run again.
-- **If lines end in `(model_error)`,** the server does not answer. Version 1.1.0 does not stop by itself: it goes through the remaining episodes, and none
-  of them counts. Stop the run at once and check the address and the server. A later version stops at the second failed connection in a row (each worker counts its own); start the
-  server again and use `resume`.
+- **If lines end in `(model_error)`,** the server does not answer. The run stops at the second failed connection in a row (each worker counts its own).
+  Check the address, start the server again and use `resume`. Version 1.1.0 does not stop by itself, and none of the remaining episodes counts.
 
 ## 3. What to send
 

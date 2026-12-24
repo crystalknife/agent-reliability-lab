@@ -9,8 +9,8 @@ import { GITHUB, LabShell, REVIEW } from "../layouts/LabShell";
 import { useEpisodes } from "../lib/episodes";
 import { useFinrelResults } from "./FinRel";
 
-/** The suite of the model pilots, and the newest suite of tasks. */
-const PILOT_SUITE = "finrel-0.2-dev", SUITE = "finrel-0.7-dev";
+/** The newest suite that models have played, and the newest suite of tasks. */
+const PILOT_SUITE = "finrel-0.7-dev", SUITE = "finrel-0.8-dev";
 
 /** A block drawn from its three visible faces. Units: the width of a cell of the drawing. */
 function Block({ x, y, z = 0, w = 1, d = 1, h, hot }: { x: number; y: number; z?: number; w?: number; d?: number; h: number; hot?: boolean }) {
@@ -69,6 +69,7 @@ export function HomePage() {
   const [run, setRun] = React.useState("lost-reply.naive_retry");
   const scenario = data?.scenarios.find((s) => s.episodes.includes(run));
   const suite = results?.specs[SUITE];
+  const heldout = Object.values(results?.specs ?? {}).reduce((n, s) => n + (s.heldout_registered ?? 0), 0);
   const pilots = results?.entries.filter((e) => e.spec_id === PILOT_SUITE && e.agent.kind === "model") ?? [];
   const underHalf = pilots.length > 1 && pilots.every((e) => (e.headline.workflow_success.value ?? 1) < 0.5);
   return (
@@ -111,7 +112,7 @@ export function HomePage() {
         {suite && results && (
           <dl className="tnum mt-14 grid grid-cols-2 gap-x-6 gap-y-10 lg:grid-cols-4">
             {([[suite.templates, "public tasks in the newest suite"], [suite.families.length, "families of tasks"],
-              [suite.heldout_registered ?? 0, "held-out tasks, known only by their digest"], [results.entries.length, "published entries, each with its record"]] as const)
+              [heldout, "held-out tasks in the other suites, known only by their digest"], [results.entries.length, "published entries, each with its record"]] as const)
               .map(([n, label]) => (
                 <div key={label} className="flex flex-col-reverse justify-end">
                   <dt className="mt-2 max-w-52 leading-snug text-[var(--color-ink-soft)]">{label}</dt>

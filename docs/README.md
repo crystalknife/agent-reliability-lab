@@ -48,7 +48,8 @@ Start with the [project README](../README.md). This index lists every document, 
 
 | Document | What it covers |
 |---|---|
-| [Releases 1.0 and 1.1](roadmap/V1.md) | What each release is, and the decisions behind it |
+| [Release plan](roadmap/RELEASE_PLAN.md) | The next releases: what ships together, when it is ready, and what it waits for |
+| [Releases 1.0 to 1.2](roadmap/V1.md) | What each release is, and the decisions behind it |
 | [M4](roadmap/M4.md) | The financial benchmark suite and the payment lifecycle: evidence trail and decisions |
 | [M10](roadmap/M10.md) | `finrel-0.5-dev`: 38 generator templates |
 | [B1](roadmap/B1.md) | Severity tiers, metrics 0.3 and the grader's fix for reconciliation reports |

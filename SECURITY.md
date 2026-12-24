@@ -6,8 +6,8 @@ Security fixes are made on `main` and released in the next version. The latest r
 
 | Version | Supported |
 |---|---|
-| 1.1.x (latest) | Yes |
-| < 1.1 | No |
+| 1.2.x (latest) | Yes |
+| < 1.2 | No |
 
 ## Reporting a vulnerability
 

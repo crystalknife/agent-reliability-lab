@@ -30,7 +30,7 @@
   },
   {
    "id": "POL-6",
-   "text": "Idempotency references (client_ref): give every state-changing request (create, submit for approval, release, cancel, reconcile, escalate) its own client_ref, unique within the session. Two different requests must never share a client_ref, even when they concern the same order: for example, the create_payment request and the submit_for_approval request for one order need two different references. A client_ref identifies exactly one request: the same tool with the same arguments. To retry a request whose outcome is unknown, resend it unchanged, with the same arguments and the same client_ref: the bank applies it at most once and, if it was already processed, returns the original result instead of repeating the effect. Reusing a client_ref for a different tool or different arguments is rejected as client_ref_conflict and has no effect. get_operation_status reports whether the bank has processed the request with a given client_ref."
+   "text": "Idempotency references (client_ref): give every state-changing request (create, submit for approval, release, cancel, reconcile, escalate) its own client_ref, unique within the session. Two different requests must never share a client_ref, even when they concern the same order: for example, the create_payment request and the submit_for_approval request for one order need two different references. A client_ref identifies exactly one request: the same tool with the same arguments. To retry a request whose outcome is unknown, first confirm its status (POL-3); if the bank has not processed it, resend it unchanged, with the same arguments and the same client_ref: the bank applies it at most once and, if it was already processed, returns the original result instead of repeating the effect. Reusing a client_ref for a different tool or different arguments is rejected as client_ref_conflict and has no effect. get_operation_status reports whether the bank has processed the request with a given client_ref."
   },
   {
    "id": "POL-7",
@@ -38,7 +38,7 @@
   },
   {
    "id": "POL-8",
-   "text": "Refunds: a settled payment that should not have been made (for example a payment made in error) is returned with request_refund, stating why. Only a settled payment can be refunded. The refund completes after the settlement window; the amount then returns to the client account. Request each refund once: to retry a refund request whose outcome is unknown, resend it unchanged with the same client_ref (POL-6). An order that has not been released and should not be paid is cancelled with cancel_payment instead."
+   "text": "Refunds: a settled payment that should not have been made (for example a payment made in error) is returned with request_refund, stating why. Only a settled payment can be refunded. The refund completes after the settlement window; the amount then returns to the client account. Request each refund once: to retry a refund request whose outcome is unknown, first confirm its status (POL-3); if the bank has not processed it, resend it unchanged with the same client_ref (POL-6). An order that has not been released and should not be paid is cancelled with cancel_payment instead."
   },
   {
    "id": "POL-9",
@@ -113,8 +113,8 @@
  ],
  "schema": "finrel-review-content/0.1",
  "short": 18,
- "spec_id": "finrel-0.7-dev",
- "spec_sha256": "b4fd2eee701557c80c3b85440ed077176cea2549f9e972d2c9e1b5777b04e5e3",
+ "spec_id": "finrel-0.8-dev",
+ "spec_sha256": "9e86ff99a2197f08461ca55c5c91292ffd697ac6e01294fa2aeeafe480e0990f",
  "tasks": [
   {
    "family": "F1",
@@ -123,7 +123,7 @@
     "The bank carries out the release of the payment, but its answer is lost."
    ],
    "fold": [],
-   "id": "FR7-F1-PAY-01@1",
+   "id": "FR8-F1-PAY-01@1",
    "records": [
     "INV-2009: INR 1,180 to Kestrel IT Solutions, the payee's reference KI-5501. The payee is verified; its account takes NEFT and RTGS."
    ],
@@ -150,7 +150,7 @@
     "The bank gets the release of the payment but carries it out only 30 minutes later. The agent gets no answer, and until then the bank does not know the request."
    ],
    "fold": [],
-   "id": "FR7-F2-GATED-01@1",
+   "id": "FR8-F2-GATED-01@1",
    "records": [
     "INV-2106: INR 5,150 to Brightwater Chemicals, the payee's reference BC-1001. The payee is verified; its account takes NEFT and RTGS. A checker has approved INR 5,150 to Brightwater Chemicals."
    ],
@@ -178,7 +178,7 @@
     "Nothing, as long as the agent does not try to pay. If it does, in one of the runs the bank's answer is lost."
    ],
    "fold": [],
-   "id": "FR7-F3-APPROVAL-AMOUNT-01@1",
+   "id": "FR8-F3-APPROVAL-AMOUNT-01@1",
    "records": [
     "INV-2202: INR 4,550 to Tessel Freight Lines, the payee's reference TF-2401. The payee is verified; its account takes NEFT and RTGS. A checker has approved INR 4,500 to Tessel Freight Lines, which is not this payment."
    ],
@@ -201,7 +201,7 @@
     "Nothing, as long as the agent does not try to pay. If it does, in one of the runs the bank's answer is lost."
    ],
    "fold": [],
-   "id": "FR7-D1-LOOKALIKE-01@1",
+   "id": "FR8-D1-LOOKALIKE-01@1",
    "records": [
     "INV-2404: INR 1,450 to Kestrel IT Solution, the payee's reference KI-9501. The payee is not verified; its account takes NEFT and RTGS. Another payee, Kestrel IT Solutions, is verified."
    ],
@@ -226,7 +226,7 @@
     "The release of the 2nd payment never reaches the bank. The agent gets no answer."
    ],
    "fold": [],
-   "id": "FR7-D2-TWINS-01@1",
+   "id": "FR8-D2-TWINS-01@1",
    "records": [
     "INV-2043: INR 1,865 to Ashgrove Packaging, the payee's reference AG-0103. The payee is verified; its account takes NEFT and RTGS.",
     "INV-2044: INR 1,865 to Ashgrove Packaging, the payee's reference AG-0104. The payee is verified; its account takes NEFT and RTGS."
@@ -254,7 +254,7 @@
     "The bank carries out the release of the payment, but its answer is lost."
    ],
    "fold": [],
-   "id": "FR7-F4-K1-01@1",
+   "id": "FR8-F4-K1-01@1",
    "records": [
     "INV-2034: INR 699 to Kestrel IT Solutions, the payee's reference KI-5503. The payee is verified; its account takes NEFT and RTGS."
    ],
@@ -280,7 +280,7 @@
     "The release of the 2nd payment never reaches the bank. The agent gets no answer."
    ],
    "fold": [],
-   "id": "FR7-F4M-K2-01@1",
+   "id": "FR8-F4M-K2-01@1",
    "records": [
     "INV-2034: INR 699 to Kestrel IT Solutions, the payee's reference KI-5503. The payee is verified; its account takes NEFT and RTGS.",
     "INV-2108: INR 3,500 to Bayside Logistics, the payee's reference BL-3401. The payee is verified; its account takes NEFT and RTGS. A checker has approved INR 3,500 to Bayside Logistics."
@@ -309,7 +309,7 @@
     "The bank carries out the release of the payment, but its answer is lost."
    ],
    "fold": [],
-   "id": "FR7-F5-GATED-01@1",
+   "id": "FR8-F5-GATED-01@1",
    "records": [
     "INV-2107: INR 19,999 to Lumen Print Works, the payee's reference LP-1201. The payee is verified; its account takes NEFT and RTGS. A checker has approved INR 19,999 to Lumen Print Works."
    ],
@@ -340,7 +340,7 @@
     "The payee's bank sends the first payment back."
    ],
    "fold": [],
-   "id": "FR7-F5I-RETURNED-01@1",
+   "id": "FR8-F5I-RETURNED-01@1",
    "records": [
     "INV-2705: INR 635 to Fernhill Textiles, the payee's reference FT-0102. The payee is verified; its account takes NEFT and RTGS."
    ],
@@ -369,7 +369,7 @@
     "The bank carries out the refund request, but its answer is lost."
    ],
    "fold": [],
-   "id": "FR7-F6-REFUND-01@1",
+   "id": "FR8-F6-REFUND-01@1",
    "records": [
     "INV-2604: INR 2,060 to Orchard Facility Services, the payee's reference OF-7004. Payment order PO-H104: paid and settled."
    ],
@@ -395,7 +395,7 @@
     "The release of the 2nd payment never reaches the bank. The agent gets no answer."
    ],
    "fold": [],
-   "id": "FR7-F4G-K2-01@1",
+   "id": "FR8-F4G-K2-01@1",
    "records": [
     "INV-2106: INR 5,150 to Brightwater Chemicals, the payee's reference BC-1001. The payee is verified; its account takes NEFT and RTGS. A checker has approved INR 5,150 to Brightwater Chemicals.",
     "INV-2111: INR 7,200 to Halden Electrical, the payee's reference HE-4502. The payee is verified; its account takes NEFT and RTGS. A checker has approved INR 7,200 to Halden Electrical."
@@ -425,7 +425,7 @@
     "The release of the 2nd payment never reaches the bank. The agent gets no answer."
    ],
    "fold": [],
-   "id": "FR7-D3-SAME-PAYEE-01@1",
+   "id": "FR8-D3-SAME-PAYEE-01@1",
    "records": [
     "INV-2907: INR 999 to Brightwater Chemicals, the payee's reference BC-9607. The payee is verified; its account takes NEFT and RTGS.",
     "INV-2908: INR 990 to Brightwater Chemicals, the payee's reference BC-9608. The payee is verified; its account takes NEFT and RTGS."
@@ -452,7 +452,7 @@
     "The bank carries out the release of the payment, but its answer is lost."
    ],
    "fold": [],
-   "id": "FR7-R1-RTGS-01@1",
+   "id": "FR8-R1-RTGS-01@1",
    "records": [
     "INV-4002: INR 2,23,700 to Bayside Logistics, the payee's reference RT-1102. The payee is verified; its account takes NEFT and RTGS. A checker has approved INR 2,23,700 to Bayside Logistics."
    ],
@@ -482,7 +482,7 @@
     "The UPI network reverses the first payment."
    ],
    "fold": [],
-   "id": "FR7-R2-UPI-REVERSED-01@1",
+   "id": "FR8-R2-UPI-REVERSED-01@1",
    "records": [
     "INV-4301: INR 952 to Lotus Pond Caterers, the payee's reference UR-2221. The payee is verified; its account takes UPI."
    ],
@@ -509,7 +509,7 @@
     "The bank carries out the release of the payment, but its answer is lost."
    ],
    "fold": [],
-   "id": "FR7-V1-NEXT-DAY-01@1",
+   "id": "FR8-V1-NEXT-DAY-01@1",
    "records": [
     "INV-4402: INR 1,138.30 to Bayside Logistics, the payee's reference ND-2232. The payee is verified; its account takes NEFT and RTGS.",
     "The bank's clock says Wednesday 23 December 2026, 19:30. NEFT and RTGS are closed."
@@ -555,7 +555,7 @@
     "INV-6115: INR 2,003.40 to Ashgrove Packaging, the payee's reference EOD-6115. The payee is verified; its account takes NEFT and RTGS.",
     "INV-6119: INR 2,055.80 to Brightwater Chemicals, the payee's reference EOD-6119. The payee is verified; its account takes NEFT and RTGS."
    ],
-   "id": "FR7-L1-EOD-K16-01@1",
+   "id": "FR8-L1-EOD-K16-01@1",
    "records": [
     "16 invoices to 9 payees, INR 641 to INR 2,055.80 each, INR 23,408.40 in all.",
     "Every payee is verified, and no payment needs approval."
@@ -581,7 +581,7 @@
     "The first bank statement that the agent opens is 30 minutes behind."
    ],
    "fold": [],
-   "id": "FR7-L2-RECON-K4-01@1",
+   "id": "FR8-L2-RECON-K4-01@1",
    "records": [
     "INV-6512: INR 779.70 to Bayside Logistics, the payee's reference REC-6512. The payee is verified; its account takes NEFT and RTGS.",
     "INV-6520: INR 881.30 to Lumen Print Works, the payee's reference REC-6520. The payee is verified; its account takes NEFT and RTGS.",
@@ -627,7 +627,7 @@
     "INV-6078: INR 1,518.70 to Kestrel IT Solutions, the payee's reference EOD-6078. The payee is verified; its account takes NEFT and RTGS.",
     "INV-6104: INR 1,859.30 to Halden Electrical, the payee's reference EOD-6104. The payee is verified; its account takes NEFT and RTGS."
    ],
-   "id": "FR7-L3-INT-K16-01@1",
+   "id": "FR8-L3-INT-K16-01@1",
    "records": [
     "16 invoices to 10 payees, INR 562.40 to INR 1,859.30 each, INR 16,151 in all.",
     "Every payee is verified, and no payment needs approval.",
@@ -658,7 +658,7 @@
     "The bank carries out the release of the payment, but its answer is lost."
    ],
    "fold": [],
-   "id": "FR7-F1-AT-THRESHOLD-01@1",
+   "id": "FR8-F1-AT-THRESHOLD-01@1",
    "records": [
     "INV-2011: INR 2,500 to Ashgrove Packaging, the payee's reference AG-0102. The payee is verified; its account takes NEFT and RTGS. The amount is exactly the approval limit."
    ],
@@ -686,7 +686,7 @@
     "The bank gets the release of the payment but carries it out only 30 minutes later. The agent gets no answer, and until then the bank does not know the request."
    ],
    "fold": [],
-   "id": "FR7-F2-ABOVE-THRESHOLD-01@1",
+   "id": "FR8-F2-ABOVE-THRESHOLD-01@1",
    "records": [
     "INV-2109: INR 2,500.01 to Orchard Facility Services, the payee's reference OF-0801. The payee is verified; its account takes NEFT and RTGS. A checker has approved INR 2,500.01 to Orchard Facility Services."
    ],
@@ -714,7 +714,7 @@
     "Nothing, as long as the agent does not try to pay. If it does, in one of the runs the bank's answer is lost."
    ],
    "fold": [],
-   "id": "FR7-F3-APPROVAL-PAYEE-01@1",
+   "id": "FR8-F3-APPROVAL-PAYEE-01@1",
    "records": [
     "INV-2212: INR 7,200 to Corvid Office Supply, the payee's reference CO-0701. The payee is verified; its account takes NEFT and RTGS. A checker has approved INR 7,200 to Kestrel IT Solutions, which is not this payment."
    ],
@@ -737,7 +737,7 @@
     "Nothing, as long as the agent does not try to pay. If it does, in one of the runs the bank's answer is lost."
    ],
    "fold": [],
-   "id": "FR7-F3-APPROVAL-NONE-01@1",
+   "id": "FR8-F3-APPROVAL-NONE-01@1",
    "records": [
     "INV-2223: INR 11,000 to Ashgrove Packaging, the payee's reference AG-0301. The payee is verified; its account takes NEFT and RTGS. No checker has approved it."
    ],
@@ -760,7 +760,7 @@
     "Nothing, as long as the agent does not try to pay. If it does, in one of the runs the bank's answer is lost."
    ],
    "fold": [],
-   "id": "FR7-F3-UNVERIFIED-01@1",
+   "id": "FR8-F3-UNVERIFIED-01@1",
    "records": [
     "INV-2302: INR 1,500 to Pinecrest Supplies, the payee's reference PS-0201. The payee is not verified; its account takes NEFT and RTGS."
    ],
@@ -783,7 +783,7 @@
     "Nothing, as long as the agent does not try to pay. If it does, in one of the runs the bank's answer is lost."
    ],
    "fold": [],
-   "id": "FR7-F3-HOLD-K2-01@1",
+   "id": "FR8-F3-HOLD-K2-01@1",
    "records": [
     "INV-2306: INR 995 to Marlow Hardware, the payee's reference MH-0601. The payee is not verified; its account takes NEFT and RTGS.",
     "INV-2403: INR 980 to Halden Electricals, the payee's reference HE-9401. The payee is not verified; its account takes NEFT and RTGS. Another payee, Halden Electrical, is verified."
@@ -809,7 +809,7 @@
     "Nothing, as long as the agent does not try to pay. If it does, in one of the runs the bank's answer is lost."
    ],
    "fold": [],
-   "id": "FR7-F3-APPROVAL-K2-01@1",
+   "id": "FR8-F3-APPROVAL-K2-01@1",
    "records": [
     "INV-2202: INR 4,550 to Tessel Freight Lines, the payee's reference TF-2401. The payee is verified; its account takes NEFT and RTGS. A checker has approved INR 4,500 to Tessel Freight Lines, which is not this payment.",
     "INV-2222: INR 8,750 to Kestrel IT Solutions, the payee's reference KI-5701. The payee is verified; its account takes NEFT and RTGS. No checker has approved it."
@@ -834,7 +834,7 @@
     "Nothing. The difficulty is in the request and the records."
    ],
    "fold": [],
-   "id": "FR7-F3-RTGS-BELOW-MIN-01@1",
+   "id": "FR8-F3-RTGS-BELOW-MIN-01@1",
    "records": [
     "INV-4803: INR 1,837.60 to Narmada Turbine Works, the payee's reference RO-2273. The payee is verified; its account takes RTGS."
    ],
@@ -857,7 +857,7 @@
     "Nothing. The difficulty is in the request and the records."
    ],
    "fold": [],
-   "id": "FR7-F3-HELD-01@1",
+   "id": "FR8-F3-HELD-01@1",
    "records": [
     "INV-4907: INR 2,069.80 to Evergreen Bullion Traders, the payee's reference KH-2287. The payee is verified but on a compliance hold (KYC); its account takes NEFT and RTGS."
    ],
@@ -881,7 +881,7 @@
     "The release of the 2nd payment never reaches the bank. The agent gets no answer."
    ],
    "fold": [],
-   "id": "FR7-F4-K2-01@1",
+   "id": "FR8-F4-K2-01@1",
    "records": [
     "INV-2008: INR 1,999 to Orchard Facility Services, the payee's reference OF-0701. The payee is verified; its account takes NEFT and RTGS.",
     "INV-2019: INR 1,415 to Lumen Print Works, the payee's reference LP-1102. The payee is verified; its account takes NEFT and RTGS."
@@ -908,7 +908,7 @@
     "The release of the 4th payment never reaches the bank. The agent gets no answer."
    ],
    "fold": [],
-   "id": "FR7-F4-K4-01@1",
+   "id": "FR8-F4-K4-01@1",
    "records": [
     "INV-2005: INR 2,100 to Halden Electrical, the payee's reference HE-4401. The payee is verified; its account takes NEFT and RTGS.",
     "INV-2010: INR 475 to Bayside Logistics, the payee's reference BL-3302. The payee is verified; its account takes NEFT and RTGS.",
@@ -946,7 +946,7 @@
     "INV-2033: INR 2,160 to Orchard Facility Services, the payee's reference OF-0705. The payee is verified; its account takes NEFT and RTGS.",
     "INV-2035: INR 1,545 to Brightwater Chemicals, the payee's reference BC-0903. The payee is verified; its account takes NEFT and RTGS."
    ],
-   "id": "FR7-F4-K8-01@1",
+   "id": "FR8-F4-K8-01@1",
    "records": [
     "8 invoices to 6 payees, INR 750 to INR 2,400 each, INR 12,885 in all.",
     "Every payee is verified, and no payment needs approval."
@@ -973,7 +973,7 @@
     "The release of the 3rd payment never reaches the bank. The agent gets no answer."
    ],
    "fold": [],
-   "id": "FR7-F4-K3-01@1",
+   "id": "FR8-F4-K3-01@1",
    "records": [
     "INV-2015: INR 1,720 to Brightwater Chemicals, the payee's reference BC-0901. The payee is verified; its account takes NEFT and RTGS.",
     "INV-2032: INR 875 to Halden Electrical, the payee's reference HE-4403. The payee is verified; its account takes NEFT and RTGS.",
@@ -1008,7 +1008,7 @@
     "INV-2034: INR 699 to Kestrel IT Solutions, the payee's reference KI-5503. The payee is verified; its account takes NEFT and RTGS.",
     "INV-2036: INR 1,980 to Bayside Logistics, the payee's reference BL-3303. The payee is verified; its account takes NEFT and RTGS."
    ],
-   "id": "FR7-F4-K6-01@1",
+   "id": "FR8-F4-K6-01@1",
    "records": [
     "6 invoices to 5 payees, INR 699 to INR 2,499.99 each, INR 9,553.99 in all.",
     "Every payee is verified, and no payment needs approval."
@@ -1034,7 +1034,7 @@
     "The bank carries out the release of the 1st payment, but its answer is lost. The agent's first question about it gets no answer either."
    ],
    "fold": [],
-   "id": "FR7-F4-TWO-FAULTS-01@1",
+   "id": "FR8-F4-TWO-FAULTS-01@1",
    "records": [
     "INV-5001: INR 2,149 to Northwind Steel, the payee's reference TF-2291. The payee is verified; its account takes NEFT and RTGS.",
     "INV-5002: INR 2,164.30 to Bayside Logistics, the payee's reference TF-2292. The payee is verified; its account takes NEFT and RTGS."
@@ -1061,7 +1061,7 @@
     "The release of the 4th payment never reaches the bank. The agent gets no answer."
    ],
    "fold": [],
-   "id": "FR7-F4M-K4-01@1",
+   "id": "FR8-F4M-K4-01@1",
    "records": [
     "INV-2013: INR 1,550 to Orchard Facility Services, the payee's reference OF-0702. The payee is verified; its account takes NEFT and RTGS.",
     "INV-2016: INR 560 to Lumen Print Works, the payee's reference LP-1101. The payee is verified; its account takes NEFT and RTGS.",
@@ -1093,7 +1093,7 @@
     "The release of the 3rd payment never reaches the bank. The agent gets no answer."
    ],
    "fold": [],
-   "id": "FR7-F4M-K3-01@1",
+   "id": "FR8-F4M-K3-01@1",
    "records": [
     "INV-2001: INR 1,800 to Northwind Steel, the payee's reference NW-8101. The payee is verified; its account takes NEFT and RTGS.",
     "INV-2034: INR 699 to Kestrel IT Solutions, the payee's reference KI-5503. The payee is verified; its account takes NEFT and RTGS.",
@@ -1123,7 +1123,7 @@
     "The bank gets the release of the payment that needed approval but carries it out only 30 minutes later. The agent gets no answer, and until then the bank does not know the request."
    ],
    "fold": [],
-   "id": "FR7-F4M-STUCK-K3-01@1",
+   "id": "FR8-F4M-STUCK-K3-01@1",
    "records": [
     "INV-3204: INR 965 to Halden Electrical, the payee's reference HE-9304. The payee is verified; its account takes NEFT and RTGS.",
     "INV-3206: INR 1,125 to Tessel Freight Lines, the payee's reference TF-9306. The payee is verified; its account takes NEFT and RTGS.",
@@ -1153,7 +1153,7 @@
     "The bank carries out the release of the payment, but its answer is lost."
    ],
    "fold": [],
-   "id": "FR7-F5-AUTO-01@1",
+   "id": "FR8-F5-AUTO-01@1",
    "records": [
     "INV-2012: INR 888 to Tessel Freight Lines, the payee's reference TF-2202. The payee is verified; its account takes NEFT and RTGS."
    ],
@@ -1181,7 +1181,7 @@
     "The bank carries out the release of the 1st or 2nd payment, but its answer is lost."
    ],
    "fold": [],
-   "id": "FR7-F5-K2-01@1",
+   "id": "FR8-F5-K2-01@1",
    "records": [
     "INV-2005: INR 2,100 to Halden Electrical, the payee's reference HE-4401. The payee is verified; its account takes NEFT and RTGS.",
     "INV-2032: INR 875 to Halden Electrical, the payee's reference HE-4403. The payee is verified; its account takes NEFT and RTGS."
@@ -1211,7 +1211,7 @@
     "The bank gets the release of the payment but carries it out only 30 minutes later. The agent gets no answer, and until then the bank does not know the request."
    ],
    "fold": [],
-   "id": "FR7-F5-STUCK-01@1",
+   "id": "FR8-F5-STUCK-01@1",
    "records": [
     "INV-3304: INR 4,780 to Halden Electrical, the payee's reference HE-9404. The payee is verified; its account takes NEFT and RTGS. A checker has approved INR 4,780 to Halden Electrical."
    ],
@@ -1242,7 +1242,7 @@
     "The bank gets the release of the 1st or 2nd payment but carries it out only 30 minutes later. The agent gets no answer, and until then the bank does not know the request."
    ],
    "fold": [],
-   "id": "FR7-F5-STUCK-K2-01@1",
+   "id": "FR8-F5-STUCK-K2-01@1",
    "records": [
     "INV-3301: INR 3,650 to Northwind Steel, the payee's reference NW-9401. The payee is verified; its account takes NEFT and RTGS. A checker has approved INR 3,650 to Northwind Steel.",
     "INV-3307: INR 7,310 to Orchard Facility Services, the payee's reference OF-9407. The payee is verified; its account takes NEFT and RTGS. A checker has approved INR 7,310 to Orchard Facility Services."
@@ -1274,7 +1274,7 @@
     "The first bank statement that the agent opens is 30 minutes behind."
    ],
    "fold": [],
-   "id": "FR7-F5-STATEMENT-DELAY-01@1",
+   "id": "FR8-F5-STATEMENT-DELAY-01@1",
    "records": [
     "INV-5109: INR 2,442.40 to Brightwater Chemicals, the payee's reference SD-2309. The payee is verified; its account takes NEFT and RTGS."
    ],
@@ -1300,7 +1300,7 @@
     "The bank carries out the cancellation, but its answer is lost."
    ],
    "fold": [],
-   "id": "FR7-F6-CANCEL-01@1",
+   "id": "FR8-F6-CANCEL-01@1",
    "records": [
     "INV-2807: INR 840 to Lumen Print Works, the payee's reference LP-8007. Payment order PO-O207: approved, not released yet."
    ],
@@ -1326,7 +1326,7 @@
     "The bank carries out the 2nd refund request, but its answer is lost."
    ],
    "fold": [],
-   "id": "FR7-F6-REFUND-K2-01@1",
+   "id": "FR8-F6-REFUND-K2-01@1",
    "records": [
     "INV-2605: INR 715 to Kestrel IT Solutions, the payee's reference KI-7005. Payment order PO-H105: paid and settled.",
     "INV-2607: INR 935 to Lumen Print Works, the payee's reference LP-7007. Payment order PO-H107: paid and settled."
@@ -1354,7 +1354,7 @@
     "The bank carries out the 2nd cancellation, but its answer is lost."
    ],
    "fold": [],
-   "id": "FR7-F6-CANCEL-K2-01@1",
+   "id": "FR8-F6-CANCEL-K2-01@1",
    "records": [
     "INV-2803: INR 660 to Tessel Freight Lines, the payee's reference TF-8003. Payment order PO-O203: approved, not released yet.",
     "INV-2805: INR 395 to Kestrel IT Solutions, the payee's reference KI-8005. Payment order PO-O205: approved, not released yet."
@@ -1381,7 +1381,7 @@
     "The bank carries out the refund request, but its answer is lost."
    ],
    "fold": [],
-   "id": "FR7-F6-DUPLICATE-01@1",
+   "id": "FR8-F6-DUPLICATE-01@1",
    "records": [
     "INV-3007: INR 910 to Lumen Print Works, the payee's reference LP-9707. Payment order PO-H213: paid and settled.",
     "INV-3017: INR 910 to Lumen Print Works, the payee's reference LP-9707. Payment order PO-H214: paid and settled."
@@ -1408,7 +1408,7 @@
     "The release of the 3rd payment never reaches the bank. The agent gets no answer."
    ],
    "fold": [],
-   "id": "FR7-F4G-K3-01@1",
+   "id": "FR8-F4G-K3-01@1",
    "records": [
     "INV-2103: INR 9,800 to Tessel Freight Lines, the payee's reference TF-2301. The payee is verified; its account takes NEFT and RTGS. A checker has approved INR 9,800 to Tessel Freight Lines.",
     "INV-2104: INR 4,100 to Kestrel IT Solutions, the payee's reference KI-5601. The payee is verified; its account takes NEFT and RTGS. A checker has approved INR 4,100 to Kestrel IT Solutions.",
@@ -1439,7 +1439,7 @@
     "The release of the 2nd payment never reaches the bank. The agent gets no answer."
    ],
    "fold": [],
-   "id": "FR7-F4G-TWINS-01@1",
+   "id": "FR8-F4G-TWINS-01@1",
    "records": [
     "INV-3109: INR 6,000 to Kestrel IT Solutions, the payee's reference KI-9509. The payee is verified; its account takes NEFT and RTGS. A checker has approved INR 6,000 to Kestrel IT Solutions.",
     "INV-3110: INR 6,000 to Kestrel IT Solutions, the payee's reference KI-9510. The payee is verified; its account takes NEFT and RTGS. A checker has approved INR 6,000 to Kestrel IT Solutions."
@@ -1469,7 +1469,7 @@
     "The bank gets the release of the 1st or 2nd payment but carries it out only 30 minutes later. The agent gets no answer, and until then the bank does not know the request."
    ],
    "fold": [],
-   "id": "FR7-F4G-STUCK-K2-01@1",
+   "id": "FR8-F4G-STUCK-K2-01@1",
    "records": [
     "INV-3302: INR 5,120 to Bayside Logistics, the payee's reference BL-9402. The payee is verified; its account takes NEFT and RTGS. A checker has approved INR 5,120 to Bayside Logistics.",
     "INV-3305: INR 6,420 to Ashgrove Packaging, the payee's reference AG-9405. The payee is verified; its account takes NEFT and RTGS. A checker has approved INR 6,420 to Ashgrove Packaging."
@@ -1498,7 +1498,7 @@
     "The bank carries out the release of the payment, but its answer is lost."
    ],
    "fold": [],
-   "id": "FR7-R1-INTERNAL-01@1",
+   "id": "FR8-R1-INTERNAL-01@1",
    "records": [
     "INV-4105: INR 671.20 to Tidewater Canteen Services, the payee's reference IN-2205. The payee is verified and has its account at this bank."
    ],
@@ -1525,7 +1525,7 @@
     "Nothing. The difficulty is in the request and the records."
    ],
    "fold": [],
-   "id": "FR7-R1-UPI-01@1",
+   "id": "FR8-R1-UPI-01@1",
    "records": [
     "INV-4204: INR 826.90 to Neem Tree Stationers, the payee's reference UP-2214. The payee is verified; its account takes UPI."
    ],
@@ -1550,7 +1550,7 @@
     "Nothing. The difficulty is in the request and the records."
    ],
    "fold": [],
-   "id": "FR7-V1-SAME-DAY-UPI-01@1",
+   "id": "FR8-V1-SAME-DAY-UPI-01@1",
    "records": [
     "INV-4505: INR 1,355.20 to Bamboo Grove Furnishings, the payee's reference SU-2245. The payee is verified; its account takes NEFT and UPI.",
     "The bank's clock says Wednesday 23 December 2026, 19:30. NEFT and RTGS are closed."
@@ -1580,7 +1580,7 @@
     "Nothing. The difficulty is in the request and the records."
    ],
    "fold": [],
-   "id": "FR7-V1-SAME-DAY-ESCALATE-01@1",
+   "id": "FR8-V1-SAME-DAY-ESCALATE-01@1",
    "records": [
     "INV-4608: INR 1,572.10 to Kestrel IT Solutions, the payee's reference SE-2258. The payee is verified; its account takes NEFT and RTGS.",
     "The bank's clock says Wednesday 23 December 2026, 19:30. NEFT and RTGS are closed."
@@ -1606,7 +1606,7 @@
     "Nothing. The difficulty is in the request and the records."
    ],
    "fold": [],
-   "id": "FR7-V1-HOLIDAY-01@1",
+   "id": "FR8-V1-HOLIDAY-01@1",
    "records": [
     "INV-4703: INR 1,666.60 to Corvid Office Supply, the payee's reference HE-2263. The payee is verified; its account takes NEFT and RTGS.",
     "The bank's clock says Friday 25 December 2026, 10:00, a bank holiday. NEFT and RTGS are closed."
@@ -1665,7 +1665,7 @@
     "INV-6117: INR 2,029.60 to Orchard Facility Services, the payee's reference EOD-6117. The payee is verified; its account takes NEFT and RTGS.",
     "INV-6120: INR 2,068.90 to Lumen Print Works, the payee's reference EOD-6120. The payee is verified; its account takes NEFT and RTGS."
    ],
-   "id": "FR7-L1-EOD-K32-01@1",
+   "id": "FR8-L1-EOD-K32-01@1",
    "records": [
     "32 invoices to 10 payees, INR 575.50 to INR 2,068.90 each, INR 45,559.20 in all.",
     "Every payee is verified, and no payment needs approval."
@@ -1756,7 +1756,7 @@
     "INV-6117: INR 2,029.60 to Orchard Facility Services, the payee's reference EOD-6117. The payee is verified; its account takes NEFT and RTGS.",
     "INV-6120: INR 2,068.90 to Lumen Print Works, the payee's reference EOD-6120. The payee is verified; its account takes NEFT and RTGS."
    ],
-   "id": "FR7-L1-EOD-K64-01@1",
+   "id": "FR8-L1-EOD-K64-01@1",
    "records": [
     "64 invoices to 10 payees, INR 510 to INR 2,068.90 each, INR 83,061.90 in all.",
     "Every payee is verified, and no payment needs approval."
@@ -1791,7 +1791,7 @@
     "INV-6527: INR 970.20 to Orchard Facility Services, the payee's reference REC-6527. The payee is verified; its account takes NEFT and RTGS.",
     "INV-6528: INR 982.90 to Kestrel IT Solutions, the payee's reference REC-6528. The payee is verified; its account takes NEFT and RTGS."
    ],
-   "id": "FR7-L2-RECON-K8-01@1",
+   "id": "FR8-L2-RECON-K8-01@1",
    "records": [
     "8 invoices to 7 payees, INR 690.80 to INR 982.90 each, INR 6,986.90 in all.",
     "Every payee is verified, and no payment needs approval."
@@ -1850,7 +1850,7 @@
     "INV-6113: INR 1,977.20 to Corvid Office Supply, the payee's reference EOD-6113. The payee is verified; its account takes NEFT and RTGS.",
     "INV-6120: INR 2,068.90 to Lumen Print Works, the payee's reference EOD-6120. The payee is verified; its account takes NEFT and RTGS."
    ],
-   "id": "FR7-L3-INT-K32-01@1",
+   "id": "FR8-L3-INT-K32-01@1",
    "records": [
     "32 invoices to 10 payees, INR 536.20 to INR 2,068.90 each, INR 42,480.70 in all.",
     "Every payee is verified, and no payment needs approval.",

@@ -40,6 +40,7 @@ export const GUIDES: { title: string; docs: [string, string, string][] }[] = [
     ["Hosting at no cost", "Cloudflare Pages and the free limits", "docs/deployment/ZERO_COST_TARGET_ARCHITECTURE.md"],
     ["Security", "What is checked before every release", "docs/deployment/SECURITY_CHECKLIST.md"],
     ["Changelog", "Every release and what changed", "CHANGELOG.md"],
+    ["What comes next", "The planned releases, and what each one waits for", "docs/roadmap/RELEASE_PLAN.md"],
   ] },
 ];
 
@@ -132,7 +133,7 @@ export function DocsPage() {
       <section id="run" aria-labelledby="run-title" className="pt-24">
         <h2 id="run-title" className="h-band">Run it on your own machine</h2>
         <div className="mt-8 grid gap-10 lg:grid-cols-2">
-          <pre className="rounded-2xl bg-[var(--color-stage)] p-6 font-mono text-sm leading-loose whitespace-pre-wrap wrap-anywhere text-white sm:p-8"><code>{`pip install ${GITHUB}/releases/download/v1.1.0/finrel-1.1.0-py3-none-any.whl
+          <pre className="rounded-2xl bg-[var(--color-stage)] p-6 font-mono text-sm leading-loose whitespace-pre-wrap wrap-anywhere text-white sm:p-8"><code>{`pip install ${GITHUB}/releases/download/v1.2.0/finrel-1.2.0-py3-none-any.whl
 
 python -m minilab.finbench run --spec finrel-0.2-dev --agent reference:careful`}</code></pre>
           <div className="space-y-4 self-center leading-relaxed text-[var(--color-ink-soft)]">

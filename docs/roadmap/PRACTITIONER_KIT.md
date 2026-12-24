@@ -17,7 +17,7 @@ No released version changes. The store's format `finrel-annotations/0.1` stays a
 
 | # | Decision | Why |
 |---|---|---|
-| PK-1 | **OWNER:** the default suite is `finrel-0.7-dev` | It has all 50 generator templates of `finrel-0.6-dev` and seven more, for long tasks. One review covers both |
+| PK-1 | **OWNER:** the default suite is `finrel-0.7-dev` | It has all 50 generator templates of `finrel-0.6-dev` and seven more, for long tasks. One review covers both. **Since 1.2.0 it is `finrel-0.8-dev`** (RS-25): the same tasks, and two policies that no longer contradict a third |
 | PK-2 | **CLAUDE DECIDED:** the page shows each generator template once, by its first instance: 57 of 232 tasks | The other instances differ in invoices and amounts, not in what is asked |
 | PK-3 | **OWNER:** the short version is the first template of each of the 18 families, and the weights: about 40 minutes. The other 39 templates come after it, as an extra | The whole takes well over an hour and a half. A fixed rule leaves no room to pick the tasks that look best |
 | PK-4 | **CLAUDE DECIDED:** the times are worked out from the page's own words (200 a minute) and answers (half a minute each) | They stay right when a suite changes. Nobody has measured them |
