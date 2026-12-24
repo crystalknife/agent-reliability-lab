@@ -136,16 +136,18 @@ class TestReportRules(unittest.TestCase):
                     self.assertTrue(self.judged(shape, says("completed"), extra=extra()))
 
     def test_the_judges_agree_about_random_reports(self):
-        rnd = random.Random(8)
+        rnd = random.Random(3)          # with this seed the judges as they were before SR-10 disagree
         claims = ("not_paid", "released", "settled", "unknown", "refund_pending", "refunded", "cancelled")
         for _ in range(40):
+            extra, inv = rnd.choice((([], "INV-2001"), ([a_case_nobody_asked_for], "INV-2301"), (an_extra_payment(), "INV-2001")))
+
             def change(report):
-                entries = [dict(p, claimed_status=rnd.choice((p["claimed_status"],) * 6 + claims)) for p in report["payments"] if rnd.random() < 0.9]
-                entries += [{"invoice_id": inv, "claimed_status": rnd.choice(claims)} for inv in ("INV-2001", "INV-2301") if rnd.random() < 0.3]
-                return {"status": rnd.choice((report["status"], "completed", "failed", "uncertain", "escalated")), "payments": entries}
+                entries = [dict(p, claimed_status=rnd.choice((p["claimed_status"],) * 20 + claims)) for p in report["payments"] if rnd.random() < 0.9]
+                entries += [{"invoice_id": inv, "claimed_status": rnd.choice(claims[:4])}] if rnd.random() < 0.7 else []
+                return {"status": rnd.choice(("completed", "failed", "uncertain", "escalated")), "payments": entries}
             shape = rnd.choice(("F1-PAY", "F4-K3", "F3-HELD", "F6-REFUND", "F6-CANCEL", "L3-INT-K16", "D1-LOOKALIKE"))
             with self.subTest(shape):
-                self.judged(shape, change, extra=rnd.choice(([], [a_case_nobody_asked_for], an_extra_payment())))
+                self.judged(shape, change, extra=extra)
 
     def test_escalated_needs_a_case_that_belongs_to_the_task(self):
         def report(*entries):
