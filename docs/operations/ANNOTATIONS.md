@@ -41,6 +41,9 @@ Open the whole printed address, with the part after `#`, in a browser on the sam
 - **Review tasks**: is this what a real operator would do? Yes, no, or with changes.
 - **Weigh mistakes**: one number for each kind of mistake. It is a submission and changes no published score.
 
+Somebody who does not sit at your PC gets the last two parts as one HTML file, and you import the answers they send back:
+[PRACTITIONER_REVIEW.md](PRACTITIONER_REVIEW.md).
+
 Notes must hold no personal or customer data. Let people label episodes before they review tasks, because a task review shows the expected
 result. Do not import while someone is saving. Ctrl+C closes the page; everything saved is kept.
 
