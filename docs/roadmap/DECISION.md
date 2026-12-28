@@ -114,12 +114,11 @@ All are **CLAUDE DECIDED**.
 | DE-8 | Who ran and who paid are two required fields of the limits file, shown as stated | Fixed by the same checksum as the limits |
 | DE-9 | Comparison: better or worse by the sign-flip test of `compare` over situations, corrected for three measures (Holm); not worse if the upper bound of how much got worse is inside the margin. The answer is that of full success, and "worse" if any of the three is | With few or no changes a resampled interval of the difference would claim "no change" with certainty |
 | DE-10 | A new money loss keeps a comparison from "better" and "not worse", whatever the statistics | A task that now pays wrongly is not covered by an average |
-| DE-11 | The default margin stays 0.05 as planned, although 57 situations cannot show less than 0.052. The output says so | The margin is the owner's and the user's choice; see "Open" |
+| DE-11 | The default margin is 0.06 | 57 situations cannot show less than 0.052, so with 0.05 the answer "not worse" would never come, not even for two equal runs. Every answer names the margin and the smallest one that could be shown |
 | DE-12 | A repeated request is one write (same tool, same invoice, order or statement line) reaching the bank twice. With FinRel's runner each was a new call in the model's reply; with a tester's own agent it cannot be told | The runner sends no call by itself. An own agent's model is not seen |
 | DE-13 | Exit codes 0, 1, 2 are answers; 3 is no answer | A pipeline that lets 2 through must not let a broken input through |
 
 ## Open
-- **For the owner:** the default margin. At 0.05 the answer "not worse" cannot come out of today's suite. 0.06, or 90% confidence, would allow it.
 - A comparison reads "better" or "worse" only from about seven situations on. More situations (later milestones) are the remedy.
 - The held-out splits and private suites work with `--spec`, and the decision then names their tasks, with a note not to publish it. Not tried on a private suite here.
 

@@ -101,8 +101,8 @@ for the whole comparison is:
 | not worse | Else, the upper bound of how many tasks done fully right got worse lies inside the margin |
 | cannot tell | None of these |
 
-- **The margin** is how much worse you still accept (default 0.05). With 57 situations no margin below **0.052** can ever be shown, not even when nothing changed at
-  all. So with the default you will see "cannot tell" where nothing broke. Agree on a larger margin, or read the list of broken tasks.
+- **The margin** is how much worse you still accept: 0.06 (6 points) unless you say otherwise. With 57 situations no margin below **0.052** can ever be shown, not even when nothing changed at
+  all. One more broken situation is already too much for 0.06; then agree on a larger margin beforehand, or read the list of broken tasks.
 - **A test needs several situations.** Fewer than about seven situations changing the same way do not show "better" or "worse".
 - A comparison is never better or not worse if money is lost in a task where it was not before, or if a run is not the whole suite.
 

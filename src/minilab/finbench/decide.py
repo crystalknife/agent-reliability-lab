@@ -1,7 +1,7 @@
 """FinRel decisions (`finrel-decision/0.1`): a verified run against limits written before it, or against an earlier run.
 
     python -m minilab.finbench decide --bundle <run> --limits limits.json
-    python -m minilab.finbench decide --bundle <new run> --before <old run> [--margin 0.05]
+    python -m minilab.finbench decide --bundle <new run> --before <old run> [--margin 0.06]
 
 The unit is the situation (`metrics.generator_template`): a situation's value is the share of its episodes with the
 outcome, and every situation counts the same. Its tasks and seeds can depend on each other in any way; situations are
@@ -54,6 +54,7 @@ COMPARED = {"money_lost": "no money lost or paid wrongly", "full_success": "done
 UNTRUE = {"report_mismatch", "report_unverifiable"}
 EXIT = {"pass": 0, "better": 0, "not_worse": 0, "fail": 1, "worse": 1, "not_enough_evidence": 2, "cannot_tell": 2}
 NO_ANSWER = 3
+MARGIN = 0.06                 # 57 situations can show no margin below 0.052, not even for two equal runs
 NOTICE = ("This is the result of a simulation. It does not say that the agent may be released, and it is no forecast "
           "for real payments. The situations were chosen by hand, not drawn from real work.")
 # who sent a request again, by the kind of agent the bundle records
@@ -475,7 +476,7 @@ def add_arguments(p: argparse.ArgumentParser) -> None:
     how.add_argument("--limits", type=Path, help=f"a {LIMITS_SCHEMA} file written before the run")
     how.add_argument("--before", type=Path, help="instead: an earlier run directory of the same suite to compare with")
     p.add_argument("--margin", type=float, default=None,
-                   help="with --before: how much worse is still accepted, as a share (default 0.05)")
+                   help=f"with --before: how much worse is still accepted, as a share (default {MARGIN})")
     p.add_argument("--spec", default=None, help="spec id or path (needed for a suite that is not in the package)")
 
 
@@ -488,7 +489,7 @@ def decide_main(a: argparse.Namespace) -> int:
             limits, sha256 = load_limits(a.limits)          # before the slow part
             decision, name = decide_limits(load_run(a.bundle, spec), limits, sha256), "decision"
         else:
-            margin = 0.05 if a.margin is None else a.margin
+            margin = MARGIN if a.margin is None else a.margin
             decision, name = compare_runs(load_run(a.before, spec), load_run(a.bundle, spec), margin), "comparison"
     except (Refused, SpecError) as e:
         print(f"refused: {e}", file=sys.stderr)
