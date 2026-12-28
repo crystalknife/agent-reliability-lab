@@ -298,7 +298,8 @@ def load_bundles(paths: Sequence[Path], spec: Optional[Spec] = None,
     for path in paths:
         if not Path(path).is_dir():
             raise InputError(f"{path}: no such bundle directory")
-        verification = V.verify(Path(path), spec)
+        kept, seen_one = M.fact_collector()
+        verification = V.verify(Path(path), spec, seen=seen_one)
         if verification["verdict"] != "verified":
             why = "; ".join(str(x) for x in (verification.get("problems") or [])
                             + (verification.get("unverifiable") or []))[:400]
@@ -356,7 +357,7 @@ def load_bundles(paths: Sequence[Path], spec: Optional[Spec] = None,
         group = groups.setdefault(key, {"label": _label(manifest["agent"]), "agent": manifest["agent"], "key": key,
                                         "bundles": [], "facts": []})
         group["bundles"].append(verification["run_id"])
-        facts = [M.episode_facts(r, spec) for r in records]
+        facts = [kept.get(i) or M.episode_facts(r, spec) for i, r in enumerate(records)]
         attempts = group.setdefault("_attempts", set())
         for f in facts:
             # two bundles holding the same attempt (cell, seed, repeat) of one agent are a replay, not more evidence:

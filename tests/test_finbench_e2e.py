@@ -183,8 +183,8 @@ class EndToEnd(unittest.TestCase):
         shutil.copytree(self.bundles["overclaim"], bundle)
         real = V.verify
 
-        def verify_then_change(path, spec=None):
-            result = real(path, spec)
+        def verify_then_change(path, spec=None, **kw):
+            result = real(path, spec, **kw)
             (Path(path) / "summary.json").write_bytes(b"{}")
             return result
         with mock.patch.object(V, "verify", verify_then_change):

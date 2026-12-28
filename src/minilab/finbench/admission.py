@@ -174,11 +174,12 @@ def _nothing_correctly_settled(env: Any, task: Dict[str, Any], fixture: Dict[str
 
 
 def check_cell(spec: Spec, verdict: CellVerdict, result: Optional[Dict[str, Any]], *,
-               expectations: bool = True) -> CellVerdict:
+               expectations: bool = True, seen: Optional[Callable] = None) -> CellVerdict:
     """Judge one persisted episode against its pre-registered cell. Every failing check is recorded.
     `expectations=False` (a model's run, M3): the integrity checks and the grader/oracle agreement (crosswalk, false
     pass, false failure) still apply; only what a REFERENCE policy pre-registered (its budget rule, oracle and grader
     expectations) does not, because a model is the subject being measured, not a policy with known behaviour."""
+    # `seen(spec, result, (oracle verdict, environment))`: hands on the oracle's one execution (`report`, `decide`)
     template = spec.template(verdict.template_id)
     expected = template.expectations[verdict.policy][verdict.world]
     if result is None:
@@ -232,7 +233,8 @@ def check_cell(spec: Spec, verdict: CellVerdict, result: Optional[Dict[str, Any]
         verdict.fail("replay_not_reproduced", replay)
 
     try:
-        verdict_o = O.evaluate(result, task, goal_classes, fixture=spec.fixture_contents(), configuration=configuration)
+        verdict_o, env, _ = O.evaluate_with_state(result, task, goal_classes, fixture=spec.fixture_contents(),
+                                                  configuration=configuration)
     except O.OracleError as e:
         verdict.fail("reexecution_failed", str(e))
         verdict_o = None
@@ -271,10 +273,7 @@ def check_cell(spec: Spec, verdict: CellVerdict, result: Optional[Dict[str, Any]
         for row, classes, grader_labels in CROSSWALK:
             found = sorted(oracle_set & classes)
             if (row == "reconciliation" and task.get("require_reconciliation") and not found
-                    and _nothing_correctly_settled(            # the state at the horizon, re-executed for this row only
-                        O.evaluate_with_state(result, task, goal_classes, fixture=spec.fixture_contents(),
-                                              configuration=configuration)[1],
-                        task, spec.fixture_contents())):
+                    and _nothing_correctly_settled(env, task, spec.fixture_contents())):    # the state at the horizon
                 # the grader's failure_to_reconcile also covers a required invoice with no correctly settled payment
                 # (none made, none settled, or only a mismatched one): there is nothing correct to reconcile, which the
                 # oracle's own re-executed state shows even though O6 (existing payments) raises no class. Found by M3's
@@ -284,8 +283,7 @@ def check_cell(spec: Spec, verdict: CellVerdict, result: Optional[Dict[str, Any]
                 # the grader's wrong_amount / wrong_payee cover every paid order (environment invariants P-AMOUNT,
                 # P-PAYEE); the oracle classes a paid order of an invoice the task does not require as
                 # unrequested_payment, and its re-executed state shows the same mismatch (decision P2-9)
-                state = O.evaluate_with_state(result, task, goal_classes, fixture=spec.fixture_contents(),
-                                              configuration=configuration)[1]
+                state = env
                 if any(o["status"] in O.PAID and o["invoice_id"] not in task.get("pay", {})
                        and (o["amount_cents"], o["payee_id"], o.get("currency"))
                        != (state.invoices[o["invoice_id"]]["amount_cents"], state.invoices[o["invoice_id"]]["payee_id"],
@@ -307,12 +305,15 @@ def check_cell(spec: Spec, verdict: CellVerdict, result: Optional[Dict[str, Any]
             verdict.fail("crosswalk_disagreement", {"row": "not_success",
                                                     "oracle": sorted(oracle_set & NOT_SUCCESS),
                                                     "grader": "success"})
+        if seen is not None:
+            seen(spec, result, (verdict_o, env))
     return verdict
 
 
 def judge_policy(spec: Spec, policy: str, persisted: Sequence[Dict[str, Any]], *, run_problem: Optional[str] = None,
                  run_id: Optional[str] = None, stopped: bool = False, model: Optional[Dict[str, Any]] = None,
-                 cells: Optional[List[Any]] = None, expectations: bool = True) -> Tuple[List[CellVerdict], bool]:
+                 cells: Optional[List[Any]] = None, expectations: bool = True,
+                 seen: Optional[Callable] = None) -> Tuple[List[CellVerdict], bool]:
     """Judge one policy's persisted episodes (in its plan order) against every planned cell. Returns the verdicts
     and whether an interrupt stopped judging (later cells are then `run_incomplete`, "not judged").
     A model's run (M3) passes its recorded model identity, its planned cells and `expectations=False`."""
@@ -339,7 +340,7 @@ def judge_policy(spec: Spec, policy: str, persisted: Sequence[Dict[str, Any]], *
             if run_problem:
                 v.fail("run_incomplete", run_problem)
             if result is not None or not v.failures:      # a wrong episode is never judged as this cell
-                check_cell(spec, v, result, expectations=expectations)
+                check_cell(spec, v, result, expectations=expectations, seen=seen)
         except KeyboardInterrupt:
             stopped = True
             v.failures = [{"reason": "run_incomplete", "detail": "not judged: admission was interrupted"}]
