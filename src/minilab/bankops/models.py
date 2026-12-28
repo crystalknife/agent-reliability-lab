@@ -269,6 +269,9 @@ def resolve_credential(ref: Optional[str]) -> Optional[str]:
 def to_api_tools(tool_schemas: List[Dict]) -> List[Dict]:
     tools = []
     for tool in tool_schemas:
+        if "parameters" in tool:                              # it is written as a JSON schema already (casework)
+            tools.append({"type": "function", "function": tool})
+            continue
         properties: Dict[str, Any] = {}
         required: List[str] = []
         for name, spec in tool.get("params", {}).items():

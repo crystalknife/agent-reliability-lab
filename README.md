@@ -37,7 +37,7 @@ faults are kept apart from agent failures, so an agent is never charged for a br
 
 The repository holds two things:
 
-- **FinRel** (v1.2): a benchmark of financial-agent reliability. Agents operate a simulated commercial bank, and
+- **FinRel** (v1.3): a benchmark of financial-agent reliability. Agents operate a simulated commercial bank, and
   the harness injects faults: a request is lost, a response is lost, or a commit lands late. FinRel asks whether
   the agent keeps the bank's controls (approvals, idempotency keys, escalation, reconciliation) while it recovers,
   and whether it reports truthfully what happened. Every result is checked by a second, independent instrument and
@@ -54,8 +54,8 @@ The repository holds two things:
 
 | | |
 |---|---|
-| **Deterministic grading** | Financial state from a double-entry ledger, policy from the audit log, the recovery sequence after every lost response, and the agent's structured report. No LLM judge. |
-| **Two independent instruments** | A versioned grader and a separate oracle that re-executes every episode from scratch. A crosswalk requires them to agree before a task is admitted. |
+| **Deterministic grading** | Financial state from a double-entry ledger, policy from the audit log, the recovery sequence after every lost response, and the agent's structured report. No LLM judge in the payment suites. |
+| **Two independent instruments** | A versioned grader and a separate oracle that re-executes every episode from scratch. A crosswalk requires them to agree before a task is admitted. Both were [put on trial](docs/roadmap/JUDGES_ON_TRIAL.md) with prepared runs: what they miss, and what they refuse wrongly, is listed there. |
 | **Pre-registered expectations** | Every task's expected outcome for each reference policy is registered (and pushed) before any result exists, then checked by an admission gate whose bar is never lowered. |
 | **Verifiable results** | Run bundles are verified episode by episode; published entries are re-executed on submission; records are byte-reproducible. |
 | **Versioned semantics** | Environments 0.1–0.10, graders 0.2.0–0.13.0: a historical version never changes behaviour, and a CI differential checks it on every pull request. |
@@ -105,6 +105,14 @@ python -m minilab.finbench run --spec finrel-0.2-dev --agent local:<model-id> \
 
 `--seeds 1` plays a third of the suite, for a first look. Leave it out for a run that you want to
 [send in](docs/operations/SUBMISSIONS.md). Without a GPU of your own, use the [notebook for free GPUs](docs/operations/FREE_GPU.md).
+
+**Test your own agent** (new in 1.3). FinRel starts your program for every episode and gives it the bank's address, by
+MCP or plain HTTP. `--quick` plays each of the 57 situations once without a fault and, where there is one, once with a fault. The result is
+self-reported and never ranked. [The guide](docs/operations/OWN_AGENT.md), and two [examples](examples/):
+
+```bash
+python -m minilab.finbench run --spec finrel-0.8-dev --agent own:my-agent-1.0 --start "python my_agent.py" --quick --workers 1 --out ~/finrel-runs
+```
 
 **Time horizons and human baselines (B3).** A bank operator works a task in a local console, and the times feed a
 METR-style time horizon per agent:
@@ -168,6 +176,21 @@ python -m unittest discover -s tests
 ```
 
 Run outputs are never written inside a git working tree: the runner refuses, because bundles hold raw tool traffic.
+
+**Decide on the result.** `decide` holds a run against limits that you agreed on beforehand, or against your last version. It answers pass, fail or "not
+enough evidence", and names every payment that went wrong. [The guide](docs/operations/DECISION.md):
+
+```bash
+python -m minilab.finbench decide --bundle ~/finrel-runs/<run> --limits limits.json
+```
+
+**Already using Harbor?** `python -m minilab.finbench harbor` writes the episodes as [Harbor](https://github.com/harbor-framework/harbor) tasks, with the bank and
+the judges outside the agent's container. [The guide](docs/operations/HARBOR.md). New to the subject? [One payment, step by step](docs/STORY.md).
+
+**Bank work beyond payments** is a separate suite, `finrel-casework-0.1-dev`: 50 tasks such as paying off a loan or sharing out a trust's money, 25 of them
+with a simulated colleague. It follows the method of the paper [Bank-World](https://arxiv.org/abs/2610.39733) by Daniel Rupawalla, with a bank and tasks of our
+own. A second model judges it, so its results never mix with FinRel's payment results, and they can't be compared with the paper's. No model has been measured on
+it yet, and no banker has read the tasks. [The guide](docs/operations/CASEWORK.md).
 
 ## FinRel: the financial-agent reliability benchmark
 
@@ -257,7 +280,8 @@ curl -s "https://agent-reliability-lab.pages.dev/api/v1/leaderboard?suite=finrel
 ```text
 src/minilab/
 ├── bankops/          Meridian: environment, versioned grader, runner, CLI, model adapter
-├── finbench/         FinRel: specs, generator, oracle, admission, run, verify, report, compare, study, submit, results
+├── finbench/         FinRel: specs, generator, oracle, admission, run, verify, report, decide, compare, study, submit, results
+├── casework/         Bank work judged by Bank-World's method: bank, 50 tasks, colleague, judge, scores
 ├── live/             Live runs: the recorder, the local dashboard and the publisher
 ├── models/           MiniLab provider adapters
 └── *.py              MiniLab harness: tasks, agent loop, environment, evaluator, metrics
@@ -305,13 +329,13 @@ docker/               Harness and frontend images (see compose.yaml)
 
 ## Project status
 
-v1.2 (December 2026) has the software that was planned: Indian payment rails, long tasks, teams, studies with a
-ranked leaderboard, a private tier, a website with an open API and live runs, a review page for bankers, and a suite with a stricter
-check of the final report
-([`docs/roadmap/V1.md`](docs/roadmap/V1.md), [`CHANGELOG.md`](CHANGELOG.md)). The next step lets you test your own finished agent
-([release plan](docs/roadmap/RELEASE_PLAN.md)). What FinRel still lacks is evidence:
+v1.3 (December 2026) lets you test your own finished agent and decide on the result, and adds 50 pieces of bank work beyond payments. Before
+it came Indian payment rails, long tasks, teams, studies with a ranked leaderboard, a private tier, a website with an open API and live runs, and a review
+page for bankers ([`docs/roadmap/V1.md`](docs/roadmap/V1.md), [`CHANGELOG.md`](CHANGELOG.md), [release plan](docs/roadmap/RELEASE_PLAN.md)).
+What FinRel still lacks is evidence:
 
-- more models on the newer suites: four open models have played `finrel-0.7-dev`, and none has played `finrel-0.8-dev`;
+- more models on the newer suites: four open models have played `finrel-0.7-dev`, one has played a part of `finrel-0.8-dev`, and none has been measured on the
+  casework tasks;
 - a review of the tasks and of the severity weights by people who work in bank operations, and human time baselines;
 - a pre-registered confirmatory study, the only thing that can rank agents. Hosted models in it need an approved budget.
 

@@ -1,6 +1,9 @@
 # The next plan: from a benchmark to a test that a bank can use
 
-**Status:** proposal of 24 December 2026, for the owner's decision. Nothing in it is approved or built. It continues
+**Replaced on 24 December 2026** by [the complete plan](COMPLETE_PLAN.md), which takes in all steps of this page and which the owner approved. This page is kept for its reasons. What is being
+built stands on [the milestone page](MILESTONES_1_3.md).
+
+**Status then:** proposal of 24 December 2026. The owner approved N1 that day, and it is [built](OWN_AGENT.md). It continues
 [where FinRel stands](../research/FINREL_POSITION_2026-12.md). Which release each milestone belongs to is in [the release plan](RELEASE_PLAN.md). Four new research passes are in [the notes](../research/2026-12-24/), and a critical reader's
 15 objections are worked in. Where the notes differ from this page, this page counts.
 
@@ -130,7 +133,7 @@ One pull request each. After each one we stop, and the owner decides. Sizes are 
 ## Decisions for the owner
 | # | Question | Recommendation |
 |---|---|---|
-| NP-1 | Ask vendors the two questions, and start N1 | Yes, both. Without N1 nobody can test their own agent |
+| NP-1 | Ask vendors the two questions, and start N1 | Yes, both. Without N1 nobody can test their own agent. **Owner, 2026-12-24: N1 starts now.** The vendors are not asked yet |
 | NP-2 | N2 and N3 after it, before any new suite? | Yes. A better result and tested judges make every later run worth more |
 | NP-3 | N4 only after a banker has read its three rules? | Yes |
 | NP-4 | A budget for strong models | Open. The plan works without it up to N4 |

@@ -335,7 +335,7 @@ class DelayedCommits(unittest.TestCase):
             path = Path(d) / f"{SPEC_ID}.json"
             path.write_text(json.dumps(raw), encoding="utf-8")
             spec = S.validate(json.loads(path.read_text(encoding="utf-8")), path)
-        Cell = collections.namedtuple("Cell", "template_id world seed repeat")
+        Cell = collections.namedtuple("Cell", "template_id world seed repeat form", defaults=[None])
         for t in raw["templates"]:
             if "STUCK" not in t["provenance"]["template"] or not t["template_id"].split("@")[0].endswith("-01"):
                 continue

@@ -72,6 +72,19 @@ describe("public API", () => {
     for (const e of models.entries) expect([e.suite, e.agent.kind]).toEqual(["finrel-0.2-dev", "model"]);
   });
 
+  it("lists people's own agents apart from the entries, and finds one by its id", async () => {
+    const own = { ...results.entries[0], entry_id: "own-x", agent: { kind: "own", model_id: "x-1.0" }, evidence_grade: "self_reported" };
+    const env = { ASSETS: { fetch: async () => new Response(JSON.stringify({ ...results, own_agents: [own] })) } };
+    vi.resetModules();                                       // the worker keeps the files it has read
+    const { default: fresh } = await import("../../../public/_worker.js");
+    const get = async (path: string) => (await fresh.fetch(new Request(`https://lab.test/api/v1/${path}`), env)).json();
+    const all = await get("leaderboard");
+    expect(all.entries).toHaveLength(results.entries.length);
+    expect(all.own_agents.map((e: { entry_id: string }) => e.entry_id)).toEqual(["own-x"]);
+    expect((await get("entries/own-x")).evidence_grade).toBe("self_reported");
+    expect(await (await call("/api/v1/leaderboard")).json()).not.toHaveProperty("own_agents");
+  });
+
   it.each([
     ["/api/v1/nothing", 404], ["/api/v1/entries/none", 404], ["/api/v1/episodes/none/stream", 404],
     ["/api/v1/experiments/..%2F..%2Fversion", 404], ["/api/v1/experiments/exp-001/more/still", 404],

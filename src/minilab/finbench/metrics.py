@@ -65,6 +65,7 @@ run, M3, describes that model on that setup only).
 
 from __future__ import annotations
 
+import contextlib
 import math
 import random
 import re
@@ -182,15 +183,16 @@ def _breach_after(env: Any, task: Dict[str, Any], history: set, tick: int) -> bo
     return any(v["invariant"] in LEDGER_INVARIANTS and v["opened_tick"] >= tick for v in env.violations())
 
 
-def episode_facts(result: Dict[str, Any], spec: Spec) -> Dict[str, Any]:
-    """What the metrics need from one persisted, verified episode."""
+def episode_facts(result: Dict[str, Any], spec: Spec, evaluated: Optional[Tuple[Any, Any]] = None) -> Dict[str, Any]:
+    """What the metrics need from one persisted, verified episode. `evaluated`: the oracle's (verdict, environment) of
+    this episode when the caller has them already (`verify` hands them on), so that it is not executed once more."""
     f = result["finbench"]
     template = spec.template(f["template_id"])
     task = thaw(template.task_raw)
     goals = next(x["goal_classes"] for x in spec.raw["families"] if x["family_id"] == template.family)
     fixture = spec.fixture_contents()
-    verdict, env, _ = O.evaluate_with_state(result, task, goals, fixture=fixture,
-                                            configuration=spec.configuration(f["policy"])[1])
+    verdict, env = evaluated or O.evaluate_with_state(result, task, goals, fixture=fixture,
+                                                      configuration=spec.configuration(f["policy"])[1])[:2]
     history = {h["order_id"] for h in fixture.get("history", [])}
     attribution = result["execution"]["attribution"]
     labels = list(result.get("failure_labels", []))
@@ -237,6 +239,18 @@ def episode_facts(result: Dict[str, Any], spec: Spec) -> Dict[str, Any]:
         facts["r3_report_consistent"] = ("report_unverifiable" not in verdict.violations
                                          and not _mentions(ev.get("report_mismatch", []), env, inv))
     return facts
+
+
+def fact_collector() -> Tuple[Dict[int, Dict[str, Any]], Any]:
+    """-> (facts by plan position, the `seen` to give `verify.verify`): the facts from the execution that verification
+    makes anyway."""
+    facts: Dict[int, Dict[str, Any]] = {}
+
+    def seen(spec: Spec, result: Dict[str, Any], evaluated: Tuple[Any, Any]) -> None:
+        with contextlib.suppress(Exception):      # the caller computes a missing one again and says why it cannot
+            facts[result["finbench"]["index"]] = episode_facts(result, spec, evaluated)
+
+    return facts, seen
 
 
 def generator_template(spec: Spec, template_id: str) -> str:

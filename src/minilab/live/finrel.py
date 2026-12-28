@@ -72,7 +72,7 @@ class FinRelRecorder(LiveRecorder):
         self.exec_mode = "sequential" if workers is None else "parallel"
         self.experiment_started({
             "experiment_id": self.eid, "framework": "finrel", "exec_mode": self.exec_mode,
-            "model": agent.replace("=", " ").replace(",", " + "), "provider": "scripted policy" if scripted else "model",
+            "model": agent.replace("=", " ").replace(",", " + "), "provider": "scripted policy" if scripted else "own agent" if agent.startswith("own:") else "model",
             "suite": spec.spec_id, "suite_sha256": spec.sha256,
             "task_ids": [t.template_id for t in spec.templates if templates is None or t.template_id in templates],
             "total_trials": episodes,

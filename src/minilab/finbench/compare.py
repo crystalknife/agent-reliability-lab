@@ -283,8 +283,8 @@ def _agent_key(manifest: Dict[str, Any]) -> str:
 
 
 def _label(agent: Dict[str, Any]) -> str:
-    if agent.get("kind") == "model":
-        return str(agent.get("model_id"))
+    if agent.get("kind") in R.TESTED:
+        return ("own:" if agent["kind"] == "own" else "") + str(agent.get("model_id"))
     return f"reference:{agent.get('policy')}"
 
 
@@ -298,7 +298,8 @@ def load_bundles(paths: Sequence[Path], spec: Optional[Spec] = None,
     for path in paths:
         if not Path(path).is_dir():
             raise InputError(f"{path}: no such bundle directory")
-        verification = V.verify(Path(path), spec)
+        kept, seen_one = M.fact_collector()
+        verification = V.verify(Path(path), spec, seen=seen_one)
         if verification["verdict"] != "verified":
             why = "; ".join(str(x) for x in (verification.get("problems") or [])
                             + (verification.get("unverifiable") or []))[:400]
@@ -328,6 +329,9 @@ def load_bundles(paths: Sequence[Path], spec: Optional[Spec] = None,
         if not {"manifest.json", "episodes.jsonl"} <= set(raw):
             raise CompareError(f"{path}: the verification did not cover the manifest and the episodes")
         manifest = json.loads(raw["manifest.json"].decode("utf-8"))
+        if manifest["agent"].get("templates") in R.NO_RESULT:
+            raise CompareError(f"{path}: a quick run is a smoke test, too small to compare, and a harder form is another bank "
+                               "(`harder` reads those): run the whole suite")
         this = (manifest["spec"]["spec_id"], verification["spec"]["sha256"],
                 json.dumps(manifest.get("pins"), sort_keys=True))
         if identity is None:
@@ -354,7 +358,7 @@ def load_bundles(paths: Sequence[Path], spec: Optional[Spec] = None,
         group = groups.setdefault(key, {"label": _label(manifest["agent"]), "agent": manifest["agent"], "key": key,
                                         "bundles": [], "facts": []})
         group["bundles"].append(verification["run_id"])
-        facts = [M.episode_facts(r, spec) for r in records]
+        facts = [kept.get(i) or M.episode_facts(r, spec) for i, r in enumerate(records)]
         attempts = group.setdefault("_attempts", set())
         for f in facts:
             # two bundles holding the same attempt (cell, seed, repeat) of one agent are a replay, not more evidence:
@@ -371,7 +375,7 @@ def load_bundles(paths: Sequence[Path], spec: Optional[Spec] = None,
         a.pop("_attempts", None)
     _distinct_labels(agents)
     for a in agents:
-        a["evidence_grade"] = "pilot" if a["agent"].get("kind") == "model" else "harness_validation"
+        a["evidence_grade"] = R.evidence_grade(a["agent"], "harness_validation")
     if len(agents) < min_agents:
         raise CompareError("at least two different agents are needed (bundles of one agent are merged)")
     return spec, sorted(agents, key=lambda a: a["label"])
@@ -465,7 +469,7 @@ def _match_plan(plan: Dict[str, Any], spec: Spec, agents: List[Dict[str, Any]]) 
     for entry in plan["agents"]:
         (field, value), = entry["match"].items()
         found = [a for a in unmatched if a["agent"].get(field) == value
-                 and (field == "policy") == (a["agent"].get("kind") != "model")]
+                 and (field == "policy") == (a["agent"].get("kind") != "model") and a["agent"].get("kind") != "own"]
         if len(found) != 1:
             raise CompareError(f"plan: agent {entry['label']!r} matches {len(found)} of the bundles' agents, not one")
         found[0]["label"] = entry["label"]
@@ -556,7 +560,8 @@ def compare(spec: Spec, agents: List[Dict[str, Any]], plan: Optional[Dict[str, A
         "alpha": alpha, "correction": "holm", "family_size": sum(1 for c in comparisons if c["p_value"] is not None),
         "cluster": "generator_template",
         "agents": per_agent, "comparisons": comparisons,
-        "rank_bands": rank_bands(agents, comparisons, cells),
+        "rank_bands": {"bands": None, "reason": "a tester's own agent is self-reported, so it is never ranked"}
+        if any(a["agent"].get("kind") == "own" for a in agents) else rank_bands(agents, comparisons, cells),
     }
 
 

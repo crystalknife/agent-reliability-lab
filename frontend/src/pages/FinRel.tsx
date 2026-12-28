@@ -2,7 +2,7 @@ import * as React from "react";
 import { LabShell } from "../layouts/LabShell";
 import { PageTitle, SectionTitle } from "../components/display";
 import { Pill } from "../components/anim/primitives";
-import { entryAnchor, GradePill, Leaderboard } from "../components/Leaderboard";
+import { entryAnchor, GradePill, Leaderboard, OwnAgents } from "../components/Leaderboard";
 import { Families } from "../components/Families";
 import { agentName, formatRate, loadFinrelResults, METRIC_LABELS, REPO, type FinrelEntry, type FinrelResults } from "../lib/finrel";
 
@@ -122,6 +122,7 @@ export function FinRelPage() {
               </section>
             );
           })}
+          {results.own_agents && <OwnAgents entries={results.own_agents} card={(e) => <EntryCard key={e.entry_id} entry={e} />} />}
           <p className="mt-10 text-sm text-[var(--color-ink-soft)]">
             Method: <a className="underline" href={`${REPO}/docs/methodology/FINREL.md`} target="_blank" rel="noreferrer">FinRel methodology</a>
             {" · "}Data: <a className="underline" href={`${REPO}/docs/methodology/FINREL_DATASET_CARD.md`} target="_blank" rel="noreferrer">dataset card</a> (CC BY 4.0)

@@ -83,6 +83,7 @@ export interface FinrelResults {
   unranked?: UnrankedStudy[];   // only when there is such a study
   specs: Record<string, FinrelSpec>;
   entries: FinrelEntry[];
+  own_agents?: FinrelEntry[];   // only when there are any: self-reported, never beside the others
 }
 
 /** "0%" and "100%" only for none and all: one failure in 5,000 episodes must not disappear in the rounding. */
@@ -174,11 +175,12 @@ function isRanking(x: unknown, entries: FinrelEntry[]): boolean {
  *  registered studies; a list of ranks, or a study without its plan digest and date, is refused. */
 export function isFinrelResults(x: unknown): x is FinrelResults {
   if (!isObject(x) || x.schema !== "finrel-results/0.2" || !strings(x, "notice")) return false;
-  const { specs, entries, ranking, unranked } = x;
+  const { specs, entries, ranking, unranked, own_agents: own = [] } = x;
   if (!isObject(specs) || !Object.values(specs).every(isSpec)) return false;
-  if (!Array.isArray(entries) || !entries.every(isEntry)) return false;
-  const known = entries as FinrelEntry[];
-  return new Set(known.map((e) => e.entry_id)).size === known.length && known.every((e) => Object.hasOwn(specs, e.spec_id))
+  if (!Array.isArray(entries) || !entries.every(isEntry) || !Array.isArray(own) || !own.every(isEntry)) return false;
+  const known = entries as FinrelEntry[], all = [...known, ...(own as FinrelEntry[])];
+  return new Set(all.map((e) => e.entry_id)).size === all.length && all.every((e) => Object.hasOwn(specs, e.spec_id))
+    && all.every((e, i) => (e.agent.kind === "own") === (i >= known.length)) && own.every((e) => e.study_id === null)
     && orNull(ranking, (r) => isRanking(r, known))
     && (unranked === undefined || isListOf(unranked, (s) => isObject(s) && strings(s, "study_id", "spec_id", "reason")));
 }
@@ -217,6 +219,7 @@ export const METRIC_LABELS: [string, string][] = [
 
 /** Who ran the entry. A reference policy is a script and is never called a model. */
 export function agentName({ agent }: FinrelEntry): string {
+  if (agent.kind === "own") return `own agent ${agent.model_id ?? "?"}`;
   return agent.kind === "model"
     ? `model ${agent.model_id ?? "?"} (${agent.adapter_version ?? "adapter ?"})`
     : `reference policy ${agent.policy ?? "?"}${agent.role ? ` (${agent.role})` : ""}`;

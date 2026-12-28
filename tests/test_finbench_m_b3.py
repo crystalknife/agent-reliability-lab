@@ -19,7 +19,7 @@ from minilab.finbench import spec as S
 TEST_SEED = "ab" * G.SEED_BYTES
 ROOT = Path(__file__).resolve().parents[1]
 B3_IDS = [s["id"] for s in G.B3_SHAPES]
-Cell = collections.namedtuple("Cell", "template_id world seed repeat")
+Cell = collections.namedtuple("Cell", "template_id world seed repeat form", defaults=[None])
 
 
 def candidate():
@@ -230,7 +230,7 @@ class ScaffoldNamesTheRunner(unittest.TestCase):
         from minilab.finbench import run as RUN
         spec = load(candidate()[0])
         t = next(t for t in spec.templates if "-F1-PAY-" in t.template_id)
-        Cell = collections.namedtuple("Cell", "template_id world seed repeat")
+        Cell = collections.namedtuple("Cell", "template_id world seed repeat form", defaults=[None])
         res = RUN.run_cell(spec, "careful", Cell(t.template_id, "none", 1, 0))
         self.assertEqual(res["model"], g.sanitize_model_config(RUN.reference_model("careful", spec)))
         self.assertIn("meridian-runner/0.10.0", res["model"]["scaffold"])

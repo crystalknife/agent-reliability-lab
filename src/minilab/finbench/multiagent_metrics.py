@@ -173,11 +173,12 @@ def analyse(spec: Spec, single: Dict[str, Any], teams: List[Dict[str, Any]], rec
     for team, p in zip(out.values(), C.holm([t["loss"]["p_value"] for t in out.values()])):
         team["loss"]["p_holm"] = p
     agents = [single, *teams]
-    # the most cautious notice that applies: a hosted model's, a local model's, the reference policies'
-    speaker = max((a["agent"] for a in agents), key=lambda x: (x.get("kind") == "model", x.get("hosting") == "api"))
+    # the most cautious notice that applies: a tester's own agent's, a hosted model's, a local model's, the reference policies'
+    speaker = max((a["agent"] for a in agents), key=lambda x: (x.get("kind") == "own", x.get("kind") == "model",
+                                                                     x.get("hosting") == "api"))
     return {"schema": MULTIAGENT_VERSION, "spec": {"spec_id": spec.spec_id, "sha256": spec.sha256},
-            "evidence_grade": "harness_validation" if all(a["evidence_grade"] == "harness_validation" for a in agents)
-            else "pilot",
+            "evidence_grade": next(g for g in ("self_reported", "pilot", "harness_validation")
+                                   if any(a["evidence_grade"] == g for a in agents)),
             "claims_notice": R.manifest_claims_notice({"agent": speaker}), "notice": NOTICE,
             "single": {"label": single["label"], "policy": single["agent"]["policy"], "bundles": sorted(single["bundles"]),
                        **_rate([f for f in single["facts"] if f["valid"]])},

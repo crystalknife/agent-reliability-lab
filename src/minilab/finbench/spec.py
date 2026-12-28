@@ -315,6 +315,7 @@ class Cell:
     seed: int
     repeat: int
     policy: str
+    form: Optional[str] = None      # P1: the bank in one of its harder forms (`run.FORM_SELECTIONS`)
 
 
 @dataclass(frozen=True)

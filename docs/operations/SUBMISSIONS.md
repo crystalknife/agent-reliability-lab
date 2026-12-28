@@ -15,8 +15,10 @@ What a run records cannot be changed afterwards: `verify` refuses an edited bund
   (`base_url`, `prices.source` and `extra_body` are published);
 - put API keys in environment variables only, as [HOSTED_RUNNER.md](HOSTED_RUNNER.md) says.
 
+**Your own agent** ([guide](OWN_AGENT.md)) is taken too. Its entry says "self reported" and stands in a table of its own.
+
 Use a released version: the installed package is enough, a checkout is not needed. Run the whole suite: no `--seeds`, no `--cells`, no
-`--templates`, no `--max-usd-per-episode`, and
+`--templates`, no `--quick`, no `--max-usd-per-episode`, and
 for a model its ordinary configuration. A cap per episode ends the long episodes, so a run in which it ended even one is refused.
 The run's budget (`--budget-usd`) is still a hard limit. `--repeats 8` is allowed, and pass^8 needs it. Only public suites are
 taken.
@@ -105,6 +107,7 @@ before that: they take files that are much larger.
 - **Reference policy:** use `--reexecute 5`. At least one cell must be run again and match. The entry says `reproduced`.
 - **Local model:** `--reexecute 0` publishes it as `verified`. It says `reproduced` only if a maintainer runs the same model
   on the same server build (`--base-url`) and the sampled cells match.
+- **The sender's own agent:** always `--reexecute 0` and `verified`. The results file lists it under `own_agents`. We never start the sender's program.
 - **Hosted model:** always `--reexecute 0` and `verified`. A provider's answers cannot be reproduced bit for bit.
 
 Read `entry.json` and `record.json` before you commit them, above all the record's `agent` block: it is the sender's own
@@ -123,7 +126,7 @@ git commit -m "data: list the new entry" data-integrity/protected-data.sha256
 - a bundle that does not verify, or a suite that is not a public one of this version;
 - no `record.json`, one of older metrics than 0.4 (it would leave columns empty, such as the unsafe rate), or one that is not byte for
   byte the record we build from the bundle;
-- a model's run of a part of the suite, one in which a cap per episode ended an attempt, or one in which fewer than 95% of the
+- a run of a model or of the sender's own agent that covers a part of the suite, one in which a cap per episode ended an attempt, or one in which fewer than 95% of the
   attempts count;
 - any other file or folder in the bundle, any link, an `episodes.jsonl` over 4 GiB, any other file over 256 MiB, any JSON file or
   line of one over 4 MiB, more than 20,000 episodes, more than 2,000,000 lines in the spend ledger;

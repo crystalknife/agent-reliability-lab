@@ -78,6 +78,8 @@ def from_bundle(bundle, db):
     suite = checked["spec"]
     check_public({"framework": "finrel", "suite": suite["spec_id"], "suite_sha256": suite["sha256"]})
     manifest, (episodes, _) = json.loads(files["manifest.json"]), R.parse_persisted(files["episodes.jsonl"])
+    if manifest["agent"].get("templates") in R.NO_RESULT:
+        raise PublishRefused(f"{R.NO_RESULT_IS}: neither is published")
     agent, origin = manifest["model_config"], manifest["provenance"]
     ended = [datetime.strptime(e["trace"]["events"][-1]["wall_utc"], "%Y-%m-%dT%H:%M:%S.%f%z").timestamp() for e in episodes]
     now = [datetime.strptime(manifest["created_utc"], "%Y%m%dT%H%M%S%z").timestamp()]

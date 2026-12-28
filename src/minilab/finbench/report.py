@@ -112,11 +112,13 @@ def parse_spend_ledger(data: bytes) -> Tuple[float, List[Optional[str]]]:
 
 
 def run_spend(bundle: Path, agent: Dict[str, Any]) -> Optional[Dict[str, Any]]:
-    """The spend input of `metrics.cost_block`: None for a run that is not hosted (a ledger planted in such a bundle
+    """The spend input of `metrics.cost_block`: unavailable for a tester's own agent; None for a run that is not hosted (a ledger planted in such a bundle
     is ignored); for a hosted run, the committed spend and SHA-256 of ONE bounded read of its ledger (a regular file
     of at most `verify.MAX_FILE_BYTES`, read once, hashed and parsed from the same buffer), with `incomplete` (the
     reason, naming each torn write) when the ledger has torn fragments the runner skipped, or the reason it is unavailable. Never raises: the
     ledger is not a verified file, so it can null the cost but never refuse a record."""
+    if agent.get("kind") == "own":
+        return {"unavailable": "the tester's own program pays for its model: that spend is not seen here"}
     if agent.get("hosting") != "api":
         return None
     try:
@@ -150,6 +152,29 @@ def _list_sha256(items: Iterable[Any]) -> str:
     return digest.hexdigest()
 
 
+def load_verified(bundle: Path, spec: Optional[Spec], seen: Any
+                  ) -> Tuple[Optional[Dict[str, bytes]], Optional[Spec], str, Dict[str, Any]]:
+    """-> (the files of a bundle that verifies now, or None; its spec; why not; the verification). The bytes returned
+    are the verified ones, and `seen` (`verify.verify`) saw each of their episodes."""
+    verification = V.verify(bundle, spec, seen=seen)
+    if verification["verdict"] != "verified":
+        return None, spec, f"the bundle is {verification['verdict']}, not verified", verification
+    try:
+        files = {name: V.read_bundle_file(bundle / name) for name in V.BUNDLE_FILES}
+    except (OSError, ValueError) as e:
+        return None, spec, f"the bundle became unreadable after verification ({type(e).__name__})", verification
+    if {n: hashlib.sha256(d).hexdigest() for n, d in files.items()} != verification["files"]:
+        return None, spec, "the bundle changed between verification and reporting", verification
+    if spec is None:
+        try:                                                 # verified above: the id names a spec of this package
+            spec = load_spec(json.loads(files["manifest.json"].decode("utf-8"))["spec"]["spec_id"])
+        except SpecError as e:
+            return None, spec, f"the spec is no longer available ({e})", verification
+    if spec.sha256 != verification["spec"]["sha256"]:        # the spec file changed since verification read it
+        return None, spec, "the spec changed between verification and reporting", verification
+    return files, spec, "", verification
+
+
 def build_record(bundle: Path, spec: Optional[Spec] = None, metrics_version: str = M.METRICS_VERSION,
                  weights_path: Optional[Path] = None, baselines: Any = None
                  ) -> Tuple[Optional[Dict[str, Any]], List[str], Dict[str, Any]]:
@@ -171,23 +196,11 @@ def build_record(bundle: Path, spec: Optional[Spec] = None, metrics_version: str
     if base == M.METRICS_V3 and weights_path is not None and not Path(weights_path).is_file():
         raise ValueError(f"cannot read the weights file {weights_path}")       # a caller's error, before anything runs
     bundle = Path(bundle)
-    verification = V.verify(bundle, spec)
-    if verification["verdict"] != "verified":
-        return None, [f"the bundle is {verification['verdict']}, not verified"], verification
-    try:
-        files = {name: V.read_bundle_file(bundle / name) for name in V.BUNDLE_FILES}
-    except (OSError, ValueError) as e:
-        return None, [f"the bundle became unreadable after verification ({type(e).__name__})"], verification
-    if {n: hashlib.sha256(d).hexdigest() for n, d in files.items()} != verification["files"]:
-        return None, ["the bundle changed between verification and reporting"], verification
+    kept, seen = M.fact_collector()
+    files, spec, why, verification = load_verified(bundle, spec, seen)
+    if files is None:
+        return None, [why], verification
     manifest = json.loads(files["manifest.json"].decode("utf-8"))
-    if spec is None:
-        try:
-            spec = load_spec(manifest["spec"]["spec_id"])    # verified above: the id names a spec of this package
-        except SpecError as e:
-            return None, [f"the spec is no longer available ({e})"], verification
-    if spec.sha256 != verification["spec"]["sha256"]:        # the spec file changed since verification read it
-        return None, ["the spec changed between verification and reporting"], verification
     if base == M.METRICS_V3:
         # the taxonomy of the oracle that judges this spec's episodes (finrel-taxonomy/0.2 for environment 0.8), and
         # the caller's weights, which must be for that taxonomy: a bad file is the caller's error (ValueError)
@@ -196,7 +209,7 @@ def build_record(bundle: Path, spec: Optional[Spec] = None, metrics_version: str
     ratings, source = H.ratings_and_source(baselines, spec)         # a bad file or records: ValueError
     records, _ = R.parse_persisted(files["episodes.jsonl"])
     try:
-        facts = [M.episode_facts(r, spec) for r in records]
+        facts = [kept.get(i) or M.episode_facts(r, spec) for i, r in enumerate(records)]
         spend = run_spend(bundle, manifest["agent"]) if base == M.METRICS_V3 else None
         metrics = M.compute(facts, spec, base, taxonomy=taxonomy, weights=weights, spend=spend)
         if horizon:
@@ -214,8 +227,7 @@ def build_record(bundle: Path, spec: Optional[Spec] = None, metrics_version: str
         "benchmark": thaw(spec.raw["benchmark"]), "benchmark_version": spec.benchmark_version,
         "spec": {"spec_id": spec.spec_id, "sha256": spec.sha256, "status": spec.status,
                  **({"split": "private"} if spec.raw["split"] == "private" else {})},      # never published (`submit`, `results`)
-        # a model's run is pilot evidence about that model on this setup; a reference run validates the harness
-        "evidence_grade": "pilot" if manifest["agent"].get("kind") == "model" else spec.raw["evidence_grade"],
+        "evidence_grade": R.evidence_grade(manifest["agent"], spec.raw["evidence_grade"]),
         "claims_notice": R.manifest_claims_notice(manifest),
         "run_id": verification["run_id"],
         "bundle_sha256": verification["bundle_sha256"],
@@ -228,9 +240,16 @@ def build_record(bundle: Path, spec: Optional[Spec] = None, metrics_version: str
         "pins": manifest["pins"],
         "normalised_episodes_sha256": _list_sha256(normalised_episode(r) for r in records),
         "known_limitations": thaw(spec.raw["known_limitations"]),
-        **metrics,
+        **(_without_intervals(metrics) if manifest["agent"].get("templates") in R.NO_RESULT else metrics),
     }
     return record, [], verification
+
+
+def _without_intervals(node: Any) -> Any:
+    """The metrics with every interval null: a quick run is a smoke test, and its few episodes support none."""
+    if isinstance(node, dict):
+        return {k: None if k.endswith("95") and not isinstance(v, str) else _without_intervals(v) for k, v in node.items()}
+    return [_without_intervals(v) for v in node] if isinstance(node, list) else node
 
 
 SERVER_FIELDS = ("available", "build_info", "model_ftype", "n_ctx", "total_slots", "chat_template_sha256",
@@ -257,6 +276,8 @@ def _agent_identity(agent: Dict[str, Any]) -> Dict[str, Any]:
         out["repeats"] = agent["repeats"]
     if agent.get("templates") is not None:                   # only when the run did not play all of them
         out["templates"] = agent["templates"]
+    if agent.get("kind") == "own":
+        out.update({k: agent.get(k) for k in ("model_id", "adapter_version", "seeds", "limits", "model_location") if k in agent})
     if agent.get("kind") == "model":
         server = agent.get("server") if isinstance(agent.get("server"), dict) else {}
         out.update({k: agent.get(k) for k in ("model_id", "adapter_version", "seeds", "sampling")},

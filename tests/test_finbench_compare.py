@@ -557,8 +557,8 @@ class EndToEnd(unittest.TestCase):
 
     def test_a_verified_file_that_disappears_is_refused(self):
         real = C.V.verify
-        def verify_then_remove(path, spec=None):
-            out = real(path, spec)
+        def verify_then_remove(path, spec=None, **kw):
+            out = real(path, spec, **kw)
             if Path(path) == self.naive:
                 (self.naive / "summary.json").rename(self.tmp / "summary.bak")
             return out
@@ -594,8 +594,8 @@ class EndToEnd(unittest.TestCase):
 
     def test_a_file_swapped_for_a_non_regular_one_after_verification_is_refused(self):
         real_read, real_verify, verified = C.V.read_bundle_file, C.V.verify, []
-        def verify(path, spec=None):
-            out = real_verify(path, spec)
+        def verify(path, spec=None, **kw):
+            out = real_verify(path, spec, **kw)
             verified.append(path)
             return out
         def swapped(path):                       # after verification only: the reread finds a non-regular file
