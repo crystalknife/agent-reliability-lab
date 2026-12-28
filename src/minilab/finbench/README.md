@@ -312,6 +312,10 @@ is `self_reported` and never ranked. How to: [OWN_AGENT.md](../../../docs/operat
 `--quick` (own agents and local models) plays every situation once without a fault and once with one. It is a smoke test: its record has no interval, and
 `compare`, `submit`, `horizon`, `multiagent` and `validate-report` refuse it.
 
+`play --name <name>` puts a person in the same place: a local page whose forms are built from the tools' schemas, one episode for each of
+ten tasks, recorded as `human:<name>` (`play.py`, from 1.4.0). No verdict is shown before the last task. A template selection of a run
+may name one world, `<template>/<world>`; `play` uses that. How to: [PLAY.md](../../../docs/operations/PLAY.md).
+
 ## Resuming a stopped run
 
 A run whose process was killed before it was finalised can be finished:
