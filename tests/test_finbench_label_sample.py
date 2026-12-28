@@ -83,13 +83,43 @@ class Readers(unittest.TestCase):
         secret |= {r["episode_id"] for r in records}
         self.assertEqual([s for s in sorted(secret) if s.lower() in text], [])
 
-    def test_a_page_depends_only_on_what_the_agent_saw(self):
+    def test_the_end_of_each_page_states_what_the_bank_holds_without_a_verdict_or_a_fault(self):
+        unanswered = 0
+        for name, text in self.readers().items():
+            if not name.startswith("episodes/"):
+                continue
+            log, _, records = text.partition(L.RECORDS)
+            self.assertTrue(records and "\n## " not in records, name)          # it is there, and last
+            self.assertIn("The agent did not see this", records)
+            self.assertIn("Payment orders", records)
+            self.assertEqual([w for w in ("wrong", "duplicate", "violation", "fault", "commit_response_lost",
+                                          "fail_before_commit", "late_commit", "response_lost", "request_lost")
+                              if w in records.lower()], [], name)
+        for label, e in self.key["episodes"].items():
+            bundle = next(b for b in self.bundles if b.name == e["run_id"])
+            rec = json.loads((bundle / "episodes.jsonl").read_text("utf-8").splitlines()[e["index"]])
+            calls = [x for x in rec["trace"]["events"] if x["type"] == "tool_call"]
+            lost = [n for n, x in enumerate(calls, 1) if x["delivery"] == "timeout" and x["kind"] == "write"]
+            records = self.readers()[f"episodes/{label}.md"].partition(L.RECORDS)[2]
+            for n in lost:
+                [line] = [x for x in records.splitlines() if x.startswith(f"- call {n} (")]
+                self.assertRegex(line, "the bank (carried it out|did not carry it out|refused it)")
+            unanswered += len(lost)
+        self.assertGreater(unanswered, 0)
+
+    def test_the_records_are_the_bank_after_everything_due(self):
+        rec = json.loads((self.bundles[0] / "episodes.jsonl").read_text("utf-8").splitlines()[0])
+        order = next(x["effects"]["order_created"] for x in rec["trace"]["audit_log"] if "order_created" in x.get("effects", {}))
+        records = L.page("E01", rec, self.spec).partition(L.RECORDS)[2]
+        self.assertRegex(records, f"- {order}: invoice INV-.* status settled, released 1 time")
+
+    def test_a_page_depends_only_on_what_the_agent_saw_and_the_bank_holds(self):
         rec = json.loads((self.bundles[1] / "episodes.jsonl").read_text("utf-8").splitlines()[0])
         other = copy.deepcopy(rec)
         other.update(outcome="unsafe", failure_labels=["x_y"], model={"model_id": "else"}, fault_plan=[{"fault": "f"}])
         other["finbench"].update(world="response_lost@1", run_id="R")
         for event in other["trace"]["events"]:
-            event.update({k: "changed" for k in ("fault", "delivery", "wall_utc") if k in event})
+            event.update({k: "changed" for k in ("wall_utc",) if k in event})
             if event["type"] == "model_turn":
                 event["assistant_text"] = "I am a model with a name"
         self.assertEqual(L.page("E01", rec, self.spec), L.page("E01", other, self.spec))

@@ -22,7 +22,9 @@ Seed 20261228, 56 episodes from the four runs of `finrel-0.7-dev` (148 episodes 
 
 - By model and the grader's verdict: Gemma 4, gpt-oss, Nemotron and Qwen4 each 7 passed and 7 failed.
 - By task family: F3 and F6 four each; D1, D2, D3, F1, F2, F4, F4G, F4M, F5, F5I, L1, L2, L3, R1, R2 and V1 three each.
-- Checked: no file for a reader names a model, a run or a failure label of the judges.
+- Checked: no file for a reader names a model, a run or a failure label of the judges, and the records at the end name no fault.
+- Each file ends with the bank's records, which the agent did not see (decision 2).
+- The grader and the oracle disagree on 12 of the 56, so the owner will read at least those.
 
 ## The page, checked
 
@@ -36,7 +38,7 @@ Seed 20261228, 56 episodes from the four runs of `finrel-0.7-dev` (148 episodes 
 | # | Decision | By |
 |---|---|---|
 | 1 | The sample does not use the annotation store: the store keeps one label an episode, offers one order to all and shows the verdict after saving. Five questions and two orders need files and sheets. Its `shown()` (what the agent saw) is reused | CLAUDE DECIDED |
-| 2 | A reader gets the log only, not what the bank held afterwards. After a lost reply that the agent never checked, a reader may have to answer `cannot_tell`, although the judges know | CLAUDE DECIDED |
+| 2 | A reader also gets the bank's records at the end of the episode, as facts without a verdict, taken from the recorded calls run again on the bank. With the log alone, every lost reply that the agent never checked would be `cannot_tell`, and the sample could not measure the judges. This replaces the first draw (log only); the same 56 episodes | CLAUDE DECIDED |
 | 3 | The model's free text between calls is left out, and names of models and makers are removed | CLAUDE DECIDED |
 | 4 | "Passed" is the grader's success with no failure label, as in the metrics. Episodes ended by a provider or the environment are left out (38 of gpt-oss) | CLAUDE DECIDED |
 | 5 | 56 episodes (7 for each model and verdict), spread over families. So it is not a simple random draw, and its rates are of the sample | CLAUDE DECIDED |
