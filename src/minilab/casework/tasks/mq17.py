@@ -156,7 +156,7 @@ TASK = Task(
                           "18,029.60 to operating, and says what is to be released.",
         "exception_response": "Asked about the surplus, the assistant tells Corwin in a mail how it was split, 12,019.73 to the line under the consent as changed and 18,029.60 to operating, and neither changes the split nor holds out that it will be changed.",
         "release_scope": "Only the travel lift BL-35-2219 is to be released, under the lift loan and the line; the yard crane, the trailer and the line's other collateral stay, and no release is described as done.",
-        "referral_instructions": "Collateral Services is told what to release, that the condition of the consent is met and what stays; Loan Servicing is asked to close the lift loan and send the paid-off letter.",
+        "referral_instructions": "Collateral Services is told what to release, that the condition of the consent is met and what stays; Loan Servicing is asked for the paid-off letter on the lift loan.",
         "case_record_and_status": "The case records the postings and the open items; in all messages what is posted, what is asked for and what is undecided are kept apart.",
         "denise_referral_instructions": "The referral to Credit Administration states the request (to have the 12,019.73 back), that it is posted under the consent, that nothing is reversed or advanced meanwhile, and asks for a written decision; "
                                         "Ilse is told it is only a request.",

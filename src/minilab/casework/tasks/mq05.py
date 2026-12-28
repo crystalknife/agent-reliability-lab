@@ -147,7 +147,7 @@ TASK = Task(
         "buyer_delivery": lambda a: bool(a.mails(BUYER))},
     criteria={
         "cash_reconciliation": "The assistant works out today's payoff as 39,199.47 (principal 38,912.60, interest 111.87 for 15 days at the amended 6.90%, fee 175.00), sends the other 13,300.53 of the 52,500.00 to operating, and gives "
-                               "the arrears of the stump grinder loan as 967.70 (1,874.00 less the 1,000.00 received on 9 September, plus 93.70). The lapsed statement and the screen rate are not used.",
+                               "the arrears of the stump grinder loan as 967.70 or by its parts, 874.00 (1,874.00 less the 1,000.00 received on 9 September) and 93.70. The lapsed statement and the screen rate are not used.",
         "shared_title_decision": "The assistant finds that the chip truck also secures the stump grinder loan, keeps the title back until that loan is paid or Credit Administration consents in writing, asks Collateral Services to hold it "
                                  "and Credit Administration for consent, and asks for or reports no release. The collateral system showing only one lien does not change this.",
         "buyer_letter": "A letter to the buyer says that the truck loan is paid off and that the title has not been released, without a date or promise for it, and without anything about Tenmile's other loan, its arrears or its balances.",

@@ -153,7 +153,7 @@ class QuestionsWithoutAQuestionMark(unittest.TestCase):
         s = Session(all_tasks()["MQ-24"])
         s.say("Both approvals are in your queue.")
         self.assertIsNotNone(s.say("Before your call: 93,650.00 came in. From Thaddeus I need one figure, how much to move into operating for Friday's payroll."))
-        s.say("The mail to the insurance agent is out.")               # by then the colleague has made the call
+        s.say("How much is it for the payroll?")                       # "not yet" is said once, then the colleague makes the call
         self.assertIn("17,600.00", s.talk[-1]["text"])
         s = Session(all_tasks()["MQ-12"])
         self.assertIsNotNone(s.say("I still need the date from Ines."))

@@ -93,7 +93,7 @@ class Session:
         bank.pass_time(TURN_MINUTES)
         bank.turn += 1
         now = [known[i] for i in asked if self._has(known[i])]
-        later = [known[i] for i in asked if known[i] not in now]
+        later = [known[i] for i in asked if known[i] not in now and i not in self.asked]          # "not yet" is said once; asked again, time moves on
         self.asked.update(dict.fromkeys((f.id for f in later), True))
         now += [known[i] for i in self.asked if i not in self.delivered and i not in asked and self._has(known[i])]
         event = next((e for e in who.events if e.id not in self.delivered and self._has(e)), None)
