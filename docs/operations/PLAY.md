@@ -16,7 +16,7 @@ pip install -U finrel
 python -m minilab.finbench play --name alex
 ```
 
-On Linux and macOS the first word may have to be `python3`. If a step fails, see the [README](../../README.md#quickstart).
+On Linux and macOS the first word may have to be `python3`. If PowerShell refuses the activate line, use the Command Prompt. If a step fails, see the [README](../../README.md#quickstart).
 
 Instead of `alex` use any name you like, without spaces. It does not have to be yours. It is the only thing about you that is asked.
 

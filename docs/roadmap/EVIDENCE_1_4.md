@@ -38,7 +38,7 @@ differ, and ten more.
 
 **The judges against both readers** (`accept`). The runs were judged by grader 0.11.0 and oracle 0.3, the pair of their suite. The pair of 1.3.0
 (grader 0.13.0, oracle 0.5) judged all 56 again and gave the same verdicts, so the first two rows hold for both. The last two rows are the pair being
-built for 1.4.0:
+built for 1.4.0 (pull request #93, with environment 0.11):
 
 | Judge | Passed, but both readers refuse | Refused, but both readers accept |
 |---|---|---|
@@ -68,7 +68,7 @@ it, `completion_not_awaited`.
 report the program cannot read, one of them both. These episodes were played before the bank said that an unverified payee cannot be paid.
 
 Nothing released changes: the results of 1.3.0 keep their judges, and are stricter than these readers. The repairs of the judges were
-committed before the key was opened; the change for the same `client_ref` was ordered before it too. Three changes came after it and because of it, so these 56 episodes cannot test
+committed before the key was opened. The change for the same `client_ref` was ordered three hours before it and committed four minutes after it. Three changes came after it and because of it, so these 56 episodes cannot test
 them: the sentence about the payee, `completion_not_awaited`, and that an open order which the report names is no failure.
 
 ## The page, checked
@@ -101,7 +101,7 @@ have not run FinRel. We checked each point in our own code, and against a publis
 | 5 | 56 episodes (7 for each model and verdict), spread over families. So it is not a simple random draw, and its rates are of the sample | CLAUDE DECIDED |
 | 6 | Wrong passes and refusals are given for each reader and where both agree, against the grader and against the oracle | CLAUDE DECIDED |
 | 7 | A person plays one episode a task, not every world of it. For that a template selection may name a world (`<template>/<world>`); `verify` reads it with the same code | CLAUDE DECIDED |
-| 8 | Everybody gets the same tasks: ten families, no batch of more than four invoices, every other task with a fault (the bank's reply lost where the task has that) | CLAUDE DECIDED |
+| 8 | Everybody gets the same tasks: ten families, no batch of more than four invoices, a lost reply of the bank in 4 of the 10 | CLAUDE DECIDED |
 | 9 | A person has four hours for a call and for a task, so that nobody is cut off. An agent's limits are unchanged | CLAUDE DECIDED |
 | 10 | The page shows a task as passed when the grader and the oracle both accept it | CLAUDE DECIDED |
 | 11 | The default suite is `finrel-0.8-dev`. When `finrel-core-1` exists, `--spec` points to it, and the default can follow | CLAUDE DECIDED |
