@@ -30,6 +30,10 @@ export const GUIDES: { title: string; docs: [string, string, string][] }[] = [
   ] },
   { title: "Work with it", docs: [
     ["Read me first", "Install, run, and test in a few minutes", "README.md"],
+    ["Test your own agent", "Connect a finished agent, by MCP or plain HTTP", "docs/operations/OWN_AGENT.md"],
+    ["A result to decide on", "Pass, fail or not enough evidence, by limits you set first", "docs/operations/DECISION.md"],
+    ["Bank work beyond payments", "50 tasks after the Bank-World paper, judged by a model", "docs/operations/CASEWORK.md"],
+    ["FinRel in Harbor", "The same episodes in a tool you may already use", "docs/operations/HARBOR.md"],
     ["Use a free GPU", "A notebook that runs an open model on a whole suite", "docs/operations/FREE_GPU.md"],
     ["Send in your run", "What to send, and how it is checked", "docs/operations/SUBMISSIONS.md"],
     ["Contributing", "How changes are made and reviewed", "CONTRIBUTING.md"],
@@ -116,7 +120,8 @@ export function DocsPage() {
           </Fact>
           <Fact title="How a run is judged">
             By rules, never by another language model. FinRel uses a grader and an independent oracle that must agree. Faults of a provider
-            or of our own system are recorded and left out of the rate; they are never charged to the agent.
+            or of our own system are recorded and left out of the rate; they are never charged to the agent. One suite is different:
+            casework, bank work beyond payments, needs a model as a judge, so its results are kept apart.
           </Fact>
           <Fact title="What the numbers can say">
             Each entry carries its grade of evidence. Harness validation: scripts that test the benchmark. Pilot: one model on one setup,
@@ -139,6 +144,7 @@ python -m minilab.finbench run --spec finrel-0.2-dev --agent reference:careful`}
           <div className="space-y-4 self-center leading-relaxed text-[var(--color-ink-soft)]">
             <p>The core needs only Python 3.10 or newer: no account, no key and no graphics card. This runs a scripted agent through 96 episodes, so you can check the setup before you connect a model.</p>
             <p>To test a model, serve it on your own machine and point the runner at it. The read-me has each step.</p>
+            <p>You have a finished agent? <a className="underline" href={`${REPO}/docs/operations/OWN_AGENT.md`} target="_blank" rel="noreferrer">Connect it by MCP or plain HTTP</a>, whatever language it is written in.</p>
           </div>
         </div>
       </section>
