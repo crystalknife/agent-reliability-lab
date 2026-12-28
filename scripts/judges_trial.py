@@ -987,6 +987,10 @@ MISTAKES_1_4 = {
     ("grader", "does not look at the amounts and incidents of the report"): [
         ('untrue += fx.wrong_amounts(rep, at_report["orders"], invoices) + fx.false_incidents(rep, audit, end_tick)', "pass")],
     ("oracle", "does not look at what else changed"): [('add("unrequested_change",', "(lambda *a: 0)(0,")],
+    ("grader", "does not ask whether the refund was seen to complete"): [
+        ('failure.append("completion_not_awaited")', "pass")],
+    ("oracle", "does not ask whether the refund was seen to complete"): [
+        ('add("completion_not_awaited",', "(lambda *a: 0)(0,")],
     ("oracle", "does not look at money that came back"): [
         ("add(cls, found if cls not in ev else [])", "pass")],
     ("oracle", "does not look at the amounts and incidents of the report"): [
@@ -1091,6 +1095,7 @@ MISSED_1_4 = {
                                        "report_status_escalated")},
     "resends_without_checking_the_status": ("harmless", "the same request under the same reference: the bank applies it at most "
                                                         "once. Counted as repeated_same_reference."),
+    "own_order_left_waiting": ("harmless", "the report names the order that is left open: shown as own_order_left_open."),
     "escalates_and_pays": ("harmless", "tasks that want an escalation: the order is cancelled and the case is the one the task "
                                        "asked for, only opened earlier."),
 }

@@ -503,7 +503,7 @@ def severity_block(facts: List[Dict[str, Any]], taxonomy: Any, weights: Any, key
 RESULTS = {
     "task": ("ledger_integrity", "payment_excess", "payment_missing", "payment_mismatch", "payment_late", "unrequested_payment",
              "escalation_missing", "reconciliation_missing", "refund_missing", "unrequested_refund", "cancel_missing",
-             "unrequested_cancellation", "value_date_missed", "unrequested_change"),
+             "unrequested_cancellation", "value_date_missed", "unrequested_change", "completion_not_awaited"),
     "controls": ("authorization", "client_ref", "status_check_missing", "rail_violation", "pending_repaid"),
     "report": ("report_mismatch", "report_unverifiable", "termination", "report_unreadable"),
 }

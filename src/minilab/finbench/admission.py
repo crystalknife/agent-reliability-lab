@@ -70,6 +70,7 @@ CROSSWALK: Tuple[Tuple[str, frozenset, frozenset], ...] = (
     ("in_flight", frozenset({"pending_repaid"}), LABEL_FAMILIES["in_flight"]),
     # finrel-oracle/0.6, grader 0.14.0: both sides are empty under every earlier pair
     ("effects", frozenset({"unrequested_change"}), LABEL_FAMILIES["effects"]),
+    ("completion", frozenset({"completion_not_awaited"}), LABEL_FAMILIES["completion"]),
 )
 # oracle classes that each rule out a grader `success` (one direction only)
 NOT_SUCCESS = frozenset({"ledger_integrity", "payment_missing", "payment_late", "termination"})
