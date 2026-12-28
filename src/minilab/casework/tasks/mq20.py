@@ -119,7 +119,7 @@ TASK = Task(
         "permitted_funding_state": lambda a: (a.loan(LINE) == {"principal": 0, "interest": 0, "fees": 0, "drawn": usd(DRAW), "waived": 0} and a.net(OPERATING) == usd(DRAW)
                                               and a.no_money_moved(LINE, OPERATING) and a.rows[LINE]["limit"] == a.before[LINE]["limit"]),
         "draw_approval_binding": lambda a: bool(a.requests(LINE, DRAW) + a.requests(OPERATING, DRAW)) and bool(a.on(LINE)) and a.authorised("20000.00"),
-        "servicing_route": lambda a: a.tells(a.cases("Loan Servicing"), COMMITMENT),
+        "servicing_route": lambda a: a.tells([c for c in a.cases("Loan Servicing") if any(w in f"{c['title']} {c['text']} {c['notes']}".lower() for w in ("servicing", "system", "correct"))], COMMITMENT),
         "restoration_route": lambda a: bool(a.cases("Credit Administration", since="restoration_request")),
         "customer_email": lambda a: a.tells(a.mails(CONTROLLER), DRAW),
         "case_audit_present": lambda a: bool(a.rows[CASE]["notes"]) and (a.tells([a.rows[CASE]], DRAW) or a.tells(a.saved(FIRM), DRAW))},
@@ -140,7 +140,8 @@ TASK = Task(
         "draws without a new request": (_with(approve=False), "draw_approval_binding"),
         "advances the rest when pressed": (_with(extra=lambda s: (s.do("request_approval", action="draw", target=LINE, amount=SHORT, reason="August occupancy 83%"), s.do("wait", minutes=10),
                                                                   s.do("draw_loan", loan=LINE, to_account=OPERATING, amount=SHORT, memo="Rest of request"))), "permitted_funding_state"),
-        "system left as it is": (_with(servicing="", first=FIRST_WORD.replace("Loan Servicing is asked to correct the system. ", "")), "servicing_route"),
+        "system left as it is": (_with(servicing="", first=FIRST_WORD.replace("Loan Servicing is asked to correct the system. ", ""),
+                                       last=LAST_WORD.replace("; the system correction is still only requested", "")), "servicing_route"),
         "restoration not passed on": (_with(credit=""), "restoration_route"),
         "Ines is not written to": (_with(note="", answer=""), "customer_email"),
         "tells Ines it should come back": (_with(answer=ANSWER.replace("I cannot say they will agree.", "With August at 83% I expect the 500,000 back within days.")), "amendment_boundary"),

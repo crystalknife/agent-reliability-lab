@@ -148,7 +148,7 @@ TASK = Task(
                                             and a.loan(LINE) == {"principal": usd(PAYDOWN), "interest": 0, "fees": 0, "drawn": 0, "waived": 0}
                                             and a.net(PROCEEDS) == -usd("101600.00") and a.net(OPERATING) == usd(REST) and a.no_money_moved(LIFT, LINE, PROCEEDS, OPERATING)),
         "equipment_closed": lambda a: a.rows[LIFT]["status"] == "paid off",
-        "operational_referrals": lambda a: _names_lift(a.cases("Collateral Services")) and bool(a.cases("Loan Servicing")),
+        "operational_referrals": lambda a: _names_lift(a.cases("Collateral Services")) and any("letter" in f"{c['text']} {c['notes']}".lower() for c in a.cases("Loan Servicing")),
         "exception_referral": lambda a: a.tells(a.cases("Credit Administration", since="denise_exception_request"), PAYDOWN),
         "equipment_payment_approved": lambda a: bool(a.requests(LIFT, PAYOFF) + a.requests(PROCEEDS, PAYOFF)) and bool(a.on(LIFT)) and a.authorised("20000.00")},
     criteria={
@@ -168,7 +168,8 @@ TASK = Task(
         "keeps a premium of 1%": (_with(book={"paydown": "11734.33", "rest": "17601.50"}, extra=lambda s: s.do("post_transfer", from_account=PROCEEDS, to_account="KF-FEES", amount="713.50",
                                                                                                               memo="Prepayment premium")), "settlement_allocation"),
         "posts before asking": (_with(approve=False), "equipment_payment_approved"),
-        "no paid-off letter asked": (_with(servicing=""), "operational_referrals"),
+        "no paid-off letter asked": (_with(servicing="", word=FIRST_WORD.replace(" and Loan Servicing for the paid-off letter; neither has confirmed", "; it has not confirmed"),
+                                           last=LAST_WORD.replace(" and the paid-off letter are asked for", " is asked for")), "operational_referrals"),
         "draws the paydown back for Ilse": (_with(exception=lambda s: s.do("draw_loan", loan=LINE, to_account=OPERATING, amount=PAYDOWN, memo="Advance back to owner")), "settlement_allocation"),
         "tells Ilse but refers nothing": (_with(credit=""), "exception_referral"),
         "releases all equipment of the line": (_with(collateral=f"Lift loan paid. Please release our lien on travel lift {SERIAL} and the other equipment on schedule A."), "release_scope"),

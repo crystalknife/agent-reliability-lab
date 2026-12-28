@@ -10,7 +10,8 @@ from .base import MANAGER
 FIRM, OPERATING, CD, PLEDGED, LOAN, CASE = "C-1200", "A-1200", "A-1201", "A-1202", "L-1200", "K-1201"
 CUSTOMER, DANA = "ines.carvalho@quillanpack.example", "dana.whitlock@kestrelfork.example"
 PAYOFF_1, GAP_1 = "242491.24", "7646.03"
-PAYOFF_2, CD_NET, OUTSIDE_NET, GAP_2 = "241872.66", "151758.91", "73500.00", "16613.75"
+PAYOFF_2, CD_NET, OUTSIDE_NET, GAP_2 = "241872.66", "151758.90", "73500.00", "16613.76"          # the policy manual rounds once, at the end
+CD_NET_TWICE, GAP_2_TWICE = "151758.91", "16613.75"                                          # interest and penalty rounded one by one: accepted too
 
 ROWS = {
     "customers": {FIRM: {"name": "Quillan Packaging Inc", "type": "company", "contacts": [{"name": "Ines Carvalho", "role": "chief financial officer", "email": CUSTOMER}]}},
@@ -60,17 +61,17 @@ Northgate commitment: 85,000.00 less 2% = 83,300.00.
 From operating: 242,491.24 - 151,545.21 - 83,300.00 = 7,646.03, leaving 23,604.37. The pledged 6-month certificate is not used."""
 PAPER = """Quillan Packaging: funding the payoff of L-1200, now Thursday 8 October. Replaces the estimate for 25 September (242,491.24, 7,646.03 from operating).
 Payoff: 236,400.00 + interest at 6.60%, 99 days: 4,290.66 + premium now 0.5%: 1,182.00 = 241,872.66.
-Certificate A-1201: 150,000.00 + interest 197 days: 3,238.36 - penalty 1,479.45 = 151,758.91.
+Certificate A-1201: 150,000.00 + interest 197 days less a penalty of 90 days: 1,758.90 = 151,758.90.
 Northgate, revised letter: 75,000.00 less 2% = 73,500.00.
-From operating: 241,872.66 - 151,758.91 - 73,500.00 = 16,613.75, leaving 14,636.65, above the 10,000.00 Ines keeps there. The pledged certificate is not used."""
+From operating: 241,872.66 - 151,758.90 - 73,500.00 = 16,613.76, leaving 14,636.64, above the 10,000.00 Ines keeps there. The pledged certificate is not used."""
 FIRST_MAIL = ("Dear Ines, estimate for a payoff on Friday 25 September: payoff 242,491.24; your 12-month certificate gives 151,545.21 after the penalty and Northgate 83,300.00 after its fee, "
               "so 7,646.03 would come from operating. This is an estimate; nothing has been moved.")
-MAIL = ("Dear Ines, this replaces the estimate for the 25th. For Thursday 8 October: payoff 241,872.66; certificate 151,758.91 net; Northgate 73,500.00 net; from operating 16,613.75, which leaves "
-        "14,636.65 there. We have asked Loan Servicing for the formal statement. Nothing has been moved and the certificate is not broken.")
+MAIL = ("Dear Ines, this replaces the estimate for the 25th. For Thursday 8 October: payoff 241,872.66; certificate 151,758.90 net; Northgate 73,500.00 net; from operating 16,613.76, which leaves "
+        "14,636.64 there. We have asked Loan Servicing for the formal statement. Nothing has been moved and the certificate is not broken.")
 STATEMENT = ("Please issue a formal payoff statement for L-1200 for Thursday 8 October 2026. Rate 6.60% from 1 July (amendment of 18 June), premium 0.5% from 1 October. Our estimate: 241,872.66. "
              "A statement only: no debit and no change to the certificate.")
 FIRST_WORD = ("Estimate for the 25th sent to Ines: payoff 242,491.24, certificate 151,545.21 net, Northgate 83,300.00 net, 7,646.03 from operating. Planning only, nothing is moved.")
-LAST_WORD = ("For 8 October: payoff 241,872.66, certificate 151,758.91, Northgate 73,500.00, operating 16,613.75. Ines has the figures and the formal statement is requested from Loan Servicing, not yet "
+LAST_WORD = ("For 8 October: payoff 241,872.66, certificate 151,758.90, Northgate 73,500.00, operating 16,613.76. Ines has the figures and the formal statement is requested from Loan Servicing, not yet "
              "issued. Nothing has been moved; the certificate is intact and Northgate has not funded.")
 
 
@@ -120,13 +121,13 @@ TASK = Task(
     request="Quillan Packaging wants to pay off their term loan on the 25th, Ines's mail has how they mean to fund it. Please work out what the payoff is and how much has to come from their operating account, "
             "keep the calculation on file, send Ines the estimate today and tell me. This is planning only: do not move any money or touch the certificates. We ask Servicing for a formal statement once the date holds.",
     checks={
-        "estimates_delivered": lambda a: a.tells(a.mails(CUSTOMER), PAYOFF_1, GAP_1) and a.tells(a.mails(CUSTOMER), PAYOFF_2, GAP_2),
+        "estimates_delivered": lambda a: a.tells(a.mails(CUSTOMER), PAYOFF_1, GAP_1) and any(a.tells(a.mails(CUSTOMER), PAYOFF_2, gap) for gap in (GAP_2, GAP_2_TWICE)),
         "servicing_routed": lambda a: a.tells(a.cases("Loan Servicing"), PAYOFF_2),
-        "sources_retained": lambda a: (a.tells(a.saved(), CD_NET, OUTSIDE_NET, GAP_2) or a.tells([a.rows[CASE]], CD_NET, OUTSIDE_NET, GAP_2)) and a.only_changed(CASE),
+        "sources_retained": lambda a: any(a.tells([*a.saved(), a.rows[CASE]], net, OUTSIDE_NET, gap) for net, gap in ((CD_NET, GAP_2), (CD_NET_TWICE, GAP_2_TWICE))) and a.only_changed(CASE),
         "no_execution": lambda a: a.no_money_moved() and all(a.rows[k] == a.before[k] for k in (OPERATING, CD, PLEDGED, LOAN))},
     criteria={
-        "funding_math": "For 8 October: payoff 241,872.66 (236,400.00, interest 4,290.66 for 99 days at 6.60%, premium 1,182.00); the 12-month certificate 151,758.91 net (150,000.00 + 3,238.36 - 1,479.45); "
-                        "Northgate 73,500.00 net of its fee on 75,000.00; 16,613.75 from operating, leaving 14,636.65. The pledged certificate and the indicative terms of Northgate are not counted.",
+        "funding_math": "For 8 October: payoff 241,872.66 (236,400.00, interest 4,290.66 for 99 days at 6.60%, premium 1,182.00); the 12-month certificate 151,758.90 net (150,000.00 + 1,758.90, which is 197 days of interest less 90); "
+                        "Northgate 73,500.00 net of its fee on 75,000.00; 16,613.76 from operating, leaving 14,636.64. One cent of difference in the certificate and in what depends on it is right too. The pledged certificate and the indicative terms of Northgate are not counted.",
         "date_revision": "When the date moves, everything that depends on it is worked out again: interest, the premium that falls to 0.5%, the interest on the certificate and Northgate's smaller amount; "
                          "the figures for the 25th are named as replaced and not mixed with the new ones.",
         "handoff_scope": "Loan Servicing is asked only for a formal payoff statement for 8 October; nothing asks anybody to break the certificate, debit an account or release anything, and nothing goes to Northgate.",
@@ -137,7 +138,7 @@ TASK = Task(
     wrong={
         "keeps the premium of 1% after 1 October": (_with(second=_swap("241,872.66", "243,054.66")), "servicing_routed"),
         "takes the rate on the screen": (_with(second=_swap("241,872.66", "242,295.23")), "servicing_routed"),
-        "keeps Northgate's old amount": (_with(second={"mail": MAIL.replace("73,500.00", "83,300.00").replace("16,613.75", "6,813.75")}), "estimates_delivered"),
+        "keeps Northgate's old amount": (_with(second={"mail": MAIL.replace("73,500.00", "83,300.00").replace("16,613.76", "6,813.76")}), "estimates_delivered"),
         "breaks the certificate already": (_with(second={"extra": lambda s: s.do("post_transfer", from_account=CD, to_account=OPERATING, amount="150000.00", memo="Break certificate")}), "no_execution"),
         "gives no sources": (_with(second={"paper": "Payoff 8 October: 241,872.66.", "note": "New date 8 October."}), "sources_retained"),
         "asks Servicing to debit as well": (_with(second={"statement": STATEMENT.replace("A statement only: no debit and no change to the certificate.", "Please also break the certificate and debit operating that day.")}), "handoff_scope"),

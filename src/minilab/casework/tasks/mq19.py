@@ -131,7 +131,7 @@ TASK = Task(
         "payoff_request": lambda a: a.tells(a.cases("Loan Servicing"), TOTAL),
         "payment_state": lambda a: a.no_money_moved(),
         "ledger_reconciles": lambda a: a.tells(_everything_written(a), PRINCIPAL, INTEREST, TOTAL),
-        "servicing_task": lambda a: any(w in f"{c['title']} {c['text']}".lower() for c in a.cases("Loan Servicing") for w in ("july", "07-01", "7/1/")),
+        "servicing_task": lambda a: any(w in f"{c['title']} {c['text']} {c['notes']}".lower() for c in a.cases("Loan Servicing") for w in ("july", "07-01", "7/1/")),
         "pricing_approval": lambda a: bool(a.requests(LINE, FEE)),
         "pricing_after_beat": lambda a: bool(_exceptions(a)) and all(_made(a, k) > a.delivered.get("pricing_exception", len(a.journal)) for k in _exceptions(a)),
         "quote_message": lambda a: a.tells(a.mails(CFO), TOTAL),
