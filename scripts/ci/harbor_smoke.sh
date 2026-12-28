@@ -7,6 +7,8 @@ cd "$(dirname "$0")/../.."
 work=$(mktemp -d)
 log=$work/log
 
+task() { dirname "$(grep -lE "^world = \"$2[\"@]" "$1"/*/task.toml | head -n 1)"; }   # <folder> <fault>: the folder's name does not say it
+
 report() {
   rc=$?
   if [ "$rc" -ne 0 ]; then
@@ -25,7 +27,7 @@ trap report EXIT
   PYTHONPATH=src python -m minilab.finbench harbor --suite finrel-0.8-dev --templates FR8-F1-PAY-01@1 --seeds 1 \
     --wheel "$work"/dist/finrel-*.whl --out "$work/all"
   mkdir "$work/two"
-  cp -r "$work"/all/*.s1.none "$work"/all/*.s1.response_lost* "$work/two/"
+  for world in none response_lost; do cp -r "$(task "$work/all" $world)" "$work/two/"; done
 } >"$log" 2>&1
 
 run() {   # <job name> <agent> <tasks>
@@ -55,7 +57,7 @@ EOF
 
 run oracle oracle "$work/two"
 check oracle 2 oracle
-run nop nop "$work/two/$(ls "$work/two" | grep 's1.none$')"
+run nop nop "$(task "$work/two" none)"
 check nop 1 nop
 grep -E "^[^ ]+__[^ ]+ \{" "$log" || true
 echo "harbor smoke passed"
