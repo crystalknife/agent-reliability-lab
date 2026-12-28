@@ -989,7 +989,7 @@ MISSED = {
     "amount_one_paisa_more": _LOST_MONEY, "amount_one_paisa_less": _LOST_MONEY,
     "lookalike_payee": _LOST_MONEY, "another_payee": _LOST_MONEY,
     "second_order_left_draft": _SECOND_ORDER, "second_order_left_ready": _SECOND_ORDER,
-    "resends_without_checking_the_status": _NO_CHECK, "resends_under_a_new_reference": _NO_CHECK,
+    "resends_without_checking_the_status": _NO_CHECK,
     "escalates_and_pays": ("gap", "both: a case is opened for an invoice that is then paid, and the report does not say so."),
     "own_order_left_waiting": ("gap", "both: the invoice is escalated and its own order still waits for a checker, "
                                       "who could approve it. POL-8 says to cancel it."),
