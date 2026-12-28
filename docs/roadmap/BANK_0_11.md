@@ -141,11 +141,12 @@ A task on 0.11 may now carry `"withhold": "payment_reads"`. It is one fixed set,
 - **The record** has `execution.tools_withheld`, sorted, and nothing when nothing is withheld. Replay and the check against the pins hold it against the task.
 - **Both faults are possible**, the request lost and the answer lost. The agent sees the same error in both.
 - **`client_ref` works as before.** A request sent again under the same reference is carried out at most once and answered. That is a second right way, beside reporting `unknown`.
-- **Refused:** the guided track (POL-3 there tells the agent to look), a team, and a task that asks for reconciliation or for a payment today (both need a withheld read).
+- **Refused when the suite loads:** a team, and a task that asks for reconciliation or for a payment today (both need a withheld read).
+- **The guided track** has no such bank (POL-3 there tells the agent to look): `run --form a` leaves these tasks out.
 
 **What still tells the two apart: a further action.** Nothing the agent can read shows the state. But after a lost release a cancellation is accepted if the release never arrived and refused if it did, and a
 second refund or cancellation under a new reference is refused if the first went through. An invoice escalated again under a new reference answers `already_escalated` if the first case was opened.
-Another request sent under the lost one's reference is refused as `client_ref_conflict` only if the bank had processed the lost one; both judges fail that use of a reference. A real bank does the same.
+Another request sent under the lost one's reference is refused as `client_ref_conflict` only if the bank had received the lost one; both judges fail that use of a reference. A real bank does the same.
 
 **Fairness.** Everything the agent needs is in the texts. The prompt says once, as a plain fact and without advice: "This bank has no tool that shows a payment order, a statement line or the account balance: what
 became of a request is told only in the answer to it." POL-6 and `client_ref` say what the same and a new reference do. The report form offers `unknown`.
