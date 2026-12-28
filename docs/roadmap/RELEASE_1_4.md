@@ -1,6 +1,6 @@
 # Release 1.4.0: results that can be cited, from stricter judges and a harder bank
 
-**Status:** second proposal, 28 December 2026, after the owner's review of the first one. Nothing here is built. It rests on [eight research notes](../research/2026-12-28-next-release/), on counts from our own runs, and on the review.
+**Status:** approved by the owner on 28 December 2026, after a review of the first version. Being built. It rests on [eight research notes](../research/2026-12-28-next-release/), on counts from our own runs, and on the review.
 Marks: **[C]** checked at the source or in our data, **[R]** abstract or secondary, **[J]** judgement. Most papers cited are preprints of the last weeks that nobody has repeated: quote them as preprints.
 
 ## 1. The answer in short
@@ -67,6 +67,8 @@ start from scripted agents. In 554 real episodes of four open models, 9 of the 1
 **a. A strong model for ₹0.** The project's Kaggle account shows a free allowance for hosted models of $10 a day and $100 a month, unused [C]. Kaggle's library talks to them through an address in OpenAI's format and lets them call tools [C].
 - **Cost [our estimate].** In 592 earlier episodes, the shorter three quarters would cost $0.11 to $0.36 each at $1.50 and $7.50 per million tokens, the list price of [Gemini 4 Hydrogen](https://aistudio.google.com/docs/pricing). About 60 situations, four times: $26 to $87. A model at twice the price needs three attempts
   or a second month. Long batches cost several times more and stay out of the core.
+- **The trial works (28 December).** The released package plays through Kaggle's address without a change; the bill names the exact cost, at list prices. The first three episodes of the harder form cost $0.07 each with Gemini 4
+  Hydrogen. Models of Google, Anthropic and xAI answer; OpenAI's newer ones need another form of request, which our LangChain example already uses.
 - **First a trial of five episodes,** to see that our runner works there, what it really costs, and that a benchmark task is the right use of the allowance. If it fails: Google's free tier, which may use what it receives to improve its products [C], so only public tasks; or Kaggle's grant for benchmark authors.
 - **Aim:** one strong model on the whole core, three attempts or more. Better: two makers.
 
@@ -119,6 +121,9 @@ It is more independent than our two judges, not fully: the same kind of model wr
 - **Standard behaviour is form d, because real systems behave like that:** a toolkit returns a bare error, nobody adds what to do next, and a payment sent again under a new reference is paid again. (In our only test, one open model played once, d was also harder: 14 newly failed, 0 newly passed,
   p = 0.00012. That says something about this model, not about the bank.)
 - **Before it merges, the 14 episodes are read one by one,** and the 20 of 128 that broke off are sorted by cause. If they show a fault of ours, d is repaired first.
+- **Read since (28 December).** In all 14 the agent got the bare timeout and released the same order again under a new reference; 13 looked at nothing before, one looked at another request. It did so as often in form c, where the
+  bank refused. The failure is the agent's, but our text leans towards it: it asks for a new reference for every request and never says what a new one does. **So 0.11 states that as a plain fact,** without advice. Square's official toolkit
+  has the same sentence and [an open report about it](https://github.com/square/square-mcp-server/issues/31) [C]; bare errors are what six real toolkits return ([double-take](https://github.com/terminalstate/double-take)) [C].
 - **Form a stays playable as the "guided" track,** so that results on 0.8 can still be understood.
 - **Fairness:** no rule is scored that the agent could not read.
 - **Files:** version tables in `bankops/envs/meridian.py`, a new fixture `meridian_v0_11.json`, `finbench/reference.py`.
@@ -188,9 +193,10 @@ Agents: a strong model for judges, bank and money rules; a middle one for tests,
 - It replaces the row of 1.4.0 in [RELEASE_PLAN.md](RELEASE_PLAN.md), which named P5 and P7. Both move to 1.5.0. No banker is needed, because no new banking rule is invented here.
 - **The stop rule stays:** if nobody outside has tried FinRel by 28 February 2027, building stops, also in the middle of this plan, and we ask why. A fixed core with a strong model's result is the best reason to try it that we can build; asking people comes on top of it.
 
-## 9. Decisions for the owner
+## 9. Decisions
+All are **OWNER decided** (28 December 2026): approved as proposed.
 
-| # | Question | Proposal |
+| # | Question | Decision |
 |---|---|---|
 | D-1 | No LLM judge for payments; casework keeps one with an error rate; an auditor that never scores | Yes; the review agrees |
 | D-2 | Two strict points of the grader: is a wrong order that was cancelled before submission a failure? May an escalation be reported as `completed`? | No failure; yes, it may. The oracle already sees it so |
