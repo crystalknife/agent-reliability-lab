@@ -64,6 +64,7 @@ SPEC_SCHEMA_V4 = "finbench-spec/0.4"
 # Each names its policies, the digests of what its agents are shown and, for a team, the runner's team configuration (null
 # for one agent). Every configuration has one oracle policy, declared on every template, so the same cells are run under
 # every configuration. No task has an interrupt: no rule says which desk would receive it.
+# Environment 0.11 has desks and is also played by one agent alone: its specs are 0.5 with `configurations`, else 0.4.
 SPEC_SCHEMA_V5 = "finbench-spec/0.5"
 # 0.6 (B6): a private suite, the only schema with the split `private`. The rules are those of the schema its pins need (0.2 to
 # 0.5; `_rules`), without a held-out registration. Its fixture and its marker lie in the spec's own folder
@@ -281,7 +282,7 @@ def shown_digests(team: Optional[Mapping[str, Any]], env_version: str) -> Dict[s
         return {k: pins[k] for k in ("system_prompt_sha256", "agent_tools_sha256")}
     roles = r.desk_roles(team, env_version)
     digest = lambda x: hashlib.sha256(json.dumps(x, sort_keys=True).encode()).hexdigest()       # noqa: E731
-    return {"system_prompt_sha256": digest(r.team_prompts(team, roles, "{budget}")),
+    return {"system_prompt_sha256": digest(r.team_prompts(team, roles, "{budget}", env_version)),
             "agent_tools_sha256": digest(r.team_tools(env_version, roles))}
 
 
@@ -787,7 +788,7 @@ def _rules(raw: Any) -> Any:
     env, grader = raw["pins"].get("env_version"), g.GRADER_SEMANTICS.get(raw["pins"].get("grader_version"), {})
     if env not in RAIL_VERSIONS:
         return SPEC_SCHEMA_V2
-    return SPEC_SCHEMA_V5 if env in TEAM_VERSIONS else SPEC_SCHEMA_V4 if grader.get("level", 0) >= 12 else SPEC_SCHEMA_V3
+    return SPEC_SCHEMA_V5 if env == "0.9" or (env in TEAM_VERSIONS and "configurations" in raw) else SPEC_SCHEMA_V4 if grader.get("level", 0) >= 12 else SPEC_SCHEMA_V3
 
 
 def _validate(raw: Any, path: Path, candidate: bool) -> Spec:
@@ -854,8 +855,8 @@ def _validate(raw: Any, path: Path, candidate: bool) -> Spec:
     pins = raw["pins"]
     if v3 != (pins["env_version"] in RAIL_VERSIONS):
         _fail("schema", f"{SPEC_SCHEMA_V3} or later is the schema of environment 0.8 and later, and they need it")
-    if v5 != (pins["env_version"] in TEAM_VERSIONS):
-        _fail("schema", f"{SPEC_SCHEMA_V5} is the schema of environment 0.9 specs, and they need it")
+    if (v5 and pins["env_version"] not in TEAM_VERSIONS) or (pins["env_version"] == "0.9" and not v5):
+        _fail("schema", f"{SPEC_SCHEMA_V5} is the schema of environment 0.9 specs, and they need it (0.11: only with teams)")
     if pins["env_version"] in ENV_VERSIONS and pins["grader_version"] in g.GRADER_SEMANTICS:
         _pin_pair(pins)          # an installed pair the runner would refuse (pins not installed are reported later)
         if v3 and not v5 and v4 != (g.GRADER_SEMANTICS[pins["grader_version"]]["level"] >= 12):

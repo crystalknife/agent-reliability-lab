@@ -108,7 +108,8 @@ ORACLE_VERSION_REPORTS = "finrel-oracle/0.5"        # environment 0.10
 
 def oracle_version(env_version: str) -> str:
     """The oracle version that judges episodes of this environment version."""
-    return (ORACLE_VERSION_REPORTS if env_version == "0.10" else
+    # STAND-IN (M2 of 1.4.0): environment 0.11 belongs to finrel-oracle/0.6; test_meridian_v11.StandIn fails until it does
+    return (ORACLE_VERSION_REPORTS if env_version in ("0.10", "0.11") else
             ORACLE_VERSION_TEAMS if env_version in TEAM_VERSIONS else
             ORACLE_VERSION_RAILS if env_version in RAIL_VERSIONS else ORACLE_VERSION)
 

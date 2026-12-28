@@ -183,7 +183,8 @@ ENVS_REQUIRING_0_8 = ("0.6",)       # environment versions graded only by grader
 ENVS_REQUIRING_0_9 = ("0.7",)       # environment versions graded only by grader >= 0.9.0
 ENVS_REQUIRING_0_10_1 = ("0.8",)    # environment versions graded only by grader >= 0.10.1 (B2)
 ENVS_REQUIRING_0_12 = ("0.9",)      # environment versions graded only by grader >= 0.12.0 (B4)
-ENVS_REQUIRING_0_13 = ("0.10",)     # environment versions graded only by grader >= 0.13.0
+ENVS_REQUIRING_0_13 = ("0.10", "0.11")   # environment versions graded only by grader >= 0.13.0
+# STAND-IN (M2 of 1.4.0): environment 0.11 belongs to grader 0.14.0; test_meridian_v11.StandIn fails until it is moved there
 
 
 def check_versions(env_version: str, grader_version: str) -> None:
@@ -219,9 +220,9 @@ def _parser_for_level(level: int) -> str:
     return ("meridian-report-parser/0.3" if level >= 7 else
             "meridian-report-parser/0.2" if level >= 5 else "meridian-report-parser/0.1")
 # environments whose agent-facing text states the client_ref contract (0.6 is graded by >= 0.8.0 only)
-ENVS_STATING_POL6 = ("0.2", "0.3", "0.4", "0.5", "0.6", "0.7", "0.8", "0.9", "0.10")
-ENVS_WITH_ESCALATION = ("0.5", "0.6", "0.7", "0.8", "0.9", "0.10")   # escalation is an environment action (escalate_invoice, POL-7)
-ENVS_WITH_RAILS = ("0.8", "0.9", "0.10")              # payment rails and Meridian's calendar (B2, grader >= 0.10.1)
+ENVS_STATING_POL6 = ("0.2", "0.3", "0.4", "0.5", "0.6", "0.7", "0.8", "0.9", "0.10", "0.11")
+ENVS_WITH_ESCALATION = ("0.5", "0.6", "0.7", "0.8", "0.9", "0.10", "0.11")   # escalation is an environment action (escalate_invoice, POL-7)
+ENVS_WITH_RAILS = ("0.8", "0.9", "0.10", "0.11")              # payment rails and Meridian's calendar (B2, grader >= 0.10.1)
 # Writes with no target order: their arguments identify the instruction (escalate_invoice exists from env 0.5,
 # so adding it changes nothing for recorded results).
 _ARGS_IDENTIFY = ("create_payment", "escalate_invoice")
