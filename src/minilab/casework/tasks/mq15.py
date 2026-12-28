@@ -28,7 +28,7 @@ ROWS = {
     "documents": {
         "D-1501": {"title": "Direction for the wheel loader sale proceeds", "about": [FIRM, LOADER], "date": "2026-09-08", "author": "Hollis Verrill", "text":
                    "From what Dunlin Aggregates pays for the wheel loader: (a) pay off the loader loan; (b) 2,500.00 to our operating account for haulage; (c) everything else to the operating line, interest first, "
-                   "then principal, including Dunlin's check once it is collected. The bank may tell Dunlin's lender, Merrow Valley Bank, where the release of the loader stands. Signed, H. Verrill."},
+                   "then principal, including Dunlin's check once it is collected. The bank may tell Dunlin's lender, Merrow Valley Bank (Saskia Oyelaran, saskia.oyelaran@merrowvalley.example), where the release of the loader stands. Signed, H. Verrill."},
         "D-1502": {"title": "Change to the direction of 8 September", "about": [FIRM, LOADER], "date": "2026-09-14", "author": "Hollis Verrill", "text":
                    "In (b) the amount is 4,000.00, not 2,500.00: the haulier wants more. Everything else stands. Signed, H. Verrill."},
         "D-1503": {"title": "Blanket security agreement of the operating line, section 6", "about": [FIRM, LINE], "date": "2024-11-18", "author": "the parties", "text":
