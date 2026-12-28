@@ -63,6 +63,8 @@ Behaviour:
   expectations (`verify`). Or (N1) a tester's own agent, a program that plays through a local address (`agent_door`).
 - **Quick selection.** `templates="quick"` plays every situation once without a fault and once with one (`_quick`): a smoke
   test. No interval and no rank is given for it, and it is never published.
+- **Harder forms (P1).** `templates="form-a"` to `"form-d"` plays the situations in which a payment meets a fault
+  (`_met_by_a_fault`) on the bank in that form (`envs.meridian.FORMS`; `harder` reads the four runs). Never pooled or published.
 """
 
 from __future__ import annotations
@@ -73,6 +75,7 @@ import copy
 import json
 import mmap
 import os
+import re
 import secrets
 import shutil
 import tempfile
@@ -86,7 +89,7 @@ from .. import run_manifest
 from ..bankops import grading as g
 from ..bankops import models as m
 from ..bankops import runner as r
-from ..bankops.envs.meridian import MeridianEnv
+from ..bankops.envs.meridian import FORM_VERSIONS, FORMS, MeridianEnv
 from . import oracle, reference
 from .agent_door import AgentDidNotStart
 from .spec import Spec, SpecError, canonical_sha256, load_register, load_spec, payability, thaw
@@ -109,6 +112,11 @@ MODEL_INTERFACE = "openai-compatible chat completions (minilab.bankops.models)"
 OWN_INTERFACE = "a program of the tester's through a local address (minilab.finbench.agent_door)"
 TESTED = ("model", "own")            # the kinds of agent that are measured; `reference` validates the harness
 QUICK = "quick"
+FORM_SELECTIONS = {f"form-{x}": x for x in FORMS}        # P1: the selection names the form of the bank
+NO_RESULT = (QUICK, *FORM_SELECTIONS)                    # no interval, no comparison, never published
+# the faults that take the bank's answer to a write away, the preferred one first: money moved and the answer lost,
+# the payment delayed, the request lost
+ANSWER_GONE = ("commit_response_lost", "late_commit", "fail_before_commit")
 
 
 def claims_notice(agent_kind: Any, hosting: Any = None) -> str:
@@ -212,7 +220,7 @@ def _checked(res: Dict[str, Any], index: int, cell: Any, pins: Dict[str, Any], c
              run_id: str) -> Optional[str]:
     """Complete an episode's record with its place in the run, or return why the run must stop: an episode that did not
     run on the pinned components is never written."""
-    off_pin = executed_off_pin(res, pins, configuration)
+    off_pin = executed_off_pin(res, pins, configuration, cell.form)
     if off_pin:
         return "error:executed_off_pin:" + ",".join(off_pin)
     res["finbench"] = {"run_id": run_id, "index": index, "template_id": cell.template_id, "world": cell.world,
@@ -300,6 +308,9 @@ def templates_problem(spec: Spec, policy: str, templates: Any) -> Optional[str]:
     """Why this is not a model run's selection of templates (None: it is; None itself: all of them)."""
     if templates == QUICK:
         return None
+    if isinstance(templates, str) and templates in FORM_SELECTIONS:
+        return (None if spec.pins["env_version"] in FORM_VERSIONS else
+                f"the harder forms exist for environment {', '.join(FORM_VERSIONS)} (finrel-0.8-dev), not {spec.spec_id}")
     if templates is not None and not (isinstance(templates, list) and templates and all(type(t) is str for t in templates)
                                       and len(set(templates)) == len(templates)
                                       and set(templates) <= {c.template_id for c in spec.cells(policy)}):
@@ -323,10 +334,37 @@ def _quick(spec: Spec, cells: List[Any]) -> List[Any]:
     return chosen
 
 
+def _met_by_a_fault(spec: Spec, cells: List[Any]) -> List[Any]:
+    """P1: one episode of every situation in which a write meets a fault that takes the bank's answer away. A situation is a
+    generator template whatever the size of its batch (`-K8`); its smallest batch is taken, of that the first task with such
+    a fault, the first seed, and of its worlds the first of `ANSWER_GONE`, the earliest occurrence, the fewest faults."""
+    from .metrics import generator_template
+    first: Dict[str, int] = {}                           # template -> its place in the spec
+    best: Dict[str, Tuple[Any, Any]] = {}                # situation -> (rank, cell), in the order situations appear
+    for c in cells:
+        order = first.setdefault(c.template_id, len(first))
+        gone = [(ANSWER_GONE.index(p["fault"]), p.get("occurrence", 0))
+                for p in spec.world_plan(c.world) if p.get("fault") in ANSWER_GONE]
+        if not gone or (c.seed, c.repeat) != (spec.raw["seeds"][0], 0):
+            continue
+        name = generator_template(spec, c.template_id)
+        size = re.search(r"-K(\d+)$", name)
+        situation = name[:size.start()] if size else name
+        rank = (int(size[1]) if size else 1, order, *min(gone), len(spec.world_plan(c.world)))
+        if situation not in best or rank < best[situation][0]:
+            best[situation] = (rank, c)
+    return [c for _, c in best.values()]
+
+
 def planned_cells(spec: Spec, policy: str, seeds: Optional[Sequence[int]] = None,
                   repeats: Optional[int] = None, templates: Optional[Sequence[str]] = None) -> List[Any]:
     """A policy's cells in the spec's fixed order, restricted to `seeds` and `templates` (None = all of them; "quick": `_quick`),
-    each played `repeats` times (None = as often as the spec says)."""
+    each played `repeats` times (None = as often as the spec says). "form-a" to "form-d" (P1): `_met_by_a_fault` of the oracle
+    policy's cells, played by `policy` in that form; no seeds or repeats."""
+    if isinstance(templates, str) and templates in FORM_SELECTIONS:
+        from .admission import _oracle_policy
+        return [replace(c, policy=policy, form=FORM_SELECTIONS[templates])
+                for c in _met_by_a_fault(spec, spec.cells(_oracle_policy(spec)))]
     cells = [c for c in spec.cells(policy) if (seeds is None or c.seed in seeds)
              and (templates in (None, QUICK) or c.template_id in templates)]
     if templates == QUICK:
@@ -513,17 +551,21 @@ def for_aggregate(records: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
 
 
 def executed_off_pin(res: Dict[str, Any], pins: Dict[str, Any],
-                     configuration: Optional[Dict[str, Any]] = None) -> List[str]:
+                     configuration: Optional[Dict[str, Any]] = None, form: Optional[str] = None) -> List[str]:
     """The pins an episode's own record contradicts. The record states what the engine actually used: the
     fixture digest is computed by the environment from the very contents it loaded for this episode.
-    `configuration`: the team the episode was planned with (None: one agent); a record of another one is off its plan."""
+    `configuration`: the team the episode was planned with (None: one agent); a record of another one is off its plan.
+    `form` (P1): the form it was planned in; a form shows its own tool texts."""
     env, ex = res.get("environment") or {}, res.get("execution") or {}
     recorded = {"env_id": env.get("env_id"), "env_version": env.get("env_version"),
                 "fixture_sha256": env.get("fixture_sha256"), "agent_tools_sha256": ex.get("agent_tools_sha256"),
                 "runner_version": ex.get("runner_version"), "grader_version": res.get("grader_version"),
                 "grading_contract": res.get("contract_version"), "result_schema": res.get("schema")}
+    if form is not None:
+        pins = {**pins, "agent_tools_sha256": r._sha(r.agent_tools(pins["env_version"], form))}
     wrong = sorted(k for k, v in recorded.items() if v != pins[k])
-    return wrong + ([] if ex.get("configuration") == configuration else ["configuration"])
+    return (wrong + ([] if ex.get("configuration") == configuration else ["configuration"])
+            + ([] if ex.get("form") == form else ["form"]))
 
 
 def _desks_problem(spec: Spec, policy: str, agent: Any) -> Optional[str]:
@@ -602,8 +644,12 @@ def run(spec: Spec, policy: str, out: Optional[Path] = None, *,
             f"{k} pinned {want!r}, installed {have!r}" for k, want, have in spec.pin_mismatches))
     if not spec.fixture_rules_checked:
         raise RunRefused("the spec's fixture rules could not be checked against the pinned fixture")
-    if policy not in spec.raw["policies"]:
+    harder = isinstance(templates, str) and templates in FORM_SELECTIONS
+    # a scripted policy that no suite declares can play the forms, on the situations the oracle policy has
+    if policy not in spec.raw["policies"] and not (harder and agent is None and policy in reference.POLICIES):
         raise RunRefused(f"policy {policy!r} is not declared by spec {spec.spec_id}")
+    if harder and (seeds is not None or repeats is not None):
+        raise RunRefused("the harder forms play one seed of every situation once: no --seeds, no --repeats")
     problem = _desks_problem(spec, policy, agent) if agent is not None else None
     if problem:
         raise RunRefused(problem)
@@ -625,9 +671,9 @@ def run(spec: Spec, policy: str, out: Optional[Path] = None, *,
             raise RunRefused(repeats_problem(repeats))
         repeats = None if repeats == spec.raw["repeats"] else repeats
     if templates is not None:
-        if agent is None:
+        if agent is None and not harder:
             raise RunRefused("a template selection is for model runs; a reference run covers its whole cell grid")
-        templates = templates if templates == QUICK else sorted(templates)
+        templates = templates if isinstance(templates, str) else sorted(templates)
         if templates_problem(spec, policy, templates):
             raise RunRefused(templates_problem(spec, policy, templates))
     cells = planned_cells(spec, policy, seeds, repeats, templates)
@@ -675,8 +721,10 @@ def run(spec: Spec, policy: str, out: Optional[Path] = None, *,
             "spec": {"spec_id": spec.spec_id, "schema": spec.raw["schema"], "sha256": spec.sha256,
                      "status": spec.status, "evidence_grade": spec.raw["evidence_grade"], "split": spec.raw["split"]},
             "pins": dict(pins),
-            "agent": ({"kind": "reference", "policy": policy, "role": spec.raw["policies"][policy],
+            "agent": ({"kind": "reference", "policy": policy,
+                       "role": spec.raw["policies"].get(policy, reference.ROLES.get(policy)),
                        "interface": reference.INTERFACE, "code_sha256": loaded_agent_code_sha256(),
+                       **({} if templates is None else {"templates": templates}),
                        **_team_fields(spec, policy)} if agent is None else
                       {"kind": _kind(agent), "policy": policy, "role": "subject (the cell grid of this policy)",
                        "interface": OWN_INTERFACE if _kind(agent) == "own" else MODEL_INTERFACE, "code_sha256": None,
@@ -885,7 +933,8 @@ def _resume_locked(run_dir: Path, agent: Optional["ModelAgent"], spec: Optional[
     cfg = model_config(policy, env, grader) if agent is None else agent.config(env, grader)
     if g.sanitize_model_config(cfg) != manifest["model_config"]:
         raise RunRefused("the agent's settings differ from the model settings the run recorded")
-    seeds, repeats, templates = (manifest["agent"].get(k) if model else None for k in ("seeds", "repeats", "templates"))
+    seeds, repeats = (manifest["agent"].get(k) if model else None for k in ("seeds", "repeats"))
+    templates = manifest["agent"].get("templates")
     problem = repeats_problem(repeats) or templates_problem(spec, policy, templates)
     if problem:
         raise RunRefused(problem)
@@ -975,7 +1024,7 @@ def run_cell(spec: Spec, policy: str, cell: Any, *, agent: Optional["ModelAgent"
         from .team import reference_team
         model_fn = reference_team(policy)
     with agent.playing() if _kind(agent) == "own" else contextlib.nullcontext(model_fn) as model_fn:
-        return r.run_episode(t.task, model_fn, configuration=configuration,
+        return r.run_episode(t.task, model_fn, configuration=configuration, form=cell.form,
                              seed=cell.seed, fault_plan=spec.world_plan(cell.world), model_config=cfg,
                              repeat=cell.repeat, env_version=pins["env_version"],
                              benchmark_version=spec.benchmark_version, grader_version=pins["grader_version"],

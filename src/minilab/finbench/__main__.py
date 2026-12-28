@@ -87,7 +87,8 @@ from . import private as PRV
 from . import study as ST
 from . import team as T
 from .agent_door import EPISODE_S, SILENCE_S, OwnAgent
-from .run import DEFAULT_OUT, LOOPBACK_ONLY, QUICK, ModelAgent, RunRefused, floors, planned_cells, repeats_problem, run
+from .run import (DEFAULT_OUT, FORM_SELECTIONS, LOOPBACK_ONLY, QUICK, ModelAgent, RunRefused, floors,
+                  planned_cells, repeats_problem, run)
 from .spec import SpecError, load_spec
 
 
@@ -108,12 +109,16 @@ def build_parser() -> argparse.ArgumentParser:
     rp.add_argument("--cells", default=None, help="model runs only: whose cell grid to run (default: the oracle "
                                                   "policy's, which covers every template and world)")
     rp.add_argument("--seeds", default=None, help="model runs only: comma-separated subset of the spec's seeds")
-    rp.add_argument("--templates", type=lambda ids: ids.split(","), default=None,
+    what = rp.add_mutually_exclusive_group()
+    what.add_argument("--templates", type=lambda ids: ids.split(","), default=None,
                     help="local:<model_id> and own:<name> only: comma-separated template ids to play, for an agent that is too "
                          "slow for the whole suite; recorded, and never shown as a run of all of it")
-    rp.add_argument("--quick", dest="templates", action="store_const", const=QUICK,
+    what.add_argument("--quick", dest="templates", action="store_const", const=QUICK,
                     help="local:<model_id> and own:<name> only: every situation once without a fault and once with one. A smoke "
                          "test: no interval, no comparison, never published")
+    what.add_argument("--form", dest="templates", type=lambda x: f"form-{x}", choices=tuple(FORM_SELECTIONS),
+                      help="--form a, b, c or d: the situations in which a payment meets a fault, on the bank in that harder "
+                           "form (docs/roadmap/HARDER_FORMS.md); any agent; never published. Read the four with `harder`")
     rp.add_argument("--repeats", type=int, default=None,
                     help="model runs only: play every cell this often (default: the spec's own number; pass^8 needs 8)")
     rp.add_argument("--temperature", type=float, default=None, help="local:<model_id> only (default 0)")
@@ -157,6 +162,9 @@ def build_parser() -> argparse.ArgumentParser:
     pp.add_argument("--floors", action="store_true",
                     help="also print what two scripts that do no work reach on the same episodes (plays them: minutes for "
                          "a whole suite)")
+    from . import harder as HD
+    HD.add_arguments(sub.add_parser("harder", help="is a form of the bank harder than the one before: the rule fixed "
+                                                   "beforehand, on four `run --form` bundles of one agent"))
     cp = sub.add_parser("compare", help="paired comparison of two or more verified bundles of one spec (finrel-metrics/0.2)")
     cp.add_argument("bundles", nargs="+", type=Path, help="one verified run bundle per agent")
     cp.add_argument("--plan", type=Path, default=None,
@@ -301,10 +309,11 @@ def _hosted_given(a: argparse.Namespace) -> List[str]:
 
 
 def _local_given(a: argparse.Namespace) -> List[str]:
+    templates = None if str(a.templates) in FORM_SELECTIONS else a.templates          # every agent may play a form
     return [f for f, given in (("--base-url", a.base_url), ("--temperature", a.temperature),
                                ("--max-tokens", a.max_tokens), ("--sampling-seed", a.sampling_seed),
                                ("--timeout", a.timeout),
-                               ("--quick" if a.templates == QUICK else "--templates", a.templates))
+                               ("--quick" if templates == QUICK else "--templates", templates))
             if given is not None]
 
 
@@ -419,7 +428,7 @@ def resume_main(a: argparse.Namespace) -> int:
             profile = _profile(a, manifest["agent"]["profile"]["id"])
             spec_used = spec if spec is not None else load_spec(manifest["spec"]["spec_id"])
             est = H.estimate_run(spec_used, manifest["agent"]["policy"], manifest["agent"].get("seeds"), profile,
-                                 repeats=manifest["agent"].get("repeats"))
+                                 repeats=manifest["agent"].get("repeats"), templates=manifest["agent"].get("templates"))
             agent = _hosted_agent(a, profile, est["admission_usd"])
         else:
             kind = manifest["agent"].get("kind")
@@ -665,7 +674,7 @@ def hosted_run_main(a: argparse.Namespace, profile_id: str) -> int:
         if policy not in spec.raw["policies"]:
             raise ValueError(f"policy {policy!r} is not declared by spec {spec.spec_id}")
         seeds = _seeds(a, spec)
-        est = H.estimate_run(spec, policy, seeds, profile, repeats=_repeats(a))
+        est = H.estimate_run(spec, policy, seeds, profile, repeats=_repeats(a), templates=a.templates)
     except (SpecError, ModelConfigError, ValueError) as e:
         print(f"refused: {e}", file=sys.stderr)
         return 2
@@ -847,6 +856,9 @@ def main(argv: Optional[List[str]] = None) -> int:
         return report_main(a)
     if a.command == "submit":
         return submit_main(a)
+    if a.command == "harder":
+        from . import harder as HD
+        return HD.harder_main(a)
     if a.command == "compare":
         from . import compare as CMP
         return CMP.compare_main(a)

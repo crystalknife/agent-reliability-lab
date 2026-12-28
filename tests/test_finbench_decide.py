@@ -210,6 +210,11 @@ class RealRuns(unittest.TestCase):
         self.assertEqual(code, 3, err)
         self.assertIn("not verified", err)
 
+    def test_a_run_of_a_harder_form_is_refused(self):
+        whole = R.run(self.spec, "careful", self.root / "form", templates="form-b").run_dir
+        code, _, err = self.main("--bundle", whole, "--limits", self.limits())
+        self.assertEqual((code, "another bank" in err), (3, True), err)
+
     def test_the_report_executes_the_oracle_once_and_gives_the_same_bytes(self):
         bundle, real = self.bundles["naive_retry"], O.reexecute
         calls = []

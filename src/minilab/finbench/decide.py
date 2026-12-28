@@ -175,6 +175,8 @@ def load_run(bundle: Path, spec: Optional[Spec] = None) -> Dict[str, Any]:
         lines = V.problem_lines(verification, limit=3)
         raise Refused("\n".join([f"{bundle}: {why}"] + lines + list(verification["unverifiable"])))
     manifest = json.loads(files["manifest.json"].decode("utf-8"))
+    if str(manifest["agent"].get("templates")) in R.FORM_SELECTIONS:
+        raise Refused(f"{bundle}: a harder form is another bank (`harder` reads those): run the suite itself")
     rows = [kept[i] for i in sorted(kept)]
     full = {(c.template_id, c.world) for c in spec.cells(A._oracle_policy(spec))}
     played = {(x["task"], x["world"]) for x in rows}

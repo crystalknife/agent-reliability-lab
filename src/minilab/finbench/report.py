@@ -240,7 +240,7 @@ def build_record(bundle: Path, spec: Optional[Spec] = None, metrics_version: str
         "pins": manifest["pins"],
         "normalised_episodes_sha256": _list_sha256(normalised_episode(r) for r in records),
         "known_limitations": thaw(spec.raw["known_limitations"]),
-        **(_without_intervals(metrics) if manifest["agent"].get("templates") == R.QUICK else metrics),
+        **(_without_intervals(metrics) if manifest["agent"].get("templates") in R.NO_RESULT else metrics),
     }
     return record, [], verification
 

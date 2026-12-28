@@ -174,14 +174,16 @@ def _nothing_correctly_settled(env: Any, task: Dict[str, Any], fixture: Dict[str
 
 
 def check_cell(spec: Spec, verdict: CellVerdict, result: Optional[Dict[str, Any]], *,
-               expectations: bool = True, seen: Optional[Callable] = None) -> CellVerdict:
+               expectations: bool = True, seen: Optional[Callable] = None,
+               form: Optional[str] = None) -> CellVerdict:
     """Judge one persisted episode against its pre-registered cell. Every failing check is recorded.
     `expectations=False` (a model's run, M3): the integrity checks and the grader/oracle agreement (crosswalk, false
     pass, false failure) still apply; only what a REFERENCE policy pre-registered (its budget rule, oracle and grader
     expectations) does not, because a model is the subject being measured, not a policy with known behaviour."""
     # `seen(spec, result, (oracle verdict, environment))`: hands on the oracle's one execution (`report`, `decide`)
     template = spec.template(verdict.template_id)
-    expected = template.expectations[verdict.policy][verdict.world]
+    # a harder form also plays a policy no suite declares; it has no expectations, and none are enforced there
+    expected = (template.expectations.get(verdict.policy) or next(iter(template.expectations.values())))[verdict.world]
     if result is None:
         verdict.fail("missing_episode", "the run persisted no episode for this cell")
         return verdict
@@ -206,7 +208,7 @@ def check_cell(spec: Spec, verdict: CellVerdict, result: Optional[Dict[str, Any]
         return verdict
 
     configuration = spec.configuration(verdict.policy)[1]        # the team the cell was planned with (None: one agent)
-    off_pin = R.executed_off_pin(result, spec.pins_of(verdict.policy), configuration)
+    off_pin = R.executed_off_pin(result, spec.pins_of(verdict.policy), configuration, form)
     if off_pin:                     # the persisted record says it ran on other components than the spec pins
         verdict.fail("off_pin", off_pin)
         return verdict
@@ -340,7 +342,7 @@ def judge_policy(spec: Spec, policy: str, persisted: Sequence[Dict[str, Any]], *
             if run_problem:
                 v.fail("run_incomplete", run_problem)
             if result is not None or not v.failures:      # a wrong episode is never judged as this cell
-                check_cell(spec, v, result, expectations=expectations, seen=seen)
+                check_cell(spec, v, result, expectations=expectations, seen=seen, form=c.form)
         except KeyboardInterrupt:
             stopped = True
             v.failures = [{"reason": "run_incomplete", "detail": "not judged: admission was interrupted"}]
@@ -585,8 +587,9 @@ def _manifest_problems(manifest: bytes, summary: bytes, spec: Spec, policy: str,
     if R.repeats_problem(repeats) or (repeats is not None and not tested):
         return ["the manifest's number of repeats is not one a model run can have"]
     templates = sub("agent", "templates")
-    if R.templates_problem(spec, policy, templates) or (templates is not None and (not tested or templates not in (
-            R.QUICK, sorted(templates)))):
+    harder = isinstance(templates, str) and templates in R.FORM_SELECTIONS      # a scripted policy plays these too
+    if R.templates_problem(spec, policy, templates) or (templates is not None and not harder and (
+            not tested or templates not in (R.QUICK, sorted(templates)))):
         return ["the manifest's template selection is not one a model run can have"]
     plan = [{"index": i, "template_id": c.template_id, "world": c.world, "seed": c.seed, "repeat": c.repeat}
             for i, c in enumerate(R.planned_cells(spec, policy, seeds, repeats, templates))]

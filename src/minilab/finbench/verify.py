@@ -165,7 +165,10 @@ def _verify(bundle: Path, spec: Optional[Spec], out: Dict[str, Any], seen: Optio
     # checks of the bundle against the spec alone: they need none of the recorded versions
     agent = manifest.get("agent") if isinstance(manifest.get("agent"), dict) else {}
     policy = agent.get("policy")
-    if not isinstance(policy, str) or policy not in spec.raw["policies"] or not spec.cells(policy):
+    templates = agent.get("templates")
+    harder = isinstance(templates, str) and templates in R.FORM_SELECTIONS
+    undeclared = harder and agent.get("kind") == "reference" and policy in R.reference.POLICIES
+    if not isinstance(policy, str) or not (undeclared or (policy in spec.raw["policies"] and spec.cells(policy))):
         _problem(out, "manifest", f"the manifest names no policy of this spec with planned cells ({policy!r})")
         return
     out["policy"] = policy
@@ -194,6 +197,8 @@ def _verify(bundle: Path, spec: Optional[Spec], out: Dict[str, Any], seen: Optio
         except (g.GradingError, AttributeError, TypeError) as e:
             _problem(out, "manifest", f"the recorded model identity is not a valid model config: {e}")
             return
+    elif harder and not R.templates_problem(spec, policy, templates):
+        cells = R.planned_cells(spec, policy, templates=templates)
     else:
         cells = spec.cells(policy)
 
@@ -215,12 +220,14 @@ def _verify(bundle: Path, spec: Optional[Spec], out: Dict[str, Any], seen: Optio
     if out["unverifiable"]:
         return                       # re-execution needs the recorded versions and the fixture: no episode is judged
 
+    # no one pre-registered what a policy does in a harder form, and the two judges were not written for form d
+    measured = kind in R.TESTED or harder
     verdicts, _ = A.judge_policy(spec, policy, records, run_id=run_id, model=model, cells=list(cells),
-                                 expectations=kind not in R.TESTED, seen=seen)
+                                 expectations=not measured, seen=seen)
     out["cells_checked"] = len(verdicts)
     for v in verdicts:
         reasons = {f["reason"] for f in v.failures}
-        if reasons and reasons <= DISAGREEMENTS and kind in R.TESTED:
+        if reasons and reasons <= DISAGREEMENTS and measured:
             out["schema"] = VERIFICATION_SCHEMA_V2
             out.setdefault("disagreements", []).append({"detail": sorted(reasons), "cell": v.cell, "seed": v.seed,
                                                         "repeat": v.repeat, "failures": v.failures})

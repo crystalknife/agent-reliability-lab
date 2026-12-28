@@ -274,8 +274,9 @@ def _load(directory: Path) -> Tuple[Dict[str, Any], Dict[str, Any]]:
     if study_id is not None and not (isinstance(study_id, str) and re.fullmatch(SUB.ENTRY_ID, study_id)):
         raise ResultsError(f"{directory.name}: study_id must match {SUB.ENTRY_ID}")
     agent = record["agent"]
-    if agent.get("templates") == R.QUICK or (agent["kind"] == "own" and study_id is not None):
-        raise ResultsError(f"{directory.name}: a quick run is never published, and a tester's own agent is never part of a study")
+    if agent.get("templates") in R.NO_RESULT or (agent["kind"] == "own" and study_id is not None):
+        raise ResultsError(f"{directory.name}: a quick run or a harder form is never published, and a tester's own agent is never "
+                           "part of a study")
     return {
         "entry_id": entry["entry_id"], "title": entry["title"], "submitter": entry["submitter"],
         "study_id": study_id, "submitted": entry["submitted"],
