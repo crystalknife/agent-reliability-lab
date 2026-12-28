@@ -242,7 +242,8 @@ class Lost:
             self.shown |= bool(done or processed)
             if done:
                 self.done_at = min(self.done_at, e["seq"])
-        self.sent_again = any(asked[op]["seq"] < self.done_at for op in again)
+        # not after the bank had shown that it did this one; the state of the order may be the work of another request
+        self.sent_again = any(asked[op]["seq"] < self.done_at or not self.went_through for op in again)
 
 
 def _same_request(e: Event, lost: Event) -> bool:

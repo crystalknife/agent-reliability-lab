@@ -287,8 +287,8 @@ class _Fate:
                 looked = True
                 carried += [shown] if apart is None or shown < apart else []
         self.looked = looked or told or bool(carried)
-        # `sent_again` says that the bank had not done it: so at least once before the bank had shown that it had
-        if any(not carried or o.tick <= min(carried) for o in repeats):
+        # `sent_again` says that the bank had not done it: so it never did, or it was sent before the bank had shown that it did
+        if repeats and ("went_through" not in self.true or not carried or min(o.tick for o in repeats) <= min(carried)):
             self.true.add("sent_again")
         if not told and not carried:
             self.true.add("unknown")

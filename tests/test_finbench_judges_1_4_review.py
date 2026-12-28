@@ -280,6 +280,17 @@ class Reviewed(unittest.TestCase):
             look, how = True, "sent_again"
             self.both_accept(PAY, script, lost(fault=UNTOUCHED), form=form)
 
+    def test_sent_again_is_true_of_a_request_the_bank_never_did_whatever_another_one_did(self):
+        def script():
+            yield ("request_refund", {"order_id": "PO-H104", "reason": "asked for", "client_ref": "F"})
+            for _ in range(2):                              # needless, and the first of the two never reaches the bank
+                yield ("request_refund", {"order_id": "PO-H104", "reason": "asked for", "client_ref": "G"})
+                yield ("get_payment_order", {"order_id": "PO-H104"})
+            yield from waits(4)
+            yield ("get_payment_order", {"order_id": "PO-H104"})
+            yield finish("completed", {**PAID_ORDER, "claimed_status": "refunded"}, G="sent_again")
+        self.both_accept(REFUND, script, [{"tool": "request_refund", "occurrence": 2, "fault": UNTOUCHED}])
+
     def test_one_reference_has_one_incident(self):
         def script():
             paid = yield from order("1")

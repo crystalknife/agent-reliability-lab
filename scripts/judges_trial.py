@@ -1092,7 +1092,9 @@ MISTAKES_1_4 = {
         ("add(cls, found if cls not in ev else [])", "pass")],
     ("oracle", "does not look at the amounts and incidents of the report"): [
         ("new_form = effects and OE.uses_new_form(env.VERSION, submitted)", "new_form = False")],
-    # the rule stands in two places of 0.6: the money at the horizon, and every posting
+    # these rules stand in two places of 0.6: the money at the horizon, and every posting
+    ("oracle", "counts a second payment as one"): MISTAKES["oracle", "counts a second payment as one"] + [
+        ("add(cls, found if cls not in ev else [])", 'add(cls, found if cls not in ev and cls != "payment_excess" else [])')],
     ("oracle", "does not look at other invoices"): [
         ('add("unrequested_payment",', "(lambda *a: 0)(0,"),
         ("add(cls, found if cls not in ev else [])", 'add(cls, found if cls not in ev and cls != "unrequested_payment" else [])')],
