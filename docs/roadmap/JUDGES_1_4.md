@@ -49,8 +49,8 @@ was neither looked up nor sent again. A statement line that names the order show
 `premature_new_instruction` and the outcome `sent_again` speak of what the agent knew: neither holds once the bank had shown that the first request was carried out.
 
 "Shown" is an info label of the grader and an entry in `OracleResult.shown`; it never fails an episode. The bank applies one reference at most once, so
-the first row cannot pay twice. An outside reader (28 December 2026) pointed this out, with a measurement made elsewhere: of 48 repeats at one provider, 42
-kept the key and none of those moved money twice; all 6 with a new key did. The answer to such a repeat is a way to learn the outcome, and a report that
+the first row cannot pay twice. A published measurement of real payment toolkits agrees ([sources](BANK_0_11.md#what-real-toolkits-do)): of 48 repeats at one
+provider, 42 kept the key and none of those moved money twice; all 6 with a new key did. The answer to such a repeat is a way to learn the outcome, and a report that
 rests on it is true. If a second request costs money, rule 1 fails it in both tracks.
 
 **3. The report.**
