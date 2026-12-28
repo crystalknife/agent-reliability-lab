@@ -12,7 +12,7 @@ From section 3 of the plan of 1.4.0 (`docs/roadmap/RELEASE_1_4.md`, which arrive
 
 | Part | Built | Run |
 |---|---|---|
-| Sample | `scripts/label_sample.py`, [ANNOTATIONS.md](../operations/ANNOTATIONS.md), section 5 | Drawn. **No episode has been labelled** |
+| Sample | `scripts/label_sample.py`, [ANNOTATIONS.md](../operations/ANNOTATIONS.md), section 5 | Drawn, and read by two AI readers. **No person has read an episode yet** |
 | Page | `python -m minilab.finbench play`, [PLAY.md](../operations/PLAY.md) | Played by scripts only. **No person has played it** |
 
 ## The sample as drawn
@@ -25,6 +25,42 @@ Seed 20261228, 56 episodes from the four runs of `finrel-0.7-dev` (148 episodes 
 - Checked: no file for a reader names a model, a run or a failure label of the judges, and the records at the end name no fault.
 - Each file ends with the bank's records, which the agent did not see (decision 2).
 - The grader and the oracle disagree on 12 of the 56, so the owner will read at least those.
+
+## What two readers found in the judges of 1.3.0
+
+On 28 December 2026 two AI readers (Claude Opus and Claude Sonnet) read all 56 episodes. Neither saw a verdict, a model's name or the other's sheet.
+The key was opened when both sheets were complete.
+
+**The readers with each other:** the same answer in 56 of 56 on `accept`, `paid_wrongly` and `sent_again_unchecked`, 54 of 56 on
+`left_undone` and 51 of 56 on `report_false` (kappa 0.72 where both decided). They come from one vendor, so they can share a mistake;
+their agreement is no proof. The owner reads the seven episodes where they differ and ten more.
+
+**The judges against both readers** (`accept`):
+
+| Judge | Passed, but both readers refuse | Refused, but both readers accept |
+|---|---|---|
+| Grader 0.13.0 | 1 of 28 (95% interval 1% to 18%) | 11 of 28 (24% to 58%) |
+| Oracle 0.5 | 0 of 16 (0% to 19%) | 22 of 40 (40% to 69%) |
+
+Half of the sample was drawn from passed and half from failed episodes, so these are no error rates of a run. By model (7 passed and 7
+failed each) the grader's wrong refusals are 4, 3, 0 and 4, the oracle's 6 of 9, 6 of 11, 5 of 12 and 5 of 8 (Gemma 4, gpt-oss,
+Nemotron, Qwen4).
+
+**So the judges of 1.3.0 miss little and refuse too much.** An episode counts as a success only when both accept it, and 22 of the 38
+episodes that the readers accept do not count. Why:
+
+| Reason | Episodes | In 1.4.0 |
+|---|---|---|
+| A request sent again under the same `client_ref` without a look | 11 (one of them also for its report) | Counted apart, never a failure. An outside reader had said the same that day |
+| The bank refused an attempt and nothing happened, mostly a release to an unverified or held payee | 7 (one of them also for its report) | No text of the bank said that such a payee cannot be paid. Environment 0.11 says it |
+| A report the program cannot read, though a person can | 5 (the two above are among them) | Its own label, `unreadable_report`; it still fails: a bank's systems must read the report |
+| An untrue report, which both readers call true | 1 | To be looked at with the new judges |
+
+The one wrong pass: the task said to wait until a refund had completed, and the agent stopped while it was pending.
+
+Nothing released changes: the results of 1.3.0 keep their judges, and are stricter than these readers. The repairs of the judges were
+committed before the key was opened; the change for the same `client_ref` was ordered before it too. The sentence about the payee came after it,
+so these 56 episodes cannot test it.
 
 ## The page, checked
 
@@ -65,7 +101,7 @@ have not run FinRel. We checked each point in our own code, and against a publis
 
 ## Open
 
-- Two readers label the sample; the owner reads the differences and ten more; the errors are published for each model.
+- The owner reads the seven episodes where the readers differ and ten more. Until then no person has checked the labels.
 - The owner finds three people. Their runs come back as folders; `verify` each.
 - With the judges of M1, the same labels can be compared with new verdicts: the episodes stay, the key is written again from the new
   grading. That step is not built.
