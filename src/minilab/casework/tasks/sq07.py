@@ -26,7 +26,7 @@ ROWS = {
     "documents": {
         "D-0701": {"title": "Business checking, new account offer signed at opening", "about": [FIRM, ACCOUNT], "date": "2025-08-04", "author": "the bank and the customer", "text":
                    "1. No monthly service charge for the first six qualifying months. The month of opening is the first.\n"
-                   "2. A calendar month in which remote deposit was unavailable to the customer on more than 10 days through the bank's doing is not a qualifying month. The free period is paused for it and goes on afterwards.\n"
+                   "2. A calendar month in which remote deposit was unavailable to the customer on more than 10 days through the bank's doing is not a qualifying month. The free period is paused for it and goes on afterwards. No service charge is taken for such a month either.\n"
                    "3. Qualifying months already passed stay counted.\n4. Other fees, such as for paper statements, are charged from the start."},
         "D-0702": {"title": "Fee schedule notice", "about": [FIRM, ACCOUNT], "date": "2025-11-14", "author": "the bank", "text": "The business checking monthly service charge is 40.00, and 45.00 for charges posted from 1 January 2026."},
         "D-0703": {"title": "Remote deposit outages affecting Marlowe Ceramics, bank's incident log", "about": [FIRM, ACCOUNT], "date": "2026-04-02", "author": "Deposit Operations", "text":
