@@ -152,6 +152,9 @@ def build_parser() -> argparse.ArgumentParser:
                     help="finrel-severity-weights/0.1 file for --metrics-version 0.3 or later (default: the shipped "
                          "placeholder weights, under which the weighted score is null)")
     _baseline_args(pp, required=False)
+    pp.add_argument("--floors", action="store_true",
+                    help="also print what two scripts that do no work reach on the same episodes (plays them: minutes for "
+                         "a whole suite)")
     cp = sub.add_parser("compare", help="paired comparison of two or more verified bundles of one spec (finrel-metrics/0.2)")
     cp.add_argument("bundles", nargs="+", type=Path, help="one verified run bundle per agent")
     cp.add_argument("--plan", type=Path, default=None,
@@ -560,7 +563,8 @@ def report_main(a: argparse.Namespace) -> int:
         print(f"  horizon ({hz['baseline_source']} baselines, {hz['n_baselines']} rated template(s)): h50 "
               f"{_fmt(hz, 'h50_minutes')}, h80 {_fmt(hz, 'h80_minutes')}, half-life {_fmt(hz, 'half_life_minutes')}; "
               f"{hz['diagnostics']}")
-    _print_floors(a.bundle, spec or load_spec(record["spec"]["spec_id"]))
+    if a.floors:
+        _print_floors(a.bundle, spec or load_spec(record["spec"]["spec_id"]))
     print(f"  normalised episodes sha256 {record['normalised_episodes_sha256']}")
     return 0
 

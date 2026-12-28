@@ -204,6 +204,9 @@ class TheFloors(Case):
         bundle = scripted_run(self.spec, self.root / "floors", SOME)
         with contextlib.redirect_stdout(io.StringIO()) as out:
             self.assertEqual(cli.main(["report", str(bundle)]), 0)
+        self.assertNotIn("floors on the same", out.getvalue())
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(cli.main(["report", str(bundle), "--floors"]), 0)
         self.assertIn("floors on the same episodes", out.getvalue())
         self.assertNotIn(b"does_nothing", (bundle / "record.json").read_bytes())
 

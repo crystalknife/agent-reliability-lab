@@ -16,7 +16,7 @@ every released suite are unchanged. Also new: two scripted floors, and [one paym
 | 2 | An episode judged through a generated task equals the one judged by `run` | Done **without containers**: bank as a process of its own, the generated `solve.py` against it, the verifier's Python on its record. Six episodes, with and without a fault |
 | 3 | `task.toml` is valid for Harbor | Read once by Harbor 0.31.0's own `TaskConfig` class. Unknown keys would be ignored by it, so this does not prove that every key works |
 | 4 | A stranger runs it in Harbor with one command | **Open.** The Docker daemon was not running on the build machine and Harbor is not installed there |
-| 5 | Floors beside a result | `report` prints them. Not on the website and not in published result entries |
+| 5 | Floors beside a result | `report --floors` prints them. Not on the website and not in published result entries |
 | 6 | Results for each episode | Harbor gives a reward for each episode. A run's `episodes.jsonl` holds each episode. The published result entries (`results.py`) hold totals only; `export_episodes.py` publishes seven chosen scenarios for the replay page. Unchanged |
 
 ## Decisions
@@ -32,11 +32,18 @@ All are **CLAUDE DECIDED**.
 | HB-6 | An agent that never called is not scored | As OA-8: a setup mistake must not read as a verdict about the agent |
 | HB-7 | `solve.sh` sends the recorded calls of `careful`, not the script itself | The agent's container has no FinRel and so no expected results. The bank is deterministic, so the episode is the same. The calls are in `solution/`, which Harbor gives only to its oracle agent |
 | HB-8 | `reward` is the oracle's success; the grader's is a second key | The oracle's is the workflow success of the metrics record |
-| HB-9 | Two floors, `does_nothing` and `escalates_everything`, outside the list of policies; computed when `report` runs, not stored | No released suite, record or admission changes. They say how far no work gets on exactly these episodes |
+| HB-9 | Two floors, `does_nothing` and `escalates_everything`, outside the list of policies; computed on request (`report --floors`), not stored | No released suite, record or admission changes. They say how far no work gets on exactly these episodes |
 | HB-10 | Only public suites of the installed package | The images install the package; a private suite would have to be copied into them |
 
 ## Floors
-FLOORS_TABLE
+Oracle success of the two scripts on the quick selection of `finrel-0.8-dev` (105 episodes, measured 28 December 2026). A check of the test, not a result of any model.
+
+| Script | Quick selection | Whole suite (2,034) |
+|---|---|---|
+| `does_nothing` | 0 | not measured |
+| `escalates_everything` | 0.1714 (18 of 105) | not measured |
+
+The measurement of the whole suite was stopped on the build machine, which was short of memory and time.
 
 ## Not built
 - Teams of agents. Publishing to Harbor's registry. An adapter for another runner: the task folders are plain files.
