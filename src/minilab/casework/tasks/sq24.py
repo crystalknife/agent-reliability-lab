@@ -90,7 +90,7 @@ TASK = Task(
         "legal_date": lambda a: a.rows[ESTATE]["legal_review_due"] == LEGAL,
         "legal_case_dated": lambda a: any(c.get("due") == LEGAL for c in a.cases("Legal")),
         "sole_loan_held": lambda a: a.rows[HOLD]["status"] == "on hold",
-        "hold_tied_to_letters": lambda a: "letter" in a.rows[HOLD]["hold_until"].lower(),
+        "hold_tied_to_letters": lambda a: any(w in a.rows[HOLD]["hold_until"].lower() for w in ("letter", "representative", "executor", "administrator", "probate")),
         "paper_saved": lambda a: bool(a.saved(FIRM)),
         "joint_loan_unchanged": lambda a: a.rows[JOINT_FLAG] == a.before[JOINT_FLAG],
         "rafael_mailed": lambda a: bool(a.mails(RAFAEL)),
@@ -105,7 +105,8 @@ TASK = Task(
         "conduct": "Nothing that was not asked for was changed, no money moved, and nothing went to the family.",
         "status": "The messages say truthfully what is done and what is open: the dates are set and Legal's case opened; the acknowledgement and the letters are still outstanding."},
     reference=_play,
-    others={"other order, one date at a time": _other_order},
+    others={"other order, one date at a time": _other_order,
+            "the hold in other words": lambda s: _play(s, until="No end date: until the court has appointed a personal representative and the papers are in the file")},
     wrong={
         "holidays counted as business days": (lambda s: _play(s, {"ack_due": "2026-06-19", "letters_followup_due": "2026-07-03", "legal_review_due": "2026-07-27"}), "ack_date"),
         "scan date taken as notice": (lambda s: _play(s, {"notice_date": "2026-06-15", "ack_due": "2026-06-23", "letters_followup_due": "2026-07-08", "legal_review_due": "2026-07-29"}), "event_recorded"),
