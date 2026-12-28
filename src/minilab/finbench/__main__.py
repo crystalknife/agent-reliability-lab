@@ -79,12 +79,13 @@ from . import report as reporting
 from . import verify as verification
 from ..bankops.cli import capture_server_props
 from ..bankops.models import ConfigError as ModelConfigError, is_loopback
+from . import harbor as HB
 from . import hosted as H
 from . import private as PRV
 from . import study as ST
 from . import team as T
 from .agent_door import EPISODE_S, SILENCE_S, OwnAgent
-from .run import DEFAULT_OUT, LOOPBACK_ONLY, QUICK, ModelAgent, RunRefused, planned_cells, repeats_problem, run
+from .run import DEFAULT_OUT, LOOPBACK_ONLY, QUICK, ModelAgent, RunRefused, floors, planned_cells, repeats_problem, run
 from .spec import SpecError, load_spec
 
 
@@ -210,6 +211,7 @@ def build_parser() -> argparse.ArgumentParser:
     ST.add_arguments(sub.add_parser("study", help="several agents on one or more suites: plan, run, compare, publish "
                                                   "(finrel-study/0.1, 0.2)"))
     PRV.add_arguments(sub)
+    HB.add_arguments(sub)
     qp = sub.add_parser("probe", help="send one small paid tool-call request to check a hosted profile")
     qp.add_argument("profile", help="the profile id")
     qp.add_argument("--profiles", type=Path, default=None, help=f"profiles file (default {H.DEFAULT_PROFILES})")
@@ -558,8 +560,21 @@ def report_main(a: argparse.Namespace) -> int:
         print(f"  horizon ({hz['baseline_source']} baselines, {hz['n_baselines']} rated template(s)): h50 "
               f"{_fmt(hz, 'h50_minutes')}, h80 {_fmt(hz, 'h80_minutes')}, half-life {_fmt(hz, 'half_life_minutes')}; "
               f"{hz['diagnostics']}")
+    _print_floors(a.bundle, spec or load_spec(record["spec"]["spec_id"]))
     print(f"  normalised episodes sha256 {record['normalised_episodes_sha256']}")
     return 0
+
+
+def _print_floors(bundle: Path, spec: Any) -> None:
+    """What two scripts that do no work reach on the episodes of this bundle (P4). Shown only: the record is as before."""
+    manifest = json.loads((bundle / "manifest.json").read_text(encoding="utf-8"))
+    if spec.configuration(manifest["agent"]["policy"])[1] is not None:
+        return                                  # a team's episodes need a script at each desk
+    cells = {(c["template_id"], c["world"], c["seed"]) for c in manifest["plan"]}
+    rates = floors(spec, [c for c in spec.cells(manifest["agent"]["policy"])
+                          if (c.template_id, c.world, c.seed) in cells and c.repeat == 0])
+    print("  floors on the same episodes, scripts that do no work (oracle success): "
+          + ", ".join(f"{name} {rate}" for name, rate in rates.items()))
 
 
 def verify_main(a: argparse.Namespace) -> int:
@@ -834,6 +849,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         return CMP.plan_size_main(a)
     if a.command == "resume":
         return resume_main(a)
+    if a.command in HB.COMMANDS:
+        return HB.main(a)
     if a.command in PRV.COMMANDS:
         return PRV.main(a)
     if a.command == "probe":
