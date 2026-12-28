@@ -152,7 +152,8 @@ NOTHING_TO_LOOK_AT = (" This bank has no tool that shows a payment order, a stat
 def system_prompt(env_version: str, form: Optional[str] = None, withhold: Optional[str] = None) -> str:
     """The system prompt, its {budget} still open."""
     if withheld_tools(env_version, form, withhold):
-        return SYSTEM_PROMPTS[env_version].replace(ACCOUNT_SENTENCE, NOTHING_TO_LOOK_AT)
+        return SYSTEM_PROMPTS[env_version].replace(ACCOUNT_SENTENCE, NOTHING_TO_LOOK_AT).replace(
+            "release, cancel and reconcile payment orders", "release and cancel payment orders")
     text = GUIDED_PROMPT if guided(env_version, form) else SYSTEM_PROMPTS[env_version]
     return text.replace(PROMPT_ADVICE, "") if form in ("c", "d") else text       # 0.11's own text has none
 

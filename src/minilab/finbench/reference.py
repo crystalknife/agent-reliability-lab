@@ -1058,9 +1058,10 @@ class ReferenceAgent:
                 action = self._gen.send(observation)
             except StopIteration:
                 raise ReferenceProtocolError("the policy already finished") from None
-        # 0.11: a bank may have no way to look. A policy that wants to finds nothing and goes on without the call
+        # 0.11: a bank may have no way to look. A policy that wants to finds nothing and goes on without the call.
+        # An empty list says nothing about the bank: its caller does not pass the tools on
         shown = {t.get("name") for t in tool_schemas or () if isinstance(t, dict)}
-        while self._desk is None and action[0] in LOOKS and action[0] not in shown:
+        while shown and self._desk is None and action[0] in LOOKS and action[0] not in shown:
             action = self._gen.send({})
         tool, arguments = action
         return {"tool": tool, "arguments": arguments}
