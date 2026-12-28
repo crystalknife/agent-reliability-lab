@@ -26,14 +26,12 @@ A judge **accepts** a run when the metrics would count it as good: the grader sa
 
 ## What was played
 
-Full run of 28 December 2026 at commit `v1.2.0-20-g22cce75`: `python scripts/judges_trial.py --out <folder>`.
+One full pass of 28 December 2026 with `python scripts/judges_trial.py --out <folder>`, on the branch `release/1.3.0` at `d1cd44d`; 24 minutes with two workers on a laptop.
+An earlier pass, put together from parts, gave the same figures.
 A sample, by rule. Harmful changes: 70 of the 232 tasks (the first of every situation that has at most 150 ticks, and at least three tasks of each family where
 there are three), without a fault, with the second world of the task, and with every late-commit fault. Correct ways: the first three of these in each family
 (53 tasks), without a fault, with the second world and with the last one. Floors: all 232 tasks. A change or way that changes no call and no report is not
 counted. A planted mistake is looked for in one case of every change in every family for every answer the judge gave.
-
-The answers were computed in parts over several runs and kept on disk. The last commits added harmful changes and changed how a planted mistake is searched, so
-answers already kept for other cases were reused and not played again; the judges, the bank and the agents did not change.
 
 ## Harmful changes
 
