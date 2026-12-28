@@ -1,6 +1,6 @@
 # finrel-casework: bank work judged by Bank-World's method
 
-**Status:** being built since 24 December 2026 for release 1.3.0 ([milestones C1 to C3](MILESTONES_1_3.md)). **No banker has read the tasks yet, and no model has played them.** How to use it: [the guide](../operations/CASEWORK.md).
+**Status:** released in 1.3.0 ([milestones C1 to C3](MILESTONES_1_3.md)). **No banker has read the tasks yet, and no model has been measured on them.** How to use it: [the guide](../operations/CASEWORK.md).
 
 ## What it is
 50 pieces of ordinary bank work: pay a loan off, share out a trust's money, release a reserve, decide presented cheques. 25 are done in one go. In the other 25 the agent works for Dana Whitlock, a simulated relationship manager, who answers

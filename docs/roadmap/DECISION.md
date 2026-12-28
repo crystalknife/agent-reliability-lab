@@ -1,6 +1,6 @@
 # P2: a result to decide on
 
-**Status:** built on 28 December 2026 on the branch `feat/p2-decision`. Not merged, not released. How to use it: [the guide](../operations/DECISION.md).
+**Status:** released in 1.3.0 (28 December 2026). How to use it: [the guide](../operations/DECISION.md).
 
 ## What it is
 `python -m minilab.finbench decide` reads a verified run and answers in one of two ways. With `--limits` it holds the run against limits that three people agreed and

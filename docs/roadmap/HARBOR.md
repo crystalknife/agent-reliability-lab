@@ -1,6 +1,6 @@
 # P4: where people already work (Harbor)
 
-**Status:** built for release 1.3.0, not released yet. **Run in Harbor 0.31.0 with containers since 28 December 2026:** Harbor's `oracle` agent gets reward 1 for a plain episode and for one with a lost reply, and its `nop` agent,
+**Status:** released in 1.3.0. **Run in Harbor 0.31.0 with containers since 28 December 2026:** Harbor's `oracle` agent gets reward 1 for a plain episode and for one with a lost reply, and its `nop` agent,
 which never calls the bank, gets none. The CI job `Harbor tasks smoke` (`scripts/ci/harbor_smoke.sh`) repeats this for every change. No model has played in Harbor yet. How to use it:
 [the guide](../operations/HARBOR.md). Format as of Harbor 0.31.0.
 

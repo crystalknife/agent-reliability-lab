@@ -37,7 +37,7 @@ faults are kept apart from agent failures, so an agent is never charged for a br
 
 The repository holds two things:
 
-- **FinRel** (v1.2): a benchmark of financial-agent reliability. Agents operate a simulated commercial bank, and
+- **FinRel** (v1.3): a benchmark of financial-agent reliability. Agents operate a simulated commercial bank, and
   the harness injects faults: a request is lost, a response is lost, or a commit lands late. FinRel asks whether
   the agent keeps the bank's controls (approvals, idempotency keys, escalation, reconciliation) while it recovers,
   and whether it reports truthfully what happened. Every result is checked by a second, independent instrument and
@@ -106,7 +106,7 @@ python -m minilab.finbench run --spec finrel-0.2-dev --agent local:<model-id> \
 `--seeds 1` plays a third of the suite, for a first look. Leave it out for a run that you want to
 [send in](docs/operations/SUBMISSIONS.md). Without a GPU of your own, use the [notebook for free GPUs](docs/operations/FREE_GPU.md).
 
-**Test your own agent** (new, from the source until release 1.3.0). FinRel starts your program for every episode and gives it the bank's address, by
+**Test your own agent** (new in 1.3). FinRel starts your program for every episode and gives it the bank's address, by
 MCP or plain HTTP. `--quick` plays each of the 57 situations once without a fault and, where there is one, once with a fault. The result is
 self-reported and never ranked. [The guide](docs/operations/OWN_AGENT.md), and two [examples](examples/):
 
@@ -189,7 +189,8 @@ the judges outside the agent's container. [The guide](docs/operations/HARBOR.md)
 
 **Bank work beyond payments** is a separate suite, `finrel-casework-0.1-dev`: 50 tasks such as paying off a loan or sharing out a trust's money, 25 of them
 with a simulated colleague. It follows the method of the paper [Bank-World](https://arxiv.org/abs/2610.39733) by Daniel Rupawalla, with a bank and tasks of our
-own. A second model judges it, so its results never mix with FinRel's payment results, and they can't be compared with the paper's. [The guide](docs/operations/CASEWORK.md).
+own. A second model judges it, so its results never mix with FinRel's payment results, and they can't be compared with the paper's. No model has been measured on
+it yet, and no banker has read the tasks. [The guide](docs/operations/CASEWORK.md).
 
 ## FinRel: the financial-agent reliability benchmark
 
@@ -328,13 +329,13 @@ docker/               Harness and frontend images (see compose.yaml)
 
 ## Project status
 
-v1.2 (December 2026) has the software that was planned: Indian payment rails, long tasks, teams, studies with a
-ranked leaderboard, a private tier, a website with an open API and live runs, a review page for bankers, and a suite with a stricter
-check of the final report
-([`docs/roadmap/V1.md`](docs/roadmap/V1.md), [`CHANGELOG.md`](CHANGELOG.md)). The next step lets you test your own finished agent
-([release plan](docs/roadmap/RELEASE_PLAN.md)). What FinRel still lacks is evidence:
+v1.3 (December 2026) lets you test your own finished agent and decide on the result, and adds 50 pieces of bank work beyond payments. Before
+it came Indian payment rails, long tasks, teams, studies with a ranked leaderboard, a private tier, a website with an open API and live runs, and a review
+page for bankers ([`docs/roadmap/V1.md`](docs/roadmap/V1.md), [`CHANGELOG.md`](CHANGELOG.md), [release plan](docs/roadmap/RELEASE_PLAN.md)).
+What FinRel still lacks is evidence:
 
-- more models on the newer suites: four open models have played `finrel-0.7-dev`, and none has played `finrel-0.8-dev`;
+- more models on the newer suites: four open models have played `finrel-0.7-dev`, one has played a part of `finrel-0.8-dev`, and none has been measured on the
+  casework tasks;
 - a review of the tasks and of the severity weights by people who work in bank operations, and human time baselines;
 - a pre-registered confirmatory study, the only thing that can rank agents. Hosted models in it need an approved budget.
 

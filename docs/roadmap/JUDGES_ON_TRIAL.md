@@ -1,6 +1,6 @@
 # P3: the judges on trial
 
-**Status:** built on 28 December 2026 on the branch `feat/p3-judges-on-trial`. Everything here is evidence about our two judges, played with scripted
+**Status:** released with 1.3.0 (28 December 2026). Everything here is evidence about our two judges, played with scripted
 agents. It says nothing about any model.
 
 ## What it is

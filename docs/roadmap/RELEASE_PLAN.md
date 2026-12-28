@@ -1,6 +1,6 @@
 # Release plan
 
-**Status:** 24 December 2026. Release 1.2.0 is out. The owner asked for this plan. It turns [the next plan](NEXT_PLAN.md) into releases: that page says why each step
+**Status:** 28 December 2026. Release 1.3.0 is out. The owner asked for this plan. It turns [the next plan](NEXT_PLAN.md) into releases: that page says why each step
 is worth it and when it is done, this one says what ships together and what it waits for. **On 24 December the owner approved [the complete plan](COMPLETE_PLAN.md) and asked for its next steps in the next release.** The table is changed accordingly; [the milestone page](MILESTONES_1_3.md) says what is being built.
 
 ## The releases
@@ -9,7 +9,7 @@ is worth it and when it is done, this one says what ships together and what it w
 |---|---|---|---|
 | **1.2.0** ([released](https://github.com/crystalknife/agent-reliability-lab/releases/tag/v1.2.0)) | A suite with a stricter check of the final report, results of four open models, the review page for bankers, the free-GPU notebook | Done on 2026-12-24 | Nothing |
 | **1.2.x** | Corrections only: a fault in the package, or a wrong text on the site | A test shows the fault first | Nothing for the site; a word for the package |
-| **1.3.0: your own agent, a result to decide on, and bank work by Bank-World's method** | P0 to P4 and P6 of the plan: test your own agent; harder forms of the main test; pass, fail or not enough evidence; judges that were put on trial; a package for Harbor; the suite `finrel-casework` | Every milestone on the [milestone page](MILESTONES_1_3.md) meets its "done when", or is left out and said so | The merges and the release |
+| **1.3.0** ([released](https://github.com/crystalknife/agent-reliability-lab/releases/tag/v1.3.0))**: your own agent, a result to decide on, and bank work by Bank-World's method** | P0 to P4 and P6 of the plan: test your own agent; harder forms of the main test; pass, fail or not enough evidence; judges that were put on trial; a package for Harbor; the suite `finrel-casework` | Every milestone on the [milestone page](MILESTONES_1_3.md) meets its "done when", or is left out and said so. Done on 2026-12-28; open: a model's run on `finrel-casework` | Nothing |
 | **1.4.0: somebody answers, and something goes wrong** | P5 and P7: a payments bank with a colleague and "prepare only"; stop, take over, recall | Every task is admitted | A banker has read the new rules |
 | **Later** | P8 and P10, if P6 or P7 shows that such tasks tell agents apart | as in the plan | One word for each |
 | **The first study** | Models compared by a plan registered beforehand: the first result that may rank anything (P11) | The plan's own rules | The models, and a budget if hosted ones take part |

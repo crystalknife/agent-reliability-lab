@@ -88,7 +88,7 @@ Start with the [project README](../README.md). This index lists every document, 
 |---|---|
 | [Where FinRel stands (December 2026)](research/FINREL_POSITION_2026-12.md) | Closest benchmarks, defects of our score, what to improve and which gaps to fill |
 | [The complete plan](roadmap/COMPLETE_PLAN.md) ([research notes](research/2026-12-24-complete-plan/)) | What FinRel lacks to be among the best and what banks need, in steps P0 to P11. Approved by the owner on 24 December 2026 |
-| [Milestones of 1.3.0](roadmap/MILESTONES_1_3.md) | What is being built for the next release, and its state |
+| [Milestones of 1.3.0](roadmap/MILESTONES_1_3.md) | What was built for release 1.3.0, how it was reviewed, and what is open |
 | [The plan before](roadmap/NEXT_PLAN.md) ([research notes](research/2026-12-24/)) | Replaced by the complete plan; kept for its reasons |
 | [Benchmark landscape](research/BANKING_BENCHMARK_LANDSCAPE.md) | Banking and financial agent benchmarks, validated |
 | [Research gap](research/BANKOPS_RESEARCH_GAP.md) | Where BankOps fits |

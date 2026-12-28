@@ -1,6 +1,6 @@
 # N1: bring your own agent
 
-**Status:** built on 24 December 2026 on the branch `feat/own-agent`, for release 1.3.0. The owner started it that day (NP-1, RP-4), before the vendors were
+**Status:** built on 24 December 2026, released in 1.3.0. The owner started it that day (NP-1, RP-4), before the vendors were
 asked; their answers can still change it. How to use it: [the guide](../operations/OWN_AGENT.md).
 
 ## What it is

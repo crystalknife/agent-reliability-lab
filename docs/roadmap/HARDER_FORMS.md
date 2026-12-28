@@ -1,6 +1,6 @@
 # P1: is the test hard enough?
 
-**Status:** built on 28 December 2026 on the branch `feat/p1-harder-forms`, for release 1.3.0 (milestone P1 of the complete plan). One open
+**Status:** released in 1.3.0 (28 December 2026, milestone P1 of the complete plan). One open
 model has played the four forms: **form d is harder**, the others are not shown to be ([the result](#what-an-open-model-did)). The answer is provisional until a strong model has played them.
 
 ## What it is

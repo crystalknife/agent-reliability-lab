@@ -5,7 +5,7 @@
 In short:
 - **Your own finished agent** can take the test, by MCP or plain HTTP.
 - **`decide`** says pass, fail or not enough evidence, against limits that you set beforehand.
-- **`finrel-casework-0.1-dev`:** 50 pieces of bank work beyond payments, after the method of the Bank-World paper.
+- **`finrel-casework-0.1-dev`:** 50 pieces of bank work beyond payments, after the method of the Bank-World paper. New: no model has been measured on it yet.
 - **More about the test itself:** the bank in four harder forms, both judges on trial, and FinRel as tasks for Harbor.
 
 No released suite, bank, judge, metric or result changed. There is still no ranking.
@@ -18,7 +18,8 @@ No released suite, bank, judge, metric or result changed. There is still no rank
 - **Bank work beyond payments: `finrel-casework-0.1-dev`.** 50 tasks: 25 done in one go, 25 with a simulated colleague who answers questions, approves in a
   queue and changes the instructions. The method is that of the paper [Bank-World](https://arxiv.org/abs/2610.39733) (Daniel Rupawalla, CC BY 4.0); the
   bank, the tasks and the code are our own, and the scores can't be compared with the paper's. A second model judges the work, so its results never mix
-  with those of the payment suites. No banker has read the tasks yet. `python -m minilab.casework`, [guide](docs/operations/CASEWORK.md),
+  with those of the payment suites. **No model has been measured on these tasks yet, and no banker has read them;** the first run may
+  still show mistakes in them. `python -m minilab.casework`, [guide](docs/operations/CASEWORK.md),
   [comparison with the paper](docs/roadmap/CASEWORK.md).
 - **A result to decide on.** `decide` holds a verified run against limits agreed before it (pass, fail, not enough evidence), or against an earlier run
   (better, worse, not worse, cannot tell). It names every failing task and payment. [Guide](docs/operations/DECISION.md).

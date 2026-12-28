@@ -45,7 +45,7 @@ These are solutions whose right verdict is known: correct ones, and some with on
 ## What a score means
 - **1** means that every point was met. **0** means that a mandatory one failed, for example money moved before the approval, however good the rest was.
 - A score describes one model, with one colleague and one judge, on these 50 public tasks. It is not a ranking, it cannot be compared with the Bank-World paper, and it does not say that an agent is fit for a bank.
-- No banker has read the tasks yet.
+- No banker has read the tasks yet, and no model has been measured on them. The first run may still show mistakes in them.
 
 ## On a free GPU
 `scripts/casework_gpu.sh` runs all of this on Kaggle with two open models. It has not been run yet.
