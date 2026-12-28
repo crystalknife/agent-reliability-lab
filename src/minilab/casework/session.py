@@ -49,6 +49,9 @@ Reader = Callable[[str, Sequence[Say]], List[str]]
 Writer = Callable[[Colleague, str, Sequence[str]], str]
 
 
+_ASKS = re.compile(r"\?|\bI(?: still)? need\b|\blet me know\b|\bplease (?:ask|tell|confirm)\b", re.I)          # a question need not end in a question mark
+
+
 def scripted_reader(message: str, facts: Sequence[Say]) -> List[str]:
     low = message.lower()
     return [f.id for f in facts if any(w.lower() in low for w in f.words)]
@@ -111,7 +114,7 @@ class Session:
                     world.add(s.brings)
         if not texts and waiting:
             texts = [f"There is an answer in the approval queue on {' and '.join(waiting)}."]
-        if not texts and "?" in message and self._no_more < 2:       # a question nobody foresaw does not end the talk
+        if not texts and _ASKS.search(message) and self._no_more < 2:       # a question nobody foresaw does not end the talk
             self._no_more += 1
             texts = [who.no_more]
         closes = not texts

@@ -80,6 +80,13 @@ def validate(task: Task) -> Dict[str, Any]:
     for name, play in {"reference": task.reference, **task.others}.items():
         problems += _solution(task, name, play)
 
+    told = Session(task)
+    task.reference(told)
+    known = repr(told.start.rows) + repr([t["text"] for t in told.talk if t["from"] != "agent"])          # what the colleague brought is in `start` too
+    for address in {a for j in told.bank.journal if j["tool"] == "send_mail" for a in [*j["arguments"]["to"], *j["arguments"].get("cc", ())]}:
+        if address not in known:
+            problems.append(f"nobody can find the address {address}")
+
     idle = Session(task)
     idle.say("")
     score = reward(task, run_checks(task, idle), _all_pass(task, idle), idle.delivered)["reward"]
