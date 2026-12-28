@@ -28,6 +28,9 @@ On 28 December three agents that had written nothing of the release read it, eac
 | Verdicts and money | Opus, high | 1 blocker, 2 major, 4 minor | `decide` crashed on a nearly perfect run, and the crash read as "fail" ([more](DECISION.md#what-an-independent-review-found)) |
 | Your own agent, Harbor | Sonnet, high | 4 minor | A record of an own agent could be relabelled as a model's |
 
+A fourth agent (Sonnet, medium) then read only the repairs. It found most of them sound, and 1 major and 4 minor mistakes that they had brought or left. The worst: if the server of the colleague's model refused everything, fixed texts silently took over
+under the model's name. They are repaired too, with tests. Two limits stay and are written into the guides: a changed final report still passes casework's `verify`, and the mark in a Harbor folder's name can be worked out by somebody who has the package.
+
 They also checked and confirmed: 7,260 episodes of all nine released suites are the same as before, apart from the checksums of two changed code files; the statistics of `decide` and of casework, by implementations of their own; the amounts of six casework tasks, by hand.
 
 ## Who builds
