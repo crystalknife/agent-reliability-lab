@@ -28,6 +28,7 @@ import multiprocessing as mp
 import os
 import pickle
 import signal
+import sys
 import threading
 import time
 from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, wait
@@ -67,7 +68,12 @@ def _leave_with_the_parent(leash: Any) -> None:
         leash.recv_bytes()                               # nothing is ever sent: it returns when the parent lets go or dies
     except (EOFError, OSError):
         pass
-    os._exit(1)
+    door = sys.modules.get("minilab.finbench.agent_door")        # loaded only when a tester's own agent plays
+    try:
+        if door is not None:
+            door.end_programs()
+    finally:
+        os._exit(1)
 
 
 def _start(job: bytes, run_dir: str, source: Any, leash: Any, crew: Any) -> None:

@@ -180,6 +180,7 @@ class Door:
         self.began = time.monotonic()
         try:
             self.process = subprocess.Popen(_command(self.agent.start), stdin=subprocess.DEVNULL, env=_environment(url), **group)
+            _running.append(self.process)
         except (OSError, ValueError) as e:
             raise self._did_not_start(f"the program cannot be started ({e})") from None
 
@@ -233,6 +234,7 @@ class Door:
             with contextlib.suppress(subprocess.TimeoutExpired):
                 self.process.wait(grace_s)
             _end(self.process)
+            _running.remove(self.process)
             self.process = None
         if self.server is not None:
             self.server.shutdown()
@@ -266,6 +268,15 @@ def _environment(url: str) -> Dict[str, str]:
         env.update(dict.fromkeys(("NO_PROXY",) if os.name == "nt" else ("no_proxy", "NO_PROXY"),
                                  f"{direct},{BIND}".lstrip(",")))
     return env
+
+
+_running: List[subprocess.Popen] = []
+
+
+def end_programs() -> None:
+    """For a worker that leaves at once: no agent goes on working for a run that is gone."""
+    for process in list(_running):
+        _end(process)
 
 
 def _end(process: subprocess.Popen) -> None:

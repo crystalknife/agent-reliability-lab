@@ -11,7 +11,7 @@ real bank is involved, and FinRel sends nothing anywhere.
 Python 3.10 or newer, in a new folder. See the [README](../../README.md#quickstart) for the current package. Check that it works:
 
 ```bash
-python -m minilab.finbench run --spec finrel-0.2-dev --agent reference:careful --out runs
+python -m minilab.finbench run --spec finrel-0.2-dev --agent reference:careful --out ../finrel-runs
 ```
 
 ## 2. Write the start program
@@ -45,12 +45,12 @@ The episode ends when your agent calls `finish`. Text that it writes instead of 
 
 ```bash
 # one payment, three episodes (no fault, a lost request, a lost reply): does the connection work?
-python -m minilab.finbench run --spec finrel-0.8-dev --agent own:my-agent-1.0 --start "python my_agent.py" --seeds 1 --templates FR8-F1-PAY-01@1 --out runs
+python -m minilab.finbench run --spec finrel-0.8-dev --agent own:my-agent-1.0 --start "python my_agent.py" --seeds 1 --templates FR8-F1-PAY-01@1 --out ../finrel-runs
 # every situation once without a fault and, where there is one, once with a fault: 105 episodes
-python -m minilab.finbench run --spec finrel-0.8-dev --agent own:my-agent-1.0 --start "python my_agent.py" --quick --workers 1 --out runs
+python -m minilab.finbench run --spec finrel-0.8-dev --agent own:my-agent-1.0 --start "python my_agent.py" --quick --workers 1 --out ../finrel-runs
 
-python -m minilab.finbench verify runs/<run id>
-python -m minilab.finbench report runs/<run id> --metrics-version 0.5
+python -m minilab.finbench verify ../finrel-runs/<run id>
+python -m minilab.finbench report ../finrel-runs/<run id> --metrics-version 0.5
 ```
 
 - **The name** after `own:` is recorded and shown. Put your agent's version into it. Letters, digits and `. _ @ + -`, at most 80.
@@ -58,7 +58,7 @@ python -m minilab.finbench report runs/<run id> --metrics-version 0.5
   environment, not into the command: other programs on your computer can see a command line.
 - **On Windows:** in PowerShell write each command on one line.
 - **To stop and go on:** a run that was started with `--workers` stops with Ctrl-C and goes on with
-  `python -m minilab.finbench resume runs/<run id> --start "python my_agent.py"`. Without `--workers`, Ctrl-C ends it for good.
+  `python -m minilab.finbench resume ../finrel-runs/<run id> --start "python my_agent.py"`. Without `--workers`, Ctrl-C ends it for good.
 - **More than one at a time:** `--workers 4` plays four episodes side by side, if your model's server can take it.
 
 The quick selection is a **smoke test**. It shows whether your agent works at all and where it fails. It is too small for an interval, so none is
@@ -93,7 +93,8 @@ The record says **"own agent, self-reported"**. FinRel can compute every verdict
 - which program played, or with which model;
 - how many runs were thrown away before this one;
 - whether your agent looked up the answers. The public suites and their expected results are in the installed package, and a program that can read files can read
-  them. Run an agent with file or shell tools where it cannot see the package.
+  them. The run folder is as telling: it holds the plan of all faults.
+  Run an agent with file or shell tools where it can see neither.
 
 So these results are never ranked. On the website they stand in a table of their own. To send one, see [SUBMISSIONS.md](SUBMISSIONS.md).
 

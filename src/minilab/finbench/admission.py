@@ -605,7 +605,8 @@ def _manifest_problems(manifest: bytes, summary: bytes, spec: Spec, policy: str,
     if sub("agent", "kind") == "own" and spec.raw["split"] != "public":
         checks += (("model_location", bool(sub("agent", "model_location")), True),)
     if tested:                                                # the name the episodes carry (model_config) is this one
-        checks += (("model_id", sub("agent", "model_id"), sub("model_config", "model_id")),
+        checks += (("kind", sub("agent", "kind") == "own", sub("model_config", "kind") == "own"),
+                   ("model_id", sub("agent", "model_id"), sub("model_config", "model_id")),
                    ("server", isinstance(sub("agent", "server") or {}, dict), True))
     wrong = [name for name, got, want in checks if got != want]
     found = [f"the manifest does not describe this run: {', '.join(wrong)} differ"] if wrong else []
