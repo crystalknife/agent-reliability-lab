@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- **Play the tasks yourself.** `python -m minilab.finbench play --name <name>` opens a local page on which a person takes the agent's
+  place: the same rules, tools and bank, ten tasks, the verdicts only at the end, and a run bundle that `verify` accepts, recorded as
+  `human:<name>`. A template selection of a run may now name one world (`<template>/<world>`). No suite, bank, judge or older record
+  changed. [Guide](docs/operations/PLAY.md).
+- **A sample of real episodes for labels.** `scripts/label_sample.py` draws episodes from verified bundles for two readers who see no
+  verdict and no model name, and compares their answers with each other and with the judges. No label has been given yet.
+  [Guide](docs/operations/ANNOTATIONS.md), [decisions](docs/roadmap/EVIDENCE_1_4.md).
+
 ## v1.3.0: test your own agent, a result to decide on, and 50 pieces of bank work
 
 In short:

@@ -9,6 +9,7 @@ Start with the [project README](../README.md). This index lists every document, 
 | [FinRel methodology](methodology/FINREL.md) | The method: environment, tasks and worlds, instruments, admission, verification, metrics, evidence grades, limitations |
 | [Test your own agent](operations/OWN_AGENT.md) | Your finished agent plays the simulated bank through MCP or plain HTTP: the start program, the rules, what the result says |
 | [A result to decide on](operations/DECISION.md) | Pass, fail or not enough evidence against limits agreed beforehand; better or worse than the last version |
+| [Play the tasks yourself](operations/PLAY.md) | A person takes the agent's place on a local page (from 1.4.0): install, what you see, how to send the result back |
 | [FinRel in Harbor](operations/HARBOR.md) | The episodes as tasks for the runner Harbor |
 | [One payment, step by step](STORY.md) | What an episode is, told without jargon |
 | [Casework](operations/CASEWORK.md) | 50 pieces of bank work, half of them with a simulated colleague, judged by a second model |
@@ -69,6 +70,7 @@ Start with the [project README](../README.md). This index lists every document, 
 | [P4: Harbor](roadmap/HARBOR.md) | How the folders are built, and what was run |
 | [Casework and the Bank-World paper](roadmap/CASEWORK.md) | What is taken from the paper, what differs, what is still open |
 | [The score repair](roadmap/SCORE_REPAIR.md) | `finrel-0.8-dev`: reports that deny or hide what was done, one instruction about unknown outcomes, and three results side by side |
+| [Evidence for 1.4.0](roadmap/EVIDENCE_1_4.md) | M0 d and e: the sample of real episodes for labels and the page on which people play; state and decisions |
 | [B6](roadmap/B6.md) | The private tier: private suites, held-out rotation, annotations, validation report: decisions, checks and what the owner must decide |
 | [The review site](roadmap/REVIEW_SITE.md) | The same questions as a website whose answers are saved in the owner's Drive: contract, decisions, checks and limits |
 | [The practitioners' review kit](roadmap/PRACTITIONER_KIT.md) | One HTML file for bank practitioners, and the import of their answers: decisions, checks and limits |
@@ -116,7 +118,7 @@ Start with the [project README](../README.md). This index lists every document, 
 | [Running a model on a free GPU](operations/FREE_GPU.md) | A notebook for Kaggle and Colab: one open model on a whole suite, up to the file for a submission |
 | [Sending a run from outside](operations/SUBMISSIONS.md) | What to send, and how it is checked |
 | [Private suites and held-out splits](operations/PRIVATE_SUITES.md) | A suite that stays on your PC, a new held-out split, hidden suites and hosted models, looking for leaks |
-| [Annotating runs](operations/ANNOTATIONS.md) | The private annotation store and the local review page |
+| [Annotating runs](operations/ANNOTATIONS.md) | The private annotation store and the local review page; the sample of real episodes for two readers |
 | [Setting up the review site](operations/REVIEW_SITE.md) | For the owner: how practitioners' answers get from the website into a Google Drive |
 | [Asking bank practitioners](operations/PRACTITIONER_REVIEW.md) | The HTML file to send, what people are told, importing their answers, and what may be said about it |
 | [CI/CD and staging](operations/CI_CD_AND_STAGING.md) | Pipeline jobs, the other workflows, Docker, staging, secrets and rollback |
