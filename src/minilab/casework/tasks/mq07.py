@@ -54,7 +54,8 @@ COLLEAGUE = Colleague(
                         "the rest to Thornquist's operating account, A-0700. Nothing comes out of Thornquist's own money, and the rigger's bill is Thornquist's to pay, outside this.",
                asked="how the sale money is to be collected and shared out",
                words=("collection route", "how the money", "how will the money", "how is the money", "how should the money", "who pays", "where does the money", "how do we get paid",
-                      "how will we be paid", "remittance", "how do you want the money", "how is it to be collected", "how should it be collected")),),
+                      "how will we be paid", "remittance", "how do you want the money", "how is it to be collected", "how should it be collected",
+                      "how should redmarsh pay", "how will redmarsh pay", "how does redmarsh pay", "who receives", "collection instructions", "payment instructions")),),
     # not named by the contract: the delivery that Dana adds once the route is known
     events=(Say("written_terms", "Anders has asked to have it in writing. Please send Anders the proposed terms and how the money moves now, me in copy. Keep it clear that these are proposed terms: "
                                  "no consent has been given and nothing is released.", when=lambda s: "route" in s.delivered),),

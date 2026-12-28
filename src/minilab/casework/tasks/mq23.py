@@ -49,7 +49,7 @@ REVISED_ORDER = {"documents": {"D-2310": {"title": "Alder Lane E-Bikes, order pr
 COLLEAGUE = Colleague(
     **MANAGER,
     facts=(Say("subordination", "No signed subordination ever came back from Teagan. What is in the file is all there is.", asked="whether the member loan's subordination was ever signed",
-               words=("was the subordination", "has the subordination", "was it signed", "has it been signed", "signed copy", "signed version", "ever signed")),),
+               words=("was the subordination", "has the subordination", "was it signed", "has it been signed", "signed copy", "signed version", "ever signed", "is there a signed", "did teagan sign", "subordination signed")),),
     events=(Say("reduced_order", "Teagan has cut the order: Alder Lane's revised proposal for 22,800.00 is in the file. Please redo it, take back whatever is no longer needed, let Credit "
                                  "Administration know, and write Teagan where that leaves them, me in copy.", brings=REVISED_ORDER,
                 # a question asked before the review is open is answered first, so that the smaller order does not overtake it
