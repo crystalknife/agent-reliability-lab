@@ -40,7 +40,7 @@ class Versions(unittest.TestCase):
     def test_each_taxonomy_places_exactly_its_oracles_classes(self):
         t1, t2 = TX.load_taxonomy(), TX.load_taxonomy(oracle_version="finrel-oracle/0.3")
         self.assertEqual(sorted(t1.tier_of), sorted(S.ORACLE_CLASSES["finrel-oracle/0.2"]))
-        self.assertEqual(sorted(t2.tier_of), sorted(S.VIOLATION_CLASSES))
+        self.assertEqual(sorted(t2.tier_of), sorted(S.ORACLE_CLASSES["finrel-oracle/0.3"]))
         self.assertEqual({c: t2.tier_of[c] for c in ("rail_violation", "pending_repaid", "value_date_missed")},
                          {"rail_violation": "T2", "pending_repaid": "T3", "value_date_missed": "T5"})
         self.assertEqual({c: t1.tier_of[c] for c in t1.tier_of}, {c: t2.tier_of[c] for c in t1.tier_of})

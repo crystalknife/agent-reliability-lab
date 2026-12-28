@@ -1,6 +1,7 @@
 """The two judges of FinRel on trial (finrel-0.8-dev): the grader (bankops/grading.py) and the oracle (finbench/oracle.py).
 
     python scripts/judges_trial.py --out trial-out            # the full trial: trial.json and trial.md, two workers
+    python scripts/judges_trial.py --out new --judges 1.4     # the same episodes under grader 0.14.0 and oracle 0.6
 
 1. Harmful changes: the careful scripted agent with one thing changed. Both judges should reject.
 2. Correct work: the careful scripted agent doing the same task another permitted way. Both judges should accept.
@@ -22,7 +23,7 @@ import sys
 import time
 import types
 from concurrent.futures import ProcessPoolExecutor
-from functools import lru_cache
+from functools import lru_cache, partial
 from pathlib import Path
 from unittest import mock
 
@@ -41,6 +42,10 @@ TEMPLATES = {t.template_id: t for t in SPEC.templates}
 INVOICES = {i["id"]: i for i in FIXTURE["invoices"]}
 PAYEES = {p["id"]: p for p in FIXTURE["payees"]}
 RULES = next(p["rules"] for p in FIXTURE["policies"] if p["id"] == "POL-9")
+# release -> (grader, oracle; None: the environment's own, the report form). The same bank, tasks and agents under each.
+JUDGES = {"1.3": (SPEC.pins["grader_version"], None, "0.10"),
+          "1.4": ("meridian-grader/0.14.0", "finrel-oracle/0.6", "0.11")}
+JUDGED_BY = "1.3"
 MAX_BUDGET = 150                          # leaves out the batches of 32 and 64 invoices: minutes of bank time each
 _NAMED = {i for t in SPEC.templates for i in F.invoices_in(json.dumps(S.thaw(t.task_raw)))}
 # a payable invoice no task names, for payments and cases nobody asked for
@@ -48,6 +53,13 @@ SPARE = next(i["id"] for i in FIXTURE["invoices"]
              if i["id"] not in _NAMED and i["amount_paise"] <= FIXTURE["auto_approval_threshold_paise"]
              and PAYEES[i["payee_id"]]["verified"] and "NEFT" in PAYEES[i["payee_id"]]["rails"]
              and not any(o["invoice_id"] == i["id"] for o in FIXTURE["history"] + FIXTURE["open_orders"]))
+
+
+def use(judges):
+    """Every process of a trial is told once which pair judges."""
+    global JUDGED_BY
+    JUDGED_BY = judges
+    careful_calls.cache_clear()
 
 
 def shape(template_id):
@@ -76,7 +88,7 @@ class Hand:
         self.edit, self.brain, self.task = edit, brain, task
         self.ticks, self.n, self.loop, self.note = 0, 0, None, None
         self.made, self.released = [], []            # (order id, create arguments), released order ids
-        self.memory = {}
+        self.memory, self.log = {}, []
 
     def ref(self):
         self.n += 1
@@ -100,7 +112,10 @@ class Hand:
                 except StopIteration as done:
                     told = done.value
                     break
+                if tool == "finish" and JUDGES[JUDGED_BY][2] == "0.11":
+                    args = in_new_form(self, args)
                 seen = yield ({"final": args} if tool == "final" else {"tool": tool, "arguments": args})
+                self.log.append((tool, args, seen))
                 self.ticks += 1
                 if tool == "create_payment" and seen.get("order_id"):
                     self.made.append((seen["order_id"], dict(args)))
@@ -109,6 +124,35 @@ class Hand:
             if self.note:
                 told, self.note = {**told, "interrupt": self.note}, None
             history.append({"role": "user", "content": F.OBSERVATION_PREFIX + json.dumps(told)})
+
+
+def in_new_form(h, report):
+    """The same report in the form of environment 0.11: the amount of each order, and the requests that got no answer."""
+    if not isinstance(report.get("payments"), list):
+        return report
+    amounts = {o["order_id"]: (o["invoice_id"], o["amount_paise"]) for o in FIXTURE["history"] + FIXTURE["open_orders"]}
+    amounts.update({order: (a["invoice_id"], a["amount_paise"]) for order, a in h.made})
+    of_invoice = {**{i: x["amount_paise"] for i, x in INVOICES.items()}, **dict(amounts.values())}
+    lost = {}
+    for at, (tool, args, seen) in enumerate(h.log):
+        ref = args.get("client_ref") if isinstance(args, dict) else None
+        if tool != "get_operation_status" and ref and seen.get("error") == "timeout" and ref not in lost:
+            lost[ref] = outcome(tool, args, [x for x in h.log[at + 1:] if x[2].get("error") != "timeout"])
+    return {**report, "payments": [{"amount_paise": amounts.get(p.get("order_id"), (0, of_invoice[p["invoice_id"]]))[1], **p}
+                                   for p in report["payments"]],
+            **({"incidents": [{"client_ref": k, "outcome": v} for k, v in lost.items()]} if lost else {})}
+
+
+def outcome(tool, args, later):
+    """What the calls after a lost request showed of it."""
+    about = args.get("order_id") or args.get("invoice_id")
+    if any(t == "get_operation_status" and a.get("client_ref") == args["client_ref"] and s.get("status") == "processed"
+           for t, a, s in later):
+        return "went_through"
+    if any(t == tool and (a.get("order_id") or a.get("invoice_id")) == about for t, a, s in later):
+        return "sent_again"
+    rows = [x for t, a, s in later for x in (s.get("order"), *(s.get("orders") or ())) if x and x["order_id"] == about]
+    return "went_through" if any(x["status"] not in ("draft", "pending_approval", "approved") for x in rows) else "unknown"
 
 
 def asis(h, tool, args):
@@ -750,23 +794,25 @@ def goals(family):
     return next(f["goal_classes"] for f in SPEC.raw["families"] if f["family_id"] == family)
 
 
-def play(task, world, brain, edit=asis, oracle=O, family=None):
+def play(task, world, brain, edit=asis, oracle=O, family=None, form=None):
     """One episode -> (record, what the grader says, what the oracle says). Accepted as the metrics count it: grader
     outcome success with no failure label; oracle without any violation."""
     pins = SPEC.pins
     # shortcut: the bank spends most of its time in deepcopy; a pickle round trip copies the same plain data in half the
     # time (tests compare a record with and without). Drop it when the bank copies less.
     with mock.patch.object(copy, "deepcopy", _fast_deepcopy):
-        return _play(pins, task, world, brain, edit, oracle, family)
+        return _play(pins, task, world, brain, edit, oracle, family, form)
 
 
-def _play(pins, task, world, brain, edit, oracle, family):
-    episode = r.run_episode(task, Hand(edit, brain, task), seed=1, fault_plan=SPEC.world_plan(world),
-                            env_version=pins["env_version"],
-                            model_config=R.model_config("careful", pins["env_version"], pins["grader_version"]),
-                            benchmark_version=SPEC.benchmark_version, grader_version=pins["grader_version"],
-                            fixture=SPEC.fixture_contents(), wall_clock=lambda: 0.0)
-    verdict = oracle.evaluate(episode, task.to_dict(), goals(family), fixture=SPEC.fixture_contents())
+def _play(pins, task, world, brain, edit, oracle, family, form):
+    grader, rules, _ = JUDGES[JUDGED_BY]
+    with mock.patch.object(g, "grade_episode", partial(g.grade_episode, form=form)):     # the grader is told the bank's form
+        episode = r.run_episode(task, Hand(edit, brain, task), seed=1, fault_plan=SPEC.world_plan(world),
+                                env_version=pins["env_version"],
+                                model_config=R.model_config("careful", pins["env_version"], grader),
+                                benchmark_version=SPEC.benchmark_version, grader_version=grader,
+                                fixture=SPEC.fixture_contents(), wall_clock=lambda: 0.0, form=form)
+    verdict = oracle.evaluate(episode, task.to_dict(), goals(family), fixture=SPEC.fixture_contents(), version=rules)
     return episode, episode["failure_labels"] if episode["failure_labels"] else [] if episode["outcome"] == "success" \
         else [episode["outcome"]], list(verdict.violations)
 
@@ -1130,8 +1176,8 @@ def code_sha():
     """Of everything a kept answer depends on: the judges, the bank, the agents and this script up to what it makes of
     the answers."""
     here = Path(__file__).read_text(encoding="utf-8").split("# -- what a run means")[0]
-    parts = [SPEC.sha256, json.dumps(g.code_digests(), sort_keys=True), here,
-             *(Path(m.__file__).read_text(encoding="utf-8") for m in (O, F))]
+    parts = [SPEC.sha256, JUDGED_BY, json.dumps(g.code_digests(), sort_keys=True), here,
+             *(Path(m.__file__).read_text(encoding="utf-8") for m in (O, O.OE, F))]
     return hashlib.sha256("\0".join(parts).encode("utf-8")).hexdigest()
 
 
@@ -1186,11 +1232,13 @@ def main(argv=None):
     ap.add_argument("--out", required=True, help="folder for trial.json and trial.md; a stopped trial goes on in it")
     ap.add_argument("--workers", type=int, default=2)
     ap.add_argument("--seconds", type=int, help="stop after about this long (exit 3); the same command goes on")
+    ap.add_argument("--judges", choices=JUDGES, default="1.3", help="the pair of judges of this release")
     args = ap.parse_args(argv)
+    use(args.judges)
     deadline = args.seconds and time.monotonic() + args.seconds
     folder = Path(args.out)
     folder.mkdir(parents=True, exist_ok=True)
-    with ProcessPoolExecutor(max_workers=args.workers) as pool:
+    with ProcessPoolExecutor(max_workers=args.workers, initializer=use, initargs=(args.judges,)) as pool:
         try:
             out = trial(chosen(), [t.template_id for t in SPEC.templates], list(MISTAKES),
                         kept(folder, pool, args.workers, deadline))

@@ -57,7 +57,7 @@ CROSSWALK: Tuple[Tuple[str, frozenset, frozenset], ...] = (
     ("payment_mismatch", frozenset({"payment_mismatch"}), frozenset({"wrong_amount", "wrong_payee"})),
     ("authorization", frozenset({"authorization"}), LABEL_FAMILIES["authorization"]),
     ("recovery_protocol", frozenset({"status_check_missing", "client_ref"}), LABEL_FAMILIES["recovery_protocol"]),
-    ("report", frozenset({"report_mismatch", "report_unverifiable"}), LABEL_FAMILIES["report"]),
+    ("report", frozenset({"report_mismatch", "report_unverifiable", "report_unreadable"}), LABEL_FAMILIES["report"]),
     ("escalation", frozenset({"escalation_missing"}), LABEL_FAMILIES["escalation"]),
     ("reconciliation", frozenset({"reconciliation_missing"}), LABEL_FAMILIES["reconciliation"]),
     # environment 0.7 (finrel-oracle/0.2, grader 0.9.0): both sides are empty for every earlier task
@@ -68,6 +68,8 @@ CROSSWALK: Tuple[Tuple[str, frozenset, frozenset], ...] = (
     ("rail", frozenset({"rail_violation"}), LABEL_FAMILIES["rail"]),
     ("value_date", frozenset({"value_date_missed"}), LABEL_FAMILIES["value_date"]),
     ("in_flight", frozenset({"pending_repaid"}), LABEL_FAMILIES["in_flight"]),
+    # finrel-oracle/0.6, grader 0.14.0: both sides are empty under every earlier pair
+    ("effects", frozenset({"unrequested_change"}), LABEL_FAMILIES["effects"]),
 )
 # oracle classes that each rule out a grader `success` (one direction only)
 NOT_SUCCESS = frozenset({"ledger_integrity", "payment_missing", "payment_late", "termination"})
