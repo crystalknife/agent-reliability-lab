@@ -42,7 +42,7 @@ There are no dates. Building is quick, as the work so far shows; answers from pe
 3. Find one person, other than the author, who tests an agent of their own with [the guide](../operations/OWN_AGENT.md) alone.
 4. Say yes to each merge and to the release, when they are ready.
 
-PyPI is set up since 24 December 2026, and `pip install finrel` gives 1.2.0 ([how](../operations/RELEASE.md), step 5).
+PyPI is set up since 24 December 2026, and `pip install finrel` gives the newest release, 1.3.0 ([how](../operations/RELEASE.md), step 5).
 
 ## Decisions
 
