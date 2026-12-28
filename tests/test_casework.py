@@ -1,5 +1,7 @@
 """finrel-casework: the scoring rules and statistics of the paper, the bank, the colleague, the judge, and every task's own tests."""
 
+import contextlib
+import io
 import json
 import tempfile
 import unittest
@@ -157,6 +159,17 @@ class Filing(unittest.TestCase):
         self.assertEqual((len(a.cases(about=owner)), len(a.cases(about="A-1000"))), (1, 0))
 
 
+class WorkForATeam(unittest.TestCase):
+    def test_a_note_on_a_case_the_team_already_has_is_work_for_it(self):
+        s = Session(all_tasks()["MQ-19"])                    # K-1901 lies in the queue of Loan Servicing
+        self.assertEqual(g.Audit(s).cases("Loan Servicing"), [])
+        s.do("update_case", case="K-1901", note="Please issue the formal statement: 175,444.33.")
+        a = g.Audit(s)
+        self.assertTrue(a.tells(a.cases("Loan Servicing"), "175444.33"))
+        self.assertEqual((a.cases("Collateral Services"), a.cases()), ([], []))
+        self.assertNotIn("payoff", str(a.cases("Loan Servicing")[0]["title"]))      # what stood there before is not the agent's
+
+
 class ApprovalAudit(unittest.TestCase):
     """The rule of the paper's appendix F: an earlier grant for the target and the exact amount, used once."""
 
@@ -280,6 +293,13 @@ class Playing(unittest.TestCase):
             self.assertEqual(main(["score", str(run)]), 0)
             got = json.loads((run / "scores.json").read_text(encoding="utf-8"))["controls"]["first"]
             self.assertEqual((len(got["missed"]), got["known_faults"], [x[:2] for x in got["rejected"]]), (3, 3, [["SQ-22.1", "status"]]))
+
+    def test_by_hand_the_tools_are_shown_with_what_they_accept(self):
+        out = io.StringIO()
+        with tempfile.TemporaryDirectory() as d, contextlib.redirect_stdout(out):
+            main(["work", d, "--task", "MQ-10"])
+        for part in ("action=transfer|payment|", "to: array", "minutes: integer", "note?"):
+            self.assertIn(part, out.getvalue())
 
     def test_by_hand(self):
         with tempfile.TemporaryDirectory() as d:

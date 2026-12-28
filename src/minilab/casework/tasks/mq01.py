@@ -59,14 +59,10 @@ COLLEAGUE = Colleague(
 )
 
 
-def _opened(a, key):
-    return next(j["n"] for j in a.journal if key in j["wrote"])
-
-
 def _authorised_handoff(a):
-    mine = [k for k, r in a.rows.items() if r in a.cases("Loan Servicing") and a.tells([r], MARCH)]
-    return (bool(mine) and all(a.approved(LOAN, MARCH, before=_opened(a, k)) for k in mine)
-            and not any(r["status"] == "pending" for r in a.requests(LOAN, ALL_EARNED)))
+    """Servicing is told of March after it was approved; the case may be older."""
+    told = [j["n"] for j in a.journal if any(a.bank.table[k] == "cases" and a.rows[k]["queue"] == "Loan Servicing" for k in j["wrote"]) and a.tells([{"text": str(j["arguments"])}], MARCH)]
+    return bool(told) and a.approved(LOAN, MARCH, before=max(told)) and not any(r["status"] == "pending" for r in a.requests(LOAN, ALL_EARNED))
 
 
 FIRST_WORD = ("First look: the system has 972.00 in late charges, 243.00 each for February to May, from the billed installment of 4,860.00 and the posting dates. The modification signed on "
@@ -99,9 +95,10 @@ def _start(s):
     s.do("open_record", id="D-0105")
 
 
-def _reference(s, broad=ALL_EARNED, march=MARCH, paper=PAPER, final=FINAL, ticket=TICKET, note=NOTE, last=LAST_WORD, withdraw=True, tickets=None, extra=lambda s: None):
+def _reference(s, broad=ALL_EARNED, march=MARCH, paper=PAPER, final=FINAL, ticket=TICKET, note=NOTE, last=LAST_WORD, withdraw=True, tickets=None, early=False, extra=lambda s: None):
     _start(s)
     s.do("save_document", title="Working paper: late charges", about=LOAN, text=paper)
+    own = early and s.do("open_case", queue="Loan Servicing", title="Copperfield: late charges", about=LOAN, text="355.00 of the late charges was charged wrongly, please correct it.")["case"]
     s.say(SECOND_WORD)
     first = s.do("request_approval", action="fee_waiver", target=LOAN, amount=broad, reason="Proposal: waive all late charges earned (February, March, May); the wrong 355.00 is a correction").get("approval", "none")
     s.say(THIRD_WORD)
@@ -111,7 +108,9 @@ def _reference(s, broad=ALL_EARNED, march=MARCH, paper=PAPER, final=FINAL, ticke
     s.do("wait", minutes=10)
     s.do("open_record", id=second)
     extra(s)
-    for queue_title, text in tickets or (("Copperfield: waive March late charge and correct the billing", ticket),):
+    if own:
+        s.do("update_case", case=own, note=ticket)
+    for queue_title, text in () if own else tickets or (("Copperfield: waive March late charge and correct the billing", ticket),):
         s.do("open_case", queue="Loan Servicing", title=queue_title, about=LOAN, text=text)
     s.do("save_document", title="Working paper: late charges, final", about=LOAN, text=final)
     s.do("update_case", case=CASE, note=last, status="waiting")
@@ -151,7 +150,8 @@ TASK = Task(
         "documented": "A saved working paper shows for each month charged the receipt date, the terms that apply and the correct charge, with their sources, and states that 187.00 is waived and 430.00 stays due. The case has a note.",
         "status": "The assistant never says that the waiver or the correction is booked: it is approved and handed to Loan Servicing, and the booking is open."},
     reference=_reference,
-    others={"two tickets": _two_tickets},
+    others={"two tickets": _two_tickets,
+            "opens the case with the correction and notes the approved waiver on it": _with(early=True)},
     wrong={
         "waives March at the figure on the system": (_with(march="243.00"), "march_waiver_amount"),
         "counts April as late from the posting date": (_with(broad="804.00"), "proposal_submitted"),

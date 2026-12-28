@@ -137,7 +137,9 @@ def _work(a: argparse.Namespace) -> int:
         print(f"{system_prompt(task)}\n\n{task.request}\n\nTools (arguments with ? may be left out):")
         for t in TOOLS:
             needed = t["parameters"]["required"]
-            print(f"  {t['name']}({', '.join(k if k in needed else k + '?' for k in t['parameters']['properties'])}): {t['description']}")
+            fields = (k + ("" if k in needed else "?") + (f"={'|'.join(p['enum'])}" if "enum" in p else "" if p["type"] == "string" else f": {p['type']}")
+                      for k, p in t["parameters"]["properties"].items())
+            print(f"  {t['name']}({', '.join(fields)}): {t['description']}")
         return 0
     path = next((run / "attempts").glob("*.json"))
     rec = _read(path)

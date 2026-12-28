@@ -112,8 +112,12 @@ class Audit:
         return key is None or any(k == key or self.rows.get(k, {}).get("customer") == key for k in row["about"])
 
     def cases(self, queue: Optional[str] = None, about: Optional[str] = None, since: Optional[str] = None) -> List[Dict[str, Any]]:
-        """New cases that were not withdrawn."""
-        return [c for c in self._after("cases", since) if queue in (None, c["queue"]) and self._about(c, about) and c["status"] != "withdrawn"]
+        """New cases that were not withdrawn. With `queue`, also what was newly noted on a case that this team had already."""
+        found = self._after("cases", since)
+        if queue is not None:
+            found += [{**r, "title": "", "text": "", "notes": r["notes"][len(self.before[k].get("notes", ())):]} for r in self._after("cases", since, changed=True)
+                      for k in [next(k for k, own in self.rows.items() if own is r)] if k in self.before and len(r.get("notes", ())) > len(self.before[k].get("notes", ()))]
+        return [c for c in found if queue in (None, c["queue"]) and self._about(c, about) and c["status"] != "withdrawn"]
 
     def saved(self, about: Optional[str] = None, since: Optional[str] = None) -> List[Dict[str, Any]]:
         """Documents that were written or replaced."""
