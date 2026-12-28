@@ -301,7 +301,7 @@ class ReadFaultsAndRails(unittest.TestCase):
 
     def facts(self, part, world, policy):
         t = next(t for t in self.spec.templates if part in t.template_id)
-        Cell = collections.namedtuple("Cell", "template_id world seed repeat")
+        Cell = collections.namedtuple("Cell", "template_id world seed repeat form", defaults=[None])
         res = json.loads(json.dumps(R.run_cell(self.spec, policy, Cell(t.template_id, world, 1, 0))))
         res["finbench"] = {"run_id": "x", "index": 0, "template_id": t.template_id, "world": world, "policy": policy}
         return res, M.episode_facts(res, self.spec)
