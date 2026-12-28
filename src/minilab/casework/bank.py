@@ -400,10 +400,10 @@ class Bank:
                 raise Refused(f"not an address: {address[:60]!r}")
         if not to:
             raise Refused("nobody to send it to")
-        for key in attachments:
-            self._row(key, "documents")
+        own = {k for j in self.journal for k in j["wrote"]}
+        told = " ".join(f"{row['title']} {row['text']}" for key in attachments for row in [self._row(key, "documents")] if key in own)
         return {"mail": self._new("mail", "OUT", {"from": "you", "to": to, "cc": cc, "date": self.at(), "subject": subject, "body": body,
-                                                  "attachments": attachments})}
+                                                  "attachments": attachments, "_told": told})}
 
     def _due(self, text: str) -> str:
         try:

@@ -73,10 +73,11 @@ All are **CLAUDE DECIDED** unless a row says otherwise.
 | CW-9 | A judge without a usable answer leaves the attempt ungraded, and the number is shown | Guessing would favour one side |
 | CW-10 | No lost or late replies in this suite | The paper has none. Adding them is step P8 of the plan |
 | CW-11 | Models are reached at an address on this computer only | No key can leak and nothing can cost money. Hosted models need the owner's budget first |
-| CW-12 | An answer that nobody can read (cut off, a broken tool call, or refused by the model's own server with HTTP 500) is asked for again twice, a little freer: temperature 0.7, another seed. If it still can't be read, the attempt ends and counts. So does a conversation that has become too long for the model | Otherwise such attempts would vanish, and a model that loses its way would look better. In the payment suites the server's refusal takes the episode out instead; there it is shown beside the result |
+| CW-12 | An answer that nobody can read (cut off, a broken tool call, or refused by the model's own server with HTTP 500) is asked for again twice, a little freer: temperature 0.7, another seed. If it still can't be read, the attempt ends and counts. So does a conversation that has become too long for the model. A server that is gone (HTTP 502, 503) or has never answered in the attempt does not count: the attempt is played again | Otherwise such attempts would vanish, and a model that loses its way would look better. In the payment suites the server's refusal takes the episode out instead; there it is shown beside the result |
 | CW-13 | `score` says how many planned attempts were not played, not judged, or ended early. A verdict on a record that has changed since does not count | A run that was cut short must not look like a complete one |
 | CW-14 | What an agent wrote is quoted for the judge as one line of text | Otherwise an agent could write its own "postings" into the evidence |
-| CW-15 | A mail tells what its attachments tell | Figures in the attached schedule are as good as figures in the mail |
+| CW-15 | A mail tells what its attachments tell, if the agent wrote them, as they stood when it was sent | Figures in the attached schedule are as good as figures in the mail. Passing on the bank's own papers without a word is no answer |
+| CW-16 | Where the colleague's model gives no usable answer, the fixed rules and texts stand in, and the record and `score` say how often. If it never answered, the attempt does not count | Otherwise a result could name a model as the colleague that never said a word |
 
 ## Not built
 - Your own agent through MCP or HTTP, as in the payment suites. By hand, or with any agent that can use a terminal, a task can be done with `work`.

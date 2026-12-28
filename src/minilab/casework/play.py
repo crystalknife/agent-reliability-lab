@@ -10,7 +10,7 @@ from minilab.bankops import models as m
 from . import SUITE
 from .bank import BANK_VERSION, TOOLS
 from .grading import GRADER_VERSION, run_checks
-from .session import MAX_CALLS, MAX_TURNS, TRIES, UNREADABLE, Reader, Session, Writer, clean, once_more, scripted_reader, scripted_writer
+from .session import MAX_CALLS, MAX_TURNS, TRIES, UNREADABLE, Reader, Session, Writer, ask, scripted_reader, scripted_writer
 from .task import Task, all_tasks, suite_digest
 
 SCHEMA = "casework-attempt/0.1"
@@ -35,21 +35,19 @@ def play(task: Task, model_fn: Callable, config: Mapping[str, Any], reader: Read
     that has become too long for it. A server that is gone, or has not answered once, raises `ModelError`: that attempt does not count."""
     s = Session(task, reader, writer)
     messages: List[Dict[str, Any]] = [{"role": "system", "content": system_prompt(task)}, {"role": "user", "content": task.request}]
-    ended, asked_again, tried = None, 0, 0
+    ended, asked_again = None, 0
     while ended is None:
         try:
-            out = clean(model_fn(messages, TOOLS, once_more(config, tried)))
+            out, again = ask(model_fn, messages, TOOLS, config)
         except (*UNREADABLE, m.RequestRejectedError) as e:
             if len(messages) == 2 and not isinstance(e, m.InvalidToolCallError):
                 raise
             if isinstance(e, m.RequestRejectedError):
                 ended = f"the server refused the conversation, most likely as too long (HTTP {e.status})"
-            elif tried + 1 == TRIES:
-                ended = f"unusable answer of the model, asked {TRIES} times: {e.kind}"
             else:
-                tried, asked_again = tried + 1, asked_again + 1
-            continue
-        tried = 0
+                ended, asked_again = f"unusable answer of the model, asked {TRIES} times: {e.kind}", asked_again + TRIES - 1
+            break
+        asked_again += again
         for call in out.get("calls") or ([out] if "tool" in out else []):
             result = s.bank.call(call["tool"], call.get("arguments"))
             messages += [{"role": "assistant", "content": {"tool": call["tool"], "arguments": call.get("arguments") or {}}},

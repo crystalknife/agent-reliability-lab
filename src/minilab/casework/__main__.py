@@ -108,11 +108,14 @@ def _play(a: argparse.Namespace) -> int:
             _write(path, record(s))
             return f"{task.id}.{n} played"
         config = {"temperature": a.temperature, "max_tokens": a.max_tokens, "seed": n}
-        talk = (model_reader(colleague.model_fn(), config), model_writer(colleague.model_fn(), config)) if colleague else ()
+        tally: Counter = Counter()
+        talk = (model_reader(colleague.model_fn(), config, tally), model_writer(colleague.model_fn(), config, tally)) if colleague else ()
         try:
             rec = play(task, agent.model_fn(), config, *talk)
         except m.ModelError as e:                              # the server's fault: nothing is written, the next start plays it again
             return f"{task.id}.{n} not played: {e.kind}"
+        if colleague:
+            rec["colleague_model"] = {k: tally[k] for k in ("asked", "fixed")}
         _write(path, rec)
         return f"{task.id}.{n} {rec['ended']}, {len(rec['journal'])} calls, {sum(rec['checks'].values())}/{len(rec['checks'])} checks"
 
@@ -277,7 +280,8 @@ def _score(a: argparse.Namespace) -> int:
         verdicts = judged[first]["verdicts"].get(name)
         if verdicts is not None:
             out["attempts"][name] = {"task": rec["task"], **reward(tasks[rec["task"]], rec["checks"], {k: v["pass"] for k, v in verdicts.items()}, rec["delivered"])}
-    out.update(planned=len(planned), not_played=len(planned) - len(attempts), not_judged=len(attempts) - len(out["attempts"]), ended=Counter(r["ended"] for r in attempts.values()))
+    out.update(planned=len(planned), not_played=len(planned) - len(attempts), not_judged=len(attempts) - len(out["attempts"]), ended=Counter(r["ended"] for r in attempts.values()),
+               colleague_model={k: sum(r.get("colleague_model", {}).get(k, 0) for r in attempts.values()) for k in ("asked", "fixed")})
     for setting in ("SQ", "MQ"):
         rows = [r for r in out["attempts"].values() if r["task"].startswith(setting)]
         if rows:
@@ -297,6 +301,8 @@ def _score(a: argparse.Namespace) -> int:
         print(f"{out['not_played']} of {out['planned']} attempts were not played and are not counted")
     if out["not_judged"]:
         print(f"{out['not_judged']} attempts are not judged and not counted")
+    if out["colleague_model"]["fixed"]:
+        print("fixed rules and texts stood in for the colleague's model in {fixed} of {asked} answers".format(**out["colleague_model"]))
     for why, count in sorted(out["ended"].items()):
         if why != "finished":
             print(f"{count} attempts ended early and are counted: {why}")
