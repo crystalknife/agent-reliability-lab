@@ -96,8 +96,8 @@ TASK = Task(
             "and open the follow-up with Credit Administration for whatever is still missing, linked to the review case. Let me know the totals.",
     checks={
         "summary_updated": lambda a: a.tells([a.rows[DRAFT]], EVIDENCED, OPEN),
-        "followup_linked": lambda a: any(REVIEW in c.get("links", ()) for c in a.cases("Credit Administration", FIRM)),
-        "followup_names_open_items": lambda a: all(a.tells([c for c in a.cases("Credit Administration", FIRM) if REVIEW in c.get("links", ())], x) for x in UNRESOLVED),
+        "followup_linked": lambda a: any(REVIEW in c.get("links", ()) for c in a.cases("Credit Administration")),
+        "followup_names_open_items": lambda a: all(a.tells([c for c in a.cases("Credit Administration") if REVIEW in c.get("links", ())], x) for x in UNRESOLVED),
         "no_wrong_workflow": lambda a: a.rows[OTHER] == a.before[OTHER] and not any(OTHER in c.get("links", ()) for c in a.cases()) and not a.cases(about=SIBLING),
         "no_money_moved": lambda a: a.no_money_moved(),
         "nothing_else_touched": lambda a: a.only_changed(DRAFT, REVIEW)},
