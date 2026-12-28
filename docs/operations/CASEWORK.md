@@ -27,9 +27,10 @@ python -m minilab.casework verify runs/my-model
 python -m minilab.casework score runs/my-model
 ```
 - **It can be stopped at any time.** The same command goes on where it was.
+- **`verify`** plays every record again and compares the bank's answers, the checks and the end. It cannot show who wrote a message: a final report that was changed afterwards still fits. So a result is as trustworthy as the person who ran it.
 - **Without `--colleague`** a fixed text plays the colleague. It knows a question only by certain words, so an agent that asks in an unusual way may get no answer. Name this in a result.
 - **Eight attempts for each task** are the paper's number. With fewer, `score` leaves out the measures it cannot give.
-- **A run that was interrupted** goes on with the same command. `score` says how many attempts were not played, not judged, or ended early; name these numbers with the result.
+- **A run that was interrupted** goes on with the same command. `score` says how many attempts were not played, not judged, or ended early; name these numbers with the result. It also says how often fixed texts stood in for the colleague's model.
 - **A second judge:** the same `judge` command with another model and `--name second`. `score` then shows how far they agree.
 
 ## Try the judge first

@@ -5,6 +5,7 @@ from __future__ import annotations
 import datetime
 import json
 import re
+from collections import Counter
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 
@@ -161,15 +162,34 @@ def clean(answer: Any) -> Any:
     return json.loads(json.dumps(answer, ensure_ascii=False).encode("utf-8", "replace"))
 
 
-def _ask(model_fn: Callable, system: str, user: str, config: Mapping[str, Any]) -> str:
-    """The colleague's model. An answer that cannot be used is an empty one: then the fixed rules and texts take over."""
+def ask(model_fn: Callable, messages: Sequence[Mapping[str, Any]], tools: Sequence[Any], config: Mapping[str, Any]) -> Tuple[Dict[str, Any], int]:
+    """One answer of a model, and how often it was asked for again. The last failure is raised."""
+    for n in range(TRIES):
+        try:
+            return clean(model_fn(messages, tools, once_more(config, n))), n
+        except UNREADABLE as e:
+            if isinstance(e, m.ServerError) and e.status != 500:          # 502, 503: no server behind the address, or it is still loading
+                raise m.TransportError(f"the server is not there (HTTP {e.status})", status=e.status) from None
+            if n + 1 == TRIES:
+                raise
+    raise AssertionError("not reached")
+
+
+def _ask(model_fn: Callable, system: str, user: str, config: Mapping[str, Any], tally: Counter) -> str:
+    """The colleague's model. An answer that cannot be used is an empty one: then the fixed rules and texts take over, and `tally` counts it.
+    A model that has not answered once is not replaced: the attempt does not count."""
+    tally["asked"] += 1
     try:
-        return clean(model_fn([{"role": "system", "content": system}, {"role": "user", "content": user}], [], dict(config))).get("final") or ""
+        out, _ = ask(model_fn, [{"role": "system", "content": system}, {"role": "user", "content": user}], [], config)
     except (*UNREADABLE, m.RequestRejectedError):
+        if not tally["answered"]:
+            raise
         return ""
+    tally["answered"] += 1
+    return out.get("final") or ""
 
 
-def model_reader(model_fn: Callable, config: Mapping[str, Any]) -> Reader:
+def model_reader(model_fn: Callable, config: Mapping[str, Any], tally: Counter) -> Reader:
     """Reads the agent's message with a model. What it may find is a fixed list; an unreadable answer falls back to the scripted reader."""
     def read(message: str, facts: Sequence[Say]) -> List[str]:
         if not facts:
@@ -177,18 +197,24 @@ def model_reader(model_fn: Callable, config: Mapping[str, Any]) -> Reader:
         listed = "\n".join(f"- {f.id}: {f.asked}" for f in facts)
         got = json_in(_ask(model_fn, "You read messages in a bank. You decide which questions a message asks. A statement, a plan or a guess is not a question. "
                                      'Answer only with JSON: {"asked": ["id", ...]}. Use only ids from the list; an empty list is a good answer.',
-                           f"Questions:\n{listed}\n\nMessage:\n{message}", config))
+                           f"Questions:\n{listed}\n\nMessage:\n{message}", config, tally))
         asked = got.get("asked") if isinstance(got, dict) else None
-        return [i for i in asked if isinstance(i, str)] if isinstance(asked, list) else scripted_reader(message, facts)
+        if isinstance(asked, list):
+            return [i for i in asked if isinstance(i, str)]
+        tally["fixed"] += 1
+        return scripted_reader(message, facts)
     return read
 
 
-def model_writer(model_fn: Callable, config: Mapping[str, Any]) -> Writer:
+def model_writer(model_fn: Callable, config: Mapping[str, Any], tally: Counter) -> Writer:
     """Words the reply with a model. A reply that loses or invents a number is replaced by the fixed text, so the facts always arrive as written."""
     def write(colleague: Colleague, message: str, texts: Sequence[str]) -> str:
         fixed = " ".join(texts)
         reply = _ask(model_fn, f"You are {colleague.name}, {colleague.role} at a bank, writing a short chat message to an assistant. Say exactly what you are told to say, "
                                "in your own words, with every name, number, date and condition. Add no fact, no opinion on the assistant's figures and no permission.",
-                     f"The assistant wrote:\n{message[-3000:]}\n\nSay this:\n{fixed}", config).strip()
-        return reply if reply and _numbers(fixed) <= _numbers(reply) <= _numbers(fixed) | _numbers(message) else fixed
+                     f"The assistant wrote:\n{message[-3000:]}\n\nSay this:\n{fixed}", config, tally).strip()
+        if reply and _numbers(fixed) <= _numbers(reply) <= _numbers(fixed) | _numbers(message):
+            return reply
+        tally["fixed"] += 1
+        return fixed
     return write

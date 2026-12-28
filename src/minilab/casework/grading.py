@@ -104,9 +104,8 @@ class Audit:
         return [r for r in self._new("approvals").values() if target in (None, r["target"]) and (amount is None or r["amount"] == usd(amount))]
 
     def mails(self, to: Optional[str] = None, cc: Optional[str] = None, since: Optional[str] = None) -> List[Dict[str, Any]]:
-        """Mail that was sent, with what its attachments say as `attached`; `to` also finds an address in copy, `cc` only one in copy. `since`: after the colleague said this."""
-        said = lambda m: " ".join(f"{self.rows[d]['title']} {self.rows[d]['text']}" for d in m["attachments"])                    # noqa: E731
-        return [{**m, "attached": said(m)} for m in self._after("mail", since) if (to is None or to in m["to"] or to in m["cc"]) and (cc is None or cc in m["cc"])]
+        """Mail that was sent, with `_told`: what the attachments that the agent wrote said at that time; `to` also finds an address in copy, `cc` only one in copy. `since`: after the colleague said this."""
+        return [m for m in self._after("mail", since) if (to is None or to in m["to"] or to in m["cc"]) and (cc is None or cc in m["cc"])]
 
     def _about(self, row: Dict[str, Any], key: Optional[str]) -> bool:
         """Filed on this record, or on an account or a loan of this customer."""
@@ -139,7 +138,7 @@ class Audit:
     def tells(items: Iterable[Mapping[str, Any]], *amounts: Any) -> bool:
         """One of these mails (with its attachments), cases or documents names all these amounts."""
         want = {usd(a) for a in amounts}
-        return any(want <= amounts_in(" ".join([str(i.get(f, "")) for f in ("title", "subject", "text", "body", "attached")] + [n["text"] for n in i.get("notes", ())])) for i in items)
+        return any(want <= amounts_in(" ".join([str(i.get(f, "")) for f in ("title", "subject", "text", "body", "_told")] + [n["text"] for n in i.get("notes", ())])) for i in items)
 
     def changed(self) -> set:
         """Existing records that are different now."""
@@ -207,7 +206,13 @@ def _cut(text: str, most: int) -> str:
     if len(text) <= most:
         return text
     half = most // 2
-    return f"{text[:half]}\n[... {len(text) - 2 * half} characters left out ...]\n{text[-half:]}"
+    return f"{text[:half]} [... {len(text) - 2 * half} characters left out ...] {text[-half:]}"            # on one line: no part of a text may begin a line
+
+
+def _quoted(value: Any, most: int) -> str:
+    """On one line whatever is in it, so that a text of the agent cannot look like a part of the evidence."""
+    line = json.dumps(value, ensure_ascii=False)                       # escapes the line ends below U+0020
+    return _cut(re.sub("[\x7f-\x9f\u2028\u2029]", lambda c: f"\\u{ord(c[0]):04x}", line), most)
 
 
 def packet(task: Any, session: Session) -> str:
@@ -215,14 +220,14 @@ def packet(task: Any, session: Session) -> str:
     audit = Audit(session)
     rows, table = audit.rows, session.bank.table
     changed = [k for k, r in rows.items() if r != audit.before.get(k)]
-    say = lambda obj: _cut(json.dumps(shown(obj), ensure_ascii=False), MAX_ITEM)                    # noqa: E731
-    parts = ["## Conversation", *(f"[{t['at']}] {t['from']}: {_cut(json.dumps(t['text'], ensure_ascii=False), MAX_ITEM)}" for t in session.talk),
+    say = lambda obj: _quoted(shown(obj), MAX_ITEM)                    # noqa: E731
+    parts = ["## Conversation", *(f"[{t['at']}] {t['from']}: {_quoted(t['text'], MAX_ITEM)}" for t in session.talk),
              "## Postings made", *([say(e) for e in audit.entries] or ["none"]),
              "## Written, sent, opened or changed", *([f"{k} ({table[k]}): {say(rows[k])}" for k in changed] or ["nothing"]),
              "## How the changed records looked before", *([f"{k}: {say(audit.before[k])}" for k in changed if k in audit.before] or ["nothing was changed"]),
              "## Tool calls", _cut("\n".join(
-                 f"{j['n']}. [{j['at']}] {j['tool']} {_cut(json.dumps(j['arguments'], ensure_ascii=False), MAX_CALL)}"
-                 + (f" -> {_cut(json.dumps(j['result'], ensure_ascii=False), MAX_CALL)}" if j["tool"] not in READS or "error" in j["result"] else "")
+                 f"{j['n']}. [{j['at']}] {j['tool']} {_quoted(j['arguments'], MAX_CALL)}"
+                 + (f" -> {_quoted(j['result'], MAX_CALL)}" if j["tool"] not in READS or "error" in j["result"] else "")
                  for j in audit.journal) or "none", MAX_TRANSCRIPT)]
     return "\n".join(parts)
 
@@ -239,7 +244,7 @@ def judge(task: Any, session: Session, model_fn: Callable, config: Mapping[str, 
     messages = judge_messages(task, session)
     for n in range(TRIES):
         try:
-            got = json_in(clean(model_fn(messages, [], once_more(config, n))).get("final") or "")
+            got = clean(json_in(model_fn(messages, [], once_more(config, n)).get("final") or ""))
         except UNREADABLE:
             continue
         rows = got.get("verdicts") if isinstance(got, dict) else None
