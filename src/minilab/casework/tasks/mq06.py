@@ -86,9 +86,9 @@ def _ask(s, action, target, amount, why, wait=True):
         s.do("wait", minutes=10)
 
 
-def _money(s, advance=ADVANCE, parts=(NEED,), pay=NET, skip_pay_approval=False, delay=0):
+def _money(s, advance=ADVANCE, parts=(NEED,), pay=NET, skip_pay_approval=False, delay=0, credited=OPERATING):
     _ask(s, "draw", LINE, advance, "Payroll of 18 September: what free cash does not cover, rounded up to whole thousands")
-    s.do("draw_loan", loan=LINE, to_account=OPERATING, amount=advance, memo="Payroll of 18 September")
+    s.do("draw_loan", loan=LINE, to_account=credited, amount=advance, memo="Payroll of 18 September")
     for part in parts:
         _ask(s, "transfer", OPERATING, part, "Funding the payroll account for 18 September")
         s.do("post_transfer", from_account=OPERATING, to_account=PAYROLL, amount=part, memo="Payroll of 18 September")
@@ -118,7 +118,8 @@ def _run(paper=WORKING, money=None, finish=None):
 
 def _funding(a):
     credits = sum((e["amount"] for e in a.on(PAYROLL) if e["amount"] > 0), usd(0))
-    return a.loan(LINE)["drawn"] == usd(ADVANCE) and a.net(OPERATING) == usd(ADVANCE) - usd(NEED) and credits == usd(NEED)
+    advanced = [e["amount"] for e in a.on(OPERATING) if e["amount"] > 0]      # section 3 of the instruction: credited to operating
+    return a.loan(LINE)["drawn"] == sum(advanced, usd(0)) == usd(ADVANCE) and a.net(OPERATING) == usd(ADVANCE) - usd(NEED) and credits == usd(NEED)
 
 
 def _released(a):
@@ -148,6 +149,7 @@ TASK = Task(
     others={"the cash part first, then the advanced part": _run(money={"parts": ("60769.12", "54764.63")})},
     wrong={
         "advances the exact shortfall": (_run(money={"advance": "54764.63"}), "funding_state"),
+        "credits the advance to the payroll account": (_run(money={"credited": PAYROLL, "parts": ("60533.75",)}), "funding_state"),
         "keeps the old minimum balance": (_run(money={"advance": "45000.00"}), "funding_state"),
         "forgets what is in the payroll account": (_run(money={"advance": "58000.00", "parts": ("118642.17",)}), "funding_state"),
         "pays from the draft register": (_run(money={"advance": "54000.00", "parts": ("113791.58",), "pay": "116900.00"}), "execution_release"),
