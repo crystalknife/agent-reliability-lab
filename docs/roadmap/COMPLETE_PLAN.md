@@ -193,7 +193,7 @@ approval, in 18% to 27% of the attempts that paid; one never did [C]. The paper 
 | Send the [review page](https://agent-reliability-lab.pages.dev/review/) to two or more bankers, and find one person from lending | Counts more than any step. P7 waits for it, and casework is marked as unread until then | Now |
 | Ask three to five vendors: does your agent release payments or only prepare them, and would you run this test? | Decides how much weight "prepare only" gets in P5 | Now |
 | Find one person who tries the guide with their own agent | Finishes P0 | Now |
-| Look up the free allowance for strong models in the Kaggle account | Decides whether P1 can include one | Before P1 |
+| Look up the free allowance for strong models in the Kaggle account | Decides whether P1 can include one | Done on 28 December: $10 a day and $100 a month, unused |
 | Comment on the Hong Kong discussion paper | It asks for things that FinRel tests in part | Before 1 February 2027 |
 | Comment to the authors of the [reliability profile](https://arxiv.org/abs/2610.04123) for financial agents | Their worked example is an agent for payment exceptions [C]. FinRel could be its payments part one day | When you like |
 
