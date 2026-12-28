@@ -14,7 +14,8 @@ python -m minilab.finbench harbor --suite finrel-0.8-dev --templates quick --out
 ```
 
 `quick` is every situation once without a fault and, where there is one, once with a fault: 105 folders. `all` gives every episode (2,034). `--templates` also takes
-task ids with commas; `--seeds 1` restricts the seeds. The same command gives the same bytes. The folder must be new or empty. Which fault an episode has stands in `[metadata]` of its `task.toml`, not in the folder's name.
+task ids with commas; `--seeds 1` restricts the seeds. The same command gives the same bytes. The folder must be new or empty. Which fault an episode has stands in `[metadata]` of its `task.toml`, not in the folder's name. The six signs at its end can be worked out
+by somebody who has the package, though: the suite is public, so an agent that may download things can read every task in it (see "network" below).
 
 **The version.** The images install `finrel` from PyPI, in exactly the version that writes the folders. Version 1.2.0 on PyPI has no `bank` command yet, so until a release
 that has it, build a wheel and pass it: `pip wheel . --no-deps -w dist`, then `--wheel dist/finrel-<version>-py3-none-any.whl`.
