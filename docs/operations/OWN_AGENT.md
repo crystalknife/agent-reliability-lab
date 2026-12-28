@@ -37,7 +37,7 @@ that runs out of context stops without a report, and that counts. Also check you
 **Give the model its reasoning back.** A model that reasons between its calls needs that text again with the next request. Some frameworks drop it without a
 word, among them LangChain's `ChatOpenAI` in its usual form with a server that is not OpenAI's. In our trial the server refused gpt-oss-20b's
 next reply in 3 of 6 episodes, and the program crashed. The example uses the Responses API, which keeps the reasoning. That helps but is no cure: the server still
-refused a reply in 13 of 60 episodes, in 10 of them when only the report was missing.
+refused a reply in 21 of 105 episodes. In 10 of the first 13, only the report was missing.
 
 The episode ends when your agent calls `finish`. Text that it writes instead of a call reaches nobody.
 

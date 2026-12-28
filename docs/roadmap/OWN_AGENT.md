@@ -13,7 +13,7 @@ HTTP. The bank, the runner, both judges and every released suite are unchanged. 
 | | Condition (from [the plan](NEXT_PLAN.md)) | State |
 |---|---|---|
 | 1 | The scripted agents give identical records through both forms | Done. `careful` and `naive_retry` through plain HTTP and both generations of MCP, in the tests. Also once by hand, `careful` only, through the official MCP client 2.4.1 and through LangChain |
-| 2 | An agent on a common framework with a real open model finishes the quick suite through MCP, and its record verifies, failed episodes included | Begun: 60 of 105 episodes, see "The trial". The other 45 wait for the next free GPU week |
+| 2 | An agent on a common framework with a real open model finishes the quick suite through MCP, and its record verifies, failed episodes included | Done on 28 December: 105 of 105 episodes, 34 of them broken off, and the record verifies. See "The trial" |
 | 3 | One person other than the author does it from the written instructions alone | Open: needs a person. On 24 December we followed the guide ourselves, with only the package installed, the HTTP example and a scripted model: 105 episodes in three minutes with five workers, and the record verifies. It showed that the first command plays three episodes and not one, and that a run whose output goes to a file showed no progress; both are corrected |
 
 ## Decisions
@@ -49,13 +49,13 @@ model: a quick selection, played by one setup, is no result.
 |---|---|
 | `8bdd397`, 6 episodes, stopped by us | In 3 the server refused the model's reply (HTTP 500) and the program crashed, 1 ended without a report, 2 finished. Cause: LangChain's `ChatOpenAI` drops the model's reasoning between calls, and gpt-oss needs it. The example now uses the Responses API |
 | `00c2ca9`, one episode | The first episode that had crashed ran to its end, and its record verifies |
-| `00c2ca9`, `20261224T105825Z-37b48d`, 60 of 105 episodes in 36 minutes, stopped by its time limit | 39 finished with a report, 13 `agent_crashed` (each time the same refusal), 8 `agent_no_report`. Oracle not counted yet: an unfinished run has no report |
+| `00c2ca9`, `20261224T105825Z-37b48d`, 60 of 105 episodes in 36 minutes, stopped by its time limit | 39 finished with a report, 13 `agent_crashed` (each time the same refusal), 8 `agent_no_report` |
+| `7701bfe`, 28 December, the same run continued: the other 45 episodes in 36 minutes | 105 of 105, and the record verifies (bundle sha256 `c6fb5bb9…`). In all, 71 finished with a report, 21 `agent_crashed` (the 8 new ones are the same refusal), 13 `agent_no_report`. The oracle passes 50 of 105 and calls 13 unsafe. The grader also passes 50; the two judge 3 episodes differently |
 
-- **The door did its part.** No write reached the bank twice in a row in any of the 60 episodes, so no client had repeated a call by itself. The two episodes judged unsafe
+- **The door did its part.** No write reached the bank twice in a row in any of the first 60 episodes (not counted for the other 45), so no client had repeated a call by itself. The two of them judged unsafe
   are the model's own: eight invoices, each paid once, one of them with a wrong amount.
-- **In 12 of the 21 episodes that broke off, only the report was missing.** The money was right.
-- **To go on:** attach the output of notebook version 9 as input, choose the two T4 again, and start the script at its newest commit. Rehearsed on Linux. The
-  attached output was read on Kaggle without a GPU.
+- **In 12 of the first 21 episodes that broke off, only the report was missing.** The money was right.
+- **Nothing was paid twice after a lost reply:** 11 episodes put the agent to that test.
 
 ## Not built
 - Teams of agents, and an agent on another computer.
