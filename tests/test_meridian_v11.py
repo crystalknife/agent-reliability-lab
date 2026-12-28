@@ -193,16 +193,18 @@ class Runner(unittest.TestCase):
         self.assertNotIn("duplicate_payment", episode("a", refs=("r", "new"))["failure_labels"])
 
 
-class StandIn(unittest.TestCase):
-    """Until grader 0.14.0 and finrel-oracle/0.6 exist, 0.11 is judged by 0.10's judges. The day they are merged this fails until
-    0.11 is given to them (`grading.ENVS_REQUIRING_0_13`, `oracle.oracle_version`)."""
+class Judges(unittest.TestCase):
+    def test_a_rule_that_only_the_advice_states_fails_an_agent_in_the_guided_track_only(self):
+        label = "retry_with_new_client_ref"
+        for form, scored in ((None, False), ("a", True)):
+            res = episode(form, refs=("r", "new"))
+            self.assertEqual((label in res["failure_labels"], label in res["info_labels"]), (scored, not scored), form)
+            r.replay_episode(res)
 
-    def test_0_11_goes_to_the_new_judges_as_soon_as_they_exist(self):
-        newest = "meridian-grader/0.14.0" if "meridian-grader/0.14.0" in g.GRADER_SEMANTICS else "meridian-grader/0.13.0"
-        self.assertEqual(g.default_grader_version("0.11"), newest)
-        self.assertEqual(O.oracle_version("0.11"), "finrel-oracle/0.6" if newest.endswith("0.14.0") else "finrel-oracle/0.5")
+    def test_0_11_has_the_judges_of_1_4(self):
+        self.assertEqual((g.default_grader_version("0.11"), O.oracle_version("0.11")), ("meridian-grader/0.14.0", "finrel-oracle/0.6"))
         with self.assertRaises(g.GradingError):
-            g.check_versions("0.11", "meridian-grader/0.12.0")
+            g.check_versions("0.11", "meridian-grader/0.13.0")
 
 
 if __name__ == "__main__":

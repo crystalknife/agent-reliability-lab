@@ -44,15 +44,16 @@ HISTORICAL_SUITES = {"0.1": "meridian_v0_pilot", "0.2": "meridian_v0_2_pilot", "
 HISTORICAL_GRADERS = ("meridian-grader/0.2.0", "meridian-grader/0.3.0", "meridian-grader/0.4.0",
                       "meridian-grader/0.5.0", "meridian-grader/0.6.0", "meridian-grader/0.7.0",
                       "meridian-grader/0.8.0", "meridian-grader/0.9.0", "meridian-grader/0.10.0",
-                      "meridian-grader/0.10.1", "meridian-grader/0.11.0", "meridian-grader/0.12.0", "meridian-grader/0.13.0")
+                      "meridian-grader/0.10.1", "meridian-grader/0.11.0", "meridian-grader/0.12.0", "meridian-grader/0.13.0",
+                      "meridian-grader/0.14.0")
 # Played besides the version's own bank, with its newest grader: the harder forms of 0.10 and the guided track of 0.11
-FORMS = {"0.10": (("a", "b", "c", "d"), "meridian-grader/0.13.0"), "0.11": (("a",), "meridian-grader/0.13.0")}
+FORMS = {"0.10": (("a", "b", "c", "d"), "meridian-grader/0.13.0"), "0.11": (("a",), "meridian-grader/0.14.0")}
 TEAM_SUITE = "finrel-0.6-team"         # 0.9 with teams: the first task of every template and world, by every reference agent and team
-# The versions this change introduces (environment 0.11's): the base tree cannot run them, so where the base records an exception for
+# The versions this change introduces (1.4.0's): the base tree cannot run them, so where the base records an exception for
 # one of their rows the row is reported as new, not failed. From the next change on the base has them and their rows
 # compare like every other row (set these to () then; a stale entry never hides a row the base can produce).
 INTRODUCED_ENVS: Tuple[str, ...] = ("0.11",)
-INTRODUCED_GRADERS: Tuple[str, ...] = ()
+INTRODUCED_GRADERS: Tuple[str, ...] = ("meridian-grader/0.14.0",)
 FAULT_WORLDS = {      # the CLI's named scenarios, copied so both trees grade the same plans
     "none": [],
     "request_lost": [{"tool": "release_payment", "occurrence": 1, "fault": "fail_before_commit"}],

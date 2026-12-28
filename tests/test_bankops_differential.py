@@ -75,7 +75,7 @@ class Corpus(unittest.TestCase):
         self.assertEqual(set(D.HISTORICAL_GRADERS), set(g.GRADER_SEMANTICS))
         for env, suite in D.HISTORICAL_SUITES.items():
             self.assertEqual(g.load_suite(suite)["env_version"], env if env in ("0.1", "0.2", "0.3", "0.4", "0.5") else "0.6")
-        self.assertEqual((D.INTRODUCED_ENVS, D.INTRODUCED_GRADERS), (("0.11",), ()))
+        self.assertEqual((D.INTRODUCED_ENVS, D.INTRODUCED_GRADERS), (("0.11",), ("meridian-grader/0.14.0",)))
         self.assertEqual({env: set(forms) for env, (forms, _) in D.FORMS.items()},          # the standard form is in the corpus
                          {env: set(forms) - {STANDARD_FORM.get(env)} for env, forms in FORMS_OF.items()})
 

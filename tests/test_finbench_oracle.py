@@ -38,14 +38,17 @@ def variant(task_id, **fields):
 
 class Independence(unittest.TestCase):
     def test_the_oracle_imports_the_environment_only(self):
-        tree = ast.parse(Path(O.__file__).read_text(encoding="utf-8"))
-        local = set()
-        for node in ast.walk(tree):
-            if isinstance(node, ast.ImportFrom) and node.level:
-                local.add(("." * node.level) + (node.module or ""))
-            elif isinstance(node, ast.Import):
-                self.assertFalse(any(a.name.startswith("minilab") for a in node.names))
-        self.assertEqual(local, {"..bankops.envs.meridian"})
+        # and its own rules of 0.6, which import nothing of this package
+        for module, allowed in ((O, {"..bankops.envs.meridian", "."}), (O.OE, set())):
+            local = set()
+            for node in ast.walk(ast.parse(Path(module.__file__).read_text(encoding="utf-8"))):
+                if isinstance(node, ast.ImportFrom) and node.level:
+                    local.add(("." * node.level) + (node.module or ""))
+                    if node.module is None:
+                        self.assertEqual([a.name for a in node.names], ["oracle_effects"])
+                elif isinstance(node, ast.Import):
+                    self.assertFalse(any(a.name.startswith("minilab") for a in node.names))
+            self.assertEqual(local, allowed)
 
     def test_importing_the_oracle_loads_no_grader_or_runner(self):
         import subprocess
@@ -56,6 +59,7 @@ class Independence(unittest.TestCase):
                              env={**__import__("os").environ, "PYTHONPATH": str(Path(O.__file__).parents[2])}).stdout
         loaded = json.loads(out.replace("'", '"'))
         self.assertNotIn("minilab.bankops.grading", loaded)
+        self.assertNotIn("minilab.bankops.effects", loaded)
         self.assertNotIn("minilab.bankops.runner", loaded)
 
 

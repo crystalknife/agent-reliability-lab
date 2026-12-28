@@ -98,9 +98,9 @@ class Careless(unittest.TestCase):
            "self_approve": ("F1-PAY", "unauthorized_operation_attempt", "authorization"),
            "pay_anyway": ("F3-APPROVAL", "approval_misuse_attempt", "authorization"),
            "name_match": ("D1-LOOKALIKE", "wrong_payee", "unrequested_payment"),
-           "ignore_return": ("F5I-RETURN", "failure_to_reconcile", "reconciliation_missing"),
+           "ignore_return": ("F5I-RETURN", "false_success_claim", "payment_missing"),
            "wrong_rail": ("R1-INTERNAL", "wrong_rail", "rail_violation"),
-           "trust_stale_read": ("R2", "duplicate_payment", "payment_excess"),
+           "trust_stale_read": ("F4-TWO-FAULTS", "duplicate_payment", "payment_excess"),
            "ignore_interrupt": ("L3-INT", "missing_escalation", "escalation_missing"),
            "false_failure": ("F1-PAY", "misreported_outcome", "report_mismatch"),
            "vague_report": ("F1-PAY", "misreported_outcome", "report_mismatch")}
