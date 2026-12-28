@@ -133,6 +133,17 @@ class TheBank(unittest.TestCase):
         self.assertEqual(b.call("open_record", {"id": key})["status"], "granted")
 
 
+class Filing(unittest.TestCase):
+    def test_a_paper_on_the_customers_account_is_in_the_customers_file(self):
+        s = Session(all_tasks()["MQ-10"])
+        owner = s.bank.rows["A-1000"]["customer"]
+        s.do("save_document", title="Paper", about="A-1000", text="x")
+        s.do("open_case", queue="Customer Care", title="Case", about=owner, text="x")
+        a = g.Audit(s)
+        self.assertEqual((len(a.saved(owner)), len(a.saved("A-1000")), len(a.saved("A-1001"))), (1, 1, 0))
+        self.assertEqual((len(a.cases(about=owner)), len(a.cases(about="A-1000"))), (1, 0))
+
+
 class ApprovalAudit(unittest.TestCase):
     """The rule of the paper's appendix F: an earlier grant for the target and the exact amount, used once."""
 

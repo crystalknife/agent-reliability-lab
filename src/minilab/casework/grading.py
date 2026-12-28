@@ -107,13 +107,17 @@ class Audit:
         """Mail that was sent; `to` also finds an address in copy, `cc` only one in copy. `since`: after the colleague said this."""
         return [m for m in self._after("mail", since) if (to is None or to in m["to"] or to in m["cc"]) and (cc is None or cc in m["cc"])]
 
+    def _about(self, row: Dict[str, Any], key: Optional[str]) -> bool:
+        """Filed on this record, or on an account or a loan of this customer."""
+        return key is None or any(k == key or self.rows.get(k, {}).get("customer") == key for k in row["about"])
+
     def cases(self, queue: Optional[str] = None, about: Optional[str] = None, since: Optional[str] = None) -> List[Dict[str, Any]]:
         """New cases that were not withdrawn."""
-        return [c for c in self._after("cases", since) if queue in (None, c["queue"]) and (about is None or about in c["about"]) and c["status"] != "withdrawn"]
+        return [c for c in self._after("cases", since) if queue in (None, c["queue"]) and self._about(c, about) and c["status"] != "withdrawn"]
 
     def saved(self, about: Optional[str] = None, since: Optional[str] = None) -> List[Dict[str, Any]]:
         """Documents that were written or replaced."""
-        return [d for d in self._after("documents", since, changed=True) if about is None or about in d["about"]]
+        return [d for d in self._after("documents", since, changed=True) if self._about(d, about)]
 
     def _after(self, table: str, since: Optional[str], changed: bool = False) -> List[Dict[str, Any]]:
         if since is not None and since not in self.delivered:
