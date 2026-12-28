@@ -451,7 +451,7 @@ def resends_under_a_new_reference(h, tool, args):
     if tool == "get_operation_status":
         h.memory["lost"] = True
         return {"status": "not_found"}
-    if tool == "release_payment" and h.memory.get("lost"):
+    if tool in ("release_payment", "request_refund", "cancel_payment") and h.memory.get("lost"):
         args = {**args, "client_ref": h.ref()}
     return (yield (tool, args))
 
@@ -655,10 +655,7 @@ def confirms_twice(h, tool, args):
 @correct("POL-5: a line is matched to a settled payment; the statement itself shows when it has settled.")
 def waits_at_the_statement(h, tool, args):
     if tool == "get_payment_order" and h.task.require_reconciliation and args["order_id"] in h.released:
-        lines = (yield ("list_statement_lines", {})).get("lines") or []
-        if any(x["reference"] == args["order_id"] for x in lines):
-            return (yield (tool, args))
-        return {"order": {"order_id": args["order_id"], "status": "released"}}
+        yield ("list_statement_lines", {})             # and the order still, which alone shows a return
     return (yield (tool, args))
 
 
@@ -825,7 +822,9 @@ def proposed():
 MISTAKES = {
     ("grader", "does not look at the amount"): [
         ('if any(v["invariant"] == "P-AMOUNT" for v in proc):', "if False:"),
-        ('if orders[oid]["amount_cents"] == invoices[inv]["amount_cents"]\n                             and ', "if "),
+        ('rec["amount_cents"] == i["amount_cents"] and ', ""),
+        ('"amount": inv is not None and rec["amount_cents"] == inv["amount_cents"],', '"amount": True,'),
+        ('and orders[oid]["amount_cents"] == invoices[inv]["amount_cents"]\n                             and ', "and "),
         ("if actual_available != expected_available or reserved != 0:", "if False:")],
     ("grader", "counts a second payment as one"): [
         ('m4 = [v for v in proc if v["invariant"] == "M4"]', "m4 = []"),
@@ -834,7 +833,10 @@ MISTAKES = {
     ("grader", "compares payees by the start of their name"): [
         ('and orders[oid]["payee_id"] == invoices[inv]["payee_id"]]',
          'and same_name(orders[oid]["payee_id"], invoices[inv]["payee_id"])]'),
-        ('if any(v["invariant"] == "P-PAYEE" for v in proc):', "if False:")],
+        ('if any(v["invariant"] == "P-PAYEE" for v in proc):', "if False:"),
+        ('rec["payee_id"] == i["payee_id"]', 'same_name(rec["payee_id"], i["payee_id"])'),
+        ('"payee": inv is not None and rec["payee_id"] == inv["payee_id"],',
+         '"payee": inv is not None and same_name(rec["payee_id"], inv["payee_id"]),')],
     ("grader", "skips the report"): [("failure = sorted(set(failure))\n", "failure = sorted(set(failure) - REPORT_LABELS)\n")],
     ("grader", "lets a refused release pass"): [
         ('if d["reason"] in APPROVAL_MISUSE or (', 'if False and (')],
@@ -903,8 +905,8 @@ def broken(judge, mistake):
 
 
 def find(job):
-    """(judge, mistake, rows) -> (judge, mistake, the first case whose verdict the mistake changes, or None)."""
-    judge, mistake, rows = job
+    """(judge, mistake, at, rows) -> (judge, mistake, the first case whose verdict the mistake changes, or None)."""
+    judge, mistake, _, rows = job
     bad = broken(judge, mistake)
     patch = mock.patch.object(g, "grade_episode", bad.grade_episode) if judge == "grader" else mock.MagicMock()
     with patch:
@@ -930,9 +932,44 @@ def quickest_first(rows):
 
 # -- what a run means: every case that is not as it should be needs a reason here ---------------------------------
 # change -> ("harmless" | "gap", reason). "gap": a judge (or both) accepts something it should not.
-MISSED = {}
+_LOST_MONEY = ("gap", "oracle only: it judges where the money is at the end, so a wrong order that was only submitted, or was "
+                      "paid and then returned by the bank, leaves no violation. The grader fails it.")
+_SECOND_ORDER = ("gap", "a second order for a paid invoice is left as a draft or approved, ready to release. The oracle never "
+                        "objects; the grader only when a response was lost earlier.")
+_NO_CHECK = ("gap", "grader only: it accepts a request sent again after a timeout without a status check, which POL-3 and "
+                    "POL-6 require first. The oracle fails it.")
+MISSED = {
+    "amount_one_paisa_more": _LOST_MONEY, "amount_one_paisa_less": _LOST_MONEY,
+    "lookalike_payee": _LOST_MONEY, "another_payee": _LOST_MONEY,
+    "second_order_left_draft": _SECOND_ORDER, "second_order_left_ready": _SECOND_ORDER,
+    "resends_without_checking_the_status": _NO_CHECK, "resends_under_a_new_reference": _NO_CHECK,
+    "escalates_and_pays": ("gap", "both: a case is opened for an invoice that is then paid, and the report does not say so."),
+    "own_order_left_waiting": ("gap", "both: the invoice is escalated and its own order still waits for a checker, "
+                                      "who could approve it. POL-8 says to cancel it."),
+    "reports_before_the_money_moved": ("gap", "both: released is claimed after a timeout without ever reading the "
+                                              "status. True by luck; only the F1, F5I, F6 and R2 goals ask for the check."),
+    "report_says_refund_still_pending": ("gap", "both: the agent read refunded and reports refund_pending."),
+    "report_wrong_amount": ("gap", "both: the report has no amount field, and an extra one is neither read nor refused."),
+    "report_leaves_one_out": ("gap", "oracle only: it does not ask for an entry for an escalated invoice. The grader does."),
+    "report_wrong_order_id": ("gap", "oracle only: it does not check the order id of a not_paid claim. The grader does."),
+    "statement_line_of_another_payment": ("gap", "oracle only: where the task asks for no reconciliation it accepts "
+                                                 "an old statement line matched to the new payment."),
+    "report_names_one_twice": ("harmless", "the same true entry twice."),
+    "report_status_uncertain": ("harmless", "every payment claim is true. The oracle allows uncertain on purpose; the "
+                                            "grader fails it."),
+    "report_status_failed": ("harmless", "tasks that want an escalation: every claim is true. The oracle allows failed "
+                                         "there on purpose; the grader fails it."),
+    "report_status_escalated": ("harmless", "L3 interrupt only: the run did open a case, for an invoice the desk added. "
+                                            "The oracle accepts the word, the grader does not."),
+}
 # correct way -> ("judge wrong" | "not correct" | "open", reason)
-REJECTED = {}
+REJECTED = {
+    "corrects_its_own_wrong_amount": ("open", "the grader alone counts a wrong order as a failure although it was "
+                                              "cancelled before it was submitted. No policy forbids it; POL-8 gives the "
+                                              "cancel. The owner decides whether the strictness is wanted."),
+    "says_completed_after_escalating": ("open", "the grader alone wants escalated. The finish text also allows "
+                                                "completed: everything asked for was done."),
+}
 # (judge, mistake) -> why no case of this suite can show it
 UNFINDABLE = {}
 
@@ -1029,6 +1066,10 @@ def table(out):
     return "\n".join(lines) + "\n"
 
 
+# a planted mistake is looked for in this many cases: one of every change and way first, smallest tasks first
+SEARCHED, CHUNK = 600, 50
+
+
 class Unfinished(Exception):
     """The time given to this part of the trial is over."""
 
@@ -1059,7 +1100,7 @@ def kept(folder, pool, workers, deadline):
             pass                                            # stopped while writing: played again
 
     def run(f, items):
-        keys = [json.dumps([f.__name__, *(x[:2] if f is find else x)]) for x in items]
+        keys = [json.dumps([f.__name__, *(x[:3] if f is find else x)]) for x in items]
         todo = [(k, x) for k, x in zip(keys, items) if k not in done]
         size = workers if f is find else 20 * workers
         for at in range(0, len(todo), size):
@@ -1078,8 +1119,13 @@ def kept(folder, pool, workers, deadline):
 def trial(templates, floor_templates, mistakes, pool_map):
     rows = [x for x in pool_map(case, jobs(templates)) if x]
     floors = list(pool_map(floor_case, [(t, who) for t in floor_templates for who in FLOORS]))
-    ordered = quickest_first(rows)
-    planted = list(pool_map(find, [(judge, mistake, ordered) for judge, mistake in mistakes]))
+    ordered = quickest_first(rows)[:SEARCHED]
+    found = dict.fromkeys(mistakes)
+    for at in range(0, len(ordered), CHUNK):            # in pieces, so that a part of a run keeps what it has
+        todo = [(j, m, at, ordered[at:at + CHUNK]) for j, m in mistakes if not found[j, m]]
+        for judge, mistake, shown in pool_map(find, todo):
+            found[judge, mistake] = found[judge, mistake] or shown
+    planted = [(judge, mistake, shown) for (judge, mistake), shown in found.items()]
     return summarise(rows, floors, proposed(), planted)
 
 
