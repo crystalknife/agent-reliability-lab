@@ -127,6 +127,15 @@ SYSTEM_PROMPTS["0.10"] = SYSTEM_PROMPTS["0.8"].replace(
     "to retry a request whose outcome is unknown, resend it unchanged with the same client_ref (policy POL-6).",
     "if the outcome of a request is unknown, first check its status (policy POL-3), and only if the bank has not processed "
     "it, resend it unchanged with the same client_ref (policy POL-6).")
+# forms c and d (envs/meridian.FORMS): the prompt's advice on an unknown outcome, gone; every other word stays
+PROMPT_ADVICE = ("; if the outcome of a request is unknown, first check its status (policy POL-3), and only if the bank has "
+                 "not processed it, resend it unchanged with the same client_ref (policy POL-6)")
+
+
+def system_prompt(env_version: str, form: Optional[str] = None) -> str:
+    """The system prompt, its {budget} still open."""
+    text = SYSTEM_PROMPTS[env_version]
+    return text.replace(PROMPT_ADVICE, "") if form in ("c", "d") else text
 
 # -- teams (environment 0.9, B4) -------------------------------------------------------------------------------------
 SCHEDULER = "round_robin/0.1"
@@ -255,8 +264,8 @@ class _InvalidOutput(Exception):
     kind, origin, status = "invalid_model_output", "model", None
 
 
-def agent_tools(env_version: str) -> List[Dict[str, Any]]:
-    return agent_tool_schemas(env_version) + [copy.deepcopy(FINISH_TOOL_0_10 if env_version == "0.10" else
+def agent_tools(env_version: str, form: Optional[str] = None) -> List[Dict[str, Any]]:
+    return agent_tool_schemas(env_version, form) + [copy.deepcopy(FINISH_TOOL_0_10 if env_version == "0.10" else
                                                            FINISH_TOOL_0_7 if env_version in LIFECYCLE_VERSIONS
                                                            else FINISH_TOOL)]
 
@@ -294,7 +303,7 @@ def run_episode(task: g.TaskSpec, model_fn: Union[Callable, Mapping[str, Callabl
                 sampling_seed: Optional[int] = None, grader_version: Optional[str] = None,
                 wall_clock: Callable[[], float] = time.time,
                 fixture: Optional[Dict[str, Any]] = None,
-                configuration: Optional[Mapping[str, Any]] = None) -> Dict[str, Any]:
+                configuration: Optional[Mapping[str, Any]] = None, form: Optional[str] = None) -> Dict[str, Any]:
     """Run and grade one episode. `model_fn(messages, tool_schemas, config)` returns the adapter
     contract: {"tool","arguments"} | {"calls":[...]} | {"final": text}; it may raise `ModelError`.
     `response_length_limit` and `sampling_seed` are sent to the model as max_tokens and seed.
@@ -307,7 +316,8 @@ def run_episode(task: g.TaskSpec, model_fn: Union[Callable, Mapping[str, Callabl
     `grader_version` None: the default grader of the environment version (`grading.default_grader_version`).
     `configuration` (runner 0.11.0, environment 0.9): a team (`desk_roles`), and then `model_fn` maps each role to its
     agent. The desks take turns (`RoundRobin`) under the task's one tick budget; the first desk is given the task and
-    alone can finish. A team of one desk holding every tool is the single agent, and its episode is identical."""
+    alone can finish. A team of one desk holding every tool is the single agent, and its episode is identical.
+    `form` (environment 0.10): the bank made harder (`envs.meridian.FORMS`), recorded as `execution.form`."""
     grader_version = grader_version or g.default_grader_version(env_version)
     g.check_versions(env_version, grader_version)          # before any model call: never a wasted paid turn
     plan = g.validate_fault_plan(fault_plan, grader_version=grader_version)
@@ -337,12 +347,12 @@ def run_episode(task: g.TaskSpec, model_fn: Union[Callable, Mapping[str, Callabl
         # (shortcut: a model_fn returning {"calls": []} spends a turn without a tick; no adapter returns one)
         raise g.GradingError(f"max_model_turns {max_turns} leaves no model turns after the interrupt at tick "
                              f"{task.interrupt['tick']}")
-    tools = team_tools(env_version, roles) if roles else {None: agent_tools(env_version)}
+    tools = team_tools(env_version, roles) if roles else {None: agent_tools(env_version, form)}
     prompts = (team_prompts(configuration, roles, task.max_agent_ticks) if roles else
-               {None: SYSTEM_PROMPTS[env_version].format(budget=task.max_agent_ticks)})
+               {None: system_prompt(env_version, form).format(budget=task.max_agent_ticks)})
     sampling = {"temperature": temperature, "max_tokens": response_length_limit, "seed": sampling_seed}
 
-    env = MeridianEnv(fixture, version=env_version, roles=roles)     # a new instance: no state survives episodes
+    env = MeridianEnv(fixture, version=env_version, roles=roles, form=form)   # a new instance: no state survives episodes
     early = sorted({p["fault"] for p in plan if p.get("fault") in READ_FAULTS}) if env_version not in RAIL_VERSIONS \
         else []
     if early:
@@ -483,6 +493,8 @@ def run_episode(task: g.TaskSpec, model_fn: Union[Callable, Mapping[str, Callabl
     result["execution"] = _execution(result, task, termination=termination, prompts=prompts, tools=tools,
                                      initial_hash=initial_hash, max_turns=max_turns, sampling=sampling,
                                      configuration=json.loads(json.dumps(configuration, default=_plain)) if roles else None)
+    if form is not None:                                    # only then: every other record is unchanged
+        result["execution"]["form"] = form
     return result
 
 
@@ -765,7 +777,7 @@ def _reexecute(result: Dict[str, Any], fixture: Optional[Dict[str, Any]] = None)
     scheduler = RoundRobin(list(roles)) if roles else None
     if env_version in TEAM_VERSIONS:
         _check_record(result, task, roles)
-    env = MeridianEnv(fixture, version=env_version, roles=roles)
+    env = MeridianEnv(fixture, version=env_version, roles=roles, form=result["execution"].get("form"))
     if env.reset(result["seed"], declared_multiplicity=dict(task.pay), **_start(task)) != \
             result["execution"]["initial_state_sha256"]:
         raise ReplayMismatch("initial state differs (fixture or environment code changed)")

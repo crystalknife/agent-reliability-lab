@@ -265,7 +265,9 @@ def reexecute(result: Dict[str, Any], task: Dict[str, Any], fixture: Dict[str, A
             raise OracleError("the episode's team configuration is not the one it was planned with")
         roles = None if configuration is None else {x: list(configuration["roles"][x]["tools"])
                                                     for x in configuration["turn_order"]}
-        env = MeridianEnv(copy.deepcopy(fixture), version=env_version, roles=roles)
+        # the form (P1) is the episode's own; `run.executed_off_pin` holds it against the plan, as it does the versions
+        env = MeridianEnv(copy.deepcopy(fixture), version=env_version, roles=roles,
+                          form=result["execution"].get("form"))
         if env.fixture_sha256 != result["environment"]["fixture_sha256"]:
             raise OracleError("the fixture differs from the recorded fixture")
         start = {"start_time": task["start_time"]} if task.get("start_time") is not None else {}

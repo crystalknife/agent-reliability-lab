@@ -328,8 +328,9 @@ def load_bundles(paths: Sequence[Path], spec: Optional[Spec] = None,
         if not {"manifest.json", "episodes.jsonl"} <= set(raw):
             raise CompareError(f"{path}: the verification did not cover the manifest and the episodes")
         manifest = json.loads(raw["manifest.json"].decode("utf-8"))
-        if manifest["agent"].get("templates") == R.QUICK:
-            raise CompareError(f"{path}: a quick run is a smoke test, too small to compare: run the whole suite")
+        if manifest["agent"].get("templates") in R.NO_RESULT:
+            raise CompareError(f"{path}: a quick run is a smoke test, too small to compare, and a harder form is another bank "
+                               "(`harder` reads those): run the whole suite")
         this = (manifest["spec"]["spec_id"], verification["spec"]["sha256"],
                 json.dumps(manifest.get("pins"), sort_keys=True))
         if identity is None:

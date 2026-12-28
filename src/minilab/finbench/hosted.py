@@ -1137,7 +1137,7 @@ def _replayer(spec: Any, policy: str, profiles: Dict[Optional[str], HostedProfil
     seen: Dict[Tuple[str, str, int], Dict[Any, Any]] = {}
 
     def replay(cell: Any) -> Dict[Any, Any]:
-        key = (cell.template_id, cell.world, cell.seed)
+        key = (cell.template_id, cell.world, cell.seed, cell.form)
         if key not in seen:
             scripted = {None: reference.ReferenceAgent(policy)} if configuration is None else reference_team(policy)
             recorders = {desk: _Recorder(scripted[desk], adapters[desk], p.max_output_tokens)
@@ -1148,7 +1148,7 @@ def _replayer(spec: Any, policy: str, profiles: Dict[Optional[str], HostedProfil
                               seed=cell.seed, fault_plan=spec.world_plan(cell.world), model_config=cfg,
                               repeat=cell.repeat, env_version=pins["env_version"],
                               benchmark_version=spec.benchmark_version, grader_version=pins["grader_version"],
-                              fixture=spec.fixture_contents(), configuration=configuration)
+                              fixture=spec.fixture_contents(), configuration=configuration, form=cell.form)
             except Exception:  # noqa: BLE001 - a cell the reference cannot replay: estimated from its budget
                 failed = True
             seen[key] = {desk: rec.bodies or (None if failed else []) for desk, rec in recorders.items()}
@@ -1158,7 +1158,8 @@ def _replayer(spec: Any, policy: str, profiles: Dict[Optional[str], HostedProfil
 
 def estimate_run(spec: Any, policy: str, seeds: Optional[Sequence[int]], profile: HostedProfile,
                  progress: Optional[Callable[[int, int], None]] = None, desk: Optional[str] = None,
-                 replay: Optional[Callable[[Any], Dict[Any, Any]]] = None, repeats: Optional[int] = None) -> Dict[str, Any]:
+                 replay: Optional[Callable[[Any], Dict[Any, Any]]] = None, repeats: Optional[int] = None,
+                 templates: Optional[str] = None) -> Dict[str, Any]:
     """A cost estimate for running `profile` on `policy`'s cells: low, expected and high, in USD. Sends nothing.
     `desk`: only the requests of that desk of a team policy (`replay`: its team's `_replayer`).
 
@@ -1175,7 +1176,7 @@ def estimate_run(spec: Any, policy: str, seeds: Optional[Sequence[int]], profile
       covers it. All of these are estimates: future prompt sizes are not known until the model answers.
     A cell the reference policy cannot replay is estimated from its tick budget alone (counted in `unreplayed`)."""
     from . import run as R
-    cells = R.planned_cells(spec, policy, seeds, repeats)
+    cells = R.planned_cells(spec, policy, seeds, repeats, templates)
     replay = replay if replay is not None else _replayer(spec, policy, {desk: profile})
     prices = profile.prices
     cached_price = prices.input if prices.cached_input is None else prices.cached_input

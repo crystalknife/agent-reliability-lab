@@ -125,8 +125,9 @@ def _load(path: Path, given: Sequence[Spec]) -> Dict[str, Any]:
                            f"the bundle is {verification['verdict']}, not verified")
             + ". The reason is not shown here, because it can name a task that is not public: run verify and report on "
               "the bundle to see it. A bundle of a split outside the package needs its spec file (--spec)")
-    if record["agent"].get("templates") == R.QUICK:
-        raise C.CompareError(f"{path}: a quick run is a smoke test, too small for a report: run the whole suite")
+    if record["agent"].get("templates") in R.NO_RESULT:
+        raise C.CompareError(f"{path}: a quick run is a smoke test, too small for a report, and a harder form is another bank: "
+                             "run the whole suite")
     spec = spec or load_spec(record["spec"]["spec_id"])
     data = {name: V.read_bundle_file(path / name) for name in ("manifest.json", "episodes.jsonl")}
     if spec.sha256 != record["spec"]["sha256"] or any(

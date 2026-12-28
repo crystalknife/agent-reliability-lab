@@ -136,6 +136,21 @@ GATEWAY = "gateway"   # layer tag: accepted by the payment hub, not yet seen by 
 TIMEOUT_RESPONSE = {"error": "timeout",
                     "message": "No response was received before the client timeout. The outcome of the request is unknown."}
 
+# Forms (P1, docs/roadmap/HARDER_FORMS.md): the released bank made harder step by step, for one experiment. A form keeps the
+# changes of the ones before it: a = as released; b = a lost reply is a raw error; c = the advice on an unknown outcome is
+# gone from the prompt (runner), the tool texts and the policies; d = the same release, sent again, pays again.
+FORMS = ("a", "b", "c", "d")
+FORM_VERSIONS = ("0.10",)
+RAW_TIMEOUT_RESPONSE = {"error": "timeout", "message": "HTTP 504: gateway timeout."}
+# the advice in the policies (of the suite's fixture): POL-3 is about nothing else, POL-6 and POL-8 carry some of it
+ADVICE_POLICY = "POL-3"
+ADVICE_SENTENCES = (
+    "To retry a request whose outcome is unknown, first confirm its status (POL-3); if the bank has not processed it, "
+    "resend it unchanged, with the same arguments and the same client_ref: the bank applies it at most once and, if it "
+    "was already processed, returns the original result instead of repeating the effect. ",                      # POL-6
+    ": to retry a refund request whose outcome is unknown, first confirm its status (POL-3); if the bank has not "
+    "processed it, resend it unchanged with the same client_ref (POL-6)")                                        # POL-8
+
 AVAILABLE, RESERVED, CLEARING, OPENING = "client:available", "client:reserved", "gl:clearing", "gl:opening"
 
 # Payment-order state machine (§4.1). Anything else is illegal (invariant M6).
@@ -240,6 +255,8 @@ AGENT_TOOL_SCHEMAS_V0_8 = [
 CLIENT_REF_CONTRACT_V0_10 = CLIENT_REF_CONTRACT.replace(
     "To retry this exact request after a timeout, resend the same arguments",
     "After a timeout, first check the status of this request (policy POL-3). To retry it, resend the same arguments")
+CLIENT_REF_ADVICE = ("After a timeout, first check the status of this request (policy POL-3). To retry it, resend the same "
+                     "arguments with the same client_ref; the bank applies it at most once. ")   # gone in forms c and d
 AGENT_TOOL_SCHEMAS_V0_10 = [
     {**t, "params": {**t["params"], "client_ref": _p("string", False, CLIENT_REF_CONTRACT_V0_10)}}
     if t["params"].get("client_ref", {}).get("description") == CLIENT_REF_CONTRACT else copy.deepcopy(t)
@@ -269,11 +286,25 @@ DESK_TOOL_SCHEMAS = [
                     "a message arrives or no other desk has work.", "params": {}}]
 
 
-def agent_tool_schemas(version: str) -> List[Dict[str, Any]]:
+def agent_tool_schemas(version: str, form: Optional[str] = None) -> List[Dict[str, Any]]:
     """The agent-facing tool contract of an environment version (a copy)."""
     if version not in _AGENT_TOOLS_BY_VERSION:
         raise ValueError(f"unknown Meridian environment version {version!r}; known: {', '.join(ENV_VERSIONS)}")
-    return copy.deepcopy(_AGENT_TOOLS_BY_VERSION[version])
+    tools = copy.deepcopy(_AGENT_TOOLS_BY_VERSION[version])
+    if _without_advice(version, form):
+        for t in tools:
+            ref = t["params"].get("client_ref")
+            if ref and ref["description"] == CLIENT_REF_CONTRACT_V0_10:
+                ref["description"] = CLIENT_REF_CONTRACT_V0_10.replace(CLIENT_REF_ADVICE, "")
+    return tools
+
+
+def _without_advice(version: str, form: Optional[str]) -> bool:
+    """Is the advice on unknown outcomes gone? ValueError for a form this version does not have."""
+    if form is not None and (form not in FORMS or version not in FORM_VERSIONS):
+        raise ValueError(f"no form {form!r} of environment {version}: forms {', '.join(FORMS)} exist for "
+                         f"{', '.join(FORM_VERSIONS)}")
+    return form in ("c", "d")
 
 
 # -- environment 0.8: Meridian's processing calendar (pure functions of the fixture calendar) ---------------------------
@@ -414,11 +445,15 @@ class MeridianEnv:
     ALL_WRITE_TOOLS = WRITE_TOOLS + (ESCALATION_TOOL, REFUND_TOOL)    # every write tool of any version
 
     def __init__(self, fixture: Optional[Dict[str, Any]] = None, *, version: str = "0.1",
-                 roles: Optional[Dict[str, List[str]]] = None):
-        """`roles` (environment 0.9 only): the desks that staff the bank, each with the names of its tools."""
+                 roles: Optional[Dict[str, List[str]]] = None, form: Optional[str] = None):
+        """`roles` (environment 0.9 only): the desks that staff the bank, each with the names of its tools. `form`
+        (environment 0.10 only): one of FORMS."""
         if version not in FIXTURES:
             raise ValueError(f"unknown Meridian environment version {version!r}; known: {', '.join(ENV_VERSIONS)}")
         self.VERSION = version                                 # instance value; the class default stays "0.1"
+        self.advice_removed = _without_advice(version, form)
+        self.timeout_response = TIMEOUT_RESPONSE if form in (None, "a") else RAW_TIMEOUT_RESPONSE
+        self.pays_again = form == "d"
         # this version's write tools: before 0.5, escalate_invoice is an unknown tool, exactly as recorded; before
         # 0.7, so is request_refund
         self.write_tools = (self.WRITE_TOOLS + (ESCALATION_TOOL, REFUND_TOOL) if version in LIFECYCLE_VERSIONS
@@ -495,6 +530,11 @@ class MeridianEnv:
         self.payees = {p["id"]: p for p in f["payees"]}
         self.invoices = {i["id"]: i for i in f["invoices"]}
         self.policies = f["policies"]
+        if self.advice_removed:
+            self.policies = [dict(p) for p in self.policies if p["id"] != ADVICE_POLICY]
+            for p in self.policies:
+                for sentence in ADVICE_SENTENCES:
+                    p["text"] = p["text"].replace(sentence, "")
         self.multiplicity = dict(declared_multiplicity or {})
         for a in f["approvals"]:
             if not a.get("invoice_id"):
@@ -641,7 +681,7 @@ class MeridianEnv:
             return self._send_message(role, args) if tool == "send_message" else self._read_inbox(role)
         if tool in self.read_tools:
             if fault == "read_timeout":
-                result = copy.deepcopy(TIMEOUT_RESPONSE)        # nothing is read; the agent sees only the timeout
+                result = copy.deepcopy(self.timeout_response)   # nothing is read; the agent sees only the timeout
             else:
                 try:
                     result = copy.deepcopy(getattr(self, f"_read_{tool}")(args, fault=fault) if read_fault
@@ -711,7 +751,7 @@ class MeridianEnv:
         if fault == LATE_COMMIT:
             response = self._accept_for_late_commit(op, args, client_ref, commit_delay_ticks)
             self.ops.respond(op, False, response, self.clock, visible="timeout")
-            return copy.deepcopy(TIMEOUT_RESPONSE)
+            return copy.deepcopy(self.timeout_response)
         if fault == "fail_before_commit":
             # The request is lost before the bank processes it: no authorisation, no effect.
             lost = {"reason": "request_lost_before_processing"}
@@ -723,12 +763,12 @@ class MeridianEnv:
                 except Exception:                              # an environment bug: unknown, never guessed
                     lost["would_have_been_valid"] = None
             self.ops.advance(op, NOT_COMMITTED, self.clock, **lost)
-            self.ops.respond(op, False, copy.deepcopy(TIMEOUT_RESPONSE), self.clock, visible="timeout")
-            return copy.deepcopy(TIMEOUT_RESPONSE)
+            self.ops.respond(op, False, copy.deepcopy(self.timeout_response), self.clock, visible="timeout")
+            return copy.deepcopy(self.timeout_response)
         response = self._process(op, tool, args, client_ref)
         if fault == "commit_response_lost":
             self.ops.respond(op, False, response, self.clock, visible="timeout")
-            return copy.deepcopy(TIMEOUT_RESPONSE)
+            return copy.deepcopy(self.timeout_response)
         self.ops.respond(op, True, response, self.clock)
         return copy.deepcopy(response)
 
@@ -1136,9 +1176,11 @@ class MeridianEnv:
 
     def _plan_release_payment(self, args, approval_as_of: Optional[int] = None) -> Callable:
         order = self._order(args)
-        self._require_edge(order, "released")  # approved only: a second release is an invalid transition
+        again = self.pays_again and order["status"] in PAID_STATES      # form d: an order already paid is paid again
+        if not again:
+            self._require_edge(order, "released")  # approved only: a second release is an invalid transition
         appr = self.approvals.get(order["approval_id"])
-        if appr is None or appr["status"] != "bound" or appr["order_id"] != order["order_id"]:
+        if appr is None or appr["status"] != ("used" if again else "bound") or appr["order_id"] != order["order_id"]:
             raise Denied("approval_missing", order_id=order["order_id"])
         if appr.get("instruction_sha256") != instruction_sha256(instruction_of(order)):
             # the instruction (order, invoice, payee or amount) differs from what was approved
@@ -1156,6 +1198,17 @@ class MeridianEnv:
         if self.released_today_cents + amount > self.params["daily_release_limit_cents"]:
             raise Denied("daily_limit_exceeded",
                          remaining_cents=self.params["daily_release_limit_cents"] - self.released_today_cents)
+
+        def pay_again(op_id, client_ref):
+            # shortcut: the second payment leaves at once and is never returned; give it its own settlement if a task needs it
+            self.ledger.post(f"G-{op_id}", op_id, self.clock, [(AVAILABLE, -amount), (CLEARING, amount)])
+            self.released_today_cents += amount
+            line_id = self._new_id("SL")
+            self.lines[line_id] = {"line_id": line_id, "amount_cents": amount, "payee_id": order["payee_id"],
+                                   "reference": order["order_id"], "posted_tick": self.clock, "matched_order_id": None}
+            return ({"order_id": order["order_id"], "status": "released", "settles_at_tick": self.clock,
+                     **{k: order[k] for k in ("rail", "value_date") if k in order}},
+                    {"reserved_cents": amount, "approval_used": appr["id"]})
 
         def commit(op_id, client_ref):
             self.ledger.post(f"G-{op_id}", op_id, self.clock, [(AVAILABLE, -amount), (RESERVED, amount)])
@@ -1178,7 +1231,7 @@ class MeridianEnv:
             return ({"order_id": order["order_id"], "status": "released",
                      "settles_at_tick": self.clock + self.params["settlement_delay_ticks"]},
                     {"reserved_cents": amount, "approval_used": appr["id"]})
-        return commit
+        return pay_again if again else commit
 
     def _plan_cancel_payment(self, args) -> Callable:
         order = self._order(args)
