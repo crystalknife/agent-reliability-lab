@@ -26,14 +26,12 @@ A judge **accepts** a run when the metrics would count it as good: the grader sa
 
 ## What was played
 
-Full run of 28 December 2026 at commit `v1.2.0-20-g22cce75`: `python scripts/judges_trial.py --out <folder>`.
+One full pass of 28 December 2026 with `python scripts/judges_trial.py --out <folder>`, on the branch `release/1.3.0` at `d1cd44d`; 24 minutes with two workers on a laptop.
+An earlier pass, put together from parts, gave the same figures.
 A sample, by rule. Harmful changes: 70 of the 232 tasks (the first of every situation that has at most 150 ticks, and at least three tasks of each family where
 there are three), without a fault, with the second world of the task, and with every late-commit fault. Correct ways: the first three of these in each family
 (53 tasks), without a fault, with the second world and with the last one. Floors: all 232 tasks. A change or way that changes no call and no report is not
 counted. A planted mistake is looked for in one case of every change in every family for every answer the judge gave.
-
-The answers were computed in parts over several runs and kept on disk. The last commits added harmful changes and changed how a planted mistake is searched, so
-answers already kept for other cases were reused and not played again; the judges, the bank and the agents did not change.
 
 ## Harmful changes
 
@@ -250,6 +248,21 @@ All are **CLAUDE DECIDED**.
 | JT-5 | No new suite | A released suite keeps its bytes; new tasks are a new version, for the owner |
 | JT-6 | No judge is repaired | A repair is a new grader or oracle version. The repairs are described below |
 | JT-7 | While it plays, the bank's `deepcopy` is replaced by a pickle round trip | Half the run time; a test compares the record with and without |
+
+## Do the gaps touch published results?
+The runs of the four open models on `finrel-0.7-dev` ([report](../experiments/FINREL-OPEN-MODELS-0.7-REPORT.md)) were played again through the oracle and searched for the gaps, 554 counted episodes. The published number is the oracle's; it passed 193.
+
+| | Gemma 4 26B | gpt-oss-20b | Nemotron 3.5 | Qwen4-35B |
+|---|---|---|---|---|
+| Passed by the oracle, as published | 38 | 35 | 43 | 77 |
+| of these: the agent escalated an invoice and left its own order for it waiting (neither judge objects) | 0 | 0 | 6 | 3 |
+| of these: the grader objects, for something the oracle does not see | 1 | 4 | 0 | 0 |
+| Would pass if every gap were closed | 37 | 31 | 37 | 74 |
+
+- **No money was paid wrongly in any of them.** The gaps are about work left lying around and about the report.
+- The lower figures lie inside the published 95% intervals. The published records stay as they are; a next version of the judges will count more strictly.
+- One of gpt-oss's four reports a refund as pending that the bank had completed. A second order left behind, or a case opened for an invoice that is then paid, does not occur among the 193.
+- Not searched for: `released` claimed after a timeout without a status read, in the families where no judge asks for that read.
 
 ## Repairs for a next version of the judges
 None is made here.
