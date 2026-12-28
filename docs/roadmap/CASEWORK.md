@@ -32,7 +32,7 @@ not affiliated with the author. **Its scores cannot be compared with those in th
 | | Condition | State |
 |---|---|---|
 | 1 | Our statistics give the paper's figures from its counts | Done, in the tests |
-| 2 | All 50 tasks pass `validate` | Done: 102 correct solutions are accepted, 446 known wrong ones are caught. Of 538 small changes to a correct solution, code misses 103. A changed payment or approval amount is never among them, unless the bank itself refuses it; the rest is for the judge |
+| 2 | All 50 tasks pass `validate` | Done: 104 correct solutions are accepted, 446 known wrong ones are caught. Of 538 small changes to a correct solution, code misses 103. A changed payment or approval amount is never among them, unless the bank itself refuses it; the rest is for the judge |
 | 3 | A solver who has not seen the answers solves each task; every disagreement is examined | Done on 28 December, see "The blind test". The solvers were language models, not bankers |
 | 4 | Two judges agree about as well as the paper's (kappa 0.86 and 0.88), and their errors on known solutions are published | Open: needs free GPU hours, `scripts/casework_gpu.sh` |
 | 5 | An open model neither passes nor fails everything | Open: the same run |
@@ -73,6 +73,10 @@ All are **CLAUDE DECIDED** unless a row says otherwise.
 | CW-9 | A judge without a usable answer leaves the attempt ungraded, and the number is shown | Guessing would favour one side |
 | CW-10 | No lost or late replies in this suite | The paper has none. Adding them is step P8 of the plan |
 | CW-11 | Models are reached at an address on this computer only | No key can leak and nothing can cost money. Hosted models need the owner's budget first |
+| CW-12 | An answer that nobody can read (cut off, a broken tool call, or refused by the model's own server with HTTP 500) is asked for again twice, a little freer: temperature 0.7, another seed. If it still can't be read, the attempt ends and counts. So does a conversation that has become too long for the model | Otherwise such attempts would vanish, and a model that loses its way would look better. In the payment suites the server's refusal takes the episode out instead; there it is shown beside the result |
+| CW-13 | `score` says how many planned attempts were not played, not judged, or ended early. A verdict on a record that has changed since does not count | A run that was cut short must not look like a complete one |
+| CW-14 | What an agent wrote is quoted for the judge as one line of text | Otherwise an agent could write its own "postings" into the evidence |
+| CW-15 | A mail tells what its attachments tell | Figures in the attached schedule are as good as figures in the mail |
 
 ## Not built
 - Your own agent through MCP or HTTP, as in the payment suites. By hand, or with any agent that can use a terminal, a task can be done with `work`.

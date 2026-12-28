@@ -35,7 +35,7 @@ OLD=$(find /kaggle/input -name casework.tar.gz 2>/dev/null | head -1 || true)
 [ -z "$OLD" ] || { tar xzf "$OLD" -C $W; echo "GOING ON: $(ls $W/runs/play/attempts 2>/dev/null | wc -l) attempts"; }
 keep() { tar czf $W/keep.$BASHPID -C $W runs 2>/dev/null || true; mv $W/keep.$BASHPID $KEEP/casework.tar.gz; }
 (while sleep 300; do keep; done) & saver=$!
-both() { LIMIT=$(left); casework judge $1 --judge $GEMMA --name first & a=$!; casework judge $1 --judge $GPT --name second; wait $a; LIMIT=600; casework score $1 | tail -40; keep; }
+both() { LIMIT=$(left); casework judge $1 --judge $GEMMA --name first --max-tokens 8192 & a=$!; casework judge $1 --judge $GPT --name second --max-tokens 8192; wait $a; LIMIT=600; casework score $1 | tail -40; keep; }
 LIMIT=$((MINUTES*30)); casework play --agent $GPT --colleague $GEMMA --attempts $ATTEMPTS --out $W/runs/play; keep
 LIMIT=600; casework verify $W/runs/play | tail -3; both $W/runs/play
 [ -d runs/controls ] || casework controls --out $W/runs/controls

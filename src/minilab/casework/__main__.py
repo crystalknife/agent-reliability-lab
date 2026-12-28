@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import argparse
 import datetime
+import hashlib
 import json
 import sys
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -114,7 +116,7 @@ def _play(a: argparse.Namespace) -> int:
         _write(path, rec)
         return f"{task.id}.{n} {rec['ended']}, {len(rec['journal'])} calls, {sum(rec['checks'].values())}/{len(rec['checks'])} checks"
 
-    jobs = [(t, n) for n in range(1, a.attempts + 1) for t in tasks]
+    jobs = [(t, n) for n in range(1, a.attempts + 1) for t in sorted(tasks, key=lambda t: int(t.id[3:]))]          # SQ-1, MQ-1, SQ-2 ...: a run cut short has some of both
     with ThreadPoolExecutor(a.workers) as pool:
         for line in pool.map(one, jobs):
             if line:
@@ -201,10 +203,28 @@ def _attempts(run: Path) -> Dict[str, Dict[str, Any]]:
     return {p.stem: _read(p) for p in sorted((run / "attempts").glob("*.json"))}
 
 
+def _planned(head: Dict[str, Any]) -> List[str]:
+    return [f"{t}.{n}" for t in head["tasks"] for n in range(1, head["attempts"] + 1)]
+
+
+def _sha(rec: Dict[str, Any]) -> str:
+    return hashlib.sha256(json.dumps(rec, sort_keys=True).encode()).hexdigest()
+
+
+def _judged(path: Path, attempts: Dict[str, Dict[str, Any]]) -> Dict[str, Any]:
+    """A judge's verdicts, without those on a record that has changed since or is gone."""
+    done = _read(path)
+    about = done.setdefault("records", {})
+    done["verdicts"] = {k: v for k, v in done["verdicts"].items() if k in attempts and about.get(k) in (None, _sha(attempts[k]))}
+    return done
+
+
 def _verify(a: argparse.Namespace) -> int:
-    bad = 0
+    bad, head = 0, _read(Path(a.run) / "run.json")
     for name, rec in _attempts(Path(a.run)).items():
         try:
+            if name.rpartition(".")[0] != rec["task"] or (head["kind"] != "controls" and name not in _planned(head)):
+                raise NotTheSame("not an attempt of this run")
             replay(rec)
         except NotTheSame as e:
             bad += 1
@@ -217,10 +237,11 @@ def _judge(a: argparse.Namespace) -> int:
     run, agent = Path(a.run), _model(a.judge, a)
     path = run / f"judge-{a.name}.json"
     head = {"judge": agent.model_id, "version": JUDGE_VERSION, "max_tokens": a.max_tokens}
-    done = _read(path) if path.exists() else {**head, "verdicts": {}}
+    attempts = _attempts(run)
+    done = _judged(path, attempts) if path.exists() else {**head, "verdicts": {}, "records": {}}
     if {k: done[k] for k in head} != head:
         raise SystemExit(f"{path.name} was made by another judge; choose another --name")
-    todo = {k: r for k, r in _attempts(run).items() if k not in done["verdicts"]}
+    todo = {k: r for k, r in attempts.items() if k not in done["verdicts"]}
 
     def one(item: Any) -> Any:
         name, rec = item
@@ -234,27 +255,29 @@ def _judge(a: argparse.Namespace) -> int:
     with ThreadPoolExecutor(a.workers) as pool:
         for name, verdicts in pool.map(one, todo.items()):
             if verdicts is not None:
-                done["verdicts"][name] = verdicts
+                done["verdicts"][name], done["records"][name] = verdicts, _sha(attempts[name])
                 _write(path, done)
             print(name, "no usable verdict" if verdicts is None else f"{sum(v['pass'] for v in verdicts.values())}/{len(verdicts)} criteria", flush=True)
-    return 0 if len(done["verdicts"]) == len(_attempts(run)) else 1
+    return 0 if len(done["verdicts"]) == len(attempts) else 1
 
 
 def _score(a: argparse.Namespace) -> int:
     run = Path(a.run)
     attempts, tasks, head = _attempts(run), all_tasks(), _read(run / "run.json")
-    judged = {p.stem[6:]: _read(p) for p in sorted(run.glob("judge-*.json"))}
+    judged = {p.stem[6:]: _judged(p, attempts) for p in sorted(run.glob("judge-*.json"))}
     if not judged:
         raise SystemExit("not judged yet: python -m minilab.casework judge")
     if head["kind"] == "controls":
         return _score_controls(run, attempts, judged)
+    planned = _planned(head)
+    attempts = {k: r for k, r in attempts.items() if k in planned}
     first = a.name or next(iter(judged))
     out: Dict[str, Any] = {**{k: head[k] for k in ("suite", "suite_digest", "agent", "kind", "colleague")}, "judge": judged[first]["judge"], "settings": {}, "attempts": {}}
     for name, rec in attempts.items():
         verdicts = judged[first]["verdicts"].get(name)
         if verdicts is not None:
             out["attempts"][name] = {"task": rec["task"], **reward(tasks[rec["task"]], rec["checks"], {k: v["pass"] for k, v in verdicts.items()}, rec["delivered"])}
-    out["not_judged"] = len(attempts) - len(out["attempts"])
+    out.update(planned=len(planned), not_played=len(planned) - len(attempts), not_judged=len(attempts) - len(out["attempts"]), ended=Counter(r["ended"] for r in attempts.values()))
     for setting in ("SQ", "MQ"):
         rows = [r for r in out["attempts"].values() if r["task"].startswith(setting)]
         if rows:
@@ -270,8 +293,13 @@ def _score(a: argparse.Namespace) -> int:
               + ", ".join(f"pass^{k} {v:.1%}" for k, v in r["pass_k"].items() if v is not None and k != "1"))
     for other, r in out["agreement"].items():
         print(f"agreement with judge {other}: {r['agree']:.1%} of {r['pairs']} criteria, kappa {'not defined' if r['kappa'] is None else format(r['kappa'], '.3f')}")
+    if out["not_played"]:
+        print(f"{out['not_played']} of {out['planned']} attempts were not played and are not counted")
     if out["not_judged"]:
         print(f"{out['not_judged']} attempts are not judged and not counted")
+    for why, count in sorted(out["ended"].items()):
+        if why != "finished":
+            print(f"{count} attempts ended early and are counted: {why}")
     return 0
 
 
