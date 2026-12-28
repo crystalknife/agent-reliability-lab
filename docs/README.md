@@ -8,6 +8,10 @@ Start with the [project README](../README.md). This index lists every document, 
 |---|---|
 | [FinRel methodology](methodology/FINREL.md) | The method: environment, tasks and worlds, instruments, admission, verification, metrics, evidence grades, limitations |
 | [Test your own agent](operations/OWN_AGENT.md) | Your finished agent plays the simulated bank through MCP or plain HTTP: the start program, the rules, what the result says |
+| [A result to decide on](operations/DECISION.md) | Pass, fail or not enough evidence against limits agreed beforehand; better or worse than the last version |
+| [FinRel in Harbor](operations/HARBOR.md) | The episodes as tasks for the runner Harbor |
+| [One payment, step by step](STORY.md) | What an episode is, told without jargon |
+| [Casework](operations/CASEWORK.md) | 50 pieces of bank work, half of them with a simulated colleague, judged by a second model |
 | [FinRel teams](methodology/FINREL_MULTI_AGENT.md) | What is lost when the work is split between a maker, a checker and a reconciler: configurations, desks, scheduler, reference teams, metrics, comparability |
 | [Payment rails](methodology/FINREL_RAILS.md) | NEFT, RTGS, UPI and internal transfers in the simulated bank: rules, calendar, value dates, and their public sources |
 | [Severity taxonomy](methodology/FINREL_TAXONOMY.md) | The five tiers of failures, and the weights that bank staff still have to set |
@@ -59,6 +63,10 @@ Start with the [project README](../README.md). This index lists every document, 
 | [B4](roadmap/B4.md) | Teams, environment 0.9 and `finrel-0.6-team`: decisions, registration and review |
 | [B5](roadmap/B5.md) | Studies, parallel runs and the ranked leaderboard: interfaces, decisions and review |
 | [N1: bring your own agent](roadmap/OWN_AGENT.md) | A third kind of agent, the local address, the quick selection: decisions and state |
+| [P1: is the test hard enough?](roadmap/HARDER_FORMS.md) | The bank in four forms with less and less help, and a rule fixed before any run |
+| [P2: a result to decide on](roadmap/DECISION.md) | The bound, its simulation, the decisions |
+| [P4: Harbor](roadmap/HARBOR.md) | How the folders are built, and what was run |
+| [Casework and the Bank-World paper](roadmap/CASEWORK.md) | What is taken from the paper, what differs, what is still open |
 | [The score repair](roadmap/SCORE_REPAIR.md) | `finrel-0.8-dev`: reports that deny or hide what was done, one instruction about unknown outcomes, and three results side by side |
 | [B6](roadmap/B6.md) | The private tier: private suites, held-out rotation, annotations, validation report: decisions, checks and what the owner must decide |
 | [The review site](roadmap/REVIEW_SITE.md) | The same questions as a website whose answers are saved in the owner's Drive: contract, decisions, checks and limits |
@@ -78,8 +86,9 @@ Start with the [project README](../README.md). This index lists every document, 
 | Document | What it covers |
 |---|---|
 | [Where FinRel stands (December 2026)](research/FINREL_POSITION_2026-12.md) | Closest benchmarks, defects of our score, what to improve and which gaps to fill |
-| [The complete plan](roadmap/COMPLETE_PLAN.md) ([research notes](research/2026-12-24-complete-plan/)) | Proposal: what FinRel lacks to be among the best, what banks need, an open counterpart of Bank-World, ten steps. Waits for the owner |
-| [The next plan](roadmap/NEXT_PLAN.md) ([research notes](research/2026-12-24/)) | Proposal: test your own agent, honest bounds, tested judges, new situations. Waits for the owner |
+| [The complete plan](roadmap/COMPLETE_PLAN.md) ([research notes](research/2026-12-24-complete-plan/)) | What FinRel lacks to be among the best and what banks need, in steps P0 to P11. Approved by the owner on 24 December 2026 |
+| [Milestones of 1.3.0](roadmap/MILESTONES_1_3.md) | What is being built for the next release, and its state |
+| [The plan before](roadmap/NEXT_PLAN.md) ([research notes](research/2026-12-24/)) | Replaced by the complete plan; kept for its reasons |
 | [Benchmark landscape](research/BANKING_BENCHMARK_LANDSCAPE.md) | Banking and financial agent benchmarks, validated |
 | [Research gap](research/BANKOPS_RESEARCH_GAP.md) | Where BankOps fits |
 | [Failure taxonomy (v2 proposal)](research/BANKOPS_FAILURE_TAXONOMY.md) | Annotation handbook proposal |

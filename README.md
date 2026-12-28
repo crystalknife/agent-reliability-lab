@@ -54,7 +54,7 @@ The repository holds two things:
 
 | | |
 |---|---|
-| **Deterministic grading** | Financial state from a double-entry ledger, policy from the audit log, the recovery sequence after every lost response, and the agent's structured report. No LLM judge. |
+| **Deterministic grading** | Financial state from a double-entry ledger, policy from the audit log, the recovery sequence after every lost response, and the agent's structured report. No LLM judge in the payment suites. |
 | **Two independent instruments** | A versioned grader and a separate oracle that re-executes every episode from scratch. A crosswalk requires them to agree before a task is admitted. |
 | **Pre-registered expectations** | Every task's expected outcome for each reference policy is registered (and pushed) before any result exists, then checked by an admission gate whose bar is never lowered. |
 | **Verifiable results** | Run bundles are verified episode by episode; published entries are re-executed on submission; records are byte-reproducible. |
@@ -177,6 +177,20 @@ python -m unittest discover -s tests
 
 Run outputs are never written inside a git working tree: the runner refuses, because bundles hold raw tool traffic.
 
+**Decide on the result.** `decide` holds a run against limits that you agreed on beforehand, or against your last version. It answers pass, fail or "not
+enough evidence", and names every payment that went wrong. [The guide](docs/operations/DECISION.md):
+
+```bash
+python -m minilab.finbench decide --bundle ~/finrel-runs/<run> --limits limits.json
+```
+
+**Already using Harbor?** `python -m minilab.finbench harbor` writes the episodes as [Harbor](https://github.com/harbor-framework/harbor) tasks, with the bank and
+the judges outside the agent's container. [The guide](docs/operations/HARBOR.md). New to the subject? [One payment, step by step](docs/STORY.md).
+
+**Bank work beyond payments** is a separate suite, `finrel-casework-0.1-dev`: 50 tasks such as paying off a loan or sharing out a trust's money, 25 of them
+with a simulated colleague. It follows the method of the paper [Bank-World](https://arxiv.org/abs/2610.39733) by Daniel Rupawalla, with a bank and tasks of our
+own. A second model judges it, so its results never mix with FinRel's payment results, and they can't be compared with the paper's. [The guide](docs/operations/CASEWORK.md).
+
 ## FinRel: the financial-agent reliability benchmark
 
 An agent acts as a payments operator (a *maker*) at **Meridian**, a simulated commercial bank. It reads invoices
@@ -265,7 +279,8 @@ curl -s "https://agent-reliability-lab.pages.dev/api/v1/leaderboard?suite=finrel
 ```text
 src/minilab/
 ├── bankops/          Meridian: environment, versioned grader, runner, CLI, model adapter
-├── finbench/         FinRel: specs, generator, oracle, admission, run, verify, report, compare, study, submit, results
+├── finbench/         FinRel: specs, generator, oracle, admission, run, verify, report, decide, compare, study, submit, results
+├── casework/         Bank work judged by Bank-World's method: bank, 50 tasks, colleague, judge, scores
 ├── live/             Live runs: the recorder, the local dashboard and the publisher
 ├── models/           MiniLab provider adapters
 └── *.py              MiniLab harness: tasks, agent loop, environment, evaluator, metrics
