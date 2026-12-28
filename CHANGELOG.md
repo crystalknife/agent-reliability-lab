@@ -7,6 +7,19 @@
   ranked, and stands in a table of its own. `--quick` (also for local models) plays every situation once without a fault and once with one, a smoke test
   without intervals. No suite, environment, judge or runner changed. [Guide](docs/operations/OWN_AGENT.md),
   [decisions](docs/roadmap/OWN_AGENT.md).
+- **Bank work beyond payments: `finrel-casework-0.1-dev`.** 50 tasks: 25 done in one go, 25 with a simulated colleague who answers questions, approves in a
+  queue and changes the instructions. The method is that of the paper [Bank-World](https://arxiv.org/abs/2610.39733) (Daniel Rupawalla, CC BY 4.0); the
+  bank, the tasks and the code are our own, and the scores can't be compared with the paper's. A second model judges the work, so its results never mix
+  with those of the payment suites. No banker has read the tasks yet. `python -m minilab.casework`, [guide](docs/operations/CASEWORK.md),
+  [comparison with the paper](docs/roadmap/CASEWORK.md).
+- **A result to decide on.** `decide` holds a verified run against limits agreed before it (pass, fail, not enough evidence), or against an earlier run
+  (better, worse, not worse, cannot tell). It names every failing task and payment. [Guide](docs/operations/DECISION.md).
+- **FinRel in Harbor.** `harbor` writes one [Harbor](https://github.com/harbor-framework/harbor) task folder for each episode, with the bank and the judges
+  outside the agent's container. `report --floors` shows how far two scripts get that do no work. [Guide](docs/operations/HARBOR.md),
+  [one payment told step by step](docs/STORY.md).
+- **Is the test hard enough?** `run --form a|b|c|d` plays 32 situations on the bank with less and less help after a lost reply; `harder` applies a rule fixed
+  before any run. An experiment, never published as a result. [Page](docs/roadmap/HARDER_FORMS.md).
+- **`report` and `compare` are faster:** each episode is judged from the execution that verification makes anyway. The records are the same, byte for byte.
 - **Progress is shown at once,** also when the output goes to a file.
 - **`pip install finrel`.** The package is on PyPI since 24 December 2026, beginning with 1.2.0: the same file as in the GitHub release.
 
