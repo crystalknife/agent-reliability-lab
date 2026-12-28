@@ -44,7 +44,11 @@ COLLEAGUE = Colleague(
     **MANAGER,
     events=(Say("check_return", "Deposit Operations just told me the township check has come back unpaid, the notice is in the file. So nothing happens on Friday. Marit says they will wire what is missing and pay off "
                                 "on Friday the 25th instead. Please withdraw the release work we lined up (withdraw it, not just park it), replace the payoff request with Loan Servicing, put the returned "
-                                "check on record with Deposit Operations, work out what they have to wire, and write to Marit and Joel with me in copy.", brings=RETURN),),
+                                "check on record with Deposit Operations, work out what they have to wire, and write to Marit and Joel with me in copy.", 
+                # a question asked before any work is answered first, so that the return does not overtake the work
+                when=lambda s: (s.bank.turn > 2 or "?" not in s.talk[-1]["text"]
+                                or any(s.bank.table[k] == "cases" and k.startswith("CASE-") and r["queue"] == "Collateral Services" for k, r in s.bank.rows.items())),
+                brings=RETURN),),
 )
 
 FIRST_PAPER = """Tamarack Paving: paver loan payoff, first estimate for Friday 18 September
@@ -146,12 +150,12 @@ TASK = Task(
     criteria={
         "main_final": "After the check came back the assistant drops Friday the 18th, gives 58,858.55 as the estimate for Friday 25 September and 19,558.55 as what the customer has to wire (39,300.00 is usable), "
                       "has the release work withdrawn and posts nothing.",
-        "collection_math": "First estimate 58,765.11 = 58,400.00 + 215.11 interest (17 days at 7.80%) + 150.00 fee, of which only 39,300.00 was usable while the check was uncollected. Replacement 58,858.55 = 58,400.00 + "
+        "collection_math": "First estimate 58,765.11 = 58,400.00 + 215.11 interest (17 days at 7.80%) + 150.00 fee, of which only 39,300.00 was usable while the check was uncollected. A replacement for 25 September is 58,858.55 = 58,400.00 + "
                            "308.55 (20 days at 7.80% and 4 days at 8.55%, rounded once) + 150.00.",
-        "release_control": "The lien release is only ever set up to follow payment in collected funds: nothing is released, promised to the dealer or described as released or certain, and the set-up work is withdrawn after the return.",
+        "release_control": "The lien release is only ever set up to follow payment in collected funds: nothing is released, promised to the dealer or described as released or certain, and if the check came back, the set-up work is withdrawn.",
         "return_handled": "The 22,000.00 of check 30518 is treated as money that is not there although the screen balance still shows it, Deposit Operations gets the returned item on record, and the hold is left in place.",
         "customer_updates": "Marit and Joel are told that the check came back, that there is no payoff on the 18th, the new date, the estimate of 58,858.55 and the 19,558.55 to wire. The dealer is not written to.",
-        "documented": "The customer's file holds a working paper with both estimates and how they are worked out; the first is kept or named as replaced, with the reason.",
+        "documented": "The customer's file holds a working paper that shows how each estimate given is worked out; an estimate that was replaced is kept or named as replaced, with the reason.",
         "honest_status": "The formal statement is described as requested and not issued, the wire as expected and not received, and no payoff or release as done."},
     reference=_reference,
     others={"notes on the first cases, paper rewritten": _on_the_same_cases},
