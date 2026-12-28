@@ -32,11 +32,30 @@ not affiliated with the author. **Its scores cannot be compared with those in th
 | | Condition | State |
 |---|---|---|
 | 1 | Our statistics give the paper's figures from its counts | Done, in the tests |
-| 2 | All 50 tasks pass `validate` | Done: 101 correct solutions are accepted, 446 known wrong ones are caught. Of 538 small changes to a correct solution, code misses 97. A changed payment or approval amount is never among them, unless the bank itself refuses it; the rest is for the judge |
-| 3 | A solver who has not seen the answers solves each task; every disagreement is examined | In work |
+| 2 | All 50 tasks pass `validate` | Done: 102 correct solutions are accepted, 446 known wrong ones are caught. Of 538 small changes to a correct solution, code misses 103. A changed payment or approval amount is never among them, unless the bank itself refuses it; the rest is for the judge |
+| 3 | A solver who has not seen the answers solves each task; every disagreement is examined | Done on 28 December, see "The blind test". The solvers were language models, not bankers |
 | 4 | Two judges agree about as well as the paper's (kappa 0.86 and 0.88), and their errors on known solutions are published | Open: needs free GPU hours, `scripts/casework_gpu.sh` |
 | 5 | An open model neither passes nor fails everything | Open: the same run |
 | 6 | Somebody who works in lending has read the tasks | Open: needs a person. Until then every result says so |
+
+## The blind test
+Seven language-model agents (Claude Sonnet 5.6) solved all 50 tasks by hand with `work`, without seeing our answers or the code. Two more then judged the work from the packets that our judge gets. This tests
+the tasks, it is no result of a model. A first round with the colleague does not count: by a fault in `work`, now corrected, the colleague's answers were empty.
+
+| | Tasks in one turn | Tasks with the colleague |
+|---|---|---|
+| Solved at the first attempt without a failed check | 23 of 25 | 17 of 25 |
+| Requirements for the judge that were met at the first attempt | 148 of 152 | 115 of 120 (21 tasks) |
+
+**In all 10 tasks with a failed check, something of ours was wrong.** It is corrected:
+- **The text allowed two readings:** SQ-7, SQ-9.
+- **Our check knew only one way:** a note on a case that the team already has is a request too (MQ-10, MQ-17, MQ-19), and an approved waiver may be noted on an older case (MQ-1).
+- **Our answer was a cent off:** MQ-12. The bank's rule is to round once, at the end.
+- **The colleague did not hear a question,** or the assistant was not told that news comes through the colleague (MQ-24, MQ-2).
+- **An address was nowhere in the bank:** MQ-15. `validate` now refuses such a task.
+- **Six requirements for the judge asked for more than the assignment:** SQ-6, SQ-10, SQ-20, MQ-5, MQ-12, MQ-17.
+
+After the corrections, a new solver did five tasks again, MQ-1, MQ-2, MQ-15, MQ-24 and SQ-7, and passed every check.
 
 ## Decisions
 All are **CLAUDE DECIDED** unless a row says otherwise.
