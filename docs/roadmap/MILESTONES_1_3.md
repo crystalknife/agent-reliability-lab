@@ -19,6 +19,17 @@ owner's word.**
 
 **If something is not ready,** it is left out of 1.3.0 and named in its notes. P1's answer and C3's figures may follow in a patch release, because they need GPU hours; until then the notes say "not measured yet".
 
+## Independent review
+On 28 December three agents that had written nothing of the release read it, each one part, and had to show every finding. All findings are repaired, each with a test.
+
+| Part | Reviewer | Found | The worst |
+|---|---|---|---|
+| Casework | Sonnet, high | 1 blocker, 4 major, 2 minor | A playing model was told no tool's arguments, so every result would have been worthless. Our tests had used a stand-in for the model; now some go through a real HTTP server |
+| Verdicts and money | Opus, high | 1 blocker, 2 major, 4 minor | `decide` crashed on a nearly perfect run, and the crash read as "fail" ([more](DECISION.md#what-an-independent-review-found)) |
+| Your own agent, Harbor | Sonnet, high | 4 minor | A record of an own agent could be relabelled as a model's |
+
+They also checked and confirmed: 7,260 episodes of all nine released suites are the same as before, apart from the checksums of two changed code files; the statistics of `decide` and of casework, by implementations of their own; the amounts of six casework tasks, by hand.
+
 ## Who builds
 Agents of three strengths, by the difficulty of the work; the coordinator reviews every result before it is pushed.
 

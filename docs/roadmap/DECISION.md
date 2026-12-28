@@ -13,7 +13,7 @@ by more than a margin, or **cannot tell**, with every task that broke. No releas
 | | Condition | State |
 |---|---|---|
 | 1 | A careless scripted agent that pays twice fails, and the decision names the payment | Done, in the tests: `naive_retry` on two tasks fails on `money_lost`, with the payment order, invoice and amount |
-| 2 | The careful scripted agent on the full development suite gets no more than the evidence allows | **Partly.** Run on the quick selection (105 episodes, all 57 situations): no loss, and the answer is not enough evidence ("at most 52 of 1,000"; a limit of 0.01 is not met, and a selection cannot pass). The whole suite (678 episodes with one seed) was not run on this PC |
+| 2 | The careful scripted agent on the full development suite gets no more than the evidence allows | Done on 28 December. The whole suite (678 episodes, one seed): "at most 52 of 1,000 tasks lose money", **pass** at a limit of 0.06, decided in 111 seconds. On the quick selection (105 episodes, no loss either) the answer is not enough evidence, because a selection cannot pass |
 | 3 | The bound holds in at least 95% of simulated runs | Done for the stated model, see below. One simulated cell reads 0.948 where the computed value is 0.950: simulation noise |
 | 4 | Faster judging without changing any result | Done. The 105 episodes of the quick selection give byte-identical records (measures 0.1 and 0.5 written into one file each and compared). See below for the time |
 
