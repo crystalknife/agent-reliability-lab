@@ -69,6 +69,41 @@ python -m minilab.finbench annotations withdraw A-007
 python -m minilab.finbench annotations withdraw B-007    # a baseliner; also withdraw in the baseline console
 ```
 
+## 5. A sample of real episodes for two readers
+
+This is not the store above. The store holds one label for each episode (what went wrong first), offers the episodes to everyone in
+the same order and shows the verdict after a label is saved. Here two readers answer five questions about the same episodes, in
+different orders, and never see a verdict. So the sample is files and two answer sheets. Why: [EVIDENCE_1_4.md](../roadmap/EVIDENCE_1_4.md).
+
+From a clone of the repository (the script is not in the package):
+
+```bash
+python scripts/label_sample.py draw <bundle> <bundle> ... --out D:/private/labels --seed 20261228
+```
+
+It takes only bundles that `verify` accepts, leaves out episodes that ended through a provider's or our own fault, and draws 56
+(`--count`): the same number for each model and for passed and failed by the grader, spread over the task families. The folder
+must be new and outside every git folder. It holds:
+
+- `readers/`: **give each reader a copy of this folder only.** `README.md` has the questions, `episodes/` one file an episode (rules,
+  task, every call and answer, final report, policies, tools), `sheet-A.csv` and `sheet-B.csv` the same rows in two orders.
+- `key.json`: verdicts and models. No reader gets it.
+
+A reader writes `yes`, `no` or `cannot_tell` in each question column. Then:
+
+```bash
+python scripts/label_sample.py compare sheet-A.csv sheet-B.csv --key D:/private/labels/key.json --json D:/private/labels/compared.json
+```
+
+It prints the agreement of the readers (share, and Cohen's kappa over yes and no), for each model and each judge the wrong passes and
+wrong refusals with 95% Wilson intervals (for each reader, and where both agree), the episodes on which the readers differ, those on
+which a reader and a judge differ, and ten others for the owner to read as well. A wrong pass is one that the judge passed and the
+reader would not accept. The rates belong to this sample: it is spread over families and is not a simple random draw. Call the labels
+"by a person" only where a person read the episode.
+
+A reader file holds what the agent saw and what it wrote in calls and report. It leaves out the model's free text between calls, and a
+model or maker named in a report is replaced by `[name removed]`. A model's writing style can still be seen.
+
 ## Exit codes and backup
 
 `annotations`: 0 = done; 1 = a bundle was refused; 2 = bad input, or a store or file that cannot be used. `review`: 0 = closed; 2 = refused.

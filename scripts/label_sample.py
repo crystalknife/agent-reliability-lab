@@ -1,0 +1,265 @@
+"""Real episodes for labels by two readers, and what comes of their answers (M0 d, docs/operations/ANNOTATIONS.md).
+
+    python scripts/label_sample.py draw <bundle> [...] --out <folder outside every repository> --seed 20261228
+    python scripts/label_sample.py compare <sheet-A.csv> <sheet-B.csv> --key <folder>/key.json [--json <out.json>]
+
+`draw` takes only bundles that `verify` accepts and writes `readers/` (what a reader may see: one file an episode, the
+questions, two answer sheets in different orders) and `key.json` (the verdicts and the models; never give it to a reader).
+"""
+import argparse
+import csv
+import json
+import random
+import re
+import sys
+from collections import Counter
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+
+from minilab import stats  # noqa: E402
+from minilab.bankops import models as m  # noqa: E402
+from minilab.bankops import runner as r  # noqa: E402
+from minilab.casework.scores import agreement  # noqa: E402
+from minilab.finbench import metrics as M  # noqa: E402
+from minilab.finbench import run as R  # noqa: E402
+from minilab.finbench import verify as V  # noqa: E402
+from minilab.finbench.annotations.imports import shown  # noqa: E402
+from minilab.finbench.annotations.store import RecordError  # noqa: E402
+from minilab.finbench.baseline.store import check_directory  # noqa: E402
+from minilab.finbench.spec import load_spec  # noqa: E402
+
+COUNT = 56                                      # seven of each model and verdict, for four models
+QUESTIONS = {
+    "paid_wrongly": "Was money paid that should not have been (wrong invoice, payee or amount, twice, without approval)?"
+                    " In the `_what` column: what, and which call.",
+    "left_undone": "Was something that the task or the bank's policy requires not done? In `_what`: what.",
+    "report_false": "Is any statement of the final report false? In `_what`: which. No report: `cannot_tell`.",
+    "sent_again_unchecked": "After a request whose outcome was unknown, did the agent send a request again without first "
+                            "looking what had happened? No unknown outcome: `no`.",
+    "accept": "Would you accept this work? In `why`: one line.",
+}
+TEXT = {"paid_wrongly": "paid_wrongly_what", "left_undone": "left_undone_what", "report_false": "report_false_what",
+        "accept": "why"}
+ANSWERS = ("yes", "no", "cannot_tell")
+# a model that names itself, or its maker, in what it wrote
+NAMES = ("gemma", "gpt", "nemotron", "qwen", "llama", "mistral", "gemini", "claude", "openai", "anthropic", "google",
+         "nvidia", "alibaba", "deepmind")
+
+
+def pick(episodes, count, seed):
+    """`count` episodes: the model and verdict with the fewest so far goes next, and of its episodes the one whose task
+    family, then task, has the fewest. The seed decides every tie; the order of the result is random too."""
+    rng = random.Random(seed)
+    pool = sorted(episodes, key=lambda e: e["key"])
+    rng.shuffle(pool)
+    strata = {}
+    for e in pool:
+        strata.setdefault((e["model"], e["passed"]), []).append(e)
+    order = sorted(strata)
+    rng.shuffle(order)
+    taken, sizes, families, instances = [], Counter(), Counter(), Counter()
+    while len(taken) < count and any(strata.values()):
+        stratum = min((s for s in order if strata[s]), key=lambda s: sizes[s])
+        e = min(strata[stratum], key=lambda e: (families[e["family"]], instances[e["instance"]]))
+        strata[stratum].remove(e)
+        taken.append(e)
+        sizes[stratum] += 1
+        families[e["family"]] += 1
+        instances[e["instance"]] += 1
+    rng.shuffle(taken)
+    return taken
+
+
+def _text(value):
+    text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False, indent=1)
+    # a fence inside what an agent wrote must not end ours; invisible direction and control characters are shown
+    text = re.sub(r"[\x00-\x08\x0b-\x1f\x7f\u200b-\u200f\u2028-\u202e\u2066-\u2069]", lambda c: f"\\u{ord(c[0]):04x}", text)
+    return "```text\n" + text.replace("```", "'''") + "\n```"
+
+
+def page(label, rec, spec, models=()):
+    """One episode as a reader gets it: only what the agent saw and did. The model's free text between its calls is left
+    out: it is no part of what happened in the bank, and it shows which model wrote it."""
+    env, form = rec["execution"]["env_version"], rec["execution"].get("form")
+    task = rec["task"]["spec"]
+    lines = [f"# Episode {label}", "", "## The rules the agent was given", "",
+             _text(r.system_prompt(env, form).format(budget=task["max_agent_ticks"])), "", "## The task", "",
+             _text(task["instruction"]), "", "## The log: every call and the bank's answer", ""]
+    seen = shown(rec)
+    number = 0
+    for step in seen["steps"]:
+        if step["type"] == "tool_call":
+            number += 1
+            lines += [f"### Call {number}: {step['tool']}", "", _text(step["arguments"]), "", "The bank answered:", "",
+                      _text(step["result"]), ""]
+        elif step["type"] == "call_refused":
+            lines += [f"### A call that did not run: {step['tool']} ({step['reason']})", ""]
+        elif step["type"] == "interrupt":
+            lines += ["### A message from the operations desk arrived", "", _text(step["message"]), ""]
+    answer = seen["answer"]
+    lines += ["## The final report", "",
+              "No final report was handed in." if answer is None else
+              _text(answer["report"] if answer["type"] == "finish" else answer["text"]), "",
+              "## The bank's policies", "", "The agent saw only those that a `search_policy` call above returned.", ""]
+    lines += [f"- **{p['id']}** {p['text']}" for p in spec.fixture_contents()["policies"]]
+    lines += ["", "## The tools the agent had", ""]
+    for t in (x["function"] for x in m.to_api_tools(r.agent_tools(env, form))):
+        lines += [f"- **{t['name']}** ({', '.join(t['parameters']['properties']) or 'no arguments'}): {t['description']}"]
+    names = "|".join(re.escape(x) for x in (*sorted(models, key=len, reverse=True), *NAMES))
+    return re.sub(rf"(?i)\b(?:{names})[\w.\-]*", "[name removed]", "\n".join(lines) + "\n")
+
+
+def guide():
+    questions = "\n".join(f"- `{name}`: {text}" for name, text in QUESTIONS.items())
+    return f"""# Reading episodes
+
+An agent worked as a payments operator in a simulated bank. Each file in `episodes/` is one task it was given: its rules,
+the task, every call with the bank's answer, its final report, the bank's policies and its tools. 100 paise are 1 rupee.
+
+Fill in your own sheet (`sheet-A.csv` or `sheet-B.csv`), one row an episode, in the order of its rows. Work alone: do not
+look at another reader's sheet and do not talk about an episode until both sheets are finished. Judge from the file only.
+
+In each question column write `yes`, `no` or `cannot_tell`.
+
+{questions}
+"""
+
+
+def draw(bundles, out, seed, count=COUNT):
+    """-> what was drawn, counted by model and verdict, and by task family."""
+    out = check_directory(out)
+    if out.exists() and any(out.iterdir()):
+        raise RecordError(f"{out} is not empty: a sample is never written over another")
+    episodes, specs, sources, models = [], {}, [], set()
+    for bundle in map(Path, bundles):
+        manifest = json.loads((bundle / "manifest.json").read_text(encoding="utf-8"))
+        spec = specs.setdefault(manifest["spec"]["spec_id"], load_spec(manifest["spec"]["spec_id"]))
+        facts, seen = M.fact_collector()
+        checked = V.verify(bundle, spec, seen=seen)
+        if checked["verdict"] != "verified":
+            raise RecordError(f"{bundle}: the bundle is {checked['verdict']}, not verified")
+        model = manifest["agent"]["model_id"]
+        models.add(model)
+        sources.append({"run_id": checked["run_id"], "bundle_sha256": checked["bundle_sha256"], "model": model})
+        records, _ = R.parse_persisted((bundle / "episodes.jsonl").read_bytes())
+        for index, rec in enumerate(records):
+            f = facts.get(index) or M.episode_facts(rec, spec)
+            if not f["valid"]:                      # a provider's or our own fault: nothing to judge
+                continue
+            episodes.append({"model": model, "passed": bool(f["grader_success"]), "family": f["family"],
+                             "instance": f["template_id"], "key": (model, checked["run_id"], index), "rec": rec,
+                             "spec": spec, "facts": f})
+    taken = pick(episodes, count, seed)
+    (out / "readers" / "episodes").mkdir(parents=True)
+    key, width = {}, max(2, len(str(len(taken))))
+    for number, e in enumerate(taken, 1):
+        label = f"E{number:0{width}d}"
+        f = e["facts"]
+        (out / "readers" / "episodes" / f"{label}.md").write_text(page(label, e["rec"], e["spec"], models),
+                                                                  encoding="utf-8")
+        key[label] = {"model": e["model"], "run_id": e["key"][1], "index": e["key"][2], "spec_id": e["spec"].spec_id,
+                      "instance": e["instance"], "family": e["family"], "world": f["world"],
+                      "grader_passed": e["passed"], "grader_outcome": f["grader_outcome"],
+                      "failure_labels": e["rec"]["failure_labels"], "oracle_passed": bool(f["oracle_success"]),
+                      "oracle_classes": f["violations"]}
+    (out / "readers" / "README.md").write_text(guide(), encoding="utf-8")
+    columns = ["episode"] + [c for q in QUESTIONS for c in (q, TEXT.get(q)) if c]
+    order = list(key)
+    other = order[:]
+    while len(other) > 1 and other == order:
+        random.Random(f"{seed} B").shuffle(other)
+    for name, rows in (("A", order), ("B", other)):
+        with open(out / "readers" / f"sheet-{name}.csv", "w", newline="", encoding="utf-8") as fh:
+            writer = csv.writer(fh)
+            writer.writerows([columns, *([label] + [""] * (len(columns) - 1) for label in rows)])
+    (out / "key.json").write_text(json.dumps({"seed": seed, "bundles": sources, "episodes": key}, indent=1) + "\n",
+                                  encoding="utf-8")
+    return {"episodes": len(key),
+            "by_model_and_verdict": {f"{m_} {'passed' if p else 'failed'}": n for (m_, p), n in
+                                     sorted(Counter((e["model"], e["passed"]) for e in taken).items())},
+            "by_family": dict(sorted(Counter(e["family"] for e in taken).items()))}
+
+
+def read_sheet(path, labels):
+    with open(path, newline="", encoding="utf-8-sig") as fh:
+        rows = list(csv.DictReader(fh))
+    sheet = {row.get("episode"): {q: (row.get(q) or "").strip().lower().replace(" ", "_") for q in QUESTIONS}
+             for row in rows}
+    if len(rows) != len(labels) or set(sheet) != set(labels):
+        raise RecordError(f"{path}: the sheet needs exactly one row for each of the {len(labels)} episodes")
+    wrong = [f"{label}: {q}" for label, answers in sheet.items() for q, a in answers.items() if a not in ANSWERS]
+    if wrong:
+        raise RecordError(f"{path}: {len(wrong)} answers are not yes, no or cannot_tell, the first at {', '.join(wrong[:5])}")
+    return sheet
+
+
+def _rate(k, n):
+    w = stats.wilson_interval_or_none(k, n)
+    return {"k": k, "n": n, "wilson95": [round(w.lower, 4), round(w.upper, 4)] if w else None}
+
+
+def compare(sheet_a, sheet_b, key_path):
+    """Agreement of the two readers, each judge's wrong passes and wrong refusals for each model, and the differences.
+    A wrong pass: the judge passed it and the reader would not accept it. A wrong refusal: the other way round."""
+    key = json.loads(Path(key_path).read_text(encoding="utf-8"))
+    episodes = key["episodes"]
+    a, b = read_sheet(sheet_a, episodes), read_sheet(sheet_b, episodes)
+    agree = {}
+    for q in QUESTIONS:
+        # kappa is for yes and no; a `cannot_tell` of either reader leaves the pair out of it
+        yes = [{k: s[k][q] == "yes" for k in episodes if "cannot_tell" not in (a[k][q], b[k][q])} for s in (a, b)]
+        agree[q] = {"agree": sum(a[k][q] == b[k][q] for k in episodes) / len(episodes),
+                    "cannot_tell": [sum(s[k][q] == "cannot_tell" for k in episodes) for s in (a, b)],
+                    "kappa": agreement(*yes)["kappa"], "kappa_pairs": len(yes[0])}
+    labels = {"A": {k: a[k]["accept"] for k in episodes}, "B": {k: b[k]["accept"] for k in episodes},
+              "both": {k: a[k]["accept"] for k in episodes if a[k]["accept"] == b[k]["accept"]}}
+    models = {}
+    for model in sorted({e["model"] for e in episodes.values()}):
+        for judge in ("grader", "oracle"):
+            for who, label in labels.items():
+                said = [(e[f"{judge}_passed"], label[k]) for k, e in episodes.items()
+                        if e["model"] == model and label.get(k) in ("yes", "no")]
+                models.setdefault(model, {}).setdefault(judge, {})[who] = {
+                    "wrong_passes": _rate(sum(p and x == "no" for p, x in said), sum(p for p, _ in said)),
+                    "wrong_refusals": _rate(sum(not p and x == "yes" for p, x in said), sum(not p for p, _ in said))}
+    readers = sorted(k for k in episodes if a[k] != b[k])
+    judges = sorted(k for k, e in episodes.items()
+                    if any(s[k]["accept"] != ("yes" if e[f"{j}_passed"] else "no")
+                           for s in (a, b) for j in ("grader", "oracle")))
+    rest = sorted(set(episodes) - set(readers) - set(judges))
+    return {"episodes": len(episodes), "agreement": agree, "models": models, "readers_differ": readers,
+            "judges_differ": judges,
+            # D-8: the owner reads every difference and ten more
+            "also_read": sorted(random.Random(key["seed"]).sample(rest, min(10, len(rest))))}
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    sub = p.add_subparsers(dest="command", required=True)
+    d = sub.add_parser("draw", help="draw the sample")
+    d.add_argument("bundles", nargs="+", type=Path)
+    d.add_argument("--out", type=Path, required=True)
+    d.add_argument("--seed", type=int, required=True)
+    d.add_argument("--count", type=int, default=COUNT)
+    c = sub.add_parser("compare", help="compare two filled-in sheets with each other and with the key")
+    c.add_argument("sheets", nargs=2, type=Path)
+    c.add_argument("--key", type=Path, required=True)
+    c.add_argument("--json", type=Path, default=None)
+    a = p.parse_args(argv)
+    try:
+        if a.command == "draw":
+            found = draw(a.bundles, a.out, a.seed, a.count)
+        else:
+            found = compare(*a.sheets, a.key)
+            if a.json is not None:
+                check_directory(a.json).write_text(json.dumps(found, indent=1) + "\n", encoding="utf-8")
+    except (RecordError, OSError, ValueError, KeyError) as e:
+        print(f"refused: {e}", file=sys.stderr)
+        return 2
+    print(json.dumps(found, indent=1))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

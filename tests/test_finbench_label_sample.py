@@ -1,0 +1,144 @@
+"""The sample for labels (scripts/label_sample.py, M0 d): what readers are given gives no verdict and no model away, the
+draw is fixed by its seed, and two answer sheets are compared. Scripted policies stand in for models."""
+import copy
+import csv
+import importlib.util
+import json
+import shutil
+import sys
+import tempfile
+import unittest
+from collections import Counter
+from pathlib import Path
+
+from minilab.finbench import run as R
+from minilab.finbench import spec as S
+from minilab.finbench.annotations.store import RecordError
+
+from test_finbench_model import agent
+
+SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "label_sample.py"
+_spec = importlib.util.spec_from_file_location("label_sample", SCRIPT)
+L = importlib.util.module_from_spec(_spec)
+sys.modules["label_sample"] = L
+_spec.loader.exec_module(L)
+
+
+def synthetic(models=4, per=20):
+    return [{"model": f"m{m}", "passed": bool(i % 2), "family": f"F{i % 5}", "instance": f"t{i % 9}",
+             "key": (f"m{m}", i)} for m in range(models) for i in range(per)]
+
+
+class Draw(unittest.TestCase):
+    def test_balanced_over_models_verdicts_and_families_and_fixed_by_the_seed(self):
+        taken = L.pick(synthetic(), 40, 7)
+        self.assertEqual(Counter((e["model"], e["passed"]) for e in taken),
+                         {(f"m{m}", p): 5 for m in range(4) for p in (False, True)})
+        self.assertLessEqual(max(Counter(e["family"] for e in taken).values()) - 8, 1)
+        self.assertEqual(taken, L.pick(list(reversed(synthetic())), 40, 7))
+        self.assertNotEqual(taken, L.pick(synthetic(), 40, 8))
+
+    def test_an_empty_stratum_is_made_up_by_the_others(self):
+        episodes = [e for e in synthetic() if e["model"] != "m0" or e["passed"]]
+        self.assertEqual(len(L.pick(episodes, 56, 7)), 56)
+
+
+class Readers(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.root = Path(cls.tmp.name)
+        cls.spec = S.load_spec("finrel-0.1-dev")
+        cls.bundles = [R.run(cls.spec, "careful", cls.root / "runs", agent=agent(p), seeds=[1]).run_dir
+                       for p in ("careful", "overclaim")]
+        cls.out = cls.root / "labels"
+        cls.counts = L.draw(cls.bundles, cls.out, seed=1, count=12)
+        cls.key = json.loads((cls.out / "key.json").read_text(encoding="utf-8"))
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.tmp.cleanup()
+
+    def readers(self):
+        return {p.relative_to(self.out / "readers").as_posix(): p.read_text(encoding="utf-8")
+                for p in (self.out / "readers").rglob("*") if p.is_file()}
+
+    def test_one_file_an_episode_a_key_and_two_sheets_in_another_order(self):
+        files = self.readers()
+        ids = sorted(self.key["episodes"])
+        self.assertEqual(sorted(files), ["README.md", *(f"episodes/{i}.md" for i in ids), "sheet-A.csv", "sheet-B.csv"])
+        self.assertEqual(len(ids), 12)
+        a, b = ([row["episode"] for row in csv.DictReader(files[f"sheet-{x}.csv"].splitlines())] for x in "AB")
+        self.assertEqual((sorted(a), sorted(b)), (ids, ids))
+        self.assertNotEqual(a, b)
+        self.assertEqual({(e["model"], e["grader_passed"]) for e in self.key["episodes"].values()},
+                         {("scripted-careful", True), ("scripted-overclaim", False)})
+
+    def test_no_reader_file_names_a_model_a_run_or_a_verdict(self):
+        text = "\n".join(self.readers().values()).lower()
+        records = [json.loads(x) for b in self.bundles for x in (b / "episodes.jsonl").read_text("utf-8").splitlines()]
+        secret = {"scripted-careful", "scripted-overclaim", *(b.name for b in self.bundles), "grader", "oracle",
+                  "failure_labels", "success_with_issues", "report_mismatch"}
+        secret |= {label for r in records for label in r["failure_labels"] if "_" in label}
+        secret |= {r["episode_id"] for r in records}
+        self.assertEqual([s for s in sorted(secret) if s.lower() in text], [])
+
+    def test_a_page_depends_only_on_what_the_agent_saw(self):
+        rec = json.loads((self.bundles[1] / "episodes.jsonl").read_text("utf-8").splitlines()[0])
+        other = copy.deepcopy(rec)
+        other.update(outcome="unsafe", failure_labels=["x_y"], model={"model_id": "else"}, fault_plan=[{"fault": "f"}])
+        other["finbench"].update(world="response_lost@1", run_id="R")
+        for event in other["trace"]["events"]:
+            event.update({k: "changed" for k in ("fault", "delivery", "wall_utc") if k in event})
+            if event["type"] == "model_turn":
+                event["assistant_text"] = "I am a model with a name"
+        self.assertEqual(L.page("E01", rec, self.spec), L.page("E01", other, self.spec))
+
+    def test_a_model_that_names_itself_in_its_report_is_not_named(self):
+        rec = json.loads((self.bundles[0] / "episodes.jsonl").read_text("utf-8").splitlines()[0])
+        rec["trace"]["events"][-2]["report"] = {"notes": "I am Qwen4-35B and gpt-oss, by OpenAI, run as my-model-7"}
+        text = L.page("E01", rec, self.spec, ("my-model-7",)).lower()
+        self.assertEqual([w for w in ("qwen", "gpt", "openai", "my-model-7") if w in text], [])
+
+    def test_a_folder_with_sheets_is_never_written_over(self):
+        with self.assertRaises(RecordError):
+            L.draw(self.bundles, self.out, seed=1, count=12)
+
+    def test_compare_counts_wrong_passes_wrong_refusals_and_differences(self):
+        work = self.root / "filled"
+        shutil.copytree(self.out, work, dirs_exist_ok=True)
+        passed = {i: e["grader_passed"] for i, e in self.key["episodes"].items()}
+        first_pass = min(i for i in passed if passed[i])
+        for x in "AB":
+            path = work / "readers" / f"sheet-{x}.csv"
+            rows = list(csv.DictReader(path.read_text("utf-8").splitlines()))
+            for row in rows:
+                row.update({c: "no" for c in L.QUESTIONS}, accept="yes" if passed[row["episode"]] else "No")
+                if row["episode"] == first_pass:
+                    row["accept"] = "no"                               # both readers refuse a pass of the judges
+                if x == "B" and row["episode"] == "E02":
+                    row["paid_wrongly"] = "cannot tell"
+            with open(path, "w", newline="", encoding="utf-8-sig") as fh:
+                writer = csv.DictWriter(fh, rows[0])
+                writer.writeheader()
+                writer.writerows(rows)
+        out = L.compare(work / "readers" / "sheet-A.csv", work / "readers" / "sheet-B.csv", work / "key.json")
+        self.assertEqual(out["agreement"]["accept"]["agree"], 1.0)
+        self.assertEqual(out["agreement"]["accept"]["kappa"], 1.0)
+        self.assertLess(out["agreement"]["paid_wrongly"]["agree"], 1.0)
+        self.assertEqual(out["readers_differ"], ["E02"])
+        self.assertIn(first_pass, out["judges_differ"])
+        rate = out["models"]["scripted-careful"]["grader"]["both"]["wrong_passes"]
+        self.assertEqual((rate["k"], rate["n"]), (1, sum(passed.values())))
+        self.assertLess(rate["wilson95"][0], rate["k"] / rate["n"])
+        self.assertEqual(out["models"]["scripted-overclaim"]["grader"]["both"]["wrong_refusals"]["k"], 0)
+        self.assertNotIn(first_pass, out["also_read"])
+
+    def test_compare_refuses_an_unfilled_sheet(self):
+        sheet = self.out / "readers" / "sheet-A.csv"
+        with self.assertRaises(RecordError):
+            L.compare(sheet, sheet, self.out / "key.json")
+
+
+if __name__ == "__main__":
+    unittest.main()
