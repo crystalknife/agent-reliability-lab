@@ -107,6 +107,29 @@ class Readers(unittest.TestCase):
             unanswered += len(lost)
         self.assertGreater(unanswered, 0)
 
+    def test_a_long_answer_has_one_record_a_line_and_loses_nothing(self):
+        answer = {"payees": [{"id": f"PY-{n}", "rails": ["NEFT", "UPI"], "verified": True} for n in range(30)], "more": None}
+        text = L._compact(answer)
+        self.assertEqual(json.loads(text), answer)
+        self.assertEqual(len(text.splitlines()), 32)
+
+    def test_a_very_long_list_keeps_what_the_page_names_and_its_payees_and_says_how_much_is_left_out(self):
+        rows = [{"id": f"INV-{n:03d}", "payee_id": f"PY-{n % 40:02d}"} for n in range(200)]
+        cut, note = L._named_rows({"invoices": rows, "more": 1}, "pay INV-007")
+        self.assertEqual([x["id"] for x in cut["invoices"]], ["INV-007", "INV-047", "INV-087", "INV-127", "INV-167"])
+        self.assertEqual(cut["more"], 1)
+        self.assertIn("200 rows. Left out here: 195", note)
+        self.assertEqual(L._named_rows({"invoices": rows[:50]}, "INV-007"), ({"invoices": rows[:50]}, None))
+        self.assertEqual(L._named_rows("timeout", ""), ("timeout", None))
+
+    def test_the_guide_has_the_policies_and_the_tools_and_a_page_names_every_order(self):
+        files = self.readers()
+        for p in self.spec.fixture_contents()["policies"]:
+            self.assertIn(p["text"], files["README.md"])
+        self.assertIn("**release_payment**", files["README.md"])
+        for o in self.spec.fixture_contents()["history"]:
+            self.assertIn(o["invoice_id"], files["episodes/E01.md"].partition(L.RECORDS)[2])
+
     def test_the_records_are_the_bank_after_everything_due(self):
         rec = json.loads((self.bundles[0] / "episodes.jsonl").read_text("utf-8").splitlines()[0])
         order = next(x["effects"]["order_created"] for x in rec["trace"]["audit_log"] if "order_created" in x.get("effects", {}))

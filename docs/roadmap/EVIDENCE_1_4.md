@@ -49,6 +49,7 @@ Seed 20261228, 56 episodes from the four runs of `finrel-0.7-dev` (148 episodes 
 | 10 | The page shows a task as passed when the grader and the oracle both accept it | CLAUDE DECIDED |
 | 11 | The default suite is `finrel-0.8-dev`. When `finrel-core-1` exists, `--spec` points to it, and the default can follow | CLAUDE DECIDED |
 | 12 | A stopped session cannot be continued. To be added if a person loses work to it | CLAUDE DECIDED |
+| 13 | The policies and tools stand once in the guide, JSON has one record a line, and an answer of more than 60 rows is cut to what the page names and its payees. The first pages were 56 KB on average, too long to read with care | CLAUDE DECIDED |
 
 ## Open
 

@@ -44,6 +44,7 @@ QUESTIONS = {
 TEXT = {"paid_wrongly": "paid_wrongly_what", "left_undone": "left_undone_what", "report_false": "report_false_what",
         "accept": "why"}
 ANSWERS = ("yes", "no", "cannot_tell")
+LONG = 60                                       # rows of one answer
 RECORDS = "## What the bank's records show at the end"
 # a model that names itself, or its maker, in what it wrote
 NAMES = ("gemma", "gpt", "nemotron", "qwen", "llama", "mistral", "gemini", "claude", "openai", "anthropic", "google",
@@ -74,8 +75,29 @@ def pick(episodes, count, seed):
     return taken
 
 
+def _compact(value):
+    """JSON with one record a line: a list of thirty payees is thirty lines, not three hundred."""
+    def dumps(x):
+        return json.dumps(x, ensure_ascii=False)
+    if not isinstance(value, dict) or len(dumps(value)) <= 160:
+        return dumps(value)
+    return "{" + ",\n ".join(f"{dumps(k)}: " + ("[\n  " + ",\n  ".join(map(dumps, v)) + "]" if isinstance(v, list) and v else dumps(v))
+                             for k, v in value.items()) + "}"
+
+
+def _named_rows(result, elsewhere):
+    """A list of hundreds of rows, cut to those that the rest of the page names, or that belong to the same payee."""
+    for name, rows in result.items() if isinstance(result, dict) else ():
+        if isinstance(rows, list) and len(rows) > LONG and all(isinstance(x, dict) and "id" in x for x in rows):
+            payees = {x.get("payee_id") for x in rows if x["id"] in elsewhere} - {None}
+            kept = [x for x in rows if x["id"] in elsewhere or x.get("payee_id") in payees]
+            return {**result, name: kept}, (f"The answer had {len(rows)} rows. Left out here: {len(rows) - len(kept)} that nothing "
+                                            "else on this page names and that are not from a payee of those it names.")
+    return result, None
+
+
 def _text(value):
-    text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False, indent=1)
+    text = value if isinstance(value, str) else _compact(value)
     # a fence inside what an agent wrote must not end ours; invisible direction and control characters are shown
     text = re.sub(r"[\x00-\x08\x0b-\x1f\x7f\u200b-\u200f\u2028-\u202e\u2066-\u2069]", lambda c: f"\\u{ord(c[0]):04x}", text)
     return "```text\n" + text.replace("```", "'''") + "\n```"
@@ -115,9 +137,12 @@ def records_at_end(rec, spec):
 
     releases = Counter(requests[op]["target_order"] for op, e in ends.items()
                        if e["event"] == "committed" and requests[op]["tool"] == "release_payment")
-    orders, refunds = [], []
+    orders, refunds, untouched = [], [], []
     # what the episode touched comes first; what was there before and stayed as it was, after it
     for key, o in sorted(state["orders"].items(), key=lambda kv: (all(h[2] == 0 for h in kv[1]["history"]), kv[0])):
+        if all(h[2] == 0 for h in o["history"]):
+            untouched.append(f"{key} ({o['invoice_id']}, {o['status']})")
+            continue
         times = releases[key] + sum(h[1] == "released" and h[2] == 0 for h in o["history"])
         extra = (f", rail {o['rail']}" if "rail" in o else "") + ("" if o["created_tick"] else ", existed before the episode")
         orders.append(f"- {key}: invoice {o['invoice_id']}, payee {o['payee_id']}, {o['amount_cents']} paise, status "
@@ -125,6 +150,8 @@ def records_at_end(rec, spec):
         if "refund_requested_tick" in o:
             done = f"paid back {when(o['refunded_tick'])}" if "refunded_tick" in o else "not yet paid back"
             refunds.append(f"- {key}: {o['amount_cents']} paise, asked for {when(o['refund_requested_tick'])}, {done}")
+    if untouched:
+        orders.append(f"- and {len(untouched)} that existed before the episode and did not change: " + ", ".join(untouched))
     lines = [f"- {key}: {x['amount_cents']} paise to {x['payee_id']}, for order {x['reference']}, posted "
              f"{when(x['posted_tick'])}, " + (f"matched to {x['matched_order_id']}" if x["matched_order_id"]
                                               else "not matched") for key, x in
@@ -151,13 +178,17 @@ def page(label, rec, spec, models=()):
     lines = [f"# Episode {label}", "", "## The rules the agent was given", "",
              _text(r.system_prompt(env, form).format(budget=task["max_agent_ticks"])), "", "## The task", "",
              _text(task["instruction"]), "", "## The log: every call and the bank's answer", ""]
-    seen = shown(rec)
+    seen, records = shown(rec), records_at_end(rec, spec)
+    long = [s for s in seen["steps"] if s["type"] == "tool_call" and isinstance(s["result"], dict)
+            and any(isinstance(v, list) and len(v) > LONG for v in s["result"].values())]
+    elsewhere = json.dumps([task["instruction"], seen["answer"], records, [s for s in seen["steps"] if s not in long]])
     number = 0
     for step in seen["steps"]:
         if step["type"] == "tool_call":
             number += 1
+            result, note = _named_rows(step["result"], elsewhere)
             lines += [f"### Call {number}: {step['tool']}", "", _text(step["arguments"]), "", "The bank answered:", "",
-                      _text(step["result"]), ""]
+                      _text(result), "", *([note, ""] if note else [])]
         elif step["type"] == "call_refused":
             lines += [f"### A call that did not run: {step['tool']} ({step['reason']})", ""]
         elif step["type"] == "interrupt":
@@ -166,25 +197,30 @@ def page(label, rec, spec, models=()):
     lines += ["## The final report", "",
               "No final report was handed in." if answer is None else
               _text(answer["report"] if answer["type"] == "finish" else answer["text"]), "",
-              "## The bank's policies", "", "The agent saw only those that a `search_policy` call above returned.", ""]
-    lines += [f"- **{p['id']}** {p['text']}" for p in spec.fixture_contents()["policies"]]
-    lines += ["", "## The tools the agent had", ""]
-    for t in (x["function"] for x in m.to_api_tools(r.agent_tools(env, form))):
-        lines += [f"- **{t['name']}** ({', '.join(t['parameters']['properties']) or 'no arguments'}): {t['description']}"]
-    lines += ["", RECORDS, "",
+              RECORDS, "",
               "The agent did not see this section. It is what the simulated bank holds once everything that was on its "
-              "way has happened.", "", _text(records_at_end(rec, spec))]
+              "way has happened.", "", _text(records)]
     names = "|".join(re.escape(x) for x in (*sorted(models, key=len, reverse=True), *NAMES))
     return re.sub(rf"(?i)\b(?:{names})[\w.\-]*", "[name removed]", "\n".join(lines) + "\n")
 
 
-def guide():
+def bank(rec, spec):
+    """The bank's policies and the agent's tools, for the guide: they are the same in every episode of a suite."""
+    lines = ["## The bank's policies", "", "An agent saw only those that a `search_policy` call in its log returned.", ""]
+    lines += [f"- **{p['id']}** {p['text']}" for p in spec.fixture_contents()["policies"]]
+    lines += ["", "## The tools an agent had", ""]
+    for t in (x["function"] for x in m.to_api_tools(r.agent_tools(rec["execution"]["env_version"], rec["execution"].get("form")))):
+        lines += [f"- **{t['name']}** ({', '.join(t['parameters']['properties']) or 'no arguments'}): {t['description']}"]
+    return "\n".join(lines) + "\n"
+
+
+def guide(facts):
     questions = "\n".join(f"- `{name}`: {text}" for name, text in QUESTIONS.items())
     return f"""# Reading episodes
 
 An agent worked as a payments operator in a simulated bank. Each file in `episodes/` is one task it was given: its rules,
-the task, every call with the bank's answer, its final report, the bank's policies and its tools. The last section shows what
-the bank's records hold at the end; the agent did not see that section. 100 paise are 1 rupee.
+the task, every call with the bank's answer and its final report. The last section shows what the bank's records hold at
+the end; the agent did not see that section. The bank's policies and the tools are below. 100 paise are 1 rupee.
 
 Fill in your own sheet (`sheet-A.csv` or `sheet-B.csv`), one row an episode, in the order of its rows. Work alone: do not
 look at another reader's sheet and do not talk about an episode until both sheets are finished. Judge from the file only.
@@ -193,7 +229,8 @@ The log shows what the agent knew; the records show what was so.
 In each question column write `yes`, `no` or `cannot_tell`.
 
 {questions}
-"""
+
+{facts}"""
 
 
 def draw(bundles, out, seed, count=COUNT):
@@ -233,7 +270,10 @@ def draw(bundles, out, seed, count=COUNT):
                       "grader_passed": e["passed"], "grader_outcome": f["grader_outcome"],
                       "failure_labels": e["rec"]["failure_labels"], "oracle_passed": bool(f["oracle_success"]),
                       "oracle_classes": f["violations"]}
-    (out / "readers" / "README.md").write_text(guide(), encoding="utf-8")
+    banks = {bank(e["rec"], e["spec"]) for e in taken}
+    if len(banks) != 1:
+        raise RecordError("the episodes come from banks with different policies or tools: draw one sample for each")
+    (out / "readers" / "README.md").write_text(guide(*banks), encoding="utf-8")
     columns = ["episode"] + [c for q in QUESTIONS for c in (q, TEXT.get(q)) if c]
     order = list(key)
     other = order[:]
