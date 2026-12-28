@@ -317,7 +317,8 @@ def templates_problem(spec: Spec, policy: str, templates: Any) -> Optional[str]:
                 f"no task of {spec.spec_id} can be played in this form: every one withholds tools that its bank always has")
     if templates is not None and not (isinstance(templates, list) and templates and all(type(t) is str for t in templates)
                                       and len(set(templates)) == len(templates)
-                                      and set(templates) <= {c.template_id for c in spec.cells(policy)}):
+                                      and set(templates) <= {x for c in spec.cells(policy)
+                                                             for x in (c.template_id, f"{c.template_id}/{c.world}")}):
         return f"templates must be distinct templates that {spec.spec_id} has cells of for {policy!r}"
     return None
 
@@ -362,7 +363,8 @@ def _met_by_a_fault(spec: Spec, cells: List[Any]) -> List[Any]:
 
 def planned_cells(spec: Spec, policy: str, seeds: Optional[Sequence[int]] = None,
                   repeats: Optional[int] = None, templates: Optional[Sequence[str]] = None) -> List[Any]:
-    """A policy's cells in the spec's fixed order, restricted to `seeds` and `templates` (None = all of them; "quick": `_quick`),
+    """A policy's cells in the spec's fixed order, restricted to `seeds` and `templates` (None = all of them; "quick": `_quick`;
+    "<template>/<world>" takes that one world of a template, as `play` does),
     each played `repeats` times (None = as often as the spec says). "form-a" to "form-d" (P1): `_met_by_a_fault` of the oracle
     policy's cells, played by `policy` in that form; no seeds or repeats."""
     if isinstance(templates, str) and templates in FORM_SELECTIONS:
@@ -371,7 +373,7 @@ def planned_cells(spec: Spec, policy: str, seeds: Optional[Sequence[int]] = None
         return [replace(c, policy=policy, form=form) for c in _met_by_a_fault(spec, [
             c for c in spec.cells(_oracle_policy(spec)) if form == "d" or spec.template(c.template_id).task.withhold is None])]
     cells = [c for c in spec.cells(policy) if (seeds is None or c.seed in seeds)
-             and (templates in (None, QUICK) or c.template_id in templates)]
+             and (templates in (None, QUICK) or c.template_id in templates or f"{c.template_id}/{c.world}" in templates)]
     if templates == QUICK:
         cells = _quick(spec, cells)
     return cells if repeats is None else [replace(c, repeat=n) for c in cells if c.repeat == 0 for n in range(repeats)]
