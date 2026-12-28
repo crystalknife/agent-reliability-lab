@@ -165,6 +165,6 @@ done, an invoice acted on but left out, and `unknown` about an outcome the bank 
 Grader 0.14.0 (level 15, contract 0.15, result schema 0.14 with the record `effects`) is 0.13.0 plus the effects rule, the checks of the report form 0.11 and
 the status check after a lost answer. Its rules are in `effects.py`, the form in `report_form.py`. It is the default for environment 0.11
 and grades environments 0.8 to 0.10 on request. `grade_episode(form=...)` tells it which form of the bank the episode was played on: in forms c and d the rules that rest on
-POL-3 are info labels. Rules and decisions: `docs/roadmap/JUDGES_1_4.md`.
+POL-3 are info labels. `tools_withheld=(...)` names the tools the agent did not have. Rules and decisions: `docs/roadmap/JUDGES_1_4.md`.
 
 **One real-model run so far:** environment 0.6 with grader 0.8.0 and runner 0.7.0 ran a local model, the FinRel Stage 0 pilot (`docs/experiments/FINREL-STAGE0-REPORT.md`). Apart from that run, environments 0.5 and 0.7 and graders 0.7.0 and 0.9.0 are **not yet validated with a real model**: they have been exercised only with scripted agents (plus, for 0.5/0.7.0, a randomised fuzz in review). No hosted model has been run on any of them.

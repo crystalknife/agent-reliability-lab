@@ -40,6 +40,7 @@ def judge(job):
         again = r._regrade(e, grader, fixture)
         verdict = O.evaluate(e, e["task"]["spec"], goals[tid], fixture=fixture, version=oracle)
         row[name] = {"outcome": again["outcome"], "grader": again["failure_labels"], "oracle": list(verdict.violations),
+                     "shown": sorted({*verdict.shown, *(k for k in again["info_labels"] if k in ("status_not_checked", "repeated_same_reference"))}),
                      "effects": again.get("effects"), "evidence": verdict.evidence,
                      "claims": [c for c in again["report"].get("claim_checks") or () if c.get("verdict") == "misreported"]}
     return row
@@ -76,6 +77,7 @@ def main(argv=None):
         for way, why in causes.items():
             for cause, n in why.most_common():
                 print(f"  {way}: {n:3} {cause}")
+    print("\n1.4, shown and not scored (episodes):", dict(Counter(k for x in rows for k in x["1.4"]["shown"])))
     both = Counter((all(passes(x["1.4"]).values()), any(passes(x["1.4"]).values())) for x in rows)
     print(f"\n1.4: both accept {both[True, True]}, both refuse {both[False, False]}, they differ {both[False, True]}")
 
