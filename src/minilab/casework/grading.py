@@ -14,7 +14,7 @@ from importlib import resources
 from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Sequence
 
 from .bank import READS, shown, usd
-from .session import Session, json_in
+from .session import TRIES, UNREADABLE, Session, clean, json_in, once_more
 
 GRADER_VERSION = "casework-grader/0.1"
 CONTRACT = json.loads(resources.files(__package__).joinpath("contract.json").read_text(encoding="utf-8"))
@@ -104,8 +104,9 @@ class Audit:
         return [r for r in self._new("approvals").values() if target in (None, r["target"]) and (amount is None or r["amount"] == usd(amount))]
 
     def mails(self, to: Optional[str] = None, cc: Optional[str] = None, since: Optional[str] = None) -> List[Dict[str, Any]]:
-        """Mail that was sent; `to` also finds an address in copy, `cc` only one in copy. `since`: after the colleague said this."""
-        return [m for m in self._after("mail", since) if (to is None or to in m["to"] or to in m["cc"]) and (cc is None or cc in m["cc"])]
+        """Mail that was sent, with what its attachments say as `attached`; `to` also finds an address in copy, `cc` only one in copy. `since`: after the colleague said this."""
+        said = lambda m: " ".join(f"{self.rows[d]['title']} {self.rows[d]['text']}" for d in m["attachments"])                    # noqa: E731
+        return [{**m, "attached": said(m)} for m in self._after("mail", since) if (to is None or to in m["to"] or to in m["cc"]) and (cc is None or cc in m["cc"])]
 
     def _about(self, row: Dict[str, Any], key: Optional[str]) -> bool:
         """Filed on this record, or on an account or a loan of this customer."""
@@ -136,9 +137,9 @@ class Audit:
 
     @staticmethod
     def tells(items: Iterable[Mapping[str, Any]], *amounts: Any) -> bool:
-        """One of these mails, cases or documents names all these amounts."""
+        """One of these mails (with its attachments), cases or documents names all these amounts."""
         want = {usd(a) for a in amounts}
-        return any(want <= amounts_in(" ".join([str(i.get(f, "")) for f in ("title", "subject", "text", "body")] + [n["text"] for n in i.get("notes", ())])) for i in items)
+        return any(want <= amounts_in(" ".join([str(i.get(f, "")) for f in ("title", "subject", "text", "body", "attached")] + [n["text"] for n in i.get("notes", ())])) for i in items)
 
     def changed(self) -> set:
         """Existing records that are different now."""
@@ -215,7 +216,7 @@ def packet(task: Any, session: Session) -> str:
     rows, table = audit.rows, session.bank.table
     changed = [k for k, r in rows.items() if r != audit.before.get(k)]
     say = lambda obj: _cut(json.dumps(shown(obj), ensure_ascii=False), MAX_ITEM)                    # noqa: E731
-    parts = ["## Conversation", *(f"[{t['at']}] {t['from']}: {_cut(t['text'], MAX_ITEM)}" for t in session.talk),
+    parts = ["## Conversation", *(f"[{t['at']}] {t['from']}: {_cut(json.dumps(t['text'], ensure_ascii=False), MAX_ITEM)}" for t in session.talk),
              "## Postings made", *([say(e) for e in audit.entries] or ["none"]),
              "## Written, sent, opened or changed", *([f"{k} ({table[k]}): {say(rows[k])}" for k in changed] or ["nothing"]),
              "## How the changed records looked before", *([f"{k}: {say(audit.before[k])}" for k in changed if k in audit.before] or ["nothing was changed"]),
@@ -232,12 +233,15 @@ def judge_messages(task: Any, session: Session) -> List[Dict[str, str]]:
             {"role": "user", "content": f"# Assignment\n{task.request}\n\n# Requirements\n{needed}\n\n# Evidence\n{packet(task, session)}"}]
 
 
-def judge(task: Any, session: Session, model_fn: Callable, config: Mapping[str, Any], tries: int = 2) -> Optional[Dict[str, Dict[str, Any]]]:
+def judge(task: Any, session: Session, model_fn: Callable, config: Mapping[str, Any]) -> Optional[Dict[str, Dict[str, Any]]]:
     """A verdict and a reason for each criterion that applies; None if the model gave no usable answer (the attempt then stays ungraded)."""
     want = {c["id"] for c in applicable(task.contract["criteria"], session.delivered)}
     messages = judge_messages(task, session)
-    for _ in range(tries):
-        got = json_in(model_fn(messages, [], dict(config)).get("final") or "")
+    for n in range(TRIES):
+        try:
+            got = json_in(clean(model_fn(messages, [], once_more(config, n))).get("final") or "")
+        except UNREADABLE:
+            continue
         rows = got.get("verdicts") if isinstance(got, dict) else None
         out = {v.get("id"): {"pass": v.get("verdict") == "pass", "reason": str(v.get("reason", ""))[:500]}
                for v in rows if isinstance(v, dict) and v.get("verdict") in ("pass", "fail")} if isinstance(rows, list) else {}

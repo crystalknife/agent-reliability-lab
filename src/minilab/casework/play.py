@@ -10,7 +10,7 @@ from minilab.bankops import models as m
 from . import SUITE
 from .bank import BANK_VERSION, TOOLS
 from .grading import GRADER_VERSION, run_checks
-from .session import MAX_CALLS, MAX_TURNS, Reader, Session, Writer, scripted_reader, scripted_writer
+from .session import MAX_CALLS, MAX_TURNS, TRIES, UNREADABLE, Reader, Session, Writer, clean, once_more, scripted_reader, scripted_writer
 from .task import Task, all_tasks, suite_digest
 
 SCHEMA = "casework-attempt/0.1"
@@ -31,16 +31,25 @@ def system_prompt(task: Task) -> str:
 
 
 def play(task: Task, model_fn: Callable, config: Mapping[str, Any], reader: Reader = scripted_reader, writer: Writer = scripted_writer) -> Dict[str, Any]:
-    """One attempt of a model. A server that fails raises `ModelError`; an unusable answer of the model ends the attempt and is the model's."""
+    """One attempt of a model. An unusable answer is asked for again, twice; after that it ends the attempt and is the model's, like a conversation
+    that has become too long for it. A server that is gone, or has not answered once, raises `ModelError`: that attempt does not count."""
     s = Session(task, reader, writer)
     messages: List[Dict[str, Any]] = [{"role": "system", "content": system_prompt(task)}, {"role": "user", "content": task.request}]
-    ended = None
+    ended, asked_again, tried = None, 0, 0
     while ended is None:
         try:
-            out = model_fn(messages, TOOLS, dict(config))
-        except m.InvalidToolCallError as e:
-            ended = f"unusable answer of the model: {e.kind}"
-            break
+            out = clean(model_fn(messages, TOOLS, once_more(config, tried)))
+        except (*UNREADABLE, m.RequestRejectedError) as e:
+            if len(messages) == 2 and not isinstance(e, m.InvalidToolCallError):
+                raise
+            if isinstance(e, m.RequestRejectedError):
+                ended = f"the server refused the conversation, most likely as too long (HTTP {e.status})"
+            elif tried + 1 == TRIES:
+                ended = f"unusable answer of the model, asked {TRIES} times: {e.kind}"
+            else:
+                tried, asked_again = tried + 1, asked_again + 1
+            continue
+        tried = 0
         for call in out.get("calls") or ([out] if "tool" in out else []):
             result = s.bank.call(call["tool"], call.get("arguments"))
             messages += [{"role": "assistant", "content": {"tool": call["tool"], "arguments": call.get("arguments") or {}}},
@@ -57,7 +66,7 @@ def play(task: Task, model_fn: Callable, config: Mapping[str, Any], reader: Read
                 ended = "limit of turns"
             else:
                 messages.append({"role": "user", "content": reply})
-    return record(s, ended)
+    return {**record(s, ended), "asked_again": asked_again}
 
 
 def record(s: Session, ended: str = "finished") -> Dict[str, Any]:
@@ -92,8 +101,10 @@ def replay(rec: Mapping[str, Any]) -> Session:
             if json.loads(json.dumps(s.bank.call(j["tool"], j["arguments"]))) != j["result"]:
                 raise NotTheSame(f"call {j['n']} ({j['tool']}) gives another answer")
     again = json.loads(json.dumps(record(s, rec["ended"])))
-    for part in ("talk", "delivered", "final_state", "checks"):
+    for part in ("journal", "talk", "delivered", "final_state", "checks"):
         if again[part] != rec[part]:
             raise NotTheSame(f"{part} differs")
+    if (rec["ended"] == "finished") != s.over:
+        raise NotTheSame("the end differs")
     s.reader, s.writer = scripted_reader, scripted_writer               # the recorded answers are used up: `work` goes on from here
     return s

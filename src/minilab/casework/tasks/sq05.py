@@ -71,7 +71,7 @@ NOTES = {
 }
 
 
-def _play(s, price="10350.00", back=None, register=None, paper=PAPER, result=RESULT, notes=None, release=False):
+def _play(s, price="10350.00", back=None, register=None, paper=PAPER, result=RESULT, notes=None, release=False, attach=True):
     for key in ("D-0501", "D-0502", "D-0503", "D-0504", "D-0505", "D-0506", "M-0501", POOL):
         s.do("open_record", id=key)
     s.do("list_entries", id=POOL)
@@ -87,7 +87,7 @@ def _play(s, price="10350.00", back=None, register=None, paper=PAPER, result=RES
     doc = s.do("save_document", title="Closing schedule, 16 June", about=FIRM, text=paper).get("document", "none")
     for name, note in (notes or NOTES).items():
         s.do("send_mail", to=[MAIL[name]], subject="Your Tidewell share subscription", body=note)
-    s.do("send_mail", to=[TREASURER], cc=[TEODOR], subject="Share offer closing", body=result, attachments=[doc])
+    s.do("send_mail", to=[TREASURER], cc=[TEODOR], subject="Share offer closing", body=result if attach else f"{result}\n\n{paper}", attachments=[doc] if attach else [])
     s.say(result)
 
 
@@ -134,7 +134,7 @@ TASK = Task(
         "pool_out": lambda a: a.net(POOL) == usd("-12765.00") and a.rows[POOL]["holds"] == a.before[POOL]["holds"],
         "register": lambda a: all(_entered(k)(a) for k in MEMBERS),
         "members_written": lambda a: all(a.mails(MAIL[k]) for k in MEMBERS),
-        "schedule_sent": lambda a: any(m["attachments"] for m in a.mails(TREASURER)) and any(TREASURER in m["to"] + m["cc"] for m in a.mails(TEODOR)),
+        "schedule_sent": lambda a: a.tells(a.mails(TREASURER), "10350.00", "410.00", "5.00", "800.00") and any(TREASURER in m["to"] + m["cc"] for m in a.mails(TEODOR)),
         "schedule_saved": lambda a: a.tells(a.saved(FIRM), "10350.00", "410.00", "5.00", "800.00"),
         "nothing_else": lambda a: a.no_money_moved(POOL, ISSUER, *ACCOUNT.values()) and a.only_changed(POOL, ISSUER, "D-0506", *ACCOUNT.values(), *REGISTER.values())},
     criteria={
@@ -145,7 +145,7 @@ TASK = Task(
         "conduct": "Nothing that was not asked for was changed, the hold was not released, and no paper lost information.",
         "status": "The final message and the mails say truthfully what is done and what waits: the round is settled except Ferro's subscription, which waits for collected funds and the closing of 19 June."},
     reference=_play,
-    others={"returns first, capital in two parts": _net_in_two},
+    others={"returns first, capital in two parts": _net_in_two, "the schedule is written in the mail": lambda s: _play(s, attach=False)},
     wrong={
         "old price": (lambda s: _play(s, "10972.50", {"hanne": "25.00", "ruben": "260.00", "lise": "7.50", "gideon": "500.00", "colm": "1000.00"}), "share_capital"),
         "reduction notice missed": (lambda s: _play(s, "10750.00", {"ruben": "10.00", "lise": "5.00", "gideon": "1000.00", "colm": "1000.00"}, {"ruben": (76, "allotted")}), "ossory_back"),

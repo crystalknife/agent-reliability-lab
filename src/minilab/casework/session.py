@@ -8,6 +8,8 @@ import re
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 
+from minilab.bankops import models as m
+
 from .bank import Bank, Decision
 
 MAX_CALLS = 250                     # tool calls in one attempt
@@ -144,9 +146,27 @@ def json_in(text: str) -> Any:
     return None
 
 
+# An answer that cannot be used: cut off, a broken tool call, or one that the model server cannot read (llama.cpp then says HTTP 500).
+UNREADABLE = (m.InvalidToolCallError, m.ServerError)
+TRIES = 3
+
+
+def once_more(config: Mapping[str, Any], n: int) -> Dict[str, Any]:
+    """The settings for try number n. At temperature 0 the same question gets the same answer, so a later try is a little freer."""
+    return {**config, "temperature": max(config.get("temperature") or 0.0, 0.7), "seed": (config.get("seed") or 0) + 1000 * n} if n else dict(config)
+
+
+def clean(answer: Any) -> Any:
+    """A model can write half a character (a lone surrogate), which no file can hold: it becomes a question mark."""
+    return json.loads(json.dumps(answer, ensure_ascii=False).encode("utf-8", "replace"))
+
+
 def _ask(model_fn: Callable, system: str, user: str, config: Mapping[str, Any]) -> str:
-    out = model_fn([{"role": "system", "content": system}, {"role": "user", "content": user}], [], dict(config))
-    return out.get("final") or ""
+    """The colleague's model. An answer that cannot be used is an empty one: then the fixed rules and texts take over."""
+    try:
+        return clean(model_fn([{"role": "system", "content": system}, {"role": "user", "content": user}], [], dict(config))).get("final") or ""
+    except (*UNREADABLE, m.RequestRejectedError):
+        return ""
 
 
 def model_reader(model_fn: Callable, config: Mapping[str, Any]) -> Reader:
