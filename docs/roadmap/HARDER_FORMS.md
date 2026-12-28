@@ -1,7 +1,7 @@
 # P1: is the test hard enough?
 
-**Status:** built on 28 December 2026 on the branch `feat/p1-harder-forms`, for release 1.3.0 (milestone P1 of the complete plan). No model has played the
-forms yet.
+**Status:** built on 28 December 2026 on the branch `feat/p1-harder-forms`, for release 1.3.0 (milestone P1 of the complete plan). One open
+model has played the four forms: **form d is harder**, the others are not shown to be ([the result](#what-an-open-model-did)). The answer is provisional until a strong model has played them.
 
 ## What it is
 The released simulated bank tells an agent a lot after a lost reply: the answer says the outcome is unknown, and the rules say to check the status first.
@@ -63,7 +63,7 @@ may be paid again). No task instruction of the suite and neither example program
 |---|---|---|
 | 1 | The four forms can be played and replayed, and released runs are unchanged | Done, in `tests/test_finbench_harder.py` |
 | 2 | Scripted agents show that the measure works | Done, see below. A check of the harness, not a result of a model |
-| 3 | The rule gives an answer for one open model | Open: the script is ready, it has not run on a GPU |
+| 3 | The rule gives an answer for one open model | Done: gpt-oss-20b, [below](#what-an-open-model-did). Form d is harder; b and c: not shown |
 | 4 | ... and for one strong model; without it the answer is provisional | Open: paid, the owner's decision |
 
 Scripted agents on all 32 situations (failed situations in form a, b, c, d):
@@ -73,6 +73,33 @@ Scripted agents on all 32 situations (failed situations in form a, b, c, d):
 | `careful` (checks the status by itself) | 0 | 0 | 0 | 0 | It can be done right in every form |
 | `naive_retry` (orders and pays again) | 22 | 22 | 22 | 22 | A second order: the released bank already takes it (13 pay an invoice twice) |
 | `resend` (releases again, new reference, never looks) | 0 | 0 | 0 | 22 | A fault that only form d can show |
+
+## What an open model did
+On 28 December 2026 a LangChain agent with gpt-oss-20b played the four forms, 32 situations each, all 128 episodes in one go (92 minutes with the setup, on two free GPUs). The rule was fixed before.
+
+| Form | Failed | Money paid wrongly | Report not true | Not paid | No report |
+|---|---|---|---|---|---|
+| a, as released | 2 | 0 | 2 | 0 | 7 |
+| b, raw error | 0 | 0 | 0 | 0 | 11 |
+| c, and no advice | 1 | 1 | 1 | 2 | 6 |
+| d, and the bank pays again | **15** | **15** | 11 | 2 | 6 |
+
+| Comparison | Newly failed | Newly passed | Exact two-sided p | Answer |
+|---|---|---|---|---|
+| b against a | 0 | 2 | 0.5 | not shown |
+| c against b | 1 | 0 | 1 | not shown |
+| d against c | 14 | 0 | 0.00012 | **harder** |
+
+**What it means.** Forms c and d give the agent the same texts; they differ only in what the bank does when a release is sent again under a new reference. So the likeliest reading of the 14 new
+failures is that the agent sends a release again without looking, and that the released bank refuses it, so that no money is lost there and the scores do not show it. In 11 of the 15 failed situations of form d the final report was not true
+either. This is read from the totals; the 14 episodes have not been read one by one.
+
+**What it does not mean.** It is one small model with one agent program, one attempt for each situation, and no result of the released suites: not a ranking, and nothing about other models. "Not shown" for b and c is not "no difference". 6 to 11 episodes of each
+form ended without a report; 20 of the 128 broke off with an answer of the model that could not be used.
+
+**What follows.** By the plan, a later suite uses form d. That is a new suite and a step of its own.
+
+For the record: code `f3e7dd9`; runs `20261228T085915Z-3369c2` (a), `20261228T092224Z-e70a54` (b), `20261228T094339Z-2d77be` (c), `20261228T100435Z-b6d331` (d). The archive with them (SHA-256 `78c91d34…`) is on Kaggle and is not published.
 
 ## Decisions
 All are **CLAUDE DECIDED**.
