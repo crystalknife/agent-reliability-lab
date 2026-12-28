@@ -26,7 +26,8 @@ No released suite, bank, judge, metric or result changed. There is still no rank
   outside the agent's container. `report --floors` shows how far two scripts get that do no work. [Guide](docs/operations/HARBOR.md),
   [one payment told step by step](docs/STORY.md).
 - **Is the test hard enough?** `run --form a|b|c|d` plays 32 situations on the bank with less and less help after a lost reply; `harder` applies a rule fixed
-  before any run. An experiment, never published as a result. [Page](docs/roadmap/HARDER_FORMS.md).
+  before any run. In a first run with gpt-oss-20b, money was paid wrongly in 15 of 32 situations when the bank pays the same release twice, and in none to one
+  when it does not. One small model, one attempt each: an experiment, not a result. [Page](docs/roadmap/HARDER_FORMS.md#what-an-open-model-did).
 - **Both judges were put on trial.** `scripts/judges_trial.py` gives the grader and the oracle runs whose right verdict is known: harmful changes, correct
   ways of working, scripts that do no work, and mistakes planted in the judges. Of 4,689 harmful changes both catch 3,734; the oracle never refused a
   correct run, the grader did 121 times in 1,268. The gaps are listed, and no released judge changed. [Page](docs/roadmap/JUDGES_ON_TRIAL.md).
