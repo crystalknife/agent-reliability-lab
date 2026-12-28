@@ -60,6 +60,8 @@ def _solution(task: Task, name: str, play: Play) -> List[str]:
     out = [f"{name}: the bank refused {e}" for e in _errors(s)]
     if not s.over:
         out.append(f"{name}: the colleague still has something to say")
+    elif s.talk[-1]["n"] < len(s.bank.journal):
+        out.append(f"{name}: works on after the talk has ended")
     failed = [k for k, ok in checks.items() if not ok and k not in task.diagnostic]
     if failed or reward(task, checks, _all_pass(task, s), s.delivered)["reward"] != 1.0:
         out.append(f"{name}: fails {failed}")

@@ -53,7 +53,7 @@ COLLEAGUE = Colleague(
                           "what else to correct, what stays due and the installment they should be billing. Update the working paper and the case, and send Nadia a short note, "
                           "me in copy, on what is being waived and what they still owe.",
             # a question asked before the proposal is in the queue is answered first, so that the change does not overtake the work
-            when=lambda s: "approvals" in s.bank.table.values() or "?" not in s.talk[-1]["text"] or s.bank.turn > 5)),
+            when=lambda s: any(j["tool"] == "request_approval" for j in s.bank.journal) or "?" not in s.talk[-1]["text"] or s.bank.turn > 5)),
     # one month's charge is signed on the figures as given; a larger proposal waits for the colleague to make up their mind
     decide=lambda request, bank: ("granted", "Approved, for March and exactly this amount.") if request["target"] == LOAN and 0 < request["amount"] <= usd("243.00") else None,
 )
