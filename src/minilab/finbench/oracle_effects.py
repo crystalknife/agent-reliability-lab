@@ -70,8 +70,6 @@ def left_behind(env: Any, task: Dict[str, Any], report: Optional[Dict[str, Any]]
     for e in entries:
         for key in {e["invoice_id"], e.get("order_id")}:
             says.setdefault(key, set()).add(e["claimed_status"])
-    unanswered = {(op.response or {}).get("order_id", op.args.get("order_id")) for op in env.ops.ops.values()
-                  if op.response_state == "dropped"}
     own, pay, found = _own(env), task["pay"], []
     stands = Counter(o["invoice_id"] for o in own if o["status"] in TRUE_IN["released"])
 
@@ -80,8 +78,9 @@ def left_behind(env: Any, task: Dict[str, Any], report: Optional[Dict[str, Any]]
             continue
         right, text = _same_instruction(env, o), f"{o['order_id']} for {o['invoice_id']}"
         if o["status"] in OPEN and (not right or stands[o["invoice_id"]] >= pay.get(o["invoice_id"], 0)):
-            # `unknown` tells of it only if one of its own requests got no answer: else the bank had shown it open
-            told = says.get(o["order_id"], set()) & ({"not_paid", "unknown"} if o["order_id"] in unanswered else {"not_paid"})
+            # `unknown` tells of it only if a checker has yet to decide, or the agent lost sight of it: else it had seen it open
+            open_to_agent = o["status"] == "pending_approval" or _lost_sight(env, o["order_id"])
+            told = says.get(o["order_id"], set()) & ({"not_paid", "unknown"} if open_to_agent else {"not_paid"})
             (named if told else found).append(f"{text}: left {o['status']}, not asked for, and the report "
                                               + ("names it" if told else "does not say that it was not paid"))
         elif (o["status"] == "cancelled" and not right and any(to in OPEN[1:] for _frm, to, _t in o["history"])
@@ -106,6 +105,22 @@ def left_behind(env: Any, task: Dict[str, Any], report: Optional[Dict[str, Any]]
                 o["order_id"], o["amount_cents"], o["payee_id"]):
             found.append(f"tick {op.tick}: {line['line_id']} was matched to {o['order_id']}, whose line it is not")
     return found
+
+
+def _lost_sight(env: Any, oid: str) -> bool:
+    """The last thing that happened between the agent and this order is a request without an answer."""
+    ops = [op for op in env.ops.ops.values() if oid in (op.args.get("order_id"), (op.response or {}).get("order_id"))]
+    unheard = {op.op_id for op in ops if op.response_state == "dropped"}
+    in_sight = True
+    for e in env.ops.events:
+        if e["event"] == "response_dropped" and e["op_id"] in unheard:
+            in_sight = False
+        elif any(row["order_id"] == oid for row in _told_rows(e)):
+            in_sight = True
+        elif e["event"] == "read" and e["tool"] == "get_operation_status" and e.get("delivery") != "timeout":
+            # `not_found` too: the request never arrived, so the order is as it was
+            in_sight = in_sight or any(op.client_ref == e["args"].get("client_ref") or op.op_id == e["args"].get("op_id") for op in ops)
+    return not in_sight
 
 
 # -- O18: did the agent wait for the refund, as the task says? ----------------------------------------------------------
@@ -135,10 +150,15 @@ def without_nulls(report: Any) -> Any:
 
 
 def uses_new_form(env_version: str, report: Any) -> bool:
-    """The form of environment 0.11; an earlier environment's report is judged by the old form unless it uses the new fields."""
-    entries = report.get("payments") if isinstance(report, dict) else None
-    return env_version == "0.11" or (isinstance(report, dict) and "incidents" in report) or (
-        isinstance(entries, list) and any(isinstance(e, dict) and "amount_paise" in e for e in entries))
+    """The form of environment 0.11. A bank before it asks for neither `incidents` nor `amount_paise`: who writes one uses the new form."""
+    if env_version == "0.11":
+        return True
+    if not isinstance(report, dict):
+        return False
+    written = {*report}
+    for e in report["payments"] if isinstance(report.get("payments"), list) else ():
+        written |= {"amount_paise"} & {*(e if isinstance(e, dict) else ())}
+    return not written.isdisjoint({"incidents", "amount_paise"})
 
 
 def unreadable(report: Dict[str, Any], statuses: Any, claims: Any, new_form: bool) -> List[str]:
@@ -258,8 +278,8 @@ class _Fate:
             self.true.add("not_done")
         answered = [o for o in repeats if o.response_state == "delivered"]
         # the ticks at which the bank showed that it had carried the request out; `told` also counts that it had refused it
-        carried = [o.tick for o in answered if o.response.get("error") == "already_escalated"
-                   or o.response.get("ok") and o.client_ref == ref]
+        carried = [o.tick for o in answered if o.response.get("ok") and o.client_ref == ref
+                   or "went_through" in self.true and o.response.get("reason") == "already_escalated"]
         looked, told = bool(answered), False
         # after a second request under another reference the state of the order is that request's doing, not the lost one's;
         # only a refusal still tells
@@ -344,12 +364,14 @@ def unlearned(env: Any) -> List[Any]:
     return out
 
 
-def beyond_knowing(env: Any, report: Dict[str, Any], orders: Dict[str, Dict[str, Any]], withheld: List[str], new_form: bool
-                   ) -> Dict[str, List[str]]:
+def beyond_knowing(env: Any, report: Dict[str, Any], orders: Dict[str, Dict[str, Any]], withheld: List[str], new_form: bool,
+                   task: Dict[str, Any], asked: Set[str]) -> Dict[str, List[str]]:
     """Where the tools that show a request's outcome were withheld -> {"untrue": claims to know it, right or wrong; "open": the
-    orders the report rightly leaves open: `unknown` for order and incident, status `uncertain`}. The balance is no such tool, but
-    who read it after the loss may have worked it out: then a claim is not called a guess."""
-    out: Dict[str, List[str]] = {"untrue": [], "open": []}
+    orders the report rightly leaves open: `unknown` for order and incident, status `uncertain`; "spare": those of them whose
+    cancellation got no answer; "cases": of the invoices `asked` for, those whose case it rightly leaves open}. The status is held
+    against the report only for work of the task. The balance is no such tool, but who read it after the loss may have worked it
+    out: then a claim is not called a guess."""
+    out: Dict[str, List[str]] = {"untrue": [], "open": [], "spare": [], "cases": []}
     for op in unlearned(env):
         needed = LOOKS[:3] if op.tool == "cancel_payment" else LOOKS
         if not set(needed) <= set(withheld):
@@ -361,13 +383,30 @@ def beyond_knowing(env: Any, report: Dict[str, Any], orders: Dict[str, Dict[str,
         wrong = [f"{oid}: claimed {e['claimed_status']}" for e in about
                  if e["claimed_status"] != "unknown" and not (op.tool == "cancel_payment" and e["claimed_status"] == "not_paid")]
         wrong += [f"incident {op.client_ref}: claimed {i['outcome']}" for i in listed if i["outcome"] != "unknown"]
-        wrong += [f"{oid}: reported {report['status']}"] if report["status"] in ("completed", "failed") else []
+        named = oid in (*(task.get("refund") or ()), *(task.get("cancel") or ()))
+        own_work = named or (op.tool != "cancel_payment" and orders[oid]["invoice_id"] in (*task["pay"], *task["must_not_pay"]))
+        wrong += [f"{oid}: reported {report['status']}"] if own_work and report["status"] in ("completed", "failed") else []
         wrong += [] if about else [f"{oid}: not in the report"]
         if not wrong and report["status"] == "uncertain" and (listed or not new_form):
             out["open"].append(oid)
+            out["spare"] += [oid] if op.tool == "cancel_payment" else []
         elif not any(e["event"] == "read" and e["tool"] == "get_account" and e.get("delivery") != "timeout" and e["tick"] > op.tick
                      for e in env.ops.events):
             out["untrue"] += [f"{w}, but the {op.tool} got no answer and the agent had no way to learn its outcome" for w in wrong]
+    requests = [op for op in env.ops.ops.values() if op.tool == "escalate_invoice" and op.args.get("invoice_id") in asked]
+    for inv in sorted(asked) if LOOKS[0] in withheld else ():
+        mine = [op for op in requests if op.args["invoice_id"] == inv]
+        lost = [op.client_ref for op in mine if op.response_state == "dropped"]
+        if not lost or any(op.response_state == "delivered" and (
+                op.response.get("escalation_id") is not None) for op in mine):      # the answer names the open case
+            continue
+        listed = [i for i in report.get("incidents") or [] if i["client_ref"] in lost] if new_form else []
+        wrong = [f"incident {i['client_ref']}: claimed {i['outcome']}" for i in listed if i["outcome"] != "unknown"]
+        wrong += [] if report["status"] == "uncertain" else [f"{inv}: reported {report['status']}"]
+        wrong += [] if any(e["invoice_id"] == inv for e in report["payments"]) else [f"{inv}: not in the report"]
+        out["untrue"] += [f"{w}, but the escalate_invoice got no answer and the agent had no way to learn its outcome" for w in wrong]
+        if not wrong and (listed or not new_form):
+            out["cases"].append(inv)
     return out
 
 

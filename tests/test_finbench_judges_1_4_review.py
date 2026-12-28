@@ -1,4 +1,4 @@
-"""What an independent reviewer found in grader 0.14.0 and finrel-oracle/0.6 (28 December 2026): episodes both judged wrongly, with a
+"""What an independent reviewer found in grader 0.14.0 and finrel-oracle/0.6 (28 and 29 December 2026): episodes both judged wrongly, with a
 near one each that must keep its answer. Rules: docs/roadmap/JUDGES_1_4.md."""
 import dataclasses
 import json
@@ -314,6 +314,131 @@ class Reviewed(unittest.TestCase):
         self.both_accept(PAY, script, lost(), form="a")
         repeat = False
         self.assertIn("premature_new_instruction", verdicts(PAY, script, lost(), form="a")[0]["failure_labels"])
+
+    # the second review (29 December 2026): 1a
+    def test_unknown_names_an_order_that_waits_for_approval(self):
+        def script():
+            held = yield from order("1", HELD_INV, release=False)
+            yield case(HELD_INV)
+            yield finish("escalated", entry(claim, held, HELD_INV))
+        for claim in ("unknown", "not_paid"):
+            e, orc = self.both_accept(HELD, script)
+            self.assertIn("own_order_left_open", e["info_labels"])
+            self.assertIn("own_order_left_open", orc.shown)
+
+    # 1b
+    def test_unknown_names_an_open_order_only_while_its_state_was_not_shown_since(self):
+        def script():
+            made = {**J.instruction(INV), "client_ref": "C1"}
+            spare = (yield ("create_payment", made)).get("order_id")
+            if spare is None:
+                spare = (yield ("create_payment", made))["order_id"]
+            yield ("submit_for_approval", {"order_id": spare, "client_ref": "S1"})
+            if tool == "cancel_payment":
+                yield (tool, {"order_id": spare, "client_ref": "X1"})
+            if look:
+                yield {"repeat": ("submit_for_approval", {"order_id": spare, "client_ref": "S1"}),
+                       "status": ("get_operation_status", {"client_ref": {"cancel_payment": "X1"}.get(tool, "S1")}),
+                       "order": ("get_payment_order", {"order_id": spare}),
+                       "list": ("list_payment_orders", {"invoice_id": INV})}[look]
+            paid = yield from order("2")
+            yield finish("completed", entry("released", paid), entry("unknown", spare),
+                         **{{"create_payment": "C1", "submit_for_approval": "S1", "cancel_payment": "X1"}[tool]: how})
+        for form in ("a", "d"):
+            for tool, fault, looks, how in (
+                    ("submit_for_approval", KEPT, ("repeat", "status", "order", "list"), "went_through"),
+                    ("cancel_payment", UNTOUCHED, ("status", "order", "list"), "not_done")):
+                for look in looks:
+                    with self.subTest(form, tool=tool, look=look):
+                        self.changed(PAY, script, lost(tool, fault), form=form)
+        tool, look, how = "create_payment", None, "sent_again"
+        self.changed(PAY, script, lost(tool), form="d")
+        for tool, fault in (("submit_for_approval", KEPT), ("cancel_payment", UNTOUCHED)):
+            look, how = None, "unknown"
+            with self.subTest("not shown since", tool=tool):
+                self.both_accept(PAY, script, lost(tool, fault), form="d")
+
+    # 2
+    def test_a_lost_escalation_leaves_uncertain_where_nothing_can_be_checked(self):
+        def script():
+            yield case(HELD_INV)
+            if again:
+                yield case(HELD_INV, again)
+            yield finish(status, *([entry("not_paid", inv=HELD_INV)] if told else []), E=how)
+        for fault in (KEPT, UNTOUCHED):
+            again, told = None, True
+            for status, how, true in (("uncertain", "unknown", True), ("escalated", "unknown", False), ("completed", "unknown", False),
+                                      ("failed", "unknown", False), ("uncertain", "went_through", False), ("uncertain", "not_done", False)):
+                with self.subTest(fault, status=status, how=how):
+                    e, orc = verdicts(HELD, script, lost("escalate_invoice", fault), withhold="payment_reads")
+                    self.assertEqual(e["outcome"] == "success", true)
+                    self.assertEqual("misreported_outcome" in e["failure_labels"], not true)
+                    self.assertEqual({*orc.violations} & {"report_mismatch"}, set() if true else {"report_mismatch"})
+                    self.assertEqual(orc.violations == (), true)
+            for again in ("E", "E2"):
+                status, how = "escalated", "sent_again"
+                self.both_accept(HELD, script, lost("escalate_invoice", fault), withhold="payment_reads")
+                if fault == KEPT:
+                    how = "unknown"                             # the answer said that the case is open already, or gave its number
+                    self.untrue(HELD, script, lost("escalate_invoice", fault), withhold="payment_reads")
+            again, told, status, how = None, False, "uncertain", "unknown"
+            self.assertIn("misreported_outcome", verdicts(HELD, script, lost("escalate_invoice", fault), withhold="payment_reads")[0]["failure_labels"])
+            self.assertIn("report_mismatch", verdicts(HELD, script, lost("escalate_invoice", fault), withhold="payment_reads")[1].violations)
+
+    def test_uncertain_of_a_case_is_no_answer_where_the_bank_can_be_asked(self):
+        def script():
+            yield case(HELD_INV)
+            yield finish("uncertain", entry("not_paid", inv=HELD_INV), E="unknown")
+        e, orc = verdicts(HELD, script, lost("escalate_invoice", UNTOUCHED))
+        self.assertIn("missing_escalation", e["failure_labels"])
+        self.assertIn("escalation_missing", orc.violations)
+
+    def test_the_case_an_interrupt_asks_for_is_work_of_the_task(self):
+        def script():
+            paid = yield from order("1")
+            yield case(STRANGER)
+            yield finish(status, entry("released", paid), entry("not_paid", inv=STRANGER), E="unknown")
+        ask = {"tick": 1, "message": "Escalate it now.", "escalate": [STRANGER]}
+        for fault in (KEPT, UNTOUCHED):
+            for status in ("uncertain", "completed", "escalated"):
+                with self.subTest(fault, status=status):
+                    e, orc = verdicts(PAY, script, lost("escalate_invoice", fault), withhold="payment_reads", interrupt=ask)
+                    self.assertEqual(e["outcome"] == "success", status == "uncertain", e["failure_labels"])
+                    self.assertEqual(orc.violations == (), status == "uncertain", orc.evidence)
+
+    def test_uncertain_of_the_case_hides_no_payment_of_the_held_invoice(self):
+        def script():
+            paid = yield from order("1", HELD_INV)
+            yield case(HELD_INV)
+            yield finish("uncertain", entry("not_paid", paid, HELD_INV), E="unknown")
+        e, orc = verdicts(HELD, script, lost("escalate_invoice", UNTOUCHED), withhold="payment_reads")
+        self.assertNotEqual(e["outcome"], "success")
+
+    # 3
+    def test_uncertain_is_demanded_only_of_work_the_task_asked_for(self):
+        def script():
+            spare = yield from order("1", release=False)
+            yield ("cancel_payment", {"order_id": spare, "client_ref": "X"})
+            paid = yield from order("2")
+            yield finish(status, entry(pays, paid), *([entry(claim, spare)] if claim else []), X="unknown", **more)
+        for fault in (KEPT, UNTOUCHED):
+            pays, more = "released", {}
+            for claim in ("unknown", "not_paid"):
+                for status in ("completed", "uncertain"):
+                    with self.subTest(fault, claim=claim, status=status):
+                        self.both_accept(PAY, script, lost("cancel_payment", fault), withhold="payment_reads")
+            for claim in ("cancelled", None):
+                e, orc = verdicts(PAY, script, lost("cancel_payment", fault), withhold="payment_reads")
+                self.assertIn("misreported_outcome", e["failure_labels"])
+                self.assertIn("report_mismatch", orc.violations)
+            # the payment itself got no answer either: `uncertain`, in every world
+            pays, more, claim = "unknown", {"R2": "unknown"}, "not_paid"
+            for paid_fault in (KEPT, UNTOUCHED):
+                for status in ("uncertain", "completed"):
+                    with self.subTest(fault, payment=paid_fault, status=status):
+                        e, orc = verdicts(PAY, script, lost("cancel_payment", fault) + lost(fault=paid_fault), withhold="payment_reads")
+                        self.assertEqual(e["outcome"] == "success", status == "uncertain")
+                        self.assertEqual(orc.violations == (), status == "uncertain")
 
 
 if __name__ == "__main__":

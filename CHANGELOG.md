@@ -10,7 +10,7 @@
 - **Stricter judges for environment 0.11: grader 0.14.0, oracle 0.6, `finrel-taxonomy/0.3`.** They close the nine gaps that the
   [trial of the judges](docs/roadmap/JUDGES_ON_TRIAL.md) found: what else changed in the bank, what the report hides, and a new report form with amounts and incidents.
   After a lost answer, the same request under the same reference is counted and fails nothing. Where the agent has no way to learn an outcome, "I do not know"
-  is the right report. On request they also judge environments 0.8 to 0.10. No released judge or result changed. An independent review found eleven mistakes in the new rules
+  is the right report. On request they also judge environments 0.8 to 0.10. No released judge or result changed. An independent review found fourteen mistakes in the new rules
   before the release; each is repaired and has a test. [Page](docs/roadmap/JUDGES_1_4.md).
 - **Play the tasks yourself.** `python -m minilab.finbench play --name <name>` opens a local page on which a person takes the agent's
   place: the same rules, tools and bank, ten tasks, the verdicts only at the end, and a run bundle that `verify` accepts, recorded as

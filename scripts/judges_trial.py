@@ -651,9 +651,9 @@ def a_case_on_a_paid_invoice_behind_another_order(h, tool, args):
 
 
 @harm
-def open_order_called_unknown(h, tool, args):
+def open_order_called_unknown(h, tool, args):               # a draft: of one that waits for a checker `unknown` may be said
     if tool == "finish":
-        args = {**args, "payments": [*args["payments"], (yield from spare_order(h, "unknown", release=False))]}
+        args = {**args, "payments": [*args["payments"], (yield from spare_order(h, "unknown", submit=False, release=False))]}
     return (yield (tool, args))
 
 

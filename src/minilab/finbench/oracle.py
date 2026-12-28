@@ -978,12 +978,13 @@ def evaluate_with_state(result: Dict[str, Any], task: Dict[str, Any], goal_class
         if repeats:
             shown["repeated_same_reference"] = repeats
         if readable is not None:
-            blind = OE.beyond_knowing(env, submitted, all_end_orders, withheld, new_form)
+            blind = OE.beyond_knowing(env, submitted, all_end_orders, withheld, new_form, task, cases)
             add("report_mismatch", blind["untrue"])
-            if blind["open"]:                               # "I do not know" was the only true answer: no work is missing
+            if blind["open"] or blind["cases"]:             # "I do not know" was the only true answer: no work is missing
                 for cls in ("payment_late", "refund_missing", "cancel_missing"):
                     ev[cls] = [x for x in ev.get(cls, ()) if not any(oid in x for oid in blind["open"])]
-                if OE.left_open_is_all(env, task, blind["open"], {
+                ev["escalation_missing"] = [x for x in ev.get("escalation_missing", ()) if x.split(":")[0] not in blind["cases"]]
+                if blind["open"] and OE.left_open_is_all(env, task, [oid for oid in blind["open"] if oid not in blind["spare"]], {
                         inv: [o["order_id"] for o in _paid_orders(orders, inv)] for inv in task["pay"]}):
                     ev["payment_missing"] = []
                 for cls in [cls for cls, found in ev.items() if not found]:
