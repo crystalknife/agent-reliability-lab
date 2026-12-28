@@ -148,6 +148,18 @@ class NewsWaits(unittest.TestCase):
         self.assertIn("march_only", s.delivered)
 
 
+class QuestionsWithoutAQuestionMark(unittest.TestCase):
+    def test_the_talk_goes_on(self):
+        s = Session(all_tasks()["MQ-24"])
+        s.say("Both approvals are in your queue.")
+        self.assertIsNotNone(s.say("Before your call: 93,650.00 came in. From Thaddeus I need one figure, how much to move into operating for Friday's payroll."))
+        s.say("The mail to the insurance agent is out.")               # by then the colleague has made the call
+        self.assertIn("17,600.00", s.talk[-1]["text"])
+        s = Session(all_tasks()["MQ-12"])
+        self.assertIsNotNone(s.say("I still need the date from Ines."))
+        self.assertFalse(s.over)
+
+
 class Filing(unittest.TestCase):
     def test_a_paper_on_the_customers_account_is_in_the_customers_file(self):
         s = Session(all_tasks()["MQ-10"])
