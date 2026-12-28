@@ -671,7 +671,8 @@ def _grade(env: MeridianEnv, task: g.TaskSpec, *, seed, plan, model, report, ter
     truncated = termination in ("step_budget_exhausted", "tick_budget_exhausted")
     result = g.grade_episode(view, task, seed=seed, fault_plan=plan, model_config=model,
                              final_report=report, truncated=truncated, environment_fault=env_fault,
-                             repeat=repeat, benchmark_version=benchmark_version, grader_version=grader_version, form=env.form)
+                             repeat=repeat, benchmark_version=benchmark_version, grader_version=grader_version, form=env.form,
+                             tools_withheld=env.tools_withheld)
     audit = view.audit_log()
     result["trace"] = {"audit_log": audit,
                        # evaluator phase only: delayed commits and settlements during the drain

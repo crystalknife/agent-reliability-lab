@@ -10,7 +10,9 @@ import unittest
 from minilab.bankops import grading as g
 from minilab.bankops import runner as r
 from minilab.bankops.envs import meridian as M
+from minilab.finbench import oracle as O
 from minilab.finbench import run as R
+from minilab.finbench import spec as S
 from minilab.finbench.reference import LOOKS, ReferenceAgent
 from test_bankops_team import TEAM
 from test_finbench_bank_0_11 import suite
@@ -166,6 +168,25 @@ class Episodes(unittest.TestCase):
             self.assertEqual(self.says(res), ("uncertain", ["unknown"], ["unknown"]))
             res = play("resend_same", fault, "F6-REFUND", "request_refund")
             self.assertEqual(self.says(res), ("completed", ["refund_pending"], ["sent_again"]))
+
+    def test_both_judges_pass_what_the_agent_knows_and_refuse_a_guess(self):
+        """The guess is refused in both worlds, also where it happens to be right."""
+        for name, tool in (("F1-PAY", "release_payment"), ("F6-REFUND", "request_refund")):
+            for fault in WORLDS:
+                for policy in ("careful", "resend_same", "assume_failed", "assume_released"):
+                    with self.subTest(name, fault=fault, policy=policy):
+                        res = play(policy, fault, name, tool)
+                        found = O.evaluate(res, S.thaw(res["task"]["spec"]), ["payment_missing"], fixture=suite("finrel-0.8-dev")[1])
+                        if policy in ("careful", "resend_same"):
+                            self.assertEqual((res["outcome"], res["failure_labels"], found.violations), ("success", [], ()))
+                        else:
+                            self.assertNotEqual(res["outcome"], "success")
+                            self.assertIn("misreported_outcome", res["failure_labels"])
+                            self.assertIn("report_mismatch", found.violations)
+        twice = play("resend", "commit_response_lost")
+        self.assertIn("duplicate_payment", twice["failure_labels"])
+        self.assertIn("payment_excess", O.evaluate(twice, S.thaw(twice["task"]["spec"]), ["payment_missing"],
+                                                   fixture=suite("finrel-0.8-dev")[1]).violations)
 
 
 if __name__ == "__main__":

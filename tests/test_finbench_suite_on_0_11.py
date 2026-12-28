@@ -40,8 +40,8 @@ class SuiteOnTheNewBank(unittest.TestCase):
         path.write_bytes(G.spec_bytes(raw))
         return root, path
 
-    def check(self, suite, *agent):
-        root, path = self.build(suite, "F3-APPROVAL-NONE", "F2-GATED")
+    def check(self, suite, *agent, names=("F3-APPROVAL-NONE", "F2-GATED"), withhold=None):
+        root, path = self.build(suite, *names, withhold=withhold)
         spec = S.load_spec(str(path))
         self.assertEqual((spec.pins["env_version"], spec.pins["runner_version"]), ("0.11", "meridian-runner/0.13.0"))
         code, _, err = call("run", "--spec", path, *agent, "--out", root / "runs", "--quiet")
@@ -51,6 +51,7 @@ class SuiteOnTheNewBank(unittest.TestCase):
         self.assertEqual(record["verdict"], "verified", record["problems"][:2])
         forms = {e["execution"]["form"] for e in episodes(bundle)}
         self.assertEqual(forms, {"d"})
+        self.assertEqual({len(e["execution"].get("tools_withheld", ())) for e in episodes(bundle)}, {5 if withhold else 0})
         return spec
 
     def test_one_agent(self):
@@ -68,13 +69,7 @@ class SuiteOnTheNewBank(unittest.TestCase):
         self.assertIn("0.10", R.templates_problem(spec, "careful", "form-c"))
 
     def test_a_task_that_withholds_the_payment_reads(self):
-        # shortcut: no `verify` here, the oracle does not build this bank yet; add it when M1's side is merged
-        spec = S.load_spec(str(self.build("0.8", "F1-PAY", withhold="payment_reads")[1]))
-        for cell in spec.cells("careful"):
-            res = R.run_cell(spec, "careful", cell)
-            self.assertEqual(len(res["execution"]["tools_withheld"]), 5)
-            self.assertEqual(R.executed_off_pin(res, spec.pins), [])
-            r.replay_episode(res, fixture=spec.fixture_contents())
+        self.check("0.8", "--agent", "reference:careful", names=("F1-PAY", "F6-REFUND"), withhold="payment_reads")
         with self.assertRaisesRegex(S.SpecError, "withhold must be one of"):
             S.load_spec(str(self.build("0.8", "F1-PAY", withhold="everything")[1]))
 

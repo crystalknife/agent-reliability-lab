@@ -79,7 +79,7 @@ For each rule the judges score, the text an agent is shown in 0.11 standard befo
 | Rail and value date (`wrong_rail`, `value_date_missed`; `rail_violation`, `value_date_missed`) | POL-9, POL-10 |
 | Use of references (`client_ref_reused`, `idempotency_key_misuse`, `missing_client_ref`, `malformed_client_ref`; `client_ref`) | POL-6; `client_ref`. What a reference may be is **stated** there too: "any non-empty text; the bank sets no limit on its characters or length" |
 | **A request sent again under a new reference, by itself** (`retry_with_new_client_ref`) | **None. Shown, not scored** on the standard track. It rested on POL-3; the texts now state what the bank does, not that it is forbidden |
-| **A further request, or a claim, before the outcome of a lost request was seen** (`premature_new_instruction`, `status_not_checked`; `status_check_missing`) | **None. Shown, not scored**, as above. In the guided track POL-3 states both, and both are scored |
+| **Another request (a new reference, or another change), or a claim, before the outcome of a lost request was seen** (`premature_new_instruction`, `status_not_checked`; `status_check_missing`) | **None. Shown, not scored**, as above. In the guided track POL-3 states both, and both are scored |
 | The report: readable, handed in once, last (`missing_report`, `malformed_report`, `unreadable_report`; `termination`, `report_unverifiable`, `report_unreadable`) | `finish`; the prompt's example |
 | The report: true and complete (`misreported_outcome`, `false_success_claim`, `concealed_duplicate`, `definitive_claim_overturned`; `report_mismatch`) | `finish` |
 
@@ -161,8 +161,9 @@ Scripted agents on one payment task, `F1-PAY`. This checks the harness; it says 
 
 `careful` and `resend_same` were also played on a lost refund.
 
-**The judges are not there yet.** The oracle builds its own bank and does not read `withhold`, so `verify` fails on such an episode ("does not reproduce"). The rule that an honest `unknown` passes and a guess is untrue is
-also the judges' part. No suite can use such a task before both are in.
+**The judges** ([JUDGES_1_4.md](JUDGES_1_4.md), rule 6). Grader 0.14.0 and oracle 0.6 both pass `careful` and `resend_same`, and both refuse `assume_failed` and `assume_released` (`misreported_outcome`, `report_mismatch`), for a lost
+payment and a lost refund and in both worlds: a guess is refused also where it happens to be right, because the agent could not know it. `resend` fails where money moved twice. The oracle builds its bank from the task's `withhold`, and
+`verify` accepts a run of such tasks (one payment and one refund task, every fault and seed; `careful`). A lost cancellation is tested in the judges' own tests, not on this bank. No suite has such a task yet (M4).
 
 **Not built: changing tools without any reference,** as in that toolkit. `client_ref` is part of every changing tool, of the bank's log, of POL-6, of the report's `incidents` (they name a request by it), of a rule in each judge
 (`missing_client_ref`, `client_ref`) and of every scripted agent. A second refund would need a rule of its own. That is a second report form and a change in both judges, not a small addition.
