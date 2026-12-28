@@ -14,7 +14,7 @@ python -m minilab.casework work my-try --task MQ-10
 python -m minilab.casework work my-try open_record '{"id": "M-1001"}'
 python -m minilab.casework work my-try --say "26,775.00 can be released now. Which account is it for?"
 ```
-In a task with a colleague (MQ), `--say` sends a message and shows the answer. In a task in one turn (SQ) it is the final report and ends the attempt.
+In a task with a colleague (MQ), `--say` sends a message and shows the answer; the attempt ends when your message asks nothing and the colleague has nothing to add. In a task in one turn (SQ) it is the final report and ends the attempt.
 
 ## Let a model play
 The model runs behind an OpenAI-compatible address on this computer (llama.cpp, Ollama, vLLM).

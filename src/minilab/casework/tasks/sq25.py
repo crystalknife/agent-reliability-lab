@@ -31,7 +31,7 @@ ROWS = {
         "D-2501": {"title": "Elkwater equipment facility letter", "about": [FIRM, FACILITY], "date": "2025-08-20", "author": "the parties", "text":
                    "1. Limit 250,000.00.\n2. What is available is the limit less principal outstanding, less commitments the borrower has accepted and that have not yet been funded or expired. An offer not accepted takes nothing.\n"
                    "3. Advance: 80% of the price of new equipment; 75% of the lower of price and appraised value for used equipment. Installation, freight and training are not financed. "
-                   "The borrower pays the rest of the invoice.\n4. Requests are taken in the order received. A request whose full advance does not fit in what is left is not cut down: it needs an exception from the Credit Committee.\n"
+                   "The borrower pays the rest of the invoice.\n4. Requests are taken in the order received; a corrected invoice does not change a request's place. A request whose full advance does not fit in what is left is not cut down: it needs an exception from the Credit Committee.\n"
                    "5. A request that fits is approved by Credit Administration above 50,000.00, otherwise by Lending."},
         "D-2502": {"title": "Amendment to the Elkwater facility letter", "about": [FIRM, FACILITY], "date": "2026-04-14", "author": "the parties", "text":
                    "The limit is 300,000.00. For used equipment the advance is 70% instead of 75%. Signed by both. The loan system is to be updated by Loan Servicing."},

@@ -288,6 +288,9 @@ class Playing(unittest.TestCase):
             self.assertEqual(main(["verify", d]), 0)
             rec = json.loads((Path(d) / "attempts" / "MQ-10.1.json").read_text(encoding="utf-8"))
             self.assertEqual((rec["ended"], len(rec["journal"]), len(rec["talk"])), ("finished", 2, 5))
+            direct = Session(all_tasks()["MQ-10"])                    # the colleague answers by hand as in one piece
+            direct.do("open_record", id="A-1000")
+            self.assertEqual(rec["talk"][2]["text"], direct.say("Which account?"))
             with self.assertRaises(SystemExit):
                 main(["work", d, "open_record", "{}"])
 
