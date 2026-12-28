@@ -68,7 +68,7 @@ it, `completion_not_awaited`.
 report the program cannot read, one of them both. These episodes were played before the bank said that an unverified payee cannot be paid.
 
 Nothing released changes: the results of 1.3.0 keep their judges, and are stricter than these readers. The repairs of the judges were
-committed before the key was opened. The change for the same `client_ref` was ordered three hours before it and committed four minutes after it. Three changes came after it and because of it, so these 56 episodes cannot test
+committed before the key was opened. The change for the same `client_ref` was ordered three hours before it and committed a few minutes after it. Three changes came after it and because of it, so these 56 episodes cannot test
 them: the sentence about the payee, `completion_not_awaited`, and that an open order which the report names is no failure.
 
 ## The page, checked
