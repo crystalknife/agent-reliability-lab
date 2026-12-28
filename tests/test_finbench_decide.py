@@ -116,6 +116,17 @@ class WhoRepeated(unittest.TestCase):
         self.assertTrue(model["who"].startswith("the agent asked for it again"))
 
 
+class WhatIsNamed(unittest.TestCase):
+    def test_a_payment_and_an_invoice_that_was_not_paid_both_carry_their_amount(self):
+        invoice = lambda cents: {"amount_cents": cents, "currency": "INR", "payee_id": "PY-1"}  # noqa: E731
+        env = mock.Mock(invoices={"INV-1": invoice(100005), "INV-2": invoice(7)},
+                        orders={"PO-AA": {"order_id": "PO-AA", "invoice_id": "INV-1", "status": "settled",
+                                          **invoice(100005)}})
+        found = D._payments(env, set(), [{"class": "c", "what": "INV-1: paid twice"}, {"class": "c", "what": "INV-2: no"}])
+        self.assertEqual([(p["order_id"], p["invoice_id"], p["amount"], p["status"]) for p in found],
+                         [("PO-AA", "INV-1", "1000.05", "settled"), (None, "INV-2", "0.07", "not paid")])
+
+
 class RealRuns(unittest.TestCase):
     """Two tasks with their faults, played by scripted agents (a check of the harness, not a model result)."""
 
