@@ -32,16 +32,18 @@ unknown?**
 ---
 
 Most agent benchmarks score the final answer. Agent Reliability Lab measures **how** an agent behaves: every tool
-call, every observation and every report, judged by deterministic rules rather than an LLM judge. Infrastructure
-faults are kept apart from agent failures, so an agent is never charged for a broken API.
+call, every observation and every report, judged by deterministic rules rather than an LLM judge (casework, below, is the one
+exception). Infrastructure faults are kept apart from agent failures, so an agent is never charged for a broken API.
 
-The repository holds two things:
+The repository holds three things:
 
 - **FinRel** (v1.3): a benchmark of financial-agent reliability. Agents operate a simulated commercial bank, and
   the harness injects faults: a request is lost, a response is lost, or a commit lands late. FinRel asks whether
   the agent keeps the bank's controls (approvals, idempotency keys, escalation, reconciliation) while it recovers,
   and whether it reports truthfully what happened. Every result is checked by a second, independent instrument and
   can be re-executed.
+- **Casework** (new in 1.3): 50 pieces of bank work beyond payments, after the method of the Bank-World paper. A language
+  model judges them, so their results never mix with FinRel's. No model has been measured on them yet.
 - **MiniLab**: the controlled-experiment harness the project started with. A small banking question-answering
   environment with recorded trajectories and a fixed failure taxonomy (studies EXP-001 to EXP-004).
 

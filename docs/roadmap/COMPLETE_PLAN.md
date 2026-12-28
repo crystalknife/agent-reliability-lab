@@ -1,6 +1,6 @@
 # The complete plan: what would make FinRel one of the strongest benchmarks for banks
 
-**Status: approved by the owner on 24 December 2026, with one change:** Bank-World's method is followed as its paper states it, with the parts that a language model judges (section 4). What is being built now, and by whom, is on
+**Status: approved by the owner on 24 December 2026, with one change:** Bank-World's method is followed as its paper states it, with the parts that a language model judges (section 4). Its first parts, P0 to P4 and P6, are in release 1.3.0; what was built and what is open is on
 [the milestone page](MILESTONES_1_3.md). This plan takes the place of [the next plan](NEXT_PLAN.md), whose steps N1 to N6 are all included here. It rests on six [research notes](../research/2026-12-24-complete-plan/). Where a note differs from this page, this page counts.
 
 Marks: **[C]** checked at the source or in the code for this page. **[R]** read at the source by one research pass. **[J]** our judgement or estimate. "Not found" never means "does not exist".

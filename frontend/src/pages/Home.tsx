@@ -38,7 +38,7 @@ const PARTS = [
   },
   {
     title: "Two checkers that must agree",
-    body: "A grader and an independent oracle each judge the ledger, the approvals and the agent's own report. No language model is a judge, and a recorded run can be executed again to check it.",
+    body: "A grader and an independent oracle each judge the ledger, the approvals and the agent's own report. No language model is a judge here, and a recorded run can be executed again to check it.",
     art: <><Block x={-1.2} y={-0.2} w={1} d={1} h={1.3} /><Block x={0.6} y={-0.2} w={1} d={1} h={1.3} /><Block x={-0.6} y={-0.2} z={1.3} w={1.6} d={1} h={0.3} hot /></>,
   },
 ];
@@ -166,7 +166,7 @@ export function HomePage() {
         <div>
           <h2 id="open" className="h-band">Take the tasks, the code and the data.</h2>
           <p className="mt-6 max-w-xl text-lg leading-relaxed text-[var(--color-ink-soft)]">
-            The benchmark runs on a laptop with nothing but Python. A free, read-only API serves every result on this site and needs no key. Run your own agent, open an issue, or send a pull request.
+            The benchmark runs on a laptop with nothing but Python. A free, read-only API serves every result on this site and needs no key. Test your own agent, get pass, fail or not enough evidence by limits you set first, or try 50 pieces of bank work beyond payments, which a model judges.
           </p>
           <div className="mt-8 flex flex-wrap gap-3">
             <a href={GITHUB} target="_blank" rel="noreferrer" className="btn btn-ink">Get the code</a>
