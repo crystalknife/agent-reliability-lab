@@ -215,6 +215,7 @@ def load_limits(path: Path) -> Tuple[Dict[str, Any], str]:
     try:
         data = Path(path).read_bytes()
         raw = json.loads(data.decode("utf-8"), object_pairs_hook=_object_without_duplicates)
+        json.dumps(raw, ensure_ascii=False).encode("utf-8")       # half a character ("\\ud83d") could not be written into the pages
     except (OSError, ValueError, RecursionError, SpecError) as e:
         raise Refused(f"the limits file {path} cannot be read ({type(e).__name__}: {e})") from None
 
@@ -501,7 +502,10 @@ def add_arguments(p: argparse.ArgumentParser) -> None:
 
 
 def decide_main(a: argparse.Namespace) -> int:
+    target = Path(a.bundle).resolve()
     try:
+        if R._inside_repository(target):
+            raise Refused("the decision is not written inside a git working tree or this source tree")
         if a.margin is not None and (a.before is None or not 0 < a.margin < 1):
             raise Refused("--margin is a share between 0 and 1, and only for --before")
         spec = None if a.spec is None else load_spec(a.spec)
@@ -511,8 +515,13 @@ def decide_main(a: argparse.Namespace) -> int:
         else:
             margin = MARGIN if a.margin is None else a.margin
             decision, name = compare_runs(load_run(a.before, spec), load_run(a.bundle, spec), margin), "comparison"
+        V.publish(target / f"{name}.json", P.record_bytes(decision))
+        V.publish(target / f"{name}.md", render(decision).encode("utf-8"))
     except (Refused, SpecError) as e:
         print(f"refused: {e}", file=sys.stderr)
+        return NO_ANSWER
+    except OSError as e:
+        print(f"refused: a file could not be read or written: {type(e).__name__}", file=sys.stderr)
         return NO_ANSWER
     except Exception:                                 # a fault of this program must not end with 1, which says "fail"
         traceback.print_exc()
@@ -527,15 +536,5 @@ def decide_main(a: argparse.Namespace) -> int:
         print(f"  note: {why}")
     if decision.get("limits", {}).get("written_after_the_run_started"):
         print(f"  note: {decision['limits']['note']}")
-    target = Path(a.bundle).resolve()
-    if R._inside_repository(target):
-        print("refused: the decision is not written inside a git working tree or this source tree", file=sys.stderr)
-        return NO_ANSWER
-    try:
-        V.publish(target / f"{name}.json", P.record_bytes(decision))
-        V.publish(target / f"{name}.md", render(decision).encode("utf-8"))
-    except OSError as e:
-        print(f"refused: the decision could not be written: {type(e).__name__}", file=sys.stderr)
-        return NO_ANSWER
     print(f"written: {target / (name + '.md')} and {name}.json")
     return EXIT[decision["answer"]]

@@ -107,6 +107,8 @@ On 28 December an agent that had not written this read it and tried it. Its own 
 - Smaller: a payment that was made and came back was not listed; limits written after the run were mentioned in the files only; limits that nothing could break were taken; a run could
   be compared with itself.
 
+A second reviewer, who read only these repairs, found that a fault while the pages are written still ended with "fail". Now the pages are written before an answer is printed.
+
 ## Decisions
 All are **CLAUDE DECIDED**.
 

@@ -245,6 +245,11 @@ class RealRuns(unittest.TestCase):
         self.assertEqual((code, "the same run" in err), (3, True), err)
         with mock.patch.object(D, "judge_limit", side_effect=ZeroDivisionError):        # a fault of ours is not a "fail" of the agent
             self.assertEqual(self.main("--bundle", bundle, "--limits", self.limits())[0], 3)
+        with mock.patch.object(D, "render", side_effect=ZeroDivisionError):                # nor one while the pages are written
+            code, out, _ = self.main("--bundle", bundle, "--limits", self.limits())
+        self.assertEqual((code, out), (3, ""))                                             # and no answer stands on the screen
+        code, _, err = self.main("--bundle", bundle, "--limits", self.limits("bad.json", paid_by="half \ud83d"))
+        self.assertEqual((code, err.startswith("refused: ")), (3, True), err)
         unfinished = self.root / "unfinished" / bundle.name
         unfinished.mkdir(parents=True)
         for name in ("manifest.json", "episodes.jsonl"):
