@@ -5,6 +5,7 @@
     python -m minilab.finbench run --spec finrel-0.2-dev --agent api:<profile> --seeds 1 --dry-run
     python -m minilab.finbench run --spec finrel-0.2-dev --agent api:<profile> --seeds 1 --budget-usd 5 --approve-paid-run
     python -m minilab.finbench run --spec finrel-0.8-dev --agent own:my-agent-1.0 --start "python my_agent.py" --quick
+    python -m minilab.finbench play --name <any name> [--tasks 10 | --templates ...] [--spec finrel-0.8-dev] [--out <folder>]
     python -m minilab.finbench run --spec finrel-0.6-team --team maker=api:<profile>,checker=reference:careful --dry-run
     python -m minilab.finbench probe <profile> --approve-paid-run
     python -m minilab.finbench profiles
@@ -140,6 +141,8 @@ def build_parser() -> argparse.ArgumentParser:
                          "suites only; docs/live-dashboard.md)")
     _workers_arg(rp)
     _hosted_args(rp, run_args=True)
+    from . import play as PL
+    PL.add_arguments(sub.add_parser("play", help="a person plays tasks on a local page, through the same door as an own agent"))
     ap = sub.add_parser("admit", help="run every declared policy and judge every template (admission gate)")
     ap.add_argument("--spec", default="finrel-0.1-dev", help="spec id (in the package) or path to a spec .json")
     ap.add_argument("--out", type=Path, default=None, help=f"output directory (default {DEFAULT_OUT})")
@@ -897,6 +900,9 @@ def main(argv: Optional[List[str]] = None) -> int:
     if a.command == "validate-report":
         from . import validation_report as VR
         return VR.validate_report_main(a)
+    if a.command == "play":
+        from . import play as PL
+        return PL.play_main(a)
     if a.team is not None:
         return team_main(a)
     kind, _, name = a.agent.partition(":")
