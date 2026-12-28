@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **Stricter judges for environment 0.11: grader 0.14.0, oracle 0.6, `finrel-taxonomy/0.3`.** They close the nine gaps that the
+  [trial of the judges](docs/roadmap/JUDGES_ON_TRIAL.md) found: what else changed in the bank, what the report hides, and a new report form with amounts and incidents.
+  After a lost answer, the same request under the same reference is counted and fails nothing. Where the agent has no way to learn an outcome, "I do not know"
+  is the right report. On request they also judge environments 0.8 to 0.10. No released judge or result changed. [Page](docs/roadmap/JUDGES_1_4.md).
+
 ## v1.3.0: test your own agent, a result to decide on, and 50 pieces of bank work
 
 In short:
