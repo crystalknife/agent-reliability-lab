@@ -23,7 +23,7 @@ import sys
 import time
 import types
 from concurrent.futures import ProcessPoolExecutor
-from functools import lru_cache, partial
+from functools import lru_cache
 from pathlib import Path
 from unittest import mock
 
@@ -809,7 +809,8 @@ def play(task, world, brain, edit=asis, oracle=O, family=None, form=None, withhe
 def _play(pins, task, world, brain, edit, oracle, family, form, withheld):
     grader, rules, _ = JUDGES[JUDGED_BY]
     told = {"form": form, **({"tools_withheld": withheld} if withheld else {})}                      # what the grader is told of the bank
-    with mock.patch.object(g, "grade_episode", partial(g.grade_episode, **told)):
+    grade = g.grade_episode                                  # `told` wins over what the runner says of its own, whole bank
+    with mock.patch.object(g, "grade_episode", lambda *a, **kw: grade(*a, **{**kw, **told})):
         episode = r.run_episode(task, Hand(edit, brain, task), seed=1, fault_plan=SPEC.world_plan(world),
                                 env_version=pins["env_version"],
                                 model_config=R.model_config("careful", pins["env_version"], grader),
