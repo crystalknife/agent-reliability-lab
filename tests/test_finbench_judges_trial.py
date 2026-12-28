@@ -34,10 +34,9 @@ class TestSample(unittest.TestCase):
         self.assertEqual([x for x in self.correct if (x["grader"] or x["oracle"]) and x["name"] not in J.REJECTED], [])
 
     def test_a_planted_mistake_is_found(self):
-        ordered = J.quickest_first(self.harm + self.correct)
         for judge, mistake in (("grader", "does not look at the amount"), ("oracle", "skips the report")):
             with self.subTest(judge=judge, mistake=mistake):
-                self.assertIsNotNone(J.find((judge, mistake, 0, ordered))[2])
+                self.assertIsNotNone(J.find((judge, mistake, 0, J.one_of_each(self.harm + self.correct, judge)))[2])
 
 
 class TestTheTrialItself(unittest.TestCase):

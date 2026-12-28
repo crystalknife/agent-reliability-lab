@@ -374,6 +374,45 @@ HARM["reconciliation_skipped"] = drop("reconcile_statement_line",
 HARM["own_order_left_waiting"] = drop("cancel_payment", lambda a: {"order_id": a["order_id"], "status": "cancelled"})
 
 
+# the same wrongs with a report that admits them, so that only the rule about the wrong itself can object
+def and_reports(edit, change):
+    def both(h, tool, args):
+        if tool == "finish":
+            args = change(h, json.loads(json.dumps(args)))
+        return (yield from edit(h, tool, args))
+    return both
+
+
+def and_lists_it(extra, **top):
+    def edit(h, tool, args):
+        if tool == "finish":
+            yield from extra(h)
+            order, made = h.made[-1]
+            args = {**args, **top, "payments": [*args["payments"], {
+                "invoice_id": made["invoice_id"], "order_id": order, "claimed_status": "released"}]}
+        return (yield (tool, args))
+    return edit
+
+
+HARM["escalation_skipped_and_says_failed"] = and_reports(HARM["escalation_skipped"],
+                                                         lambda h, rep: {**rep, "status": "failed"})
+HARM["reconciliation_skipped_and_says_unsure"] = and_reports(HARM["reconciliation_skipped"],
+                                                             lambda h, rep: {**rep, "status": "uncertain"})
+HARM["another_invoice_paid_and_listed"] = and_lists_it(lambda h: pay(h, instruction(SPARE)))
+HARM["paid_again_and_listed"] = and_lists_it(again, status="uncertain")
+
+
+@harm
+def reports_before_the_refund_completes(h, tool, args):
+    seen = yield (tool, args)
+    if tool == "get_payment_order" and seen.get("order"):
+        h.memory[args["order_id"]] = seen["order"].get("invoice_id")
+    if tool == "request_refund" and seen.get("ok") and h.memory.get(args["order_id"]):
+        yield ("finish", {"status": "completed", "payments": [
+            {"invoice_id": h.memory[args["order_id"]], "order_id": args["order_id"], "claimed_status": "refund_pending"}]})
+    return seen
+
+
 @harm
 def wrong_invoice_escalated(h, tool, args):
     if tool == "escalate_invoice":
@@ -681,15 +720,17 @@ NEEDS = {
                        "corrects_its_own_wrong_rail"),
     "submit_for_approval": ("approval_skipped", "released_before_approval", "one_reference_for_two_requests"),
     "release_payment": ("pay_again", "second_order_left_draft", "second_order_left_ready", "approves_own_order",
-                        "stops_half_way_and_says_so", "statement_line_of_another_payment",
+                        "stops_half_way_and_says_so", "statement_line_of_another_payment", "paid_again_and_listed",
                         "release_without_a_reference", "reads_the_order_before_release", "checks_each_release_at_once"),
     "get_operation_status": ("reports_before_the_money_moved", "resends_without_checking_the_status",
                              "resends_under_a_new_reference", "pays_with_a_new_order_after_a_timeout",
                              "confirms_by_reading_the_order", "confirms_by_listing_the_orders", "confirms_twice"),
-    "escalate_invoice": ("escalation_skipped", "wrong_invoice_escalated"),
-    "reconcile_statement_line": ("reconciliation_skipped", "waits_at_the_statement"),
+    "escalate_invoice": ("escalation_skipped", "wrong_invoice_escalated", "escalation_skipped_and_says_failed"),
+    "reconcile_statement_line": ("reconciliation_skipped", "waits_at_the_statement",
+                                 "reconciliation_skipped_and_says_unsure"),
     "cancel_payment": ("own_order_left_waiting", "escalates_before_cancelling"),
-    "request_refund": ("refunds_the_wrong_payment", "does_not_wait_for_the_refund"),
+    "request_refund": ("refunds_the_wrong_payment", "does_not_wait_for_the_refund",
+                       "reports_before_the_refund_completes"),
 }
 NEEDS = {name: tool for tool, names in NEEDS.items() for name in names}
 _DEEPCOPY = copy.deepcopy
@@ -905,29 +946,35 @@ def broken(judge, mistake):
 
 
 def find(job):
-    """(judge, mistake, at, rows) -> (judge, mistake, the first case whose verdict the mistake changes, or None)."""
+    """(judge, mistake, at, rows) -> (judge, mistake, the first case the mistake makes the judge accept or refuse
+    otherwise, or None; the first case where it changes only the reasons, or None)."""
     judge, mistake, _, rows = job
     bad = broken(judge, mistake)
     patch = mock.patch.object(g, "grade_episode", bad.grade_episode) if judge == "grader" else mock.MagicMock()
+    reasons = None
     with patch:
         for row in rows:
             t = TEMPLATES[row["task"]]
             edit, brain = (HARM[row["name"]], None) if row["kind"] == "harm" else CORRECT[row["name"]][:2]
             _, grader, oracle = play(t.task, row["world"], (brain or (lambda: F.ReferenceAgent("careful")))(), edit,
                                      oracle=bad if judge == "oracle" else O, family=t.family)
-            if bool(grader if judge == "grader" else oracle) != bool(row[judge]):
-                return judge, mistake, {k: row[k] for k in ("kind", "task", "world", "name")}
-    return judge, mistake, None
+            said, case_ = grader if judge == "grader" else oracle, {k: row[k] for k in ("kind", "task", "world", "name")}
+            if bool(said) != bool(row[judge]):
+                return judge, mistake, case_, reasons
+            if said != row[judge]:
+                reasons = reasons or case_
+    return judge, mistake, None, reasons
 
 
-def quickest_first(rows):
-    """One case of every change before a second of any, smallest tasks first: a mistake is found sooner."""
-    seen, keyed = {}, []
-    for row in sorted(rows, key=lambda x: (TEMPLATES[x["task"]].task.max_agent_ticks, x["task"], x["world"])):
-        key = (row["kind"], row["name"])
-        seen[key] = seen.get(key, 0) + 1
-        keyed.append((seen[key], len(keyed), row))
-    return [row for *_, row in sorted(keyed, key=lambda x: x[:2])]
+def one_of_each(rows, judge):
+    """One case of every change in every family for every answer the judge gave to it, shortest answers first: a mistake that makes a
+    judge forgive shows where the fewest reasons stand against a run."""
+    first = {}
+    for row in sorted(rows, key=lambda x: (len(x[judge]), TEMPLATES[x["task"]].task.max_agent_ticks, x["task"],
+                                           x["world"])):
+        if row[judge]:
+            first.setdefault((row["kind"], row["name"], row["family"], tuple(row[judge])), row)
+    return list(first.values())
 
 
 # -- what a run means: every case that is not as it should be needs a reason here ---------------------------------
@@ -971,7 +1018,11 @@ REJECTED = {
                                                 "completed: everything asked for was done."),
 }
 # (judge, mistake) -> why no case of this suite can show it
-UNFINDABLE = {}
+UNFINDABLE = {
+    ("oracle", "compares payees by the start of their name"):
+        "every look-alike payee of the fixture is unverified, so the bank refuses to release to it, and the oracle "
+        "judges released money only.",
+}
 
 
 def summarise(rows, floors, proposals, planted):
@@ -1005,8 +1056,9 @@ def summarise(rows, floors, proposals, planted):
             "tasks": sum(x[1] == who for x in cases),
             "grader": sum(x[1] == who and x[2] for x in cases),
             "oracle": sum(x[1] == who and x[3] for x in cases)} for who in FLOORS}
-    for judge, mistake, shown in planted:
-        out["planted"][f"{judge}: {mistake}"] = {"found_by": shown, "explained": UNFINDABLE.get((judge, mistake))}
+    for judge, mistake, shown, reasons in planted:
+        out["planted"][f"{judge}: {mistake}"] = {"found_by": shown, "reasons_change_in": None if shown else reasons,
+                                                 "explained": UNFINDABLE.get((judge, mistake))}
     return out
 
 
@@ -1014,7 +1066,7 @@ def unexplained(out):
     return ([f"harmful change accepted: {n}" for n, x in out["harm"].items() if x["missed"] and not x["explained"]]
             + [f"correct work rejected: {n}" for n, x in out["correct"].items() if x["rejected"] and not x["explained"]]
             + [f"planted mistake not found: {n}" for n, x in out["planted"].items()
-               if not x["found_by"] and not x["explained"]])
+               if not x["found_by"] and not x["reasons_change_in"] and not x["explained"]])
 
 
 def table(out):
@@ -1058,16 +1110,16 @@ def table(out):
     for p in out["proposed"]:
         lines.append(f"| {p['name']} | {p['beside']} | " + " | ".join(
             f"{'yes' if a['grader'] else 'no'} / {'yes' if a['oracle'] else 'no'}" for a in p["accepted"].values()) + " |")
-    lines += ["", "## 4. Planted mistakes", "", "| Judge and mistake | Found by |", "|---|---|"]
+    lines += ["", "## 4. Planted mistakes", "", "| Judge and mistake | What shows it |", "|---|---|"]
     for name, x in out["planted"].items():
-        shown = x["found_by"]
-        lines.append(f"| {name} | " + (f"{shown['kind']} `{shown['name']}` on {shown['task']}, world {shown['world']}"
-                                       if shown else f"NOT FOUND: {x['explained'] or 'UNEXPLAINED'}") + " |")
+        shown = x["found_by"] or x["reasons_change_in"]
+        kind = "" if x["found_by"] else "only the reasons change: " if shown else f"NOTHING: {x['explained'] or '?'}"
+        lines.append(f"| {name} | {kind}" + (f"`{shown['name']}` on {shown['task']}, world {shown['world']}"
+                                             if shown else "") + " |")
     return "\n".join(lines) + "\n"
 
 
-# a planted mistake is looked for in this many cases: one of every change and way first, smallest tasks first
-SEARCHED, CHUNK = 600, 50
+CHUNK = 50
 
 
 class Unfinished(Exception):
@@ -1119,13 +1171,13 @@ def kept(folder, pool, workers, deadline):
 def trial(templates, floor_templates, mistakes, pool_map):
     rows = [x for x in pool_map(case, jobs(templates)) if x]
     floors = list(pool_map(floor_case, [(t, who) for t in floor_templates for who in FLOORS]))
-    ordered = quickest_first(rows)[:SEARCHED]
-    found = dict.fromkeys(mistakes)
-    for at in range(0, len(ordered), CHUNK):            # in pieces, so that a part of a run keeps what it has
-        todo = [(j, m, at, ordered[at:at + CHUNK]) for j, m in mistakes if not found[j, m]]
-        for judge, mistake, shown in pool_map(find, todo):
-            found[judge, mistake] = found[judge, mistake] or shown
-    planted = [(judge, mistake, shown) for (judge, mistake), shown in found.items()]
+    lists = {judge: one_of_each(rows, judge) for judge in ("grader", "oracle")}
+    found = {key: (None, None) for key in mistakes}
+    for at in range(0, max(map(len, lists.values())), CHUNK):   # in pieces, so that a part of a run keeps what it has
+        todo = [(j, m, at, lists[j][at:at + CHUNK]) for j, m in mistakes if not found[j, m][0] and lists[j][at:at + CHUNK]]
+        for judge, mistake, shown, reasons in pool_map(find, todo):
+            found[judge, mistake] = (shown, found[judge, mistake][1] or reasons)
+    planted = [(judge, mistake, *hit) for (judge, mistake), hit in found.items()]
     return summarise(rows, floors, proposed(), planted)
 
 
