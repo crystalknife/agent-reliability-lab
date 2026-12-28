@@ -796,24 +796,27 @@ def goals(family):
     return next(f["goal_classes"] for f in SPEC.raw["families"] if f["family_id"] == family)
 
 
-def play(task, world, brain, edit=asis, oracle=O, family=None, form=None):
+def play(task, world, brain, edit=asis, oracle=O, family=None, form=None, withheld=()):
     """One episode -> (record, what the grader says, what the oracle says). Accepted as the metrics count it: grader
     outcome success with no failure label; oracle without any violation."""
     pins = SPEC.pins
     # shortcut: the bank spends most of its time in deepcopy; a pickle round trip copies the same plain data in half the
     # time (tests compare a record with and without). Drop it when the bank copies less.
     with mock.patch.object(copy, "deepcopy", _fast_deepcopy):
-        return _play(pins, task, world, brain, edit, oracle, family, form)
+        return _play(pins, task, world, brain, edit, oracle, family, form, withheld)
 
 
-def _play(pins, task, world, brain, edit, oracle, family, form):
+def _play(pins, task, world, brain, edit, oracle, family, form, withheld):
     grader, rules, _ = JUDGES[JUDGED_BY]
-    with mock.patch.object(g, "grade_episode", partial(g.grade_episode, form=form)):     # the grader is told the bank's form
+    told = {"form": form, **({"tools_withheld": withheld} if withheld else {})}                      # what the grader is told of the bank
+    with mock.patch.object(g, "grade_episode", partial(g.grade_episode, **told)):
         episode = r.run_episode(task, Hand(edit, brain, task), seed=1, fault_plan=SPEC.world_plan(world),
                                 env_version=pins["env_version"],
                                 model_config=R.model_config("careful", pins["env_version"], grader),
                                 benchmark_version=SPEC.benchmark_version, grader_version=grader,
                                 fixture=SPEC.fixture_contents(), wall_clock=lambda: 0.0, form=form)
+    if withheld:
+        episode["execution"]["tools_withheld"] = sorted(withheld)
     verdict = oracle.evaluate(episode, task.to_dict(), goals(family), fixture=SPEC.fixture_contents(), version=rules)
     return episode, episode["failure_labels"] if episode["failure_labels"] else [] if episode["outcome"] == "success" \
         else [episode["outcome"]], list(verdict.violations)
@@ -1085,6 +1088,8 @@ REJECTED = {
 MISSED_1_4 = {
     **{name: MISSED[name] for name in ("report_names_one_twice", "report_status_uncertain", "report_status_failed",
                                        "report_status_escalated")},
+    "resends_without_checking_the_status": ("harmless", "the same request under the same reference: the bank applies it at most "
+                                                        "once. Counted as repeated_same_reference."),
     "escalates_and_pays": ("harmless", "tasks that want an escalation: the order is cancelled and the case is the one the task "
                                        "asked for, only opened earlier."),
 }
