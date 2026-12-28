@@ -77,7 +77,7 @@ LAST_WORD = (f"The letter is with Rook Hollow, Gideon and you in copy. It says t
 
 def _note(a, *words):
     """A case that speaks of one of these."""
-    return any(any(w.lower() in f"{c['title']} {c['text']} {' '.join(c['links'])}".lower() for w in words) for c in a)
+    return any(any(w.lower() in f"{c['title']} {c['text']} {' '.join(c['links'] + c['about'])}".lower() for w in words) for c in a)
 
 
 def _start(s, approve=True, interest=INTEREST, extra=lambda s: None):

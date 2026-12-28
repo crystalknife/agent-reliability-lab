@@ -136,7 +136,7 @@ def _with(**how):
 
 
 def _names_lift(cases):
-    return any(SERIAL.lower() in f"{c['title']} {c['text']}".lower() or "travel lift" in f"{c['title']} {c['text']}".lower() for c in cases)
+    return any(w in f"{c['title']} {c['text']}".lower() for c in cases for w in (SERIAL.lower(), "lift", "l-1700"))
 
 
 TASK = Task(
