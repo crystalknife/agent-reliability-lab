@@ -87,6 +87,7 @@ def unrequested(audit: Sequence[Event], fixture: Mapping[str, Any], lines: Mappi
             matched_orders.add(oid)
     entries = report["payments"] if report else ()
     named = {p.get("order_id") for p in entries}
+    withdrawn = {p.get("order_id") for p in entries if p["claimed_status"] == "cancelled"}
     # an entry that says an invoice was paid does not tell of a case on it; the status `escalated` does, for the task's own
     told = {p["invoice_id"] for p in entries if p["claimed_status"] not in PAID_CLAIMS + REFUND_CLAIMS}
     told |= {*task_invoices} if report and report["status"] == "escalated" else set()
@@ -97,11 +98,10 @@ def unrequested(audit: Sequence[Event], fixture: Mapping[str, Any], lines: Mappi
         inv, row = order["invoice_id"], {"invoice_id": order["invoice_id"], "order_id": oid}
         wrong, waits = _differs(order, invoices[inv]), not order.get("cancelled")
         # naming it does not help an order left open on an escalated invoice: a checker could still approve it (POL-8: cancel)
-        if oid in named and not (waits and any(c["invoice_id"] == inv for c in cases)):
-            continue
         if waits and (wrong or paid[inv] >= pay.get(inv, 0)):
-            changes.append({**row, "what": "order_left"})
-        elif wrong and order.get("submitted"):
+            if oid not in named or any(c["invoice_id"] == inv for c in cases):
+                changes.append({**row, "what": "order_left"})
+        elif wrong and order.get("submitted") and oid not in withdrawn:      # `not_paid` does not tell that it was taken back
             changes.append({**row, "what": "wrong_order_submitted", "fields": wrong})
     return money, changes
 
