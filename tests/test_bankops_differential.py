@@ -9,7 +9,7 @@ from pathlib import Path
 from unittest import mock
 
 from minilab.bankops import grading as g
-from minilab.bankops.envs.meridian import ENV_VERSIONS
+from minilab.bankops.envs.meridian import ENV_VERSIONS, FORMS_OF, STANDARD_FORM
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "bankops_differential.py"
 _spec = importlib.util.spec_from_file_location("bankops_differential", SCRIPT)
@@ -75,7 +75,9 @@ class Corpus(unittest.TestCase):
         self.assertEqual(set(D.HISTORICAL_GRADERS), set(g.GRADER_SEMANTICS))
         for env, suite in D.HISTORICAL_SUITES.items():
             self.assertEqual(g.load_suite(suite)["env_version"], env if env in ("0.1", "0.2", "0.3", "0.4", "0.5") else "0.6")
-        self.assertEqual((D.INTRODUCED_ENVS, D.INTRODUCED_GRADERS), (("0.10",), ("meridian-grader/0.13.0",)))
+        self.assertEqual((D.INTRODUCED_ENVS, D.INTRODUCED_GRADERS), (("0.11",), ("meridian-grader/0.14.0",)))
+        self.assertEqual({env: set(forms) for env, (forms, _) in D.FORMS.items()},          # the standard form is in the corpus
+                         {env: set(forms) - {STANDARD_FORM.get(env)} for env, forms in FORMS_OF.items()})
 
     def test_a_row_the_base_cannot_produce_is_new_only_for_an_introduced_version(self):
         def line(key, result):

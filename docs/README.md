@@ -67,6 +67,7 @@ Start with the [project README](../README.md). This index lists every document, 
 | [P1: is the test hard enough?](roadmap/HARDER_FORMS.md) | The bank in four forms with less and less help, and a rule fixed before any run |
 | [P2: a result to decide on](roadmap/DECISION.md) | The bound, its simulation, the decisions |
 | [P3: both judges on trial](roadmap/JUDGES_ON_TRIAL.md) | What the grader and the oracle miss, what they wrongly refuse, and whether it touches published results |
+| [M1 of 1.4.0: stricter judges](roadmap/JUDGES_1_4.md) | Grader 0.14.0 and oracle 0.6: the rules in plain words, the nine repairs, and 554 real episodes judged again |
 | [P4: Harbor](roadmap/HARBOR.md) | How the folders are built, and what was run |
 | [Casework and the Bank-World paper](roadmap/CASEWORK.md) | What is taken from the paper, what differs, what is still open |
 | [The score repair](roadmap/SCORE_REPAIR.md) | `finrel-0.8-dev`: reports that deny or hide what was done, one instruction about unknown outcomes, and three results side by side |

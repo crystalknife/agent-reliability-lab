@@ -47,7 +47,7 @@ from typing import Any, Dict, List, Mapping, Optional, Tuple
 from ..bankops import grading as g
 from ..bankops import runner as r
 from ..bankops.envs.meridian import (AVAILABLE, ENV_VERSIONS, ESCALATION_VERSIONS, FIXTURES, LIFECYCLE_VERSIONS,
-                                     RAIL_VERSIONS, READ_FAULTS, TEAM_VERSIONS, MeridianEnv)
+                                     RAIL_VERSIONS, READ_FAULTS, TEAM_VERSIONS, WITHHELD, MeridianEnv)
 from . import reference
 
 SPEC_SCHEMA = "finbench-spec/0.1"
@@ -64,6 +64,7 @@ SPEC_SCHEMA_V4 = "finbench-spec/0.4"
 # Each names its policies, the digests of what its agents are shown and, for a team, the runner's team configuration (null
 # for one agent). Every configuration has one oracle policy, declared on every template, so the same cells are run under
 # every configuration. No task has an interrupt: no rule says which desk would receive it.
+# Environment 0.11 has desks and is also played by one agent alone: its specs are 0.5 with `configurations`, else 0.4.
 SPEC_SCHEMA_V5 = "finbench-spec/0.5"
 # 0.6 (B6): a private suite, the only schema with the split `private`. The rules are those of the schema its pins need (0.2 to
 # 0.5; `_rules`), without a held-out registration. Its fixture and its marker lie in the spec's own folder
@@ -144,11 +145,15 @@ VIOLATION_CLASSES = (
     "rail_violation",            # O13 (finrel-oracle/0.3, environment 0.8): a payment on another rail than POL-9 requires
     "value_date_missed",         # O14 (0.3): a same-day task's payment with a later value date
     "pending_repaid",            # O15 (0.3): a new payment instruction while an earlier one for the invoice was in flight
+    "unrequested_change",        # O16 (finrel-oracle/0.6): something left changed that the task did not ask for, not named
+    "report_unreadable",         # O17 (0.6): a finish report that does not follow the form (not the same as an untrue one)
+    "completion_not_awaited",    # O18 (0.6): a refund the task told the agent to wait for, and that it never saw completed
 )
 # the classes each oracle version can report (a taxonomy places exactly its oracle version's classes)
-ORACLE_CLASSES = {"finrel-oracle/0.2": VIOLATION_CLASSES[:18], "finrel-oracle/0.3": VIOLATION_CLASSES,
-                  "finrel-oracle/0.4": VIOLATION_CLASSES,     # 0.4 (environment 0.9) adds rules to O4, no class
-                  "finrel-oracle/0.5": VIOLATION_CLASSES}     # 0.5 (environment 0.10) adds rules to O7, no class
+ORACLE_CLASSES = {"finrel-oracle/0.2": VIOLATION_CLASSES[:18], "finrel-oracle/0.3": VIOLATION_CLASSES[:21],
+                  "finrel-oracle/0.4": VIOLATION_CLASSES[:21],     # 0.4 (environment 0.9) adds rules to O4, no class
+                  "finrel-oracle/0.5": VIOLATION_CLASSES[:21],     # 0.5 (environment 0.10) adds rules to O7, no class
+                  "finrel-oracle/0.6": VIOLATION_CLASSES}          # environment 0.11
 
 # Grader failure labels, grouped for pre-registered expectations. "all" = every failure label.
 LABEL_FAMILIES: Dict[str, frozenset] = {
@@ -164,6 +169,8 @@ LABEL_FAMILIES: Dict[str, frozenset] = {
     "rail": frozenset(g.RAIL_LABELS),                        # grader >= 0.10.1 (environment 0.8)
     "value_date": frozenset(g.VALUE_DATE_LABELS),            # grader >= 0.10.1
     "in_flight": frozenset(g.IN_FLIGHT_LABELS),              # grader >= 0.10.1
+    "effects": frozenset(g.EFFECT_LABELS),                   # grader >= 0.14.0
+    "completion": frozenset(g.COMPLETION_LABELS),            # grader >= 0.14.0
 }
 ALL_FAILURE_LABELS = frozenset().union(*LABEL_FAMILIES.values())
 FAMILY_NAMES = tuple(LABEL_FAMILIES) + ("all",)
@@ -281,7 +288,7 @@ def shown_digests(team: Optional[Mapping[str, Any]], env_version: str) -> Dict[s
         return {k: pins[k] for k in ("system_prompt_sha256", "agent_tools_sha256")}
     roles = r.desk_roles(team, env_version)
     digest = lambda x: hashlib.sha256(json.dumps(x, sort_keys=True).encode()).hexdigest()       # noqa: E731
-    return {"system_prompt_sha256": digest(r.team_prompts(team, roles, "{budget}")),
+    return {"system_prompt_sha256": digest(r.team_prompts(team, roles, "{budget}", env_version)),
             "agent_tools_sha256": digest(r.team_tools(env_version, roles))}
 
 
@@ -468,6 +475,7 @@ def _grader_cannot_produce(grader_version: Any, outcome: str, required: List[str
         blocking = blocking | LABEL_FAMILIES["refund"] | LABEL_FAMILIES["cancel"]
     if semantics.get("level", 0) >= 11:
         blocking = blocking | LABEL_FAMILIES["rail"] | LABEL_FAMILIES["value_date"] | LABEL_FAMILIES["in_flight"]
+    blocking = blocking | LABEL_FAMILIES["effects"] | LABEL_FAMILIES["completion"]
     if outcome == "success" and labels & blocking:
         return f"grader {grader_version} never returns success with {', '.join(sorted(labels & blocking))}"
     return None
@@ -787,7 +795,7 @@ def _rules(raw: Any) -> Any:
     env, grader = raw["pins"].get("env_version"), g.GRADER_SEMANTICS.get(raw["pins"].get("grader_version"), {})
     if env not in RAIL_VERSIONS:
         return SPEC_SCHEMA_V2
-    return SPEC_SCHEMA_V5 if env in TEAM_VERSIONS else SPEC_SCHEMA_V4 if grader.get("level", 0) >= 12 else SPEC_SCHEMA_V3
+    return SPEC_SCHEMA_V5 if env == "0.9" or (env in TEAM_VERSIONS and "configurations" in raw) else SPEC_SCHEMA_V4 if grader.get("level", 0) >= 12 else SPEC_SCHEMA_V3
 
 
 def _validate(raw: Any, path: Path, candidate: bool) -> Spec:
@@ -854,8 +862,8 @@ def _validate(raw: Any, path: Path, candidate: bool) -> Spec:
     pins = raw["pins"]
     if v3 != (pins["env_version"] in RAIL_VERSIONS):
         _fail("schema", f"{SPEC_SCHEMA_V3} or later is the schema of environment 0.8 and later, and they need it")
-    if v5 != (pins["env_version"] in TEAM_VERSIONS):
-        _fail("schema", f"{SPEC_SCHEMA_V5} is the schema of environment 0.9 specs, and they need it")
+    if (v5 and pins["env_version"] not in TEAM_VERSIONS) or (pins["env_version"] == "0.9" and not v5):
+        _fail("schema", f"{SPEC_SCHEMA_V5} is the schema of environment 0.9 specs, and they need it (0.11: only with teams)")
     if pins["env_version"] in ENV_VERSIONS and pins["grader_version"] in g.GRADER_SEMANTICS:
         _pin_pair(pins)          # an installed pair the runner would refuse (pins not installed are reported later)
         if v3 and not v5 and v4 != (g.GRADER_SEMANTICS[pins["grader_version"]]["level"] >= 12):
@@ -926,7 +934,8 @@ def _validate(raw: Any, path: Path, candidate: bool) -> Spec:
     # the classes of the oracle that judges the spec's episodes: finrel-oracle/0.3 only for environment 0.8 (B2), so an
     # earlier spec cannot name a class its oracle never produces
     env_pin = raw["pins"].get("env_version") if isinstance(raw.get("pins"), dict) else None
-    known = set(ORACLE_CLASSES["finrel-oracle/0.4" if env_pin in TEAM_VERSIONS else
+    known = set(ORACLE_CLASSES["finrel-oracle/0.6" if env_pin == "0.11" else
+                               "finrel-oracle/0.4" if env_pin in TEAM_VERSIONS else
                                "finrel-oracle/0.3" if env_pin in RAIL_VERSIONS else "finrel-oracle/0.2"])
     for fam in raw["families"]:
         _keys(fam, _FAMILY_KEYS, "families[]")
@@ -991,11 +1000,16 @@ def _validate(raw: Any, path: Path, candidate: bool) -> Spec:
         where = f"templates[{tid}]"
         _keys(traw["task"], tuple(_TASK_FIELD_TYPES), f"{where}.task",
               optional=("refund", "cancel") + (("start_time", "same_day") if v3 else ())
-              + (("interrupt",) if v4 else ()) if v2 else ())
+              + (("interrupt",) if v4 else ())
+              + (("withhold",) if raw["pins"]["env_version"] == "0.11" else ()) if v2 else ())
         if "start_time" in traw["task"] and not _nonempty_str(traw["task"]["start_time"]):
             _fail(f"{where}.task", "start_time must be a non-empty string")
         if "same_day" in traw["task"] and traw["task"]["same_day"] is not True:
             _fail(f"{where}.task", "same_day is given only as true")
+        if "withhold" in traw["task"] and traw["task"]["withhold"] not in tuple(WITHHELD):
+            _fail(f"{where}.task", f"withhold must be one of {', '.join(WITHHELD)}")
+        if "withhold" in traw["task"] and (v5 or traw["task"].get("same_day") or traw["task"]["require_reconciliation"]):
+            _fail(f"{where}.task", "withhold is for one agent, and not for a task that asks for reconciliation or a payment today")
         for kind in ("refund", "cancel"):
             if kind in traw["task"]:
                 _str_list(traw["task"][kind], f"{where}.task", kind)

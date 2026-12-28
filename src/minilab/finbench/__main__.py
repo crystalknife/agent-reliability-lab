@@ -119,7 +119,8 @@ def build_parser() -> argparse.ArgumentParser:
                          "test: no interval, no comparison, never published")
     what.add_argument("--form", dest="templates", type=lambda x: f"form-{x}", choices=tuple(FORM_SELECTIONS),
                       help="--form a, b, c or d: the situations in which a payment meets a fault, on the bank in that harder "
-                           "form (docs/roadmap/HARDER_FORMS.md); any agent; never published. Read the four with `harder`")
+                           "form (docs/roadmap/HARDER_FORMS.md); any agent; never published. Read the four with `harder`. "
+                           "On environment 0.11 only a and d; a leaves out tasks that withhold tools")
     rp.add_argument("--repeats", type=int, default=None,
                     help="model runs only: play every cell this often (default: the spec's own number; pass^8 needs 8)")
     rp.add_argument("--temperature", type=float, default=None, help="local:<model_id> only (default 0)")

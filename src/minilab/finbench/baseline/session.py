@@ -87,9 +87,9 @@ class Session:
         self.practice, self.baseliner, self.role, self.on_finish = practice, baseliner, role, on_finish
         self._clock, self._timer = clock, timer
         env = spec.pins["env_version"]
-        self.tools = r.agent_tools(env)
+        self.tools = r.agent_tools(env, withhold=template.task.withhold)
         self._params = {t["name"]: t.get("params", {}) for t in self.tools}
-        self.system_prompt = r.SYSTEM_PROMPTS[env].format(budget=template.task.max_agent_ticks)
+        self.system_prompt = r.system_prompt(env, withhold=template.task.withhold).format(budget=template.task.max_agent_ticks)
         self.instruction = template.task.instruction
         self.state = "ready"
         self.history: List[Dict[str, Any]] = []      # what the operator sees: action and observation

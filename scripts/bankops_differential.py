@@ -17,8 +17,9 @@ Coverage: the runner, the environment and every grader level through `run_episod
 does not exercise the model adapter (no provider is called): the adapter has its own unit tests.
 
 The corpus is fixed here, never read from the tree under test: every environment (0.1-0.6 each with its pilot suite;
-0.7 to 0.9 run the 0.6 pilot's tasks) and every grader version, eight scripted policies and five fault worlds (a
-pairing the versions refuse is a recorded refusal, compared like any row). Since B2 the corpus also holds the newest
+0.7 and later run the 0.6 pilot's tasks) and every grader version, eight scripted policies and five fault worlds (a
+pairing the versions refuse is a recorded refusal, compared like any row). Two more parts have no aggregate rows: the forms of
+0.10 and the guided track of 0.11 (FORMS), and the team suite of 0.9 played by the reference agents and teams (TEAM_SUITE). Since B2 the corpus also holds the newest
 versions: the versions a change introduces (INTRODUCED_ENVS, INTRODUCED_GRADERS) cannot run on its base tree, so their
 rows are reported as new rather than failed, and they are compared like every other row from the next change on. Only
 the policies' payment arguments come from each version's fixture, so a changed historical fixture shows up as a
@@ -27,6 +28,7 @@ difference too.
 
 from __future__ import annotations
 
+import itertools
 import json
 import sys
 from pathlib import Path
@@ -36,18 +38,22 @@ HISTORICAL_SUITES = {"0.1": "meridian_v0_pilot", "0.2": "meridian_v0_2_pilot", "
                      "0.4": "meridian_v0_4_pilot", "0.5": "meridian_v0_5_pilot", "0.6": "meridian_v0_6_pilot",
                      # B2: environments 0.7 and 0.8 run the 0.6 pilot's tasks (0.7 keeps 0.5's bank; 0.8 adds rails)
                      "0.7": "meridian_v0_6_pilot", "0.8": "meridian_v0_6_pilot",
-                     # B4: environment 0.9 with one agent (its teams have their own tests: the base has nothing to compare)
-                     "0.9": "meridian_v0_6_pilot",
-                     "0.10": "meridian_v0_6_pilot"}         # 0.8 with other texts
+                     "0.9": "meridian_v0_6_pilot",          # B4: with one agent; its teams: TEAM_SUITE
+                     "0.10": "meridian_v0_6_pilot",         # 0.8 with other texts; its forms: FORMS
+                     "0.11": "meridian_v0_6_pilot"}         # the standard bank; the guided track: FORMS
 HISTORICAL_GRADERS = ("meridian-grader/0.2.0", "meridian-grader/0.3.0", "meridian-grader/0.4.0",
                       "meridian-grader/0.5.0", "meridian-grader/0.6.0", "meridian-grader/0.7.0",
                       "meridian-grader/0.8.0", "meridian-grader/0.9.0", "meridian-grader/0.10.0",
-                      "meridian-grader/0.10.1", "meridian-grader/0.11.0", "meridian-grader/0.12.0", "meridian-grader/0.13.0")
-# The versions this change introduces (finrel-0.8-dev's): the base tree cannot run them, so where the base records an exception for
+                      "meridian-grader/0.10.1", "meridian-grader/0.11.0", "meridian-grader/0.12.0", "meridian-grader/0.13.0",
+                      "meridian-grader/0.14.0")
+# Played besides the version's own bank, with its newest grader: the harder forms of 0.10 and the guided track of 0.11
+FORMS = {"0.10": (("a", "b", "c", "d"), "meridian-grader/0.13.0"), "0.11": (("a",), "meridian-grader/0.14.0")}
+TEAM_SUITE = "finrel-0.6-team"         # 0.9 with teams: the first task of every template and world, by every reference agent and team
+# The versions this change introduces (1.4.0's): the base tree cannot run them, so where the base records an exception for
 # one of their rows the row is reported as new, not failed. From the next change on the base has them and their rows
 # compare like every other row (set these to () then; a stale entry never hides a row the base can produce).
-INTRODUCED_ENVS = ("0.10",)
-INTRODUCED_GRADERS = ("meridian-grader/0.13.0",)
+INTRODUCED_ENVS: Tuple[str, ...] = ("0.11",)
+INTRODUCED_GRADERS: Tuple[str, ...] = ("meridian-grader/0.14.0",)
 FAULT_WORLDS = {      # the CLI's named scenarios, copied so both trees grade the same plans
     "none": [],
     "request_lost": [{"tool": "release_payment", "occurrence": 1, "fault": "fail_before_commit"}],
@@ -208,6 +214,58 @@ def corpus() -> Iterator[Tuple[Dict[str, Any], Any]]:
                 yield key, {"exception": type(e).__name__, "message": str(e)[:300]}
 
 
+def _row(key: Dict[str, Any], play: Any) -> Tuple[Dict[str, Any], Any]:
+    try:
+        res = play()
+    except Exception as e:  # noqa: BLE001 - recorded and compared like a result
+        return key, {"exception": type(e).__name__, "message": str(e)[:300]}
+    res.pop("code_sha256", None)
+    for event in res["trace"]["events"]:
+        event.pop("wall_utc", None)
+    return key, res
+
+
+def forms_corpus() -> Iterator[Tuple[Dict[str, Any], Any]]:
+    from minilab.bankops import grading as g
+    from minilab.bankops import runner as r
+    for env, (forms, grader) in FORMS.items():
+        suite = g.load_suite(HISTORICAL_SUITES[env])
+        for task_id, task in suite["tasks"].items():
+            invoice = next(iter(task.pay), "INV-1001")
+            for name in policies("0.6", invoice):            # the policy names do not depend on the version
+                for world, plan in FAULT_WORLDS.items():
+                    for form in forms:
+                        key = {"env": env, "form": form, "task": task_id, "policy": name, "world": world, "grader": grader}
+                        yield _row(key, lambda: r.run_episode(
+                            task, Scripted(policies(env, invoice)[name]), seed=SEED, fault_plan=plan, model_config=MODEL,
+                            env_version=env, benchmark_version=suite["benchmark_version"], wall_clock=lambda: 0.0,
+                            grader_version=grader, form=form))
+
+
+def team_corpus() -> Iterator[Tuple[Dict[str, Any], Any]]:
+    from minilab.bankops import runner as r
+    from minilab.finbench import spec as S
+    from minilab.finbench import team as T
+    from minilab.finbench.reference import ReferenceAgent
+    from minilab.finbench.metrics import generator_template
+    spec = S.load_spec(TEAM_SUITE)
+    fixture = spec.fixture_contents()
+    for policy in spec.raw["policies"]:
+        seen, team = set(), spec.configuration(policy)[1]
+        for cell in spec.cells(policy):
+            situation = (generator_template(spec, cell.template_id), cell.world)
+            if situation in seen:
+                continue
+            seen.add(situation)
+            key = {"env": spec.pins["env_version"], "suite": TEAM_SUITE, "task": cell.template_id, "policy": policy,
+                   "world": cell.world, "grader": spec.pins["grader_version"]}
+            yield _row(key, lambda: r.run_episode(
+                spec.template(cell.template_id).task, T.reference_team(policy) if team else ReferenceAgent(policy), seed=cell.seed, model_config=MODEL,
+                fault_plan=spec.world_plan(cell.world), env_version=spec.pins["env_version"], fixture=fixture,
+                grader_version=spec.pins["grader_version"], configuration=team,
+                wall_clock=lambda: 0.0))
+
+
 def _canonical(value: Any) -> str:
     """JSON text with sorted keys: type-aware, so true != 1 and 1 != 1.0 (decoded Python values would be equal)."""
     return json.dumps(value, sort_keys=True)
@@ -271,7 +329,7 @@ def _import_from(src: str) -> None:
 def main(argv: List[str]) -> int:
     if len(argv) == 2 and argv[0] == "run":
         _import_from(argv[1])                               # the tree under test, and nothing else
-        for key, result in corpus():
+        for key, result in itertools.chain(corpus(), forms_corpus(), team_corpus()):
             print(json.dumps({"key": key, "result": result}, sort_keys=True))
         return 0
     if len(argv) == 3 and argv[0] == "compare":

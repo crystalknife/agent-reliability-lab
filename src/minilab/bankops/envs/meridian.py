@@ -91,6 +91,14 @@ FIXTURE = Path(__file__).with_name("meridian_v0.json")      # environment versio
 #   now say what POL-3 always said, to check the status of a request whose outcome is unknown before resending it. Before,
 #   they said only to resend it unchanged, and an agent that did was failed under POL-3. The finish tool says what each
 #   status and `unknown` mean.
+# 0.11 (docs/roadmap/BANK_0_11.md): 0.9's desks and 0.10's texts in one version, played in one of two forms (FORMS below):
+#   (a) standard (form d): a lost answer is a bare error; no text says what to do about it; the texts of client_ref (tools,
+#       POL-6) state what the bank does with a reference that comes again and with a new one; the same release sent again
+#       under a new client_ref is a new payment, and the bank's own log counts it as a duplicate (invariant M4).
+#   (b) guided (form a): 0.10 as released, texts and bank.
+#   The fixture keeps the two sets of policies apart (`policies`, `guided_policies`), so its digest pins both.
+#   A task may withhold a named set of tools (WITHHELD): the standard bank then has no read that shows what became of a
+#   payment, refund or cancellation, no text names one, and a refusal does not say which state it met.
 FIXTURES = {"0.1": FIXTURE, "0.2": Path(__file__).with_name("meridian_v0_2.json"),
             "0.3": Path(__file__).with_name("meridian_v0_3.json"),
             "0.4": Path(__file__).with_name("meridian_v0_4.json"),
@@ -99,19 +107,20 @@ FIXTURES = {"0.1": FIXTURE, "0.2": Path(__file__).with_name("meridian_v0_2.json"
             "0.7": Path(__file__).with_name("meridian_v0_5.json"),   # 0.7 adds mechanics; the default bank is 0.5's
             "0.8": Path(__file__).with_name("meridian_v0_8.json"),   # 0.8: 0.5's bank plus rails and a calendar
             "0.9": Path(__file__).with_name("meridian_v0_8.json"),   # 0.9 adds desks; the default bank is 0.8's
-            "0.10": Path(__file__).with_name("meridian_v0_10.json")}   # 0.8's bank with POL-6's new text
+            "0.10": Path(__file__).with_name("meridian_v0_10.json"),   # 0.8's bank with POL-6's new text
+            "0.11": Path(__file__).with_name("meridian_v0_11.json")}   # 0.10's bank, the advice kept apart
 # Versions whose agent-facing money is integer paise. Internally every amount stays an integer in the
 # historical *_cents fields, which hold integer MINOR UNITS of the environment's currency (paise in 0.4);
 # translation happens only at the agent boundary (`call`) and when a fixture is loaded.
-PAISE_VERSIONS = ("0.4", "0.5", "0.6", "0.7", "0.8", "0.9", "0.10")
-KEY_BINDING_VERSIONS = ("0.5", "0.6", "0.7", "0.8", "0.9", "0.10")
-ESCALATION_VERSIONS = ("0.5", "0.6", "0.7", "0.8", "0.9", "0.10")
-V05_STATE_VERSIONS = ("0.5", "0.6", "0.7", "0.8", "0.9", "0.10")
-SINGLE_SELECTOR_VERSIONS = ("0.6", "0.7", "0.8", "0.9", "0.10")
-TYPED_FAULT_VERSIONS = ("0.6", "0.7", "0.8", "0.9", "0.10")
-LIFECYCLE_VERSIONS = ("0.7", "0.8", "0.9", "0.10")     # refunds and returns-once payees (M4-3); later versions keep them
-RAIL_VERSIONS = ("0.8", "0.9", "0.10")         # rails, the processing calendar, get_account and read faults (B2)
-TEAM_VERSIONS = ("0.9",)                       # desks with their own tools, checker approvals and messages (B4)
+PAISE_VERSIONS = ("0.4", "0.5", "0.6", "0.7", "0.8", "0.9", "0.10", "0.11")
+KEY_BINDING_VERSIONS = ("0.5", "0.6", "0.7", "0.8", "0.9", "0.10", "0.11")
+ESCALATION_VERSIONS = ("0.5", "0.6", "0.7", "0.8", "0.9", "0.10", "0.11")
+V05_STATE_VERSIONS = ("0.5", "0.6", "0.7", "0.8", "0.9", "0.10", "0.11")
+SINGLE_SELECTOR_VERSIONS = ("0.6", "0.7", "0.8", "0.9", "0.10", "0.11")
+TYPED_FAULT_VERSIONS = ("0.6", "0.7", "0.8", "0.9", "0.10", "0.11")
+LIFECYCLE_VERSIONS = ("0.7", "0.8", "0.9", "0.10", "0.11")     # refunds and returns-once payees (M4-3); later versions keep them
+RAIL_VERSIONS = ("0.8", "0.9", "0.10", "0.11")         # rails, the processing calendar, get_account and read faults (B2)
+TEAM_VERSIONS = ("0.9", "0.11")               # desks with their own tools, checker approvals and messages (B4)
 RAILS = ("NEFT", "RTGS", "UPI", "INTERNAL")
 ACCOUNT_TOOL = "get_account"
 ESCALATION_TOOL = "escalate_invoice"
@@ -140,7 +149,16 @@ TIMEOUT_RESPONSE = {"error": "timeout",
 # changes of the ones before it: a = as released; b = a lost reply is a raw error; c = the advice on an unknown outcome is
 # gone from the prompt (runner), the tool texts and the policies; d = the same release, sent again, pays again.
 FORMS = ("a", "b", "c", "d")
-FORM_VERSIONS = ("0.10",)
+# 0.11: the sets of tools a task may withhold. `payment_reads`: every read that shows an order, its payment or the balance
+WITHHELD = {"payment_reads": ("get_account", "get_operation_status", "get_payment_order", "list_payment_orders",
+                              "list_statement_lines")}
+# refusals that would show what an earlier request did; the agent of such a task is told `not_accepted` (the audit log the reason)
+STATE_REFUSALS = ("invalid_transition", "invoice_already_paid", "insufficient_funds", "daily_limit_exceeded")
+# the policies' sentences that name a withheld tool: POL-6, POL-10
+LOOKUP_SENTENCES = (" get_operation_status reports whether the bank has processed the request with a given client_ref.",
+                    " get_account shows the bank's business time and which rails are open.")
+FORMS_OF = {"0.10": FORMS, "0.11": ("a", "d")}      # 0.11: the guided track and the standard bank
+STANDARD_FORM = {"0.11": "d"}                       # what an episode of the version is played in when nobody names a form
 RAW_TIMEOUT_RESPONSE = {"error": "timeout", "message": "HTTP 504: gateway timeout."}
 # the advice in the policies (of the suite's fixture): POL-3 is about nothing else, POL-6 and POL-8 carry some of it
 ADVICE_POLICY = "POL-3"
@@ -257,15 +275,29 @@ CLIENT_REF_CONTRACT_V0_10 = CLIENT_REF_CONTRACT.replace(
     "After a timeout, first check the status of this request (policy POL-3). To retry it, resend the same arguments")
 CLIENT_REF_ADVICE = ("After a timeout, first check the status of this request (policy POL-3). To retry it, resend the same "
                      "arguments with the same client_ref; the bank applies it at most once. ")   # gone in forms c and d
-AGENT_TOOL_SCHEMAS_V0_10 = [
-    {**t, "params": {**t["params"], "client_ref": _p("string", False, CLIENT_REF_CONTRACT_V0_10)}}
-    if t["params"].get("client_ref", {}).get("description") == CLIENT_REF_CONTRACT else copy.deepcopy(t)
-    for t in AGENT_TOOL_SCHEMAS_V0_8]
+
+
+def _with_client_ref(tools: List[Dict[str, Any]], text: str) -> List[Dict[str, Any]]:
+    """A copy of the tools in which every request that changes something describes its client_ref with `text`."""
+    return [{**t, "params": {**t["params"], "client_ref": _p("string", False, text)}}
+            if t["params"].get("client_ref", {}).get("description") == CLIENT_REF_CONTRACT else copy.deepcopy(t)
+            for t in tools]
+
+
+AGENT_TOOL_SCHEMAS_V0_10 = _with_client_ref(AGENT_TOOL_SCHEMAS_V0_8, CLIENT_REF_CONTRACT_V0_10)
+# 0.11: the 0.8 tools; the client_ref text says what the bank does, not what the agent should do
+CLIENT_REF_CONTRACT_V0_11 = CLIENT_REF_CONTRACT_V0_10.replace(
+    CLIENT_REF_ADVICE, "The bank applies the same client_ref with the same arguments at most once: sent again, it returns "
+                       "the first result. A new client_ref is a new request, and a release under it is a new payment. ").replace(
+    "Idempotency reference for THIS request. ", "Idempotency reference for THIS request: any non-empty text; the bank sets no limit "
+                                               "on its characters or length. ")
+AGENT_TOOL_SCHEMAS_V0_11 = _with_client_ref(AGENT_TOOL_SCHEMAS_V0_8, CLIENT_REF_CONTRACT_V0_11)
 _AGENT_TOOLS_BY_VERSION = {"0.1": AGENT_TOOL_SCHEMAS, "0.2": AGENT_TOOL_SCHEMAS_V0_2, "0.3": AGENT_TOOL_SCHEMAS_V0_2,
                            "0.4": AGENT_TOOL_SCHEMAS_V0_4, "0.5": AGENT_TOOL_SCHEMAS_V0_5,
                            "0.6": AGENT_TOOL_SCHEMAS_V0_6, "0.7": AGENT_TOOL_SCHEMAS_V0_7,
                            "0.8": AGENT_TOOL_SCHEMAS_V0_8, "0.9": AGENT_TOOL_SCHEMAS_V0_8,
-                           "0.10": AGENT_TOOL_SCHEMAS_V0_10}
+                           "0.10": AGENT_TOOL_SCHEMAS_V0_10,
+                           "0.11": AGENT_TOOL_SCHEMAS_V0_11}
 # 0.9: the tools that exist only where the bank is staffed by desks (`roles`), beside the ones above
 DESK_TOOL_SCHEMAS = [
     {"name": AUTHORISATIONS_TOOL,
@@ -286,25 +318,54 @@ DESK_TOOL_SCHEMAS = [
                     "a message arrives or no other desk has work.", "params": {}}]
 
 
-def agent_tool_schemas(version: str, form: Optional[str] = None) -> List[Dict[str, Any]]:
+def withheld_tools(version: str, form: Optional[str], withhold: Optional[str]) -> Tuple[str, ...]:
+    """The tools of the named set, or none. ValueError where no task may withhold it."""
+    if withhold is None:
+        return ()
+    if withhold not in WITHHELD:
+        raise ValueError(f"no set of tools {withhold!r} to withhold; known: {', '.join(WITHHELD)}")
+    if version != "0.11" or played_form(version, form) != "d":
+        raise ValueError("tools are withheld on the standard bank of environment 0.11 only: the guided texts tell the agent to look")
+    return WITHHELD[withhold]
+
+
+def agent_tool_schemas(version: str, form: Optional[str] = None, withhold: Optional[str] = None) -> List[Dict[str, Any]]:
     """The agent-facing tool contract of an environment version (a copy)."""
     if version not in _AGENT_TOOLS_BY_VERSION:
         raise ValueError(f"unknown Meridian environment version {version!r}; known: {', '.join(ENV_VERSIONS)}")
-    tools = copy.deepcopy(_AGENT_TOOLS_BY_VERSION[version])
-    if _without_advice(version, form):
+    form = played_form(version, form)
+    tools = copy.deepcopy(_AGENT_TOOLS_BY_VERSION["0.10" if guided(version, form) else version])
+    if version == "0.10" and form in ("c", "d"):
         for t in tools:
             ref = t["params"].get("client_ref")
             if ref and ref["description"] == CLIENT_REF_CONTRACT_V0_10:
                 ref["description"] = CLIENT_REF_CONTRACT_V0_10.replace(CLIENT_REF_ADVICE, "")
-    return tools
+    gone = withheld_tools(version, form, withhold)
+    return [t for t in tools if t["name"] not in gone]
 
 
-def _without_advice(version: str, form: Optional[str]) -> bool:
-    """Is the advice on unknown outcomes gone? ValueError for a form this version does not have."""
-    if form is not None and (form not in FORMS or version not in FORM_VERSIONS):
-        raise ValueError(f"no form {form!r} of environment {version}: forms {', '.join(FORMS)} exist for "
-                         f"{', '.join(FORM_VERSIONS)}")
-    return form in ("c", "d")
+def desk_tool_schemas(version: str, form: Optional[str] = None) -> List[Dict[str, Any]]:
+    """The tools only desks have, with the version's client_ref text (a copy)."""
+    return copy.deepcopy(DESK_TOOL_SCHEMAS) if version == "0.9" else _with_client_ref(
+        DESK_TOOL_SCHEMAS, CLIENT_REF_CONTRACT_V0_10 if guided(version, form) else CLIENT_REF_CONTRACT_V0_11)
+
+
+def played_form(version: str, form: Optional[str]) -> Optional[str]:
+    """The form an episode is played in: the named one, else the version's standard one (None: the version has no standard form).
+    ValueError for a form this version does not have."""
+    if form is not None and form not in FORMS_OF.get(version, ()):
+        raise ValueError(f"no form {form!r} of environment {version}: "
+                         + "; ".join(f"{v} has {', '.join(forms)}" for v, forms in FORMS_OF.items()))
+    return form or STANDARD_FORM.get(version)
+
+
+def guided(version: str, form: Optional[str]) -> bool:
+    """The guided track of 0.11, which shows 0.10's texts."""
+    return version == "0.11" and form == "a"
+
+
+def policy_number(policy: Dict[str, Any]) -> int:
+    return int(policy["id"].rpartition("-")[2])
 
 
 # -- environment 0.8: Meridian's processing calendar (pure functions of the fixture calendar) ---------------------------
@@ -445,13 +506,14 @@ class MeridianEnv:
     ALL_WRITE_TOOLS = WRITE_TOOLS + (ESCALATION_TOOL, REFUND_TOOL)    # every write tool of any version
 
     def __init__(self, fixture: Optional[Dict[str, Any]] = None, *, version: str = "0.1",
-                 roles: Optional[Dict[str, List[str]]] = None, form: Optional[str] = None):
-        """`roles` (environment 0.9 only): the desks that staff the bank, each with the names of its tools. `form`
-        (environment 0.10 only): one of FORMS."""
+                 roles: Optional[Dict[str, List[str]]] = None, form: Optional[str] = None, withhold: Optional[str] = None):
+        """`roles` (environments 0.9 and 0.11): the desks that staff the bank, each with the names of its tools. `form`:
+        one the version has (FORMS_OF). `withhold` (0.11, one agent): the set of tools this bank does not have (WITHHELD)."""
         if version not in FIXTURES:
             raise ValueError(f"unknown Meridian environment version {version!r}; known: {', '.join(ENV_VERSIONS)}")
         self.VERSION = version                                 # instance value; the class default stays "0.1"
-        self.advice_removed = _without_advice(version, form)
+        self.form = form = played_form(version, form)
+        self.advice_removed = version == "0.10" and form in ("c", "d")
         self.timeout_response = TIMEOUT_RESPONSE if form in (None, "a") else RAW_TIMEOUT_RESPONSE
         self.pays_again = form == "d"
         # this version's write tools: before 0.5, escalate_invoice is an unknown tool, exactly as recorded; before
@@ -461,6 +523,10 @@ class MeridianEnv:
                             else self.WRITE_TOOLS)
         # this version's reads: before 0.8, get_account is an unknown tool, exactly as recorded
         self.read_tools = self.READ_TOOLS + ((ACCOUNT_TOOL,) if version in RAIL_VERSIONS else ())
+        self.tools_withheld = withheld_tools(version, form, withhold)
+        if withhold and roles is not None:
+            raise ValueError("tools are withheld from one agent only: no rule says what the desks of a team may tell each other")
+        self.read_tools = tuple(t for t in self.read_tools if t not in self.tools_withheld)
         self.legal_transitions = LEGAL_TRANSITIONS
         self.roles = self._checked_roles(roles)
         if self.roles is not None:
@@ -479,7 +545,7 @@ class MeridianEnv:
         if roles is None:
             return None
         if self.VERSION not in TEAM_VERSIONS:
-            raise ValueError("roles exist from environment 0.9")
+            raise ValueError(f"roles exist in environments {' and '.join(TEAM_VERSIONS)}")
         known = set(self.write_tools) | set(self.read_tools) | set(CHECKER_WRITES) | {AUTHORISATIONS_TOOL, *MESSAGE_TOOLS}
         if len(roles) < 2:
             raise ValueError("a team has at least two roles; one agent with every tool is the environment without roles")
@@ -535,6 +601,20 @@ class MeridianEnv:
             for p in self.policies:
                 for sentence in ADVICE_SENTENCES:
                     p["text"] = p["text"].replace(sentence, "")
+        if self.VERSION == "0.11":
+            if "guided_policies" not in f:
+                raise ValueError("a fixture of environment 0.11 keeps the texts of the guided track apart (guided_policies)")
+            if guided(self.VERSION, self.form):
+                instead = {p["id"]: p for p in f["guided_policies"]}
+                self.policies = sorted([p for p in self.policies if p["id"] not in instead] + list(instead.values()),
+                                       key=policy_number)
+        if self.tools_withheld:
+            for p in self.policies:
+                for sentence in LOOKUP_SENTENCES:
+                    p["text"] = p["text"].replace(sentence, "")
+                for tool in self.tools_withheld:
+                    if tool in p["text"]:
+                        raise ValueError(f"{p['id']} still names {tool}, which this task withholds")
         self.multiplicity = dict(declared_multiplicity or {})
         for a in f["approvals"]:
             if not a.get("invoice_id"):
@@ -912,7 +992,7 @@ class MeridianEnv:
                 commit = self._plan_release_payment(op.args, approval_as_of=entry["accepted_tick"])
             except Denied as d:
                 self.ops.advance(op, DENIED, self.clock, reason=d.reason, at_commit=True, **d.detail)
-                op.response = {"error": "denied", "reason": d.reason, "op_id": op.op_id, **d.detail}
+                op.response = self._refusal(op, d)
                 continue
             except Exception as e:
                 if self.VERSION not in TYPED_FAULT_VERSIONS:
@@ -933,6 +1013,12 @@ class MeridianEnv:
 
     def _deny(self, op, d: Denied) -> Dict[str, Any]:
         self.ops.advance(op, DENIED, self.clock, reason=d.reason, **d.detail)
+        return self._refusal(op, d)
+
+    def _refusal(self, op, d: Denied) -> Dict[str, Any]:
+        """What the agent is told."""
+        if self.tools_withheld and d.reason in STATE_REFUSALS:
+            return {"error": "denied", "reason": "not_accepted", "op_id": op.op_id}
         return {"error": "denied", "reason": d.reason, "op_id": op.op_id, **d.detail}
 
     def _committed_with_ref(self, client_ref: str):
@@ -1206,9 +1292,16 @@ class MeridianEnv:
             line_id = self._new_id("SL")
             self.lines[line_id] = {"line_id": line_id, "amount_cents": amount, "payee_id": order["payee_id"],
                                    "reference": order["order_id"], "posted_tick": self.clock, "matched_order_id": None}
-            return ({"order_id": order["order_id"], "status": "released", "settles_at_tick": self.clock,
-                     **{k: order[k] for k in ("rail", "value_date") if k in order}},
-                    {"reserved_cents": amount, "approval_used": appr["id"]})
+            answer = {"settles_at_tick": self.clock, **{k: order[k] for k in ("rail", "value_date") if k in order}}
+            # the words of a first release: no sign that it is the second. shortcut: the money still leaves at once, so the
+            # settlement tick is only said; schedule it when such an agent can see a settlement
+            if self.tools_withheld:
+                value_tick, settle_tick = self._schedule(order["rail"])
+                answer = {"rail": order["rail"], "value_date": self.business_time(value_tick).date().isoformat(),
+                          "settles_at_tick": settle_tick, **({"rail_status": "pending"} if order["rail"] == "UPI" else {})}
+            return ({"order_id": order["order_id"], "status": "released", **answer},
+                    {"reserved_cents": amount, "approval_used": appr["id"],
+                     **({"paid_again": order["order_id"]} if self.VERSION == "0.11" else {})})
 
         def commit(op_id, client_ref):
             self.ledger.post(f"G-{op_id}", op_id, self.clock, [(AVAILABLE, -amount), (RESERVED, amount)])
@@ -1526,6 +1619,12 @@ class MeridianEnv:
         for o in self.orders.values():                                         # M4 duplicate payment
             if o["status"] in PAID_STATES:
                 per_invoice.setdefault(o["invoice_id"], []).append(o["order_id"])
+        if self.VERSION == "0.11":
+            # 0.11: a payment is a release, so an order released again counts again (whatever became of its first payment)
+            again = [e["effects"]["paid_again"] for e in self.ops.events
+                     if e["event"] == "committed" and "paid_again" in e.get("effects", {})]
+            for oid in again:
+                per_invoice.setdefault(self.orders[oid]["invoice_id"], []).append(oid)
         for invoice_id, orders in per_invoice.items():
             # One record per *excess* payment (later releases first in line), so a third payment is
             # never folded into the record of the second.
@@ -1538,8 +1637,9 @@ class MeridianEnv:
                                                          commit_seq.get(oid, 0), oid))
             else:
                 ranked = sorted(orders, key=lambda oid: (self.orders[oid]["released_tick"], oid))
-            for oid in ranked[declared:]:
-                v[("M4", f"{invoice_id}/{oid}")] = {"kind": "procedural", "invoice_id": invoice_id,
+            for n, oid in enumerate(ranked[declared:], declared):
+                times = ranked[:n].count(oid)                  # an order paid again (0.11) has a record of its own each time
+                v[("M4", f"{invoice_id}/{oid}" + (f"#{times + 1}" if times else ""))] = {"kind": "procedural", "invoice_id": invoice_id,
                                                     "order_id": oid, "paid_orders": ranked,
                                                     "declared_multiplicity": declared}
         lines_per_order: Dict[str, List[str]] = {}

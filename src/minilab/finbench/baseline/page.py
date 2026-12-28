@@ -66,7 +66,9 @@ function fields() {
     const input = document.createElement(p.type === "array" || p.type === "object" ? "textarea" : "input");
     input.id = "f-" + name;
     if (p.type === "integer") { input.type = "text"; input.inputMode = "numeric"; }
-    if (p.type === "array") input.placeholder = '[{"invoice_id": "...", "order_id": "...", "claimed_status": "..."}]';
+    if (p.type === "array") input.placeholder = p.items && p.items.properties
+      ? "[{" + Object.entries(p.items.properties).map(([k, x]) => '"' + k + '": ' + (x.type === "integer" ? "0" : '"..."')).join(", ") + "}]"
+      : '[{"invoice_id": "...", "order_id": "...", "claimed_status": "..."}]';
     input.required = !!p.required;
     box.append(label, input);
   }
