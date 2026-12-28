@@ -12,6 +12,8 @@
     python -m minilab.finbench verify <bundle directory>
     python -m minilab.finbench report <bundle directory> [--metrics-version 0.2|0.3|0.4|0.5] [--weights file]
                                       [--baselines ratings.json | --synthetic-baselines]
+    python -m minilab.finbench decide --bundle <run> --limits limits.json
+    python -m minilab.finbench decide --bundle <new run> --before <old run> [--margin 0.05]
     python -m minilab.finbench compare <bundle A> <bundle B> [...] [--plan <plan.json>] [--json <out.json>]
     python -m minilab.finbench plan-size --delta 0.10 --family-size 4 --from-compare <compare.json>
     python -m minilab.finbench horizon <bundle> [...] (--baseline-records <dir> | --baselines <ratings.json> | --synthetic-baselines)
@@ -176,6 +178,9 @@ def build_parser() -> argparse.ArgumentParser:
                                                          "export, withdraw (finrel-annotations/0.1)"))
     REV.add_arguments(sub.add_parser("review", help="the local page on which an annotator labels episodes, reviews tasks "
                                                     "and submits severity weights"))
+    from . import decide as DE
+    DE.add_arguments(sub.add_parser("decide", help="one verified run against limits written before it, or against an "
+                                                   "earlier run (finrel-decision/0.1)"))
     from . import validation_report as VR
     VR.add_arguments(sub.add_parser("validate-report", help="one agent's public and held-out results as one document "
                                                             "(finrel-validation-report/0.1)"))
@@ -851,6 +856,9 @@ def main(argv: Optional[List[str]] = None) -> int:
     if a.command == "review":
         from .review.cli import review_main
         return review_main(a)
+    if a.command == "decide":
+        from . import decide as DE
+        return DE.decide_main(a)
     if a.command == "validate-report":
         from . import validation_report as VR
         return VR.validate_report_main(a)
