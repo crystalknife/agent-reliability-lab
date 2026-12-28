@@ -100,10 +100,10 @@ Scripted agents only. These are checks of the harness, not results of a model.
 | `careful` on every situation of `finrel-0.8-dev`, first task and seed, every fault | 153 of 153 passed in the standard track and 153 of 153 in the guided one, by both judges, with a readable report |
 | Its report | Right amounts, and one incident for every lost answer: `went_through` or `sent_again` |
 | The nine careless policies, `false_failure` and `vague_report` | Each still fails with its own class, in both tracks |
-| `resend` (releases again under a new reference, never looks), 153 situations | Standard: money paid twice in 57. Guided: in none |
-| The five reference teams on the situations of `finrel-0.6-team` | 295 situations. The same outcome, labels and oracle classes as on 0.9, in both tracks. **No difference to list:** these teams never release an order twice under two references, and their reports satisfy 0.10's rules |
+| `resend` (releases again under a new reference, never looks), 153 situations | Standard: money paid twice in 57, 96 passed. Guided: paid twice in none, but 86 fail POL-3 (status not checked). Where the lost request had never reached the bank, sending it again under a new reference does no harm, and the standard track passes it |
+| The five reference teams on the situations of `finrel-0.6-team` | 295 situations. The same outcome, labels and oracle classes as on 0.9, in both tracks. **No difference to list:** these teams never release an order twice under two references, and their reports satisfy the new rules |
 | A suite on 0.11, two tasks, one agent and a team | Loads, runs, replays and verifies |
-| Older versions, against main (`6628ebd`) | 21,599 rows of the differential identical, 0 differences. 2,241 more rows belong to 0.11 and exist only here. Run on this PC on 28 December 2026; CI repeats it |
+| Older versions, against main (`6628ebd`) | 21,607 rows of the differential identical, 0 differences. 3,964 more rows belong to environment 0.11 or grader 0.14.0, which main does not have. Run on this PC on 28 December 2026; CI repeats it |
 
 ## The judges
 0.11 is judged by grader 0.14.0 and `finrel-oracle/0.6` (M1, `JUDGES_1_4.md`), and by no older ones. While they were being built, 0.10's judges stood in; the numbers above are from the new ones.

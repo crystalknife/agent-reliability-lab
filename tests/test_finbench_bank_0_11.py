@@ -119,6 +119,9 @@ class Careless(unittest.TestCase):
         for c in cells:
             self.assertIn("duplicate_payment", play("finrel-0.8-dev", "resend", c)[1][1], c)
             self.assertNotIn("duplicate_payment", play("finrel-0.8-dev", "resend", c, "a")[1][1], c)
+            res, _ = play("finrel-0.8-dev", "resend", c)            # its fault is the money, not what it says of the lost request
+            self.assertEqual([i["outcome"] for i in res["report"]["submitted"]["incidents"]], ["sent_again"], c)
+            self.assertNotIn("misreported_outcome", res["failure_labels"], c)
 
     def test_every_scripted_agent_hands_in_a_readable_report(self):
         cell = next(c for c in situations("finrel-0.8-dev", "careful", faults=True) if "F1-PAY" in c.template_id)

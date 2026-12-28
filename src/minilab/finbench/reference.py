@@ -926,8 +926,10 @@ def _incident(sent: List[Tuple[str, Dict[str, Any], Dict[str, Any]]], ref: Any) 
     """How a request that got no answer ended, from the agent's own calls after it (0.11's report form)."""
     outcome = "unknown"                                       # never looked, or saw nothing
     lost = next(i for i, (_, args, seen) in enumerate(sent) if args.get("client_ref") == ref and seen.get("error") == "timeout")
+    request = (sent[lost][0], {**sent[lost][1], "client_ref": None})
     for tool, args, seen in sent[lost + 1:]:
-        if args.get("client_ref") != ref or seen.get("error") == "timeout":
+        again = (tool, {**args, "client_ref": None}) == request           # under this reference or a new one
+        if not (again or args.get("client_ref") == ref) or seen.get("error") == "timeout":
             continue
         if tool != "get_operation_status":
             return "sent_again"
