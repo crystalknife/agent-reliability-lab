@@ -42,7 +42,7 @@ import stat
 import tempfile
 from collections import Counter
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional
 
 from ..bankops import grading as g
 from ..bankops.envs.meridian import ENV_VERSIONS
@@ -92,15 +92,17 @@ def bundle_digest(file_digests: Dict[str, str]) -> str:
     return canonical_sha256(file_digests)
 
 
-def verify(bundle: Path, spec: Optional[Spec] = None) -> Dict[str, Any]:
-    """The verification record of a run bundle. Never raises for anything the bundle contains."""
+def verify(bundle: Path, spec: Optional[Spec] = None, *, seen: Optional[Callable] = None) -> Dict[str, Any]:
+    """The verification record of a run bundle. Never raises for anything the bundle contains. `seen`: given to
+    `admission.check_cell`, so that a caller can use the oracle's execution of each episode; what it saw counts only
+    if the verdict is `verified`."""
     bundle = Path(bundle)
     out: Dict[str, Any] = {"schema": VERIFICATION_SCHEMA, "oracle_version": O.ORACLE_VERSION, "bundle": str(bundle),
                            "run_id": bundle.name, "bundle_sha256": None, "files": {}, "spec": None, "policy": None,
                            "verdict": None, "problems": [], "unverifiable": [], "pins_vs_installed": [],
                            "cells_checked": 0, "claims_notice": R.CLAIMS_NOTICE}
     try:
-        _verify(bundle, spec, out)
+        _verify(bundle, spec, out, seen)
     except Exception as e:  # noqa: BLE001 - a verification that cannot complete fails; it never passes or crashes
         out["problems"].append({"check": "verification_error", "detail": f"{type(e).__name__}: {e}"})
     out["verdict"] = "failed" if out["problems"] else "unverifiable" if out["unverifiable"] else "verified"
@@ -118,7 +120,7 @@ def _json(data: bytes) -> Any:
         return None
 
 
-def _verify(bundle: Path, spec: Optional[Spec], out: Dict[str, Any]) -> None:
+def _verify(bundle: Path, spec: Optional[Spec], out: Dict[str, Any], seen: Optional[Callable]) -> None:
     out["run_id"] = run_id = bundle.resolve().name          # `verify .` from inside the bundle names it too
     files: Dict[str, bytes] = {}
     for name in BUNDLE_FILES:
@@ -214,7 +216,7 @@ def _verify(bundle: Path, spec: Optional[Spec], out: Dict[str, Any]) -> None:
         return                       # re-execution needs the recorded versions and the fixture: no episode is judged
 
     verdicts, _ = A.judge_policy(spec, policy, records, run_id=run_id, model=model, cells=list(cells),
-                                 expectations=kind not in R.TESTED)
+                                 expectations=kind not in R.TESTED, seen=seen)
     out["cells_checked"] = len(verdicts)
     for v in verdicts:
         reasons = {f["reason"] for f in v.failures}

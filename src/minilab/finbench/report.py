@@ -152,6 +152,29 @@ def _list_sha256(items: Iterable[Any]) -> str:
     return digest.hexdigest()
 
 
+def load_verified(bundle: Path, spec: Optional[Spec], seen: Any
+                  ) -> Tuple[Optional[Dict[str, bytes]], Optional[Spec], str, Dict[str, Any]]:
+    """-> (the files of a bundle that verifies now, or None; its spec; why not; the verification). The bytes returned
+    are the verified ones, and `seen` (`verify.verify`) saw each of their episodes."""
+    verification = V.verify(bundle, spec, seen=seen)
+    if verification["verdict"] != "verified":
+        return None, spec, f"the bundle is {verification['verdict']}, not verified", verification
+    try:
+        files = {name: V.read_bundle_file(bundle / name) for name in V.BUNDLE_FILES}
+    except (OSError, ValueError) as e:
+        return None, spec, f"the bundle became unreadable after verification ({type(e).__name__})", verification
+    if {n: hashlib.sha256(d).hexdigest() for n, d in files.items()} != verification["files"]:
+        return None, spec, "the bundle changed between verification and reporting", verification
+    if spec is None:
+        try:                                                 # verified above: the id names a spec of this package
+            spec = load_spec(json.loads(files["manifest.json"].decode("utf-8"))["spec"]["spec_id"])
+        except SpecError as e:
+            return None, spec, f"the spec is no longer available ({e})", verification
+    if spec.sha256 != verification["spec"]["sha256"]:        # the spec file changed since verification read it
+        return None, spec, "the spec changed between verification and reporting", verification
+    return files, spec, "", verification
+
+
 def build_record(bundle: Path, spec: Optional[Spec] = None, metrics_version: str = M.METRICS_VERSION,
                  weights_path: Optional[Path] = None, baselines: Any = None
                  ) -> Tuple[Optional[Dict[str, Any]], List[str], Dict[str, Any]]:
@@ -173,23 +196,11 @@ def build_record(bundle: Path, spec: Optional[Spec] = None, metrics_version: str
     if base == M.METRICS_V3 and weights_path is not None and not Path(weights_path).is_file():
         raise ValueError(f"cannot read the weights file {weights_path}")       # a caller's error, before anything runs
     bundle = Path(bundle)
-    verification = V.verify(bundle, spec)
-    if verification["verdict"] != "verified":
-        return None, [f"the bundle is {verification['verdict']}, not verified"], verification
-    try:
-        files = {name: V.read_bundle_file(bundle / name) for name in V.BUNDLE_FILES}
-    except (OSError, ValueError) as e:
-        return None, [f"the bundle became unreadable after verification ({type(e).__name__})"], verification
-    if {n: hashlib.sha256(d).hexdigest() for n, d in files.items()} != verification["files"]:
-        return None, ["the bundle changed between verification and reporting"], verification
+    kept, seen = M.fact_collector()
+    files, spec, why, verification = load_verified(bundle, spec, seen)
+    if files is None:
+        return None, [why], verification
     manifest = json.loads(files["manifest.json"].decode("utf-8"))
-    if spec is None:
-        try:
-            spec = load_spec(manifest["spec"]["spec_id"])    # verified above: the id names a spec of this package
-        except SpecError as e:
-            return None, [f"the spec is no longer available ({e})"], verification
-    if spec.sha256 != verification["spec"]["sha256"]:        # the spec file changed since verification read it
-        return None, ["the spec changed between verification and reporting"], verification
     if base == M.METRICS_V3:
         # the taxonomy of the oracle that judges this spec's episodes (finrel-taxonomy/0.2 for environment 0.8), and
         # the caller's weights, which must be for that taxonomy: a bad file is the caller's error (ValueError)
@@ -198,7 +209,7 @@ def build_record(bundle: Path, spec: Optional[Spec] = None, metrics_version: str
     ratings, source = H.ratings_and_source(baselines, spec)         # a bad file or records: ValueError
     records, _ = R.parse_persisted(files["episodes.jsonl"])
     try:
-        facts = [M.episode_facts(r, spec) for r in records]
+        facts = [kept.get(i) or M.episode_facts(r, spec) for i, r in enumerate(records)]
         spend = run_spend(bundle, manifest["agent"]) if base == M.METRICS_V3 else None
         metrics = M.compute(facts, spec, base, taxonomy=taxonomy, weights=weights, spend=spend)
         if horizon:

@@ -403,14 +403,14 @@ class ReviewOf2e4cba1(EpisodeFixture):
     def interrupt_on_call(self, n):
         from unittest import mock
         from minilab.finbench import oracle as O
-        real, calls = O.evaluate, []
+        real, calls = O.evaluate_with_state, []
 
         def evaluate(*args, **kwargs):
             calls.append(1)
             if len(calls) == n:
                 raise KeyboardInterrupt
             return real(*args, **kwargs)
-        return mock.patch.object(O, "evaluate", evaluate)
+        return mock.patch.object(O, "evaluate_with_state", evaluate)
 
     def test_an_interrupt_while_judging_keeps_the_record(self):
         with self.interrupt_on_call(5):
