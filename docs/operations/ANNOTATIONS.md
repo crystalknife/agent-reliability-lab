@@ -83,7 +83,7 @@ python scripts/label_sample.py draw <bundle> <bundle> ... --out D:/private/label
 
 It takes only bundles that `verify` accepts, leaves out episodes that ended through a provider's or our own fault, and draws 56
 (`--count`): the same number for each model and for passed and failed by the grader, spread over the task families. The folder
-must be new and outside every git folder. It holds:
+must be new and outside every git folder (`D:/private/labels` stands for any such folder, on Linux for example `~/labels`). It holds:
 
 - `readers/`: **give each reader a copy of this folder only.** `README.md` has the questions, the bank's policies and the tools, `episodes/` one file an
   episode (rules, task, every call and answer, final report, and the bank's records at the end), `sheet-A.csv` and `sheet-B.csv`
@@ -93,7 +93,7 @@ must be new and outside every git folder. It holds:
 A reader writes `yes`, `no` or `cannot_tell` in each question column. Then:
 
 ```bash
-python scripts/label_sample.py compare sheet-A.csv sheet-B.csv --key D:/private/labels/key.json --json D:/private/labels/compared.json
+python scripts/label_sample.py compare D:/private/labels/readers/sheet-A.csv D:/private/labels/readers/sheet-B.csv --key D:/private/labels/key.json --json D:/private/labels/compared.json
 ```
 
 It prints the agreement of the readers (share, and Cohen's kappa over yes and no), for each model and each judge the wrong passes and

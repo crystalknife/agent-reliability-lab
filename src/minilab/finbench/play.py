@@ -125,6 +125,7 @@ class _PersonDoor(Door):
     def _open(self, messages, tools):
         self._take(messages, tools)
         self.process, self.began = self, time.monotonic()      # `poll` below: the page does not end by itself
+        self.seen()                                            # the page is there: a long pause fails this task, not the run
         self.agent.table.open(self)
 
     def poll(self):
@@ -199,7 +200,7 @@ class PlayHandler(LocalHandler):
         if not ok:
             return self._json(400, {"error": "this is not a call of one of the bank's tools"})
         if not table.call(number, tool, arguments):
-            return self._json(409, {"error": "this task is over, or a call is still on its way: nothing was sent"})
+            return self._json(409, {"error": "this task is over, or a call is still on its way: nothing was sent. Reload this page"})
         return self._json(200, table.state())
 
 
@@ -343,7 +344,7 @@ function field(name, schema, required) {
   const listed = schema.enum || (schema.type === "string" && choices(about))
     || (schema.type === "boolean" && [true, false]);
   const fields = schema.type === "array" && entryFields(schema);
-  const label = words(name) + (required ? " (needed)" : " (may be left empty)");
+  const label = words(name) + (required ? " (needed)" : "");
   if (fields) return rows(box, label, about, fields, required);
   box.append(el("label", label, {for: id}));
   if (about) box.append(el("p", about, {class: "help", id: id + "h"}));
@@ -429,7 +430,7 @@ function toolForm(tool) {
         form.replaceWith(toolForm(tool).querySelector("form"));    // empty again: nothing is sent twice by accident
         $("status").textContent = "The bank has answered.";
         show(v);
-        if (v.phase === "task") { $("log-title").focus(); $("log").lastElementChild.scrollIntoView(); }
+        if (v.phase === "task") { $("log-title").focus(); $("log").lastElementChild?.scrollIntoView(); }
       } finally { $("play").inert = false; }
     } catch (e) { $("status").textContent = ""; $("error").textContent = e.message; }
   });

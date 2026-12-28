@@ -16,6 +16,7 @@ from minilab.finbench import play as P
 from minilab.finbench import run as R
 from minilab.finbench import spec as S
 from minilab.finbench import verify as V
+from minilab.finbench.agent_door import AgentFailed
 
 # every task of the two is "pay one invoice": the steps of a careful clerk who trusts each answer
 TASKS = "FR8-F1-PAY-01@1,FR8-F1-PAY-02@1"
@@ -159,6 +160,13 @@ class Page(unittest.TestCase):
     def test_the_script_is_valid_javascript(self):
         done = subprocess.run(["node", "--check", "-"], input=P.SCRIPT, capture_output=True, text=True, encoding="utf-8")
         self.assertEqual((done.returncode, done.stderr), (0, ""))
+
+
+class Pause(unittest.TestCase):
+    def test_who_waits_too_long_loses_one_task_and_not_the_run(self):
+        person = P.Person(P.PREFIX + "alex", "", 0.2, 60, table=P.Table("alex", [9], lambda: None))
+        with person.playing() as model_fn, self.assertRaises(AgentFailed):      # AgentDidNotStart would end the run
+            model_fn([{"content": "rules"}, {"content": "task"}], [], None)
 
 
 class Refusals(unittest.TestCase):

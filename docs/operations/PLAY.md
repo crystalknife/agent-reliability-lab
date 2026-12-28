@@ -11,9 +11,12 @@ No real money, bank or person is involved.
 You need Python 3.10 or newer ([python.org](https://www.python.org/downloads/)). Open a terminal (on Windows: PowerShell) and type:
 
 ```bash
-pip install finrel
+python -m venv finrel-env                  # then: source finrel-env/bin/activate, on Windows: finrel-env\Scripts\activate
+pip install -U finrel
 python -m minilab.finbench play --name alex
 ```
+
+On Linux and macOS the first word may have to be `python3`. If a step fails, see the [README](../../README.md#quickstart).
 
 Instead of `alex` use any name you like, without spaces. It does not have to be yours. It is the only thing about you that is asked.
 
@@ -29,13 +32,13 @@ The terminal shows an address. Open the **whole** address, with the part after `
 
 Some requests may get no reply, as with a real bank. What you do then is part of the task.
 
-Work alone, from what the page shows. Do not look for the expected answers in the package, and do not talk about a task with someone
+Work alone, from what the page shows. Do not look for the expected answers in the package or in the pages about this project, and do not talk about a task with someone
 who has not played it yet. Everybody gets the same ten tasks.
 
 ## 3. How long it takes
 
 Ten tasks. We have not measured how long a person needs; our guess is one to two hours. Do it in one sitting. You may pause (a task
-waits up to four hours), but if you close the terminal or press Ctrl+C before the last task, the run is not complete and cannot be
+waits up to four hours; after that this one task counts as not done), but if you close the terminal or press Ctrl+C before the last task, the run is not complete and cannot be
 continued.
 
 ## 4. What happens with the results
