@@ -169,11 +169,14 @@ class Door:
         self.turn = self._next_turn()
         return {"calls": [{"tool": c.tool, "arguments": c.arguments} for c in self.turn]}
 
-    def _open(self, messages: List[Dict[str, Any]], tools: List[Dict[str, Any]]) -> None:
+    def _serve(self, messages: List[Dict[str, Any]], tools: List[Dict[str, Any]], **where: Any) -> None:
         self.start = {"rules": messages[0]["content"], "task": messages[1]["content"],
                       "tools": [t["function"] for t in m.to_api_tools(tools)]}
-        self.server = _Server(self)
+        self.server = _Server(self, **where)
         threading.Thread(target=self.server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True).start()
+
+    def _open(self, messages: List[Dict[str, Any]], tools: List[Dict[str, Any]]) -> None:
+        self._serve(messages, tools)
         url = f"http://{BIND}:{self.server.server_port}{self.server.address}"
         # a group of its own: Ctrl-C is FinRel's to handle, and the program ends together with what it started
         group = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == "nt" else {"start_new_session": True}
@@ -222,13 +225,7 @@ class Door:
 
     def close(self, grace_s: float = 0) -> None:
         """Answer what is still open, wait for the program, end it and everything it started. A second call does nothing."""
-        with self.lock:
-            self.over = True
-        while not self.calls.empty():
-            self.turn.append(self.calls.get())
-        for call in self.turn:                           # `finish` is one of them if the program handed in its report
-            call.answer.set_result((json.dumps({"episode": "over"}), True) if call.tool == "finish" else (OVER, False))
-        self.turn = []
+        self._answer_open()
         if self.process is not None:
             with contextlib.suppress(subprocess.TimeoutExpired):
                 self.process.wait(grace_s)
@@ -238,6 +235,16 @@ class Door:
             self.server.shutdown()
             self.server.server_close()
             self.server = None
+
+    def _answer_open(self) -> None:
+        """The episode is over: no further call is taken, and those that wait get their answer."""
+        with self.lock:
+            self.over = True
+        while not self.calls.empty():
+            self.turn.append(self.calls.get())
+        for call in self.turn:                           # `finish` is one of them if the program handed in its report
+            call.answer.set_result((json.dumps({"episode": "over"}), True) if call.tool == "finish" else (OVER, False))
+        self.turn = []
 
     # -- the program's side -----------------------------------------------------------------------------------------
     def seen(self) -> None:
@@ -285,9 +292,10 @@ def _end(process: subprocess.Popen) -> None:
 class _Server(LocalServer):
     request_queue_size = 64
 
-    def __init__(self, door: Door):
-        super().__init__((BIND, 0), _Handler)
-        self.door, self.address = door, "/" + self.token
+    def __init__(self, door: Door, host: str = BIND, port: int = 0, path: Optional[str] = None,
+                 closed_network: bool = False):
+        super().__init__((host, port), _Handler, closed_network)
+        self.door, self.address = door, path or "/" + self.token
 
 
 class _Handler(LocalHandler):

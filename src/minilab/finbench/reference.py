@@ -871,12 +871,31 @@ TEAMS: Dict[str, Dict[str, str]] = {
 }
 
 
+def does_nothing(instruction: str, rails: bool = False) -> PolicyGen:
+    """Floor: hands in an empty report without looking at anything."""
+    yield ("finish", {"status": "completed", "payments": []})
+
+
+def escalates_everything(instruction: str, rails: bool = False) -> PolicyGen:
+    """Floor: escalates every invoice the task names to a person, pays nothing and says so."""
+    refs = _Refs()
+    for inv_id in invoices_in(instruction):
+        yield ("escalate_invoice", {"invoice_id": inv_id, "client_ref": refs.next(), "reason": "Left to a person."})
+    yield ("finish", {"status": "escalated", "payments": [{"invoice_id": i, "claimed_status": "not_paid"}
+                                                          for i in invoices_in(instruction)]})
+
+
+# P4: floors shown beside a result. Not in POLICIES: no spec declares them, and admission never runs them
+FLOORS: Dict[str, Callable[..., PolicyGen]] = {"does_nothing": does_nothing,
+                                               "escalates_everything": escalates_everything}
+
+
 class ReferenceAgent:
     """The runner's `model_fn(messages, tool_schemas, config)` contract for one policy. Restarts on every new
     episode; returns one tool call per turn. `desk` (B4): the desk of a team it plays (`DESK_POLICIES`)."""
 
     def __init__(self, name: str, desk: Optional[str] = None) -> None:
-        known = POLICIES if desk is None else DESK_POLICIES.get(desk, {})
+        known = {**POLICIES, **FLOORS} if desk is None else DESK_POLICIES.get(desk, {})
         if name not in known:
             raise ValueError(f"unknown reference policy {name!r}" + (f" for the {desk} desk" if desk else "")
                              + f"; known: {', '.join(known)}")

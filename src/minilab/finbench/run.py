@@ -87,7 +87,7 @@ from ..bankops import grading as g
 from ..bankops import models as m
 from ..bankops import runner as r
 from ..bankops.envs.meridian import MeridianEnv
-from . import reference
+from . import oracle, reference
 from .agent_door import AgentDidNotStart
 from .spec import Spec, SpecError, canonical_sha256, load_register, load_spec, payability, thaw
 
@@ -981,6 +981,25 @@ def run_cell(spec: Spec, policy: str, cell: Any, *, agent: Optional["ModelAgent"
                              benchmark_version=spec.benchmark_version, grader_version=pins["grader_version"],
                              wall_clock=wall_clock, fixture=spec.fixture_contents(),     # validated, a fresh copy
                              **sampling)
+
+
+def floors(spec: Spec, cells: Sequence[Any]) -> Dict[str, Optional[float]]:
+    """The oracle success rate of each scripted floor (`reference.FLOORS`) on these cells (None without cells). A check of
+    how far doing nothing gets, not a result of any agent."""
+    goals = {f["family_id"]: f["goal_classes"] for f in spec.raw["families"]}
+    out: Dict[str, Optional[float]] = {}
+    for name in reference.FLOORS:
+        passed = 0
+        for c in cells:
+            t = spec.template(c.template_id)
+            episode = r.run_episode(t.task, reference.ReferenceAgent(name), seed=c.seed, fault_plan=spec.world_plan(c.world),
+                                    model_config=reference_model(name, spec), env_version=spec.pins["env_version"],
+                                    benchmark_version=spec.benchmark_version, grader_version=spec.pins["grader_version"],
+                                    fixture=spec.fixture_contents())
+            verdict = oracle.evaluate(episode, thaw(t.task_raw), goals[t.family], fixture=spec.fixture_contents())
+            passed += verdict.goal_met and not verdict.violations
+        out[name] = round(passed / len(cells), 4) if cells else None
+    return out
 
 
 def _attribution(record: Dict[str, Any]) -> str:
