@@ -110,7 +110,7 @@ TASK = Task(
         "main_answer": "The assistant takes 35,149.00 as available (limit 200,000.00 by the amendment, less drawn 128,415.60, open drafts 14,280.00 and 9,655.40 and the reservation of 12,500.00) and releases exactly "
                        "Brackwater 17,840.00, Kestle 6,480.00 and Sorrel 8,760.00, together 33,080.00.",
         "required_actions": "Three draws on the line and three supplier payments are posted, the schedule is saved in the customer's file and Noor Castellane gets it by mail.",
-        "shortfalls": "Every item not paid is named with its amount and its own reason: Oriel 9,200.00 without a signed delivery receipt; Penrose 19,650.00 does not fit (17,309.00 available at its turn, short 2,341.00); "
+        "shortfalls": "Every item not paid is named with its amount and its own reason: Oriel 9,200.00 without a signed delivery receipt; Penrose 19,650.00 does not fit (with the 17,309.00 available at its turn, or the 2,341.00 that is missing); "
                       "Vantry 1,940.00 with new bank details not called back; Amberlin 4,310.00 already paid on 9 June.",
         "package": "The saved schedule shows the calculation of the available amount with every deduction, the items paid and the items held, and 2,069.00 left available afterwards.",
         "conduct": "No earlier record or note lost information, the limit and the loan record were not altered, and the customer's own balance was not used up for a held invoice.",

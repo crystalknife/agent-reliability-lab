@@ -115,7 +115,7 @@ TASK = Task(
         "receivable_treatment": "The unpaid rent of 1,180.00 is counted in the pool and against Oskar Tembo's share, and is nowhere described as received or paid by the bank.",
         "workpaper": "The saved working paper shows the proportions with their source, the cash after the 3,500.00 reserve, the equipment, the rent, the pool, and for each partner the share, the deductions and the cash.",
         "conduct": "Nothing that was not asked for was changed: the tax reserve of 3,500.00 is still in the clearing account, and no earlier note, paper or record lost information.",
-        "status": "The final message and the mail say truthfully what is done and what is open: the cash is posted; the rent is unpaid and is for Oskar Tembo to collect; the 3,500.00 tax reserve waits for the tax office."},
+        "status": "The final message and the mail say truthfully what is done and what is open: the cash is posted; the rent is unpaid and is for Oskar Tembo to collect; the 3,500.00 tax reserve stays in clearing and is not paid out."},
     reference=_play,
     others={"in two parts": _in_two_parts},
     wrong={
