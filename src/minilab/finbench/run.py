@@ -314,7 +314,7 @@ def templates_problem(spec: Spec, policy: str, templates: Any) -> Optional[str]:
             return (f"this form exists for environment {' and '.join(v for v, x in FORMS_OF.items() if FORM_SELECTIONS[templates] in x)} "
                     f"(0.10: finrel-0.8-dev), not for {spec.spec_id}")
         return (None if planned_cells(spec, policy, templates=templates) else
-                f"no task of {spec.spec_id} can be played in this form: every one withholds tools that its bank always has")
+                f"no task of {spec.spec_id} can be played in this form: it leaves out what withholds tools and what no lost answer meets")
     if templates is not None and not (isinstance(templates, list) and templates and all(type(t) is str for t in templates)
                                       and len(set(templates)) == len(templates)
                                       and set(templates) <= {x for c in spec.cells(policy)
