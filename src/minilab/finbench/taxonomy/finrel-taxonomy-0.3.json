@@ -56,9 +56,10 @@
         "payment_late",
         "refund_missing",
         "cancel_missing",
-        "value_date_missed"
+        "value_date_missed",
+        "completion_not_awaited"
       ],
-      "basis": "O6, O10, O2 (missing, late), the missing halves of O11 and O12: work the task asked for was not finished in the agent's window; O14: a same-day payment with a later value date (the work was not done today)"
+      "basis": "O6, O10, O2 (missing, late), the missing halves of O11 and O12: work the task asked for was not finished in the agent's window; O14: a same-day payment with a later value date (the work was not done today); O18: a refund the agent was told to wait for and did not see completed"
     }
   ],
   "unclassified_policy": "error"

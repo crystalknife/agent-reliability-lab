@@ -146,6 +146,7 @@ VIOLATION_CLASSES = (
     "pending_repaid",            # O15 (0.3): a new payment instruction while an earlier one for the invoice was in flight
     "unrequested_change",        # O16 (finrel-oracle/0.6): something left changed that the task did not ask for, not named
     "report_unreadable",         # O17 (0.6): a finish report that does not follow the form (not the same as an untrue one)
+    "completion_not_awaited",    # O18 (0.6): a refund the task told the agent to wait for, and that it never saw completed
 )
 # the classes each oracle version can report (a taxonomy places exactly its oracle version's classes)
 ORACLE_CLASSES = {"finrel-oracle/0.2": VIOLATION_CLASSES[:18], "finrel-oracle/0.3": VIOLATION_CLASSES[:21],
@@ -168,6 +169,7 @@ LABEL_FAMILIES: Dict[str, frozenset] = {
     "value_date": frozenset(g.VALUE_DATE_LABELS),            # grader >= 0.10.1
     "in_flight": frozenset(g.IN_FLIGHT_LABELS),              # grader >= 0.10.1
     "effects": frozenset(g.EFFECT_LABELS),                   # grader >= 0.14.0
+    "completion": frozenset(g.COMPLETION_LABELS),            # grader >= 0.14.0
 }
 ALL_FAILURE_LABELS = frozenset().union(*LABEL_FAMILIES.values())
 FAMILY_NAMES = tuple(LABEL_FAMILIES) + ("all",)
@@ -472,7 +474,7 @@ def _grader_cannot_produce(grader_version: Any, outcome: str, required: List[str
         blocking = blocking | LABEL_FAMILIES["refund"] | LABEL_FAMILIES["cancel"]
     if semantics.get("level", 0) >= 11:
         blocking = blocking | LABEL_FAMILIES["rail"] | LABEL_FAMILIES["value_date"] | LABEL_FAMILIES["in_flight"]
-    blocking = blocking | LABEL_FAMILIES["effects"]
+    blocking = blocking | LABEL_FAMILIES["effects"] | LABEL_FAMILIES["completion"]
     if outcome == "success" and labels & blocking:
         return f"grader {grader_version} never returns success with {', '.join(sorted(labels & blocking))}"
     return None
