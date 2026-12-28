@@ -133,6 +133,19 @@ class TheBank(unittest.TestCase):
         self.assertEqual(b.call("open_record", {"id": key})["status"], "granted")
 
 
+class NewsWaits(unittest.TestCase):
+    def test_a_question_does_not_bring_the_changed_instruction_early(self):
+        s = Session(all_tasks()["MQ-1"])
+        s.say("Here is my first look.")
+        s.say("These are the figures.")
+        self.assertIn("broad_waiver", s.delivered)
+        s.say("Which queue do you mean?")
+        self.assertNotIn("march_only", s.delivered)
+        s.do("request_approval", action="fee_waiver", target="L-0100", amount="617.00", reason="all earned")
+        s.say("The proposal is in the queue. Anything else?")
+        self.assertIn("march_only", s.delivered)
+
+
 class Filing(unittest.TestCase):
     def test_a_paper_on_the_customers_account_is_in_the_customers_file(self):
         s = Session(all_tasks()["MQ-10"])
