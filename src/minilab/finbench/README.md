@@ -13,7 +13,7 @@ can change without the benchmark version changing.
 | Run manifest / summary format | `finbench-run/0.1`, `finbench-summary/0.1` |
 | Benchmark version recorded in every episode | the spec's: `finrel/0.1-dev` to `finrel/0.8-dev`, and `finrel/0.6-team-dev` |
 | Reference-policy interface | `finrel-reference/0.1` |
-| Independent oracle | `finrel-oracle/0.2` (`oracle.py`; 0.1 until M4-3, which added O11 and O12); `finrel-oracle/0.3` for environment 0.8 episodes (B2: O13 `rail_violation`, O14 `value_date_missed`, O15 `pending_repaid`), chosen by `oracle_version(env)`; `finrel-oracle/0.4` for environment 0.9 (B4: the desk controls, under O4; no new class); `finrel-oracle/0.5` for environment 0.10 (reports that deny, hide or leave open what was done, under O7; no new class) |
+| Independent oracle | `finrel-oracle/0.2` (`oracle.py`; 0.1 until M4-3, which added O11 and O12); `finrel-oracle/0.3` for environment 0.8 episodes (B2: O13 `rail_violation`, O14 `value_date_missed`, O15 `pending_repaid`), chosen by `oracle_version(env)`; `finrel-oracle/0.4` for environment 0.9 (B4: the desk controls, under O4; no new class); `finrel-oracle/0.5` for environment 0.10 (reports that deny, hide or leave open what was done, under O7; no new class); `finrel-oracle/0.6` for environment 0.11 (`oracle_effects.py`: O16 `unrequested_change`, O17 `report_unreadable`), also on request for environments 0.8 to 0.10: `evaluate(..., version="finrel-oracle/0.6")` |
 | Admission record format | `finbench-admission/0.2` (`admission.py`; 0.1 until B1, which added `decision_digest`) |
 | Verification record format | `finbench-verification/0.1` (`verify.py`) |
 | Metrics protocol | `finrel-metrics/0.1` (`metrics.py`; 0.2 and 0.3 opt-in) |
