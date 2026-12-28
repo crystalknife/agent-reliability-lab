@@ -87,8 +87,8 @@ from . import private as PRV
 from . import study as ST
 from . import team as T
 from .agent_door import EPISODE_S, SILENCE_S, OwnAgent
-from .run import (DEFAULT_OUT, FORM_SELECTIONS, LOOPBACK_ONLY, QUICK, ModelAgent, RunRefused, floors,
-                  planned_cells, repeats_problem, run)
+from .run import (DEFAULT_OUT, FORM_SELECTIONS, LOOPBACK_ONLY, NO_RESULT, NO_RESULT_IS, QUICK, ModelAgent, RunRefused,
+                  floors, planned_cells, repeats_problem, run)
 from .spec import SpecError, load_spec
 
 
@@ -774,6 +774,8 @@ def _live_recorder(a: argparse.Namespace, spec: Any, policy: str, agent: Any, se
     if a.live_db is None or repeats_problem(a.repeats):          # run() refuses such a number, before it plans the cells
         return None
     try:
+        if a.templates in NO_RESULT:                             # the live record does not hold the selection, so it could be published
+            raise ValueError(f"{NO_RESULT_IS}, not a run for the live page")
         from ..live.finrel import FinRelRecorder
         from ..live.store import RunStore
         cells = planned_cells(spec, policy, seeds, a.repeats, a.templates)

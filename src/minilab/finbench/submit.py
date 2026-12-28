@@ -341,7 +341,7 @@ def submit(bundle: Path, entry_id: str, title: str, *, reexecute_n: int = 5, bas
     if not is_published(spec):
         raise SubmissionRefused(f"{spec.spec_id} is not a public split of this package: only runs of a public suite are taken")
     if record["agent"].get("templates") in R.NO_RESULT:
-        raise SubmissionRefused("a quick run is a smoke test and a run of a harder form an experiment: neither is published")
+        raise SubmissionRefused(f"{R.NO_RESULT_IS}: neither is published")
     if record["agent"]["kind"] == "own" and study_id is not None:
         raise SubmissionRefused("a tester's own agent is self-reported, so it is not part of a study")
     data = P.record_bytes(record)

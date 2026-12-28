@@ -114,6 +114,7 @@ TESTED = ("model", "own")            # the kinds of agent that are measured; `re
 QUICK = "quick"
 FORM_SELECTIONS = {f"form-{x}": x for x in FORMS}        # P1: the selection names the form of the bank
 NO_RESULT = (QUICK, *FORM_SELECTIONS)                    # no interval, no comparison, never published
+NO_RESULT_IS = "a quick run is a smoke test and a run of a harder form an experiment"
 # the faults that take the bank's answer to a write away, the preferred one first: money moved and the answer lost,
 # the payment delayed, the request lost
 ANSWER_GONE = ("commit_response_lost", "late_commit", "fail_before_commit")
