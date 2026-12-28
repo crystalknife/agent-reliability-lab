@@ -8,7 +8,14 @@ real bank is involved, and FinRel sends nothing anywhere.
 
 ## 1. Install
 
-Python 3.10 or newer, in a new folder. See the [README](../../README.md#quickstart) for the current package. Check that it works:
+Python 3.10 or newer, in a new folder:
+
+```bash
+python -m venv finrel-env                  # then: source finrel-env/bin/activate, on Windows: finrel-env\Scripts\activate
+pip install finrel
+```
+
+If a step fails, see the [README](../../README.md#quickstart). Check that it works:
 
 ```bash
 python -m minilab.finbench run --spec finrel-0.2-dev --agent reference:careful --out ../finrel-runs
