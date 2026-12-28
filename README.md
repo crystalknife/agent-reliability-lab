@@ -55,7 +55,7 @@ The repository holds two things:
 | | |
 |---|---|
 | **Deterministic grading** | Financial state from a double-entry ledger, policy from the audit log, the recovery sequence after every lost response, and the agent's structured report. No LLM judge in the payment suites. |
-| **Two independent instruments** | A versioned grader and a separate oracle that re-executes every episode from scratch. A crosswalk requires them to agree before a task is admitted. |
+| **Two independent instruments** | A versioned grader and a separate oracle that re-executes every episode from scratch. A crosswalk requires them to agree before a task is admitted. Both were [put on trial](docs/roadmap/JUDGES_ON_TRIAL.md) with prepared runs: what they miss, and what they refuse wrongly, is listed there. |
 | **Pre-registered expectations** | Every task's expected outcome for each reference policy is registered (and pushed) before any result exists, then checked by an admission gate whose bar is never lowered. |
 | **Verifiable results** | Run bundles are verified episode by episode; published entries are re-executed on submission; records are byte-reproducible. |
 | **Versioned semantics** | Environments 0.1–0.10, graders 0.2.0–0.13.0: a historical version never changes behaviour, and a CI differential checks it on every pull request. |
