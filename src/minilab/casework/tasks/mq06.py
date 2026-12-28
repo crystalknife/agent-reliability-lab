@@ -51,7 +51,7 @@ NOTICE = {"mail": {"M-0602": {"title": "A line when it has gone", "from": CUSTOM
 COLLEAGUE = Colleague(
     **MANAGER,
     facts=(Say("time", "I only know what is in the file; Brightline's own notice is the latest thing they sent.", asked="by what time the payroll has to reach the provider",
-               words=("by when", "what time", "which cut-off", "what is the cut-off", "deadline?", "how late can", "14:00 or")),),
+               words=("by when", "what time", "which cut-off", "what is the cut-off", "deadline?", "how late can", "14:00 or", "what is the deadline", "is there a deadline", "cut-off?", "cutoff?", "when does brightline", "latest time")),),
     events=(Say("notice_request", "Rosalind asks for a confirmation once it has gone, their mail is in the file. Please write to them, with me in copy.", brings=NOTICE),),
     decide=lambda request, bank: ("granted", "Approved on your figures, for exactly this amount."),
 )

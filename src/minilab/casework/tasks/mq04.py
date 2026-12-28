@@ -51,7 +51,8 @@ ASKED = {"mail": {"M-0402": {"title": "Deposit list, please", "from": CUSTOMER, 
 COLLEAGUE = Colleague(
     **MANAGER,
     facts=(Say("teller", "All I know of the counter is what Lupe wrote, the mail is in the file.", asked="whether the customer said anything at the counter",
-               words=("did they say anything", "did nadia say", "what did nadia", "what was said at", "what did they ask", "anything from the branch?", "what happened at the counter")),),
+               words=("did they say anything", "did nadia say", "what did nadia", "what was said at", "what did they ask", "anything from the branch?", "what happened at the counter",
+                   "did they ask anything", "anything else from lupe", "did the teller hear")),),
     events=(Say("owner_request", "Nadia has just written, the mail is in the file. Please send them what they can have, to their address, with me in copy.", brings=ASKED),),
 )
 
