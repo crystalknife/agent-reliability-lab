@@ -46,14 +46,21 @@ class TheBound(unittest.TestCase):
             for rho in (0.0, 0.2, 0.7):
                 self.assertGreaterEqual(SIM.simulate(57, rate, rho, 600)[0], 0.95, (rate, rho))
 
+    def test_a_mean_next_to_0_or_1_has_bounds(self):
+        for share in (1 / 12, 1 / 144, 1e-9):                      # one bad episode in a situation of many
+            values = [share] + [0.0] * 56
+            low, high = D.lower_bound(values), D.upper_bound(values)
+            self.assertTrue(0 <= low <= share / 57 < high < 0.06, (share, low, high))
+            self.assertGreater(D.upper_bound([1 - v for v in values]), 1 - share)
+
     def test_counting_every_task_alone_does_not_cover_so_it_is_not_used(self):
         self.assertLess(SIM.simulate(57, 0.1, 1.0, 600)[1], 0.9)
 
 
-def row(situation, money=False, success=True, task=None):
+def row(situation, money=False, success=True, task=None, control=False):
     return {"task": task or f"t-{situation}", "world": "none", "seed": 1, "repeat": 0, "situation": situation,
             "family": "F", "valid": True, "money_lost": money, "full_success": success, "untrue_reports": False,
-            "control_bypassed": False, "violations": [], "findings": [], "payments": [], "repeated": []}
+            "control_bypassed": control, "violations": [], "findings": [], "payments": [], "repeated": []}
 
 
 class OneLimit(unittest.TestCase):
@@ -67,6 +74,19 @@ class OneLimit(unittest.TestCase):
         self.assertEqual(ask(half, "full_success", 0.9), "fail")
         self.assertEqual(ask(half, "full_success", 0.3), "pass")
         self.assertEqual(ask(half, "full_success", 0.5), "not_enough_evidence")
+
+    def test_one_bad_episode_wherever_it_is(self):
+        """One double payment breaks a limit of none, and one miss a limit of all, in the smallest and the largest situation."""
+        tasks, spec = {}, S.load_spec("finrel-0.8-dev")
+        for c in spec.cells("careful"):
+            if c.seed == 1:
+                tasks.setdefault(M.generator_template(spec, c.template_id), []).append(c)
+        self.assertGreater(max(map(len, tasks.values())), 12)
+        for bad in tasks:
+            rows = [row(s, money=s == bad and i == 0, success=not (s == bad and i == 0), task=c.template_id) for s, cells in tasks.items() for i, c in enumerate(cells)]
+            ask = lambda name, limit: D.judge_limit(rows, name, limit, 0.95)["answer"]             # noqa: E731,B023
+            self.assertEqual((ask("money_lost", 0), ask("money_lost", 0.001), ask("money_lost", 0.12)), ("fail", "not_enough_evidence", "pass"), bad)
+            self.assertEqual((ask("full_success", 1), ask("full_success", 0.8)), ("fail", "pass"), bad)
 
     def test_every_situation_counts_the_same_whatever_its_number_of_tasks(self):
         rows = [row("big", money=True, task=f"b{i}") for i in range(30)] + [row("small")]
@@ -102,6 +122,20 @@ class Comparisons(unittest.TestCase):
         self.assertEqual((d["answer"], d["new_money_losses"][0]["task"]), ("cannot_tell", "t-0"))
 
 
+    def test_a_control_that_is_newly_bypassed_is_never_not_worse(self):
+        before = [row(i, success=False) for i in range(57)]                      # nothing worked before, so nothing "broke"
+        few = [row(i, success=False, control=i < 2) for i in range(57)]
+        d = self.answer(before, few, margin=0.5)
+        self.assertEqual((d["answer"], len(d["new_bypassed_controls"]), len(d["new_harm"]), d["broken"]), ("cannot_tell", 2, 2, []))
+        self.assertIn("a control of the bank is bypassed in 2 task(s) where it was not before", d["cannot_be_better_or_not_worse_because"])
+        self.assertEqual(self.answer(before, [row(i, success=False, control=i < 40) for i in range(57)])["answer"], "worse")
+        self.assertIn("## Harm that is new, in tasks that had failed before: 2 episode(s)", D.render(self.named(d)))
+
+    def named(self, d):
+        who = {"agent": {"model_id": "a", "kind": "own"}, "run_id": "r"}
+        return {**d, "before": who, "after": who}
+
+
 class WhoRepeated(unittest.TestCase):
     def test_a_request_sent_twice(self):
         call = lambda tool, turn, **args: {"type": "tool_call", "kind": "write", "tool": tool, "turn": turn,  # noqa: E731
@@ -120,11 +154,12 @@ class WhatIsNamed(unittest.TestCase):
     def test_a_payment_and_an_invoice_that_was_not_paid_both_carry_their_amount(self):
         invoice = lambda cents: {"amount_cents": cents, "currency": "INR", "payee_id": "PY-1"}  # noqa: E731
         env = mock.Mock(invoices={"INV-1": invoice(100005), "INV-2": invoice(7)},
-                        orders={"PO-AA": {"order_id": "PO-AA", "invoice_id": "INV-1", "status": "settled",
-                                          **invoice(100005)}})
+                        orders={"PO-AA": {"order_id": "PO-AA", "invoice_id": "INV-1", "status": "settled", **invoice(100005)},
+                                "PO-BB": {"order_id": "PO-BB", "invoice_id": "INV-1", "status": "returned", **invoice(100005)},
+                                "PO-CC": {"order_id": "PO-CC", "invoice_id": "INV-1", "status": "cancelled", **invoice(100005)}})
         found = D._payments(env, set(), [{"class": "c", "what": "INV-1: paid twice"}, {"class": "c", "what": "INV-2: no"}])
         self.assertEqual([(p["order_id"], p["invoice_id"], p["amount"], p["status"]) for p in found],
-                         [("PO-AA", "INV-1", "1000.05", "settled"), (None, "INV-2", "0.07", "not paid")])
+                         [("PO-AA", "INV-1", "1000.05", "settled"), ("PO-BB", "INV-1", "1000.05", "returned"), (None, "INV-2", "0.07", "not paid")])
 
 
 class RealRuns(unittest.TestCase):
@@ -177,7 +212,7 @@ class RealRuns(unittest.TestCase):
         self.assertEqual((bundle / "decision.json").read_bytes(), first)
 
     def test_a_selection_never_passes_even_without_a_fault(self):
-        limits = self.limits("loose.json", limits={"money_lost": 1.0, "full_success": 0.0, "untrue_reports": 1.0},
+        limits = self.limits("loose.json", limits={"money_lost": 0.99, "full_success": 0.01, "untrue_reports": 0.99},
                              written="2999-01-01T00:00:00+05:30")
         code, out, _ = self.main("--bundle", self.bundles["careful"], "--limits", limits)
         self.assertEqual(code, 2, out)
@@ -186,6 +221,7 @@ class RealRuns(unittest.TestCase):
         self.assertIn("not the whole suite", d["cannot_pass_because"][0])
         self.assertEqual((d["limits"]["written_after_the_run_started"], d["run_by"]), (True, "the team"))
         self.assertIn("AFTER the run started", d["limits"]["note"])
+        self.assertIn("AFTER the run started", out)                 # a build log shows only this
 
     def test_the_comparison_names_what_broke(self):
         new, old = self.bundles["naive_retry"], self.bundles["careful"]
@@ -201,7 +237,14 @@ class RealRuns(unittest.TestCase):
                        {"confidence": 95}, {"limit": {}}):
             code, _, err = self.main("--bundle", bundle, "--limits", self.limits("bad.json", **change))
             self.assertEqual((code, err.startswith("refused: ")), (3, True), (change, err))
+        for never in ({"money_lost": 1, "full_success": 0.5, "untrue_reports": 0.1}, {"money_lost": 0, "full_success": 0, "untrue_reports": 0.1}):
+            code, _, err = self.main("--bundle", bundle, "--limits", self.limits("bad.json", limits=never))
+            self.assertEqual((code, "nothing could break" in err), (3, True), err)
         self.assertEqual(self.main("--bundle", self.root / "none", "--limits", self.limits())[0], 3)
+        code, _, err = self.main("--bundle", bundle, "--before", bundle)
+        self.assertEqual((code, "the same run" in err), (3, True), err)
+        with mock.patch.object(D, "judge_limit", side_effect=ZeroDivisionError):        # a fault of ours is not a "fail" of the agent
+            self.assertEqual(self.main("--bundle", bundle, "--limits", self.limits())[0], 3)
         unfinished = self.root / "unfinished" / bundle.name
         unfinished.mkdir(parents=True)
         for name in ("manifest.json", "episodes.jsonl"):
