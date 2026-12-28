@@ -24,7 +24,7 @@ not affiliated with the author. **Its scores cannot be compared with those in th
 | The colleague's model | Grok 4.7 | Any model behind a local address |
 | Statistics | Eight attempts; mean reward; full passes; success in all of k attempts; intervals over tasks from 20,000 resamples; agreement and kappa | The same. From the paper's published counts our code gives its table 3 (three rows are in the tests) |
 | Tests of the tasks | Correct solutions, other correct ways, doing nothing, changed solutions (left out, doubled, one cent off, late or wrong approvals), known faults for the judge, playing records again | The same kinds, by the command `validate` and for the judge `controls` |
-| Size of a file | Median of 15 papers and 33 calls in the correct solution of a task in one turn | Smaller: 6 to 14 papers, 12 to 35 calls |
+| Size of a file | Median of 15 papers and 33 calls in the correct solution of a task in one turn | Smaller. In one turn: median of 8 papers and mails for the matter and 16 calls. With the colleague: 7 and 19. They lie among the 300 to 400 records of all tasks of the same bank |
 | Secrecy | Tasks, graders and records of attempts are private | Everything is public, so models can learn it |
 
 ## Done when
@@ -32,8 +32,8 @@ not affiliated with the author. **Its scores cannot be compared with those in th
 | | Condition | State |
 |---|---|---|
 | 1 | Our statistics give the paper's figures from its counts | Done, in the tests |
-| 2 | All 50 tasks pass `validate` | In work |
-| 3 | A solver who has not seen the answers solves each task; every disagreement is examined | Open |
+| 2 | All 50 tasks pass `validate` | Done: 101 correct solutions are accepted, 446 known wrong ones are caught. Of 538 small changes to a correct solution, code misses 97. A changed payment or approval amount is never among them, unless the bank itself refuses it; the rest is for the judge |
+| 3 | A solver who has not seen the answers solves each task; every disagreement is examined | In work |
 | 4 | Two judges agree about as well as the paper's (kappa 0.86 and 0.88), and their errors on known solutions are published | Open: needs free GPU hours, `scripts/casework_gpu.sh` |
 | 5 | An open model neither passes nor fails everything | Open: the same run |
 | 6 | Somebody who works in lending has read the tasks | Open: needs a person. Until then every result says so |

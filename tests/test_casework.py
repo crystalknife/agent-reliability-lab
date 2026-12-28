@@ -293,6 +293,9 @@ class Playing(unittest.TestCase):
 
 
 class Tasks(unittest.TestCase):
+    def test_all_fifty_of_the_paper_are_there(self):
+        self.assertEqual(set(all_tasks()), {f"{kind}-{n}" for kind in ("SQ", "MQ") for n in range(1, 26)})
+
     def test_every_task(self):
         for task in all_tasks().values():
             with self.subTest(task.id):
