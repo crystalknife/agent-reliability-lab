@@ -1,7 +1,7 @@
 # P4: where people already work (Harbor)
 
-**Status:** built on the branch `feat/p4-harbor`, not released, not published anywhere, **not yet run in containers or in Harbor**: that state depends on the CI job
-`Harbor tasks smoke` (`scripts/ci/harbor_smoke.sh`), and nothing is claimed before it is green. How to use it:
+**Status:** built for release 1.3.0, not released yet. **Run in Harbor 0.31.0 with containers since 28 December 2026:** Harbor's `oracle` agent gets reward 1 for a plain episode and for one with a lost reply, and its `nop` agent,
+which never calls the bank, gets none. The CI job `Harbor tasks smoke` (`scripts/ci/harbor_smoke.sh`) repeats this for every change. No model has played in Harbor yet. How to use it:
 [the guide](../operations/HARBOR.md). Format as of Harbor 0.31.0.
 
 ## What it is
@@ -15,8 +15,8 @@ every released suite are unchanged. Also new: two scripted floors, and [one paym
 |---|---|---|
 | 1 | One command writes the task folders; the same command gives the same bytes | Done, tested |
 | 2 | An episode judged through a generated task equals the one judged by `run` | Done **without containers**: bank as a process of its own, the generated `solve.py` against it, the verifier's Python on its record. Six episodes, with and without a fault |
-| 3 | `task.toml` is valid for Harbor | Read once by Harbor 0.31.0's own `TaskConfig` class. Unknown keys would be ignored by it, so this does not prove that every key works |
-| 4 | A stranger runs it in Harbor with one command | **Open.** Depends on the CI job `Harbor tasks smoke` (two episodes with Harbor's `oracle` agent, one with `nop`), which has not run yet. Not tried on the build machine. A run by somebody else stays open even when the job is green |
+| 3 | `task.toml` is valid for Harbor | Yes: Harbor 0.31.0 runs it |
+| 4 | A stranger runs it in Harbor with one command | **Half done.** The CI job runs two episodes with Harbor's `oracle` agent and one with `nop`, on a machine that is not ours. A run by another person is open |
 | 5 | Floors beside a result | `report --floors` prints them. Not on the website and not in published result entries |
 | 6 | Results for each episode | Harbor gives a reward for each episode. A run's `episodes.jsonl` holds each episode. The published result entries (`results.py`) hold totals only; `export_episodes.py` publishes seven chosen scenarios for the replay page. Unchanged |
 

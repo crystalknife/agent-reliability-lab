@@ -3,8 +3,7 @@
 [Harbor](https://github.com/harbor-framework/harbor) runs agent benchmarks: one folder for each task, the agent in a container. FinRel writes such folders, one for
 each episode. Harbor runs your agent; FinRel's own bank and judges run in containers that the agent cannot read.
 
-**Not yet tried in Harbor or in containers.** The folders were checked against Harbor 0.31.0's own reader of `task.toml`, and the bank and the verifier were run
-without containers. Tell us what breaks.
+**Tried in Harbor 0.31.0** with its scripted agents: three episodes in containers, repeated by a job on GitHub for every change. No model has played in Harbor yet, and no other person has tried this guide.
 
 ## 1. Write the tasks
 

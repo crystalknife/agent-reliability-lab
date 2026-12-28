@@ -313,7 +313,7 @@ jobs:
   # production deployment if the smoke test fails.
   deploy-cloudflare:
     name: Deploy to Cloudflare Pages
-    needs: [python, python-min, frontend, e2e, data-integrity, security, docker]
+    needs: [python, python-min, frontend, e2e, data-integrity, security, docker, harbor]
     if: >-
       (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
       github.ref == 'refs/heads/main' && vars.CLOUDFLARE_PAGES_PROJECT != ''
