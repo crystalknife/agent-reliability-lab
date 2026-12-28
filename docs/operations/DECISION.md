@@ -25,7 +25,8 @@ Three people agree on them: whoever owns the business process, whoever builds th
 }
 ```
 
-The numbers above only show the form. Each limit is a share between 0 and 1.
+The numbers above only show the form. Each limit is a share between 0 and 1: 1% is written `0.01`. A limit that nothing could break (at most 1, at least 0) is refused.
+A limit of 0 for a loss means: one single case fails the run. It can never pass, because no number of tasks proves "never".
 
 | Limit | Meaning | Direction |
 |---|---|---|
@@ -50,7 +51,7 @@ among 57 situations already lifts the bound above it.
 ## 2. Run the whole suite
 
 ```bash
-python -m minilab.finbench run --spec finrel-0.8-dev --agent own:my-agent-1.0 --start "python my_agent.py" --seeds 1 --workers 4 --out runs
+python -m minilab.finbench run --spec finrel-0.8-dev --agent own:my-agent-1.0 --start "python my_agent.py" --seeds 1 --workers 4 --out ../finrel-runs
 ```
 
 How to connect your agent: [Test your own agent](OWN_AGENT.md). `--seeds 1` is every task in every setting once (678 episodes). A `--quick` run or a run with
@@ -59,7 +60,7 @@ How to connect your agent: [Test your own agent](OWN_AGENT.md). `--seeds 1` is e
 ## 3. Decide
 
 ```bash
-python -m minilab.finbench decide --bundle runs/<run id> --limits limits.json
+python -m minilab.finbench decide --bundle ../finrel-runs/<run id> --limits limits.json
 ```
 
 The run is verified first; an unfinished or altered run gets no answer. `decision.md` (to read) and `decision.json` (`finrel-decision/0.1`, for programs) are
@@ -85,26 +86,28 @@ have asked again, or your framework or client may have sent the call once more. 
 ## 4. After a change: is the new version worse?
 
 ```bash
-python -m minilab.finbench decide --bundle runs/<new run> --before runs/<old run> --margin 0.06
+python -m minilab.finbench decide --bundle ../finrel-runs/<new run> --before ../finrel-runs/<old run> --margin 0.06
 ```
 
 Both runs must be of the same suite and versions. `comparison.md` and `comparison.json` are written into the new run's directory, with **every task that worked
 before and is broken now**, and every one that was broken and works now.
 
-Three things are compared, each with its own answer in the file: tasks done fully right, tasks without lost money, and tasks with a true final report. The answer
-for the whole comparison is:
+Four things are compared, each with its own answer in the file: tasks done fully right, tasks without lost money, tasks with a true final report, and tasks in which
+no control of the bank was bypassed. The answer for the whole comparison is:
 
 | Answer | When |
 |---|---|
-| worse | A sign-flip test over the situations shows a loss in any of the three, and the margin does not cover it |
+| worse | A sign-flip test over the situations shows a loss in any of the four, and the margin does not cover it |
 | better | Else, the test shows a gain in tasks done fully right |
 | not worse | Else, the upper bound of how many tasks done fully right got worse lies inside the margin |
 | cannot tell | None of these |
 
 - **The margin** is how much worse you still accept: 0.06 (6 points) unless you say otherwise. With 57 situations no margin below **0.052** can ever be shown, not even when nothing changed at
   all. One more broken situation is already too much for 0.06; then agree on a larger margin beforehand, or read the list of broken tasks.
-- **A test needs several situations.** Fewer than about seven situations changing the same way do not show "better" or "worse".
-- A comparison is never better or not worse if money is lost in a task where it was not before, or if a run is not the whole suite.
+- **A test needs several situations.** Fewer than about eight situations changing the same way do not show "better" or "worse".
+- A comparison is never better or not worse if in some task money is lost or a control is bypassed where it was not before, or if a run is not the whole suite. The page lists
+  these tasks too, also those that had failed before for another reason.
+- The same run twice is refused.
 
 ## 5. In a build pipeline
 
@@ -113,9 +116,9 @@ for the whole comparison is:
 | 0 | pass | better, not worse |
 | 1 | fail | worse |
 | 2 | not enough evidence | cannot tell |
-| 3 | no answer: the run does not verify, or an input is refused | the same |
+| 3 | no answer: the run does not verify, an input is refused, or `decide` itself failed | the same |
 
-Only 0 is a yes. A mistyped command also ends with 2 (Python's own convention), and a crash of the program with 1.
+Only 0 is a yes. A mistyped command also ends with 2 (Python's own convention).
 
 **Why a hard gate is risky.** A model can answer differently on the same task from one run to the next, and its provider can change it. With 57 situations a real
 small change often ends in "cannot tell", and a build that passes today may fail tomorrow with no change of yours. A sensible start: stop the build on 1 and 3, and on
