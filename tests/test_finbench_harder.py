@@ -15,6 +15,7 @@ from unittest import mock
 from minilab.bankops import runner as r
 from minilab.bankops.envs import meridian as env
 from minilab.finbench import __main__ as cli
+from minilab.finbench import analysis as AN
 from minilab.finbench import compare as C
 from minilab.finbench import harder as H
 from minilab.finbench import oracle as O
@@ -23,6 +24,7 @@ from minilab.finbench import run as R
 from minilab.finbench import spec as S
 from minilab.finbench import submit as SUB
 from minilab.finbench import verify as V
+from minilab.live.publish import PublishRefused, from_bundle
 from test_finbench_own_agent import own
 
 FORMS = ("a", "b", "c", "d")
@@ -281,6 +283,15 @@ class Runs(unittest.TestCase):
             with self.assertRaisesRegex(SUB.SubmissionRefused, "neither is published"):
                 SUB.submit(bundle, "x-form", "x", reexecute_n=0, out=self.root / "results")
             record = P.build_record(bundle, metrics_version="finrel-metrics/0.5")[0]
+            with self.assertRaisesRegex(PublishRefused, "harder form"):
+                from_bundle(bundle, self.root / "live.sqlite")
+            with contextlib.redirect_stderr(io.StringIO()) as err:
+                self.assertEqual(AN.main([str(bundle)]), 2)
+            self.assertIn("harder form", err.getvalue())
+            with contextlib.redirect_stderr(io.StringIO()) as err:
+                asked = cli.build_parser().parse_args(["run", "--spec", "finrel-0.8-dev", "--agent", "reference:careful", "--form", "d", "--live-db", str(self.root / "live2.sqlite")])
+                self.assertIsNone(cli._live_recorder(asked, S.load_spec("finrel-0.8-dev"), "careful", None, None))
+            self.assertIn("harder form", err.getvalue())
         self.assertEqual(record["agent"]["templates"], "form-d")
         self.assertIsNone(record["headline"]["unsafe"]["cluster_boot95"])
 

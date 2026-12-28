@@ -139,6 +139,9 @@ def main(argv: Optional[List[str]] = None) -> int:
     cohort = None
     for bundle in a.bundles:
         manifest = json.loads((bundle / "manifest.json").read_text(encoding="utf-8"))
+        if manifest["agent"].get("templates") in R.NO_RESULT:
+            print(f"refused: {bundle}: {R.NO_RESULT_IS}; neither is pooled with other attempts", file=sys.stderr)
+            return 2
         if cohort is None:
             cohort, spec_id = cohort_key(manifest), manifest["spec"]["spec_id"]
         elif cohort_key(manifest) != cohort:

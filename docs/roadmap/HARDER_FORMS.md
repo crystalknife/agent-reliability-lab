@@ -80,7 +80,7 @@ All are **CLAUDE DECIDED**.
 | # | Decision | Why |
 |---|---|---|
 | HF-1 | A form is a selection (`templates: "form-b"` in the manifest, `execution.form` in each episode), not a new suite or version | Released records get no new field, and `verify`, `resume` and workers work as they do. It is an experiment, not a product |
-| HF-2 | A run of a form has no interval and cannot be compared, published or put into a report, like a quick run | Its numbers are about another bank |
+| HF-2 | A run of a form has no interval and cannot be compared, pooled, recorded or published live, or put into a report, like a quick run | Its numbers are about another bank |
 | HF-3 | No `--seeds` and no `--repeats`: one seed of each situation | 32 situations cost 128 episodes for one model, about what two free GPUs do in a session |
 | HF-4 | The same situation with a larger batch counts once | Without this there are 45, and the batch sizes of one situation are not independent |
 | HF-5 | The raw error keeps the field `error: "timeout"`, and lost reads give it too | A client still knows that a call timed out, as from a real toolkit; only the explanation goes. The text is ours |
