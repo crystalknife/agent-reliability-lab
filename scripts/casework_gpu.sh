@@ -2,12 +2,13 @@
 # finrel-casework with open models (docs/roadmap/CASEWORK.md), on a notebook machine with two GPUs of 16 GB (Kaggle).
 # gpt-oss-20b on one GPU works on the tasks. Gemma 4 26B on the other speaks for the colleague and is the first judge; gpt-oss-20b is the second.
 #
-#   bash casework_gpu.sh <commit of this repository> [minutes of play, default 240] [attempts for each task, default 1]
+#   bash casework_gpu.sh <commit of this repository> [minutes in all, default 600] [attempts for each task, default 1]
 #
-# First both judge the solutions whose right verdict is known. Everything is kept in /kaggle/working/casework.tar.gz; attach that output as input to go on.
+# At most half of the time is for playing. Then both judge the attempts, and after them the solutions whose right verdict is known, as far as the time goes.
+# Everything is kept in /kaggle/working/casework.tar.gz; attach that output as input to go on where it stopped.
 set -euo pipefail
 W=/tmp/casework KEEP=/kaggle/working T0=$SECONDS HF=https://huggingface.co LLAMA=b13604
-CODE=$1 MINUTES=${2:-240} ATTEMPTS=${3:-1}
+CODE=$1 MINUTES=${2:-600} ATTEMPTS=${3:-1}
 mkdir -p $W/llama $W/runs; cd $W
 nvidia-smi --query-gpu=name,memory.total --format=csv,noheader; python3 --version
 git clone -q https://github.com/crystalknife/agent-reliability-lab.git arl; git -C arl checkout -q $CODE; git -C arl log --oneline -1
@@ -28,15 +29,16 @@ for p in 8081 8082; do until curl -fs http://127.0.0.1:$p/health > /dev/null; do
   sleep 2; [ "$(jobs -rp | wc -l)" = 2 ] || { tail -c 600 *.log | cut -c1-200; exit 1; }; done; done
 echo "UP after $((SECONDS-T0)) s"; nvidia-smi --query-gpu=memory.used --format=csv,noheader
 GPT=gpt-oss-20b@http://127.0.0.1:8081/v1 GEMMA=gemma-4-26b@http://127.0.0.1:8082/v1
-casework() { (cd arl && PYTHONPATH=src python3 -u -m minilab.casework "$@" 2>&1 | cut -c1-200); }
+left() { local s=$((MINUTES*60-SECONDS+T0-300)); echo $((s>60 ? s : 60)); }                       # seconds, with 5 minutes to pack up
+casework() { (cd arl && PYTHONPATH=src timeout -k 900 -s INT $LIMIT python3 -u -m minilab.casework "$@" 2>&1 | cut -c1-200) || echo "ENDED ($?): $1"; }
 OLD=$(find /kaggle/input -name casework.tar.gz 2>/dev/null | head -1 || true)
 [ -z "$OLD" ] || { tar xzf "$OLD" -C $W; echo "GOING ON: $(ls $W/runs/play/attempts 2>/dev/null | wc -l) attempts"; }
-keep() { tar czf $KEEP/casework.tmp -C $W runs 2>/dev/null || true; mv $KEEP/casework.tmp $KEEP/casework.tar.gz; }
+keep() { tar czf $W/keep.$BASHPID -C $W runs 2>/dev/null || true; mv $W/keep.$BASHPID $KEEP/casework.tar.gz; }
 (while sleep 300; do keep; done) & saver=$!
-both() { casework judge $1 --judge $GEMMA --name first & a=$!; casework judge $1 --judge $GPT --name second || true; wait $a || true; casework score $1 | tail -40 || true; }
+both() { LIMIT=$(left); casework judge $1 --judge $GEMMA --name first & a=$!; casework judge $1 --judge $GPT --name second; wait $a; LIMIT=600; casework score $1 | tail -40; keep; }
+LIMIT=$((MINUTES*30)); casework play --agent $GPT --colleague $GEMMA --attempts $ATTEMPTS --out $W/runs/play; keep
+LIMIT=600; casework verify $W/runs/play | tail -3; both $W/runs/play
 [ -d runs/controls ] || casework controls --out $W/runs/controls
-both $W/runs/controls; keep
-timeout -s INT ${MINUTES}m bash -c "cd arl && PYTHONPATH=src exec python3 -u -m minilab.casework play --agent $GPT --colleague $GEMMA --attempts $ATTEMPTS --out $W/runs/play" 2>&1 | cut -c1-200 || echo "STOPPED ($?)"
-casework verify $W/runs/play | tail -3 || true; both $W/runs/play
+both $W/runs/controls
 kill $saver; keep; ls -l $KEEP; sha256sum $KEEP/casework.tar.gz
 echo "CASEWORK DONE after $((SECONDS-T0)) s"
