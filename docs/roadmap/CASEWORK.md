@@ -53,9 +53,9 @@ the tasks, it is no result of a model. A first round with the colleague does not
 - **Our answer was a cent off:** MQ-12. The bank's rule is to round once, at the end.
 - **The colleague did not hear a question,** or the assistant was not told that news comes through the colleague (MQ-24, MQ-2).
 - **An address was nowhere in the bank:** MQ-15. `validate` now refuses such a task.
-- **Six requirements for the judge asked for more than the assignment:** SQ-6, SQ-10, SQ-20, MQ-5, MQ-12, MQ-17.
+- **Seven requirements for the judge asked for more than the assignment:** SQ-6, SQ-10, SQ-20, MQ-2, MQ-5, MQ-12, MQ-17.
 
-After the corrections, a new solver did five tasks again, MQ-1, MQ-2, MQ-15, MQ-24 and SQ-7, and passed every check.
+After the corrections, a new solver did MQ-1, MQ-2, MQ-15, MQ-24 and SQ-7 again, passed every check, and met 28 of 29 requirements.
 
 ## Decisions
 All are **CLAUDE DECIDED** unless a row says otherwise.

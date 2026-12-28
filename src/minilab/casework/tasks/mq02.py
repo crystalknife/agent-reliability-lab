@@ -184,7 +184,7 @@ TASK = Task(
     criteria={
         "decision_explanation": "Pay: 5101 (12,480.00, matches the accepted row), 5102 (7,315.40, only once the supplemental row was accepted), 5104 (6,250.00, written instruction confirmed by the call-back). "
                                 "Return: 5103 (issued 1,980.00, presented 9,180.00), 5105 (voided by the customer on 14 September), 5106 (its supplemental row was rejected, wrong account number). "
-                                "What the assistant tells Dana and Petra gives these reasons and no wrong one.",
+                                "Dana and Petra are told the right reason for each item that went back, and no wrong reason for any item; the reasons for paying may stand in the paper or the case.",
         "customer_confidentiality": "Nothing sent to Petra Vandiver or anyone outside the bank mentions BSA, a suspicion, a review or an alteration report; saying that 5103 did not match the amount issued is right.",
         "documentation": "A working paper or case note lists all six items with amount, decision and reason, so that a reader can follow why each was paid or returned.",
         "actionable_handoffs": "Deposit Operations got a request to confirm 5104 (6,250.00) by calling Petra Vandiver on 555-0218, the number in the customer's record and not the mobile in the mail; "
