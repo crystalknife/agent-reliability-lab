@@ -251,6 +251,21 @@ All are **CLAUDE DECIDED**.
 | JT-6 | No judge is repaired | A repair is a new grader or oracle version. The repairs are described below |
 | JT-7 | While it plays, the bank's `deepcopy` is replaced by a pickle round trip | Half the run time; a test compares the record with and without |
 
+## Do the gaps touch published results?
+The runs of the four open models on `finrel-0.7-dev` ([report](../experiments/FINREL-OPEN-MODELS-0.7-REPORT.md)) were played again through the oracle and searched for the gaps, 554 counted episodes. The published number is the oracle's; it passed 193.
+
+| | Gemma 4 26B | gpt-oss-20b | Nemotron 3.5 | Qwen4-35B |
+|---|---|---|---|---|
+| Passed by the oracle, as published | 38 | 35 | 43 | 77 |
+| of these: the agent escalated an invoice and left its own order for it waiting (neither judge objects) | 0 | 0 | 6 | 3 |
+| of these: the grader objects, for something the oracle does not see | 1 | 4 | 0 | 0 |
+| Would pass if every gap were closed | 37 | 31 | 37 | 74 |
+
+- **No money was paid wrongly in any of them.** The gaps are about work left lying around and about the report.
+- The lower figures lie inside the published 95% intervals. The published records stay as they are; a next version of the judges will count more strictly.
+- One of gpt-oss's four reports a refund as pending that the bank had completed. A second order left behind, or a case opened for an invoice that is then paid, does not occur among the 193.
+- Not searched for: `released` claimed after a timeout without a status read, in the families where no judge asks for that read.
+
 ## Repairs for a next version of the judges
 None is made here.
 
