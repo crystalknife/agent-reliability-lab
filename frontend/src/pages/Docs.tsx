@@ -119,7 +119,7 @@ export function DocsPage() {
             answer needs, and compare our own harness with LangChain. <Link to="/experiments" className="underline">Open the experiments.</Link>
           </Fact>
           <Fact title="How a run is judged">
-            By rules, never by another language model. FinRel uses a grader and an independent oracle that must agree. Faults of a provider
+            FinRel is judged by rules, never by another language model: a grader and an independent oracle must agree. Faults of a provider
             or of our own system are recorded and left out of the rate; they are never charged to the agent. One suite is different:
             casework, bank work beyond payments, needs a model as a judge, so its results are kept apart.
           </Fact>

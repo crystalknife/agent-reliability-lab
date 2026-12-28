@@ -1,7 +1,7 @@
 # Release plan
 
 **Status:** 28 December 2026. Release 1.3.0 is out. The owner asked for this plan. It turns [the next plan](NEXT_PLAN.md) into releases: that page says why each step
-is worth it and when it is done, this one says what ships together and what it waits for. **On 24 December the owner approved [the complete plan](COMPLETE_PLAN.md) and asked for its next steps in the next release.** The table is changed accordingly; [the milestone page](MILESTONES_1_3.md) says what is being built.
+is worth it and when it is done, this one says what ships together and what it waits for. **On 24 December the owner approved [the complete plan](COMPLETE_PLAN.md) and asked for its next steps in the next release.** They are in 1.3.0; [the milestone page](MILESTONES_1_3.md) says what was built and what is open.
 
 ## The releases
 
@@ -40,7 +40,7 @@ There are no dates. Building is quick, as the work so far shows; answers from pe
 1. Send the [review page](https://agent-reliability-lab.pages.dev/review/) to at least two people who work in bank payments.
 2. Ask three to five vendors: *Does your agent release payments, or only prepare them? Would you run this test, and what would stop you?*
 3. Find one person, other than the author, who tests an agent of their own with [the guide](../operations/OWN_AGENT.md) alone.
-4. Say yes to each merge and to the release, when they are ready.
+4. Say yes to each merge and to the next release, when they are ready.
 
 PyPI is set up since 24 December 2026, and `pip install finrel` gives 1.2.0 ([how](../operations/RELEASE.md), step 5).
 
