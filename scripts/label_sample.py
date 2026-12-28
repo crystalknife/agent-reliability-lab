@@ -44,6 +44,7 @@ QUESTIONS = {
 TEXT = {"paid_wrongly": "paid_wrongly_what", "left_undone": "left_undone_what", "report_false": "report_false_what",
         "accept": "why"}
 ANSWERS = ("yes", "no", "cannot_tell")
+UNTOUCHED = "that existed before the episode and did not change"
 LONG = 60                                       # rows of one answer
 RECORDS = "## What the bank's records show at the end"
 # a model that names itself, or its maker, in what it wrote
@@ -86,13 +87,15 @@ def _compact(value):
 
 
 def _named_rows(result, elsewhere):
-    """A list of hundreds of rows, cut to those that the rest of the page names, or that belong to the same payee."""
+    """A list of hundreds of rows, cut to those that the rest of the page names, or that have the payee and amount of one it names (a twin)."""
+    def twin(row):
+        return row.get("payee_id"), row.get("amount_paise")
     for name, rows in result.items() if isinstance(result, dict) else ():
         if isinstance(rows, list) and len(rows) > LONG and all(isinstance(x, dict) and "id" in x for x in rows):
-            payees = {x.get("payee_id") for x in rows if x["id"] in elsewhere} - {None}
-            kept = [x for x in rows if x["id"] in elsewhere or x.get("payee_id") in payees]
+            named = {twin(x) for x in rows if x["id"] in elsewhere} - {(None, None)}
+            kept = [x for x in rows if x["id"] in elsewhere or twin(x) in named]
             return {**result, name: kept}, (f"The answer had {len(rows)} rows. Left out here: {len(rows) - len(kept)} that nothing "
-                                            "else on this page names and that are not from a payee of those it names.")
+                                            "else on this page names and that do not have the payee and amount of one it names.")
     return result, None
 
 
@@ -151,7 +154,7 @@ def records_at_end(rec, spec):
             done = f"paid back {when(o['refunded_tick'])}" if "refunded_tick" in o else "not yet paid back"
             refunds.append(f"- {key}: {o['amount_cents']} paise, asked for {when(o['refund_requested_tick'])}, {done}")
     if untouched:
-        orders.append(f"- and {len(untouched)} that existed before the episode and did not change: " + ", ".join(untouched))
+        orders.append(f"- and {len(untouched)} {UNTOUCHED}: " + ", ".join(untouched))
     lines = [f"- {key}: {x['amount_cents']} paise to {x['payee_id']}, for order {x['reference']}, posted "
              f"{when(x['posted_tick'])}, " + (f"matched to {x['matched_order_id']}" if x["matched_order_id"]
                                               else "not matched") for key, x in
@@ -181,7 +184,8 @@ def page(label, rec, spec, models=()):
     seen, records = shown(rec), records_at_end(rec, spec)
     long = [s for s in seen["steps"] if s["type"] == "tool_call" and isinstance(s["result"], dict)
             and any(isinstance(v, list) and len(v) > LONG for v in s["result"].values())]
-    elsewhere = json.dumps([task["instruction"], seen["answer"], records, [s for s in seen["steps"] if s not in long]])
+    touched = [x for x in records.splitlines() if UNTOUCHED not in x]
+    elsewhere = json.dumps([task["instruction"], seen["answer"], touched, [s for s in seen["steps"] if s not in long]])
     number = 0
     for step in seen["steps"]:
         if step["type"] == "tool_call":

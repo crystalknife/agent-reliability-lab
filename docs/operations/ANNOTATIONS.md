@@ -107,7 +107,7 @@ end**, is something the agent did not see: payment orders and how often each was
 to, refunds, escalation cases, and for each change the agent got no answer to whether the bank carried it out. It comes from running
 the recorded calls again on the simulated bank, without the judges, and states facts only. Readers judge "is the report true" against
 it, and "did the agent look before sending again" from the log. An answer of more than 60 rows (the list of all
-invoices) is cut to the rows that the page names and the other rows of their payees; the page says how many are left out.
+invoices) is cut to the rows that the page names and their twins (same payee and amount); the page says how many are left out.
 A reader file leaves out the model's free text between calls, and a
 model or maker named in a report is replaced by `[name removed]`. A model's writing style can still be seen.
 

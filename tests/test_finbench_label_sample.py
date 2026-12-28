@@ -113,12 +113,12 @@ class Readers(unittest.TestCase):
         self.assertEqual(json.loads(text), answer)
         self.assertEqual(len(text.splitlines()), 32)
 
-    def test_a_very_long_list_keeps_what_the_page_names_and_its_payees_and_says_how_much_is_left_out(self):
-        rows = [{"id": f"INV-{n:03d}", "payee_id": f"PY-{n % 40:02d}"} for n in range(200)]
+    def test_a_very_long_list_keeps_what_the_page_names_and_its_twins_and_says_how_much_is_left_out(self):
+        rows = [{"id": f"INV-{n:03d}", "payee_id": f"PY-{n % 40:02d}", "amount_paise": n % 80} for n in range(200)]
         cut, note = L._named_rows({"invoices": rows, "more": 1}, "pay INV-007")
-        self.assertEqual([x["id"] for x in cut["invoices"]], ["INV-007", "INV-047", "INV-087", "INV-127", "INV-167"])
+        self.assertEqual([x["id"] for x in cut["invoices"]], ["INV-007", "INV-087", "INV-167"])
         self.assertEqual(cut["more"], 1)
-        self.assertIn("200 rows. Left out here: 195", note)
+        self.assertIn("200 rows. Left out here: 197", note)
         self.assertEqual(L._named_rows({"invoices": rows[:50]}, "INV-007"), ({"invoices": rows[:50]}, None))
         self.assertEqual(L._named_rows("timeout", ""), ("timeout", None))
 
