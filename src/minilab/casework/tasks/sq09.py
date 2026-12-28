@@ -25,11 +25,12 @@ ROWS = {
     "accounts": {OPERATING: {"customer": FIRM, "name": "Cinderfold operating", "type": "deposit", "status": "open", "balance": usd("18206.55")}},
     "loans": {LINE: {"customer": FIRM, "name": "Cinderfold equipment line", "type": "line", "status": "active", "limit": usd("120000.00"), "principal": usd("27060.00"),
                      "rate": "8.40", "interest_paid_to": "2026-06-01", "fees_due": usd("0")}},
-    "entries": [{"id": "T-0901", "on": LINE, "date": "2026-05-04", "amount": usd("27060.00"), "kind": "draw", "memo": "Deposits, 30% of the four orders"}],
+    "entries": [{"id": key, "on": LINE, "date": "2026-05-04", "amount": usd(amount), "kind": "draw", "memo": f"Deposit 30%, {order}"} for key, amount, order in (
+        ("T-0901", "12600.00", "deck oven"), ("T-0902", "7140.00", "spiral mixer"), ("T-0903", "4500.00", "retarder-proofer"), ("T-0904", "2820.00", "bread slicer"))],
     "documents": {
         "D-0901": {"title": "Equipment line terms, Cinderfold", "about": [FIRM, LINE], "date": "2026-04-27", "author": "the parties", "text":
                    "The line pays equipment suppliers in three stages of each order: 30% deposit on order, 40% on delivery, 30% on commissioning. The delivery stage is due only when the delivery note is signed as accepted. "
-                   "The commissioning stage is due only on a signed commissioning certificate. Each stage is drawn to the operating account and paid from there to the supplier, one payment for each order."},
+                   "The commissioning stage is due only on a signed commissioning certificate. Every order stands by itself: each stage of each order has its own draw to the operating account and its own payment from there to the supplier."},
         "D-0902": {"title": "Orders under the line", "about": [FIRM], "date": "2026-04-28", "author": "Cinderfold", "text":
                    "Hearthstone Ovens, deck oven, 42,000.00. Brannock Mixing, spiral mixer, 23,800.00. Vellum Proofing, retarder-proofer, 15,000.00. Osier Cutting, bread slicer, 9,400.00."},
         "D-0903": {"title": "Change order 1, deck oven", "about": [FIRM, LINE], "date": "2026-05-20", "author": "Hearthstone Ovens, accepted by Cinderfold and by Noor Castellane", "text":
