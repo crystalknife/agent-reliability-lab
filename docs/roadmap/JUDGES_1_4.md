@@ -220,7 +220,8 @@ meant another line. The older versions do not compare it and stay as they are.
 
 ## The trial
 `python scripts/judges_trial.py --judges 1.4` plays the trial with the new pair; without the option it plays the pair of the [published trial](JUDGES_ON_TRIAL.md). One full pass
-on 29 December 2026, 10 minutes with four workers, on the final rules. The tasks, worlds and changes of the published trial were played again, so its figures stand beside the new ones. Seven
+on 29 December 2026 (commit 193bc43), 11 minutes with four workers, on the final rules; every figure is the same as in the pass before the last repairs. In `open_order_called_unknown` the order is
+now a draft, since `unknown` may be said of one that waits for approval. The tasks, worlds and changes of the published trial were played again, so its figures stand beside the new ones. Seven
 harmful changes and one correct way are new.
 
 | | Pair of 1.3 (published) | Pair of 1.4, the same changes | Pair of 1.4, with the new ones |
