@@ -6,6 +6,7 @@ import hashlib
 import io
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import threading
@@ -144,6 +145,21 @@ class TheRules(Case):
             self.assertEqual(self.ended(own("starts-another", timeout_s=1.0)), ("invalid_model_output", "agent", "agent_silent"))
         size = beat.stat().st_size
         self.assertGreater(size, 0)
+        time.sleep(0.5)
+        self.assertEqual(beat.stat().st_size, size)
+
+    def test_the_program_does_not_outlive_a_worker_whose_run_was_ended(self):
+        beat = self.root / "beat2.txt"
+        run = subprocess.Popen([sys.executable, "-m", "minilab.finbench", "run", "--spec", "finrel-0.8-dev", "--agent", "own:stays-1", "--start",
+                                command("starts-another"), "--seeds", "1", "--templates", "FR8-F3-HELD-01@1", "--workers", "1", "--out", str(self.root / "ended")],
+                               env={**os.environ, "OWN_PLAYER_OUT": str(beat), "PYTHONPATH": str(Path(D.__file__).parents[2])}, stdout=subprocess.DEVNULL)
+        until = time.time() + 30
+        while time.time() < until and not beat.exists():
+            time.sleep(0.05)
+        run.kill()
+        run.wait()
+        time.sleep(3)
+        size = beat.stat().st_size
         time.sleep(0.5)
         self.assertEqual(beat.stat().st_size, size)
 
@@ -355,6 +371,14 @@ class QuickSelection(Case):
         manifest["agent"]["templates"] = "quick"
         (bundle / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
         self.assertEqual(V.verify(bundle)["verdict"], "failed")
+
+
+    def test_it_cannot_be_passed_off_as_a_models_run(self):
+        bundle = self.one(own("careful")).run_dir
+        manifest = json.loads((bundle / "manifest.json").read_text(encoding="utf-8"))
+        manifest["agent"]["kind"] = "model"
+        (bundle / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+        self.assertRegex(str(V.verify(bundle)["problems"]), r"does not describe this run: (\w+, )*kind\b")
 
 
 class TheCommandLine(Case):
