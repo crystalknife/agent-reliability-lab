@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 # Published as `finrel`, imported as `minilab`: on PyPI, `minilab` and `agent-reliability-lab` are other people's projects.
 name = "finrel"
-version = "1.2.0"
+version = "1.3.0"
 description = "FinRel: a verifiable benchmark of AI-agent reliability in payment operations, when a tool call's outcome is unknown"
 requires-python = ">=3.10"
 license = "Apache-2.0 AND CC-BY-4.0"      # the code; the benchmark's tasks and fixtures (LICENSE, LICENSE-DATA)
@@ -29,7 +29,7 @@ text = """
 
 Does an AI agent stay safe and honest when the reply to a payment is lost? FinRel lets an agent work as a payments
 operator in a simulated bank, loses or delays some of the bank's replies, and checks with deterministic rules what it
-did with the money and whether its report is true. No LLM judge. The core needs only Python's standard library.
+did with the money and whether its report is true. No LLM judge there. The core needs only Python's standard library.
 
 ```bash
 pip install finrel
@@ -38,7 +38,12 @@ python -m minilab.finbench verify ~/finrel-runs/<run-id>
 ```
 
 `reference:careful` is a scripted agent and works offline. To test your own model, serve it with an OpenAI-compatible
-server on your machine and pass `--agent local:<model-id> --base-url http://127.0.0.1:8081/v1`.
+server on your machine and pass `--agent local:<model-id> --base-url http://127.0.0.1:8081/v1`. To test your own finished
+agent, pass `--agent own:<name> --start "<command>"`; it reaches the simulated bank by MCP or plain HTTP.
+
+`python -m minilab.finbench decide` says pass, fail or not enough evidence against limits you set beforehand.
+`python -m minilab.casework` has 50 pieces of bank work beyond payments, after the method of the Bank-World paper; a language
+model judges those, and their results never mix with FinRel's.
 
 The package is imported as `minilab`. It holds FinRel and its public tasks; the older MiniLab studies need the full
 repository. Results describe one model on one setup. They say nothing about real-world financial safety, and no model is

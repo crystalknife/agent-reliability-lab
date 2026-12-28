@@ -1,6 +1,14 @@
 # Changelog
 
-## Unreleased
+## v1.3.0: test your own agent, a result to decide on, and 50 pieces of bank work
+
+In short:
+- **Your own finished agent** can take the test, by MCP or plain HTTP.
+- **`decide`** says pass, fail or not enough evidence, against limits that you set beforehand.
+- **`finrel-casework-0.1-dev`:** 50 pieces of bank work beyond payments, after the method of the Bank-World paper.
+- **More about the test itself:** the bank in four harder forms, both judges on trial, and FinRel as tasks for Harbor.
+
+No released suite, bank, judge, metric or result changed. There is still no ranking.
 
 - **Test your own agent.** `run --agent own:<name> --start "<command>"` starts your program for every episode and gives it the simulated bank's address, by
   MCP or plain HTTP. A crash, silence or an end without a report is the agent's failure, each with its own reason. The result is self-reported: it is never
@@ -19,11 +27,14 @@
   [one payment told step by step](docs/STORY.md).
 - **Is the test hard enough?** `run --form a|b|c|d` plays 32 situations on the bank with less and less help after a lost reply; `harder` applies a rule fixed
   before any run. An experiment, never published as a result. [Page](docs/roadmap/HARDER_FORMS.md).
+- **Both judges were put on trial.** `scripts/judges_trial.py` gives the grader and the oracle runs whose right verdict is known: harmful changes, correct
+  ways of working, scripts that do no work, and mistakes planted in the judges. Of 4,689 harmful changes both catch 3,734; the oracle never refused a
+  correct run, the grader did 121 times in 1,268. The gaps are listed, and no released judge changed. [Page](docs/roadmap/JUDGES_ON_TRIAL.md).
 - **`report` and `compare` are faster:** each episode is judged from the execution that verification makes anyway. The records are the same, byte for byte.
 - **Progress is shown at once,** also when the output goes to a file.
 - **`pip install finrel`.** The package is on PyPI since 24 December 2026, beginning with 1.2.0: the same file as in the GitHub release.
-- **A plan for everything after 1.2.0, approved on 24 December 2026:** `docs/roadmap/COMPLETE_PLAN.md`, from six research passes (notes in `docs/research/2026-12-24-complete-plan/`). Nothing
-  in it is part of a release yet. Four statements in older research pages are corrected.
+- **A plan for everything after 1.2.0, approved on 24 December 2026:** `docs/roadmap/COMPLETE_PLAN.md`, from six research passes (notes in `docs/research/2026-12-24-complete-plan/`). This
+  release has its first parts, P0 to P4 and P6. Four statements in older research pages are corrected.
 
 ## v1.2.0: a stricter check of the final report, and a review page for bankers
 

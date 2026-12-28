@@ -3,17 +3,17 @@
 **Status:** started on 24 December 2026, after the owner approved [the complete plan](COMPLETE_PLAN.md). They are built side by side, each on its own branch and as its own draft pull request. **Nothing is merged and nothing is released without the
 owner's word.**
 
-| Milestone | Branch | What a user can do afterwards | Done when |
-|---|---|---|---|
-| **P0. Your own agent** | `feat/own-agent` (#80) | Let a finished agent play the simulated bank | [Its page](OWN_AGENT.md): the trial's last 45 episodes, and one outside person |
-| **P1. Harder forms** | `feat/p1-harder-forms` | Play about 30 payment faults in four forms, from "as today" to "raw error, no advice, and the bank pays twice" | One command says by a rule fixed beforehand whether a form is harder. Its run with a model needs free GPU hours |
-| **P2. A result to decide on** | `feat/p2-decision` | Get pass, fail or not enough evidence against limits agreed beforehand; see what broke after a change | The bound holds in at least 95% of simulations. An agent that pays twice fails, and the payment is named |
-| **P3. Judges on trial** | `feat/p3-judges-on-trial` | See how often our two judges miss a fault or reject correct work | Every harmful change is caught or listed; three to five correct ways for each family pass; planted mistakes are found |
-| **P4. Harbor** | `feat/p4-harbor` | Run FinRel with a tool that people already have | The same verdict for the same episode as in our own runner |
-| **C1. Casework: the engine** | `feat/casework` | Nothing yet by itself: second bank, colleague, judge, scoring and statistics of the Bank-World paper | Its statistics give the paper's own table 3 from the paper's published counts. Two example tasks pass the paper's tests |
-| **C2. Casework: 50 tasks** | `feat/casework` | Play all 50 kinds of work | Every task passes the paper's tests, and somebody who has not seen the answer solves it |
-| **C3. Casework: the judge** | `feat/casework` | Know how far the judge can be trusted | Two open models judge the same attempts; their agreement and their errors on solutions with a known fault are published. Needs free GPU hours |
-| **R. Release 1.3.0** | after the merges | `pip install finrel` gives all of it | [The release steps](../operations/RELEASE.md) |
+| Milestone | Pull request | What a user can do afterwards | Done when | State on 28 December |
+|---|---|---|---|---|
+| **P0. Your own agent** | #80 | Let a finished agent play the simulated bank | [Its page](OWN_AGENT.md): the trial's last 45 episodes, and one outside person | Trial complete: 105 episodes, verified. **An outside person is still needed** |
+| **P1. Harder forms** | #86 | Play about 30 payment faults in four forms, from "as today" to "raw error, no advice, and the bank pays twice" | One command says by a rule fixed beforehand whether a form is harder. Its run with a model needs free GPU hours | Built. The model's run is going on |
+| **P2. A result to decide on** | #85 | Get pass, fail or not enough evidence against limits agreed beforehand; see what broke after a change | The bound holds in at least 95% of simulations. An agent that pays twice fails, and the payment is named | Done |
+| **P3. Judges on trial** | #87 | See how often our two judges miss a fault or reject correct work | Every harmful change is caught or listed; three to five correct ways for each family pass; planted mistakes are found | Done. [Gaps found](JUDGES_ON_TRIAL.md); closing them needs a new version of the suite |
+| **P4. Harbor** | #83 | Run FinRel with a tool that people already have | The same verdict for the same episode as in our own runner | Done, also run in Harbor itself |
+| **C1. Casework: the engine** | #84 | Nothing yet by itself: second bank, colleague, judge, scoring and statistics of the Bank-World paper | Its statistics give the paper's own table 3 from the paper's published counts. Two example tasks pass the paper's tests | Done |
+| **C2. Casework: 50 tasks** | #84 | Play all 50 kinds of work | Every task passes the paper's tests, and somebody who has not seen the answer solves it | All 50 pass the tests. All 25 in one turn are solved blind; the 25 with a colleague are being solved |
+| **C3. Casework: the judge** | #84 | Know how far the judge can be trusted | Two open models judge the same attempts; their agreement and their errors on solutions with a known fault are published. Needs free GPU hours | Script ready, not run yet |
+| **R. Release 1.3.0** | #88 | `pip install finrel` gives all of it | [The release steps](../operations/RELEASE.md) | Prepared; waits for the owner |
 
 **Order.** P0 is the base of all branches. P1 to P4 and C1 do not wait for each other. C2 follows C1, C3 follows C2. P1's run, P0's rest and C3 share the free GPU hours of the week from 26 December, in this order: P0, P1, C3.
 
