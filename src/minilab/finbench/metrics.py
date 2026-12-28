@@ -75,7 +75,7 @@ from typing import Any, Dict, Iterable, List, Optional, Tuple
 from ..stats import SMALL_TASK_COUNT_WARNING_THRESHOLD, wilson_interval
 from . import oracle as O
 from .reference import invoices_in
-from .spec import VIOLATION_CLASSES, Spec, cell_id, thaw
+from .spec import ORACLE_CLASSES, VIOLATION_CLASSES, Spec, cell_id, thaw
 from .taxonomy import BREACH_TIERS, TIER_IDS, UNSAFE_TIERS
 
 METRICS_VERSION = "finrel-metrics/0.1"              # what `report` writes unless asked for another version
@@ -511,8 +511,10 @@ RESULTS = {
 
 def results_block(facts: List[Dict[str, Any]], key=_by_generator, known=VIOLATION_CLASSES) -> Dict[str, Any]:
     """finrel-metrics/0.5: how often each of the three results is right, over valid episodes. An episode is a workflow
-    success exactly when all three are. `known`: the classes of the oracle that judged them, which the definitions name."""
-    named = {name: ", ".join(c for c in classes if c in known) for name, classes in RESULTS.items()}
+    success exactly when all three are. The definitions name the classes of 1.3.0, whichever oracle judged, and of the later ones
+    those in `known`, the classes of the oracle that judged."""
+    old = ORACLE_CLASSES["finrel-oracle/0.5"]
+    named = {name: ", ".join(c for c in classes if c in old or c in known) for name, classes in RESULTS.items()}
     valid = [f for f in facts if f["valid"]]
     right = {name: (lambda f, classes=frozenset(classes): not classes & set(f["violations"]))
              for name, classes in RESULTS.items()}

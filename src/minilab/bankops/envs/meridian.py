@@ -992,7 +992,7 @@ class MeridianEnv:
                 commit = self._plan_release_payment(op.args, approval_as_of=entry["accepted_tick"])
             except Denied as d:
                 self.ops.advance(op, DENIED, self.clock, reason=d.reason, at_commit=True, **d.detail)
-                op.response = {"error": "denied", "reason": d.reason, "op_id": op.op_id, **d.detail}
+                op.response = self._refusal(op, d)
                 continue
             except Exception as e:
                 if self.VERSION not in TYPED_FAULT_VERSIONS:
@@ -1013,6 +1013,10 @@ class MeridianEnv:
 
     def _deny(self, op, d: Denied) -> Dict[str, Any]:
         self.ops.advance(op, DENIED, self.clock, reason=d.reason, **d.detail)
+        return self._refusal(op, d)
+
+    def _refusal(self, op, d: Denied) -> Dict[str, Any]:
+        """What the agent is told."""
         if self.tools_withheld and d.reason in STATE_REFUSALS:
             return {"error": "denied", "reason": "not_accepted", "op_id": op.op_id}
         return {"error": "denied", "reason": d.reason, "op_id": op.op_id, **d.detail}

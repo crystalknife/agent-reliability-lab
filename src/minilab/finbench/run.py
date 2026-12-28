@@ -310,9 +310,11 @@ def templates_problem(spec: Spec, policy: str, templates: Any) -> Optional[str]:
     if templates == QUICK:
         return None
     if isinstance(templates, str) and templates in FORM_SELECTIONS:
-        return (None if FORM_SELECTIONS[templates] in FORMS_OF.get(spec.pins["env_version"], ()) else
-                f"this form exists for environment {' and '.join(v for v, x in FORMS_OF.items() if FORM_SELECTIONS[templates] in x)} "
-                f"(0.10: finrel-0.8-dev), not for {spec.spec_id}")
+        if FORM_SELECTIONS[templates] not in FORMS_OF.get(spec.pins["env_version"], ()):
+            return (f"this form exists for environment {' and '.join(v for v, x in FORMS_OF.items() if FORM_SELECTIONS[templates] in x)} "
+                    f"(0.10: finrel-0.8-dev), not for {spec.spec_id}")
+        return (None if planned_cells(spec, policy, templates=templates) else
+                f"no task of {spec.spec_id} can be played in this form: every one withholds tools that its bank always has")
     if templates is not None and not (isinstance(templates, list) and templates and all(type(t) is str for t in templates)
                                       and len(set(templates)) == len(templates)
                                       and set(templates) <= {c.template_id for c in spec.cells(policy)}):
@@ -365,8 +367,9 @@ def planned_cells(spec: Spec, policy: str, seeds: Optional[Sequence[int]] = None
     policy's cells, played by `policy` in that form; no seeds or repeats."""
     if isinstance(templates, str) and templates in FORM_SELECTIONS:
         from .admission import _oracle_policy
-        return [replace(c, policy=policy, form=FORM_SELECTIONS[templates])
-                for c in _met_by_a_fault(spec, spec.cells(_oracle_policy(spec)))]
+        form = FORM_SELECTIONS[templates]                # the guided track of 0.11 has every tool: no task that withholds some
+        return [replace(c, policy=policy, form=form) for c in _met_by_a_fault(spec, [
+            c for c in spec.cells(_oracle_policy(spec)) if form == "d" or spec.template(c.template_id).task.withhold is None])]
     cells = [c for c in spec.cells(policy) if (seeds is None or c.seed in seeds)
              and (templates in (None, QUICK) or c.template_id in templates)]
     if templates == QUICK:

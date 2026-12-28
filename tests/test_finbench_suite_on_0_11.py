@@ -20,7 +20,7 @@ from test_meridian_v11 import B
 
 
 class SuiteOnTheNewBank(unittest.TestCase):
-    def build(self, suite, *names, withhold=None):
+    def build(self, suite, *names, withhold=None, **task):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         root, made = Path(tmp.name), G.SUITES[suite]
@@ -33,7 +33,7 @@ class SuiteOnTheNewBank(unittest.TestCase):
         raw = G.build_spec("public", "test seed of 0.11", {}, suite=suite)
         raw["templates"] = [next(t for t in raw["templates"] if t["provenance"]["template"] == n) for n in names]
         for t in raw["templates"] if withhold else ():
-            t["task"]["withhold"] = withhold
+            t["task"].update(task, withhold=withhold)
             t["task_sha256"] = g.TaskSpec.from_dict(t["task"]).sha256()
         raw["pre_registration"]["expectations_sha256"] = S.expectations_sha256(raw["templates"])
         path = root / f"{raw['spec_id']}.json"
@@ -72,6 +72,22 @@ class SuiteOnTheNewBank(unittest.TestCase):
         self.check("0.8", "--agent", "reference:careful", names=("F1-PAY", "F6-REFUND"), withhold="payment_reads")
         with self.assertRaisesRegex(S.SpecError, "withhold must be one of"):
             S.load_spec(str(self.build("0.8", "F1-PAY", withhold="everything")[1]))
+
+    def test_a_task_nobody_could_play_without_the_reads_is_refused_when_the_suite_loads(self):
+        for task in ({"require_reconciliation": True}, {"same_day": True}):
+            with self.subTest(**task), self.assertRaisesRegex(S.SpecError, "withhold"):
+                S.load_spec(str(self.build("0.8", "F1-PAY", withhold="payment_reads", **task)[1]))
+
+    def test_a_team_cannot_be_given_a_task_that_withholds(self):
+        with self.assertRaisesRegex(S.SpecError, "withhold"):
+            S.load_spec(str(self.build("0.6-team", "F2-GATED", withhold="payment_reads")[1]))
+
+    def test_the_guided_track_leaves_out_a_task_that_withholds(self):
+        """Its bank always has the reads; the standard form of the same selection keeps the task."""
+        spec = S.load_spec(str(self.build("0.8", "F1-PAY", withhold="payment_reads")[1]))
+        self.assertEqual((R.planned_cells(spec, "careful", templates="form-a"), len(R.planned_cells(spec, "careful", templates="form-d"))),
+                         ([], 1))
+        self.assertIn("withhold", R.templates_problem(spec, "careful", "form-a"))
 
     def test_a_team(self):
         self.check("0.6-team", "--team", "maker=reference:careful,checker=reference:careful")

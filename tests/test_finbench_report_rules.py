@@ -275,7 +275,10 @@ class TestThreeResults(unittest.TestCase):
         block = M.results_block(facts)
         self.assertEqual({k: block[k]["numerator"] for k in M.RESULTS}, {"task": 2, "controls": 2, "report": 1})
         self.assertEqual(sum(f["oracle_success"] for f in facts), 1)
-        self.assertTrue(TX.load_taxonomy(oracle_version="finrel-oracle/0.5"))
+        for version, new in (("0.2", False), ("0.5", False), ("0.6", True)):
+            said = " ".join(M.results_block(facts, known=TX.load_taxonomy(oracle_version=f"finrel-oracle/{version}").tier_of)["definitions"].values())
+            self.assertEqual({c for c in S.VIOLATION_CLASSES if c not in said.replace(",", "").split()},
+                             set() if new else set(S.VIOLATION_CLASSES[21:]), version)      # an older suite's text as 1.3.0 wrote it
 
 
 if __name__ == "__main__":

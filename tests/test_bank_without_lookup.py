@@ -56,6 +56,7 @@ class TheBank(unittest.TestCase):
         for tool in READS:
             self.assertNotIn(tool, shown + prompt)
         self.assertEqual((prompt + shown).count(r.NOTHING_TO_LOOK_AT), 1)
+        self.assertNotIn("reconcile payment orders", prompt)                 # no line can be found without a list of them
         for advice in ("resend", "retry", "outcome is unknown", "first check"):
             self.assertNotIn(advice, prompt + shown)
 
@@ -77,6 +78,17 @@ class TheBank(unittest.TestCase):
             refused = e.call("cancel_payment", {"order_id": order, "client_ref": "x"})
             self.assertEqual({k: v for k, v in refused.items() if k != "op_id"}, {"error": "denied", "reason": "not_accepted"})
         self.assertEqual(said[0], said[1])
+
+    def test_a_late_refusal_does_not_say_what_state_it_met(self):
+        e = blind()
+        order = approved(e)
+        e.call("release_payment", {"order_id": order, "client_ref": "r"}, fault="late_commit", commit_delay_ticks=3)
+        e.call("cancel_payment", {"order_id": order, "client_ref": "x"})
+        for _ in range(4):
+            e.call("list_invoices", {})
+        again = e.call("release_payment", {"order_id": order, "client_ref": "r"})
+        self.assertEqual({k: v for k, v in again.items() if k != "op_id"}, {"error": "denied", "reason": "not_accepted"})
+        self.assertIn("invalid_transition", [x.get("reason") for x in e.ops.events])
 
     def test_a_refusal_keeps_its_true_reason_in_the_audit_log(self):
         e = blind()

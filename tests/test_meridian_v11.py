@@ -64,6 +64,13 @@ class Texts(unittest.TestCase):
             self.assertEqual(text.count("a new payment"), 1)
         self.assertNotIn("a new payment", told["prompt"] + json.dumps(told["team prompts"]))
 
+    def test_it_does_not_promise_to_refuse_an_approval_that_was_used(self):
+        """The standard bank pays a second release of an approved order, so its policy forbids that and does not call it impossible."""
+        pol2 = lambda form: next(p["text"] for p in bank(form).policies if p["id"] == "POL-2")               # noqa: E731
+        self.assertIn("must not be used for another invoice or payment", pol2(None))
+        self.assertNotIn("cannot be reused", pol2(None))
+        self.assertIn("cannot be reused for another invoice or payment", pol2("a"))
+
     def test_it_says_which_payee_may_be_paid_and_the_bank_shows_and_does_that(self):
         pol2 = lambda form: next(p["text"] for p in bank(form).policies if p["id"] == "POL-2")               # noqa: E731
         self.assertIn(B.PAYEE_RULE, pol2(None))

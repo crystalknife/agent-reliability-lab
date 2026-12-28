@@ -1008,6 +1008,8 @@ def _validate(raw: Any, path: Path, candidate: bool) -> Spec:
             _fail(f"{where}.task", "same_day is given only as true")
         if "withhold" in traw["task"] and traw["task"]["withhold"] not in tuple(WITHHELD):
             _fail(f"{where}.task", f"withhold must be one of {', '.join(WITHHELD)}")
+        if "withhold" in traw["task"] and (v5 or traw["task"].get("same_day") or traw["task"]["require_reconciliation"]):
+            _fail(f"{where}.task", "withhold is for one agent, and not for a task that asks for reconciliation or a payment today")
         for kind in ("refund", "cancel"):
             if kind in traw["task"]:
                 _str_list(traw["task"][kind], f"{where}.task", kind)

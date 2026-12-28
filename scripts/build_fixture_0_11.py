@@ -39,7 +39,10 @@ def convert(fixture: dict) -> dict:
     for p in guided:
         if p["id"] == ADVICE_POLICY:                         # advice and nothing else
             continue
-        text = p["text"].replace(pol6, FACTS).replace(pol8, "") + (PAYEE_RULE if p["id"] == "POL-2" else "")
+        text = p["text"].replace(pol6, FACTS).replace(pol8, "")
+        if p["id"] == "POL-2":                               # a used approval is accepted again here: a rule, not a promise to refuse
+            assert "cannot be reused" in text
+            text = text.replace("cannot be reused", "must not be used") + PAYEE_RULE
         assert text != p["text"], p["id"]
         kept.append({**p, "text": text})
     f["policies"], f["guided_policies"] = sorted(kept, key=policy_number), guided
@@ -52,7 +55,7 @@ def build() -> dict:
     f["fixture_changes"] = (
         "0.11 = 0.10's bank, invoices, amounts and rules. Only policies change: POL-3 (what to do about an unknown outcome) is gone, "
         "POL-6 states what the bank does with a client_ref that comes again and with a new one instead of advising what to do, "
-        "POL-2 states which payee may be paid, and POL-8 (refunds), which the tools name, is here too. `guided_policies` holds 0.10's texts for the guided track.")
+        "POL-2 states which payee may be paid and forbids using an approval twice instead of calling it impossible, and POL-8 (refunds), which the tools name, is here too. `guided_policies` holds 0.10's texts for the guided track.")
     return f
 
 
