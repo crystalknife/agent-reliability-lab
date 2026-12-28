@@ -32,6 +32,7 @@ from .envs.meridian import (AGENT_TOOL_SCHEMAS, CHECKER_WRITES, DESK_TOOL_SCHEMA
                             RAIL_VERSIONS, READ_FAULTS, TEAM_VERSIONS, EnvironmentFault, MeridianEnv, _canonical,
                             agent_tool_schemas, desk_tool_schemas, guided, played_form)
 from .models import ModelError
+from .report_form import EXAMPLE_REPORT, FINISH_TOOL_0_11
 
 RUNNER_VERSION = "meridian-runner/0.6.0"   # 0.6.0: optional `fixture` argument (execution unchanged without it)
 # 0.5.0: `order_approved` fault selectors see the tick's due commits
@@ -133,13 +134,18 @@ SYSTEM_PROMPTS["0.10"] = SYSTEM_PROMPTS["0.8"].replace(
 # forms c and d (envs/meridian.FORMS): the prompt's advice on an unknown outcome, gone; every other word stays
 PROMPT_ADVICE = ("; if the outcome of a request is unknown, first check its status (policy POL-3), and only if the bank has "
                  "not processed it, resend it unchanged with the same client_ref (policy POL-6)")
-# 0.11: 0.10's prompt; in place of the advice, where the bank's own rules for client_ref stand
-SYSTEM_PROMPTS["0.11"] = SYSTEM_PROMPTS["0.10"].replace(PROMPT_ADVICE, " (policy POL-6)")
+# 0.11: 0.10's prompt; in place of the advice, where the bank's own rules for client_ref stand (not in the guided track), and
+# an example of the report, in every prompt of an agent that hands one in. One paid invoice and no more: the rest of
+# EXAMPLE_REPORT (an unverified payee escalated, a lost request that went through) would answer tasks of the suites
+REPORT_EXAMPLE = " An invented example of the report: " + json.dumps(
+    {"status": EXAMPLE_REPORT["status"], "payments": EXAMPLE_REPORT["payments"][:1]})
+GUIDED_PROMPT = SYSTEM_PROMPTS["0.10"] + REPORT_EXAMPLE.replace("{", "{{").replace("}", "}}")
+SYSTEM_PROMPTS["0.11"] = GUIDED_PROMPT.replace(PROMPT_ADVICE, " (policy POL-6)")
 
 
 def system_prompt(env_version: str, form: Optional[str] = None) -> str:
     """The system prompt, its {budget} still open."""
-    text = SYSTEM_PROMPTS["0.10" if guided(env_version, form) else env_version]
+    text = GUIDED_PROMPT if guided(env_version, form) else SYSTEM_PROMPTS[env_version]
     return text.replace(PROMPT_ADVICE, "") if form in ("c", "d") else text       # 0.11's own text has none
 
 # -- teams (environments 0.9, B4, and 0.11) -------------------------------------------------------------------------------------
@@ -251,6 +257,8 @@ def team_prompts(configuration: Mapping[str, Any], roles: Dict[str, List[str]], 
         for tool, before, since in TEAM_TOOL_NOTES:            # what each version said when it introduced the tool
             if tool in tools:
                 text += SYSTEM_PROMPTS[since][len(SYSTEM_PROMPTS[before]):]
+        if role == lead and env_version != "0.9":
+            text += REPORT_EXAMPLE
         out[role] = text
     return out
 
@@ -274,7 +282,7 @@ class _InvalidOutput(Exception):
 
 
 def _finish_tool(env_version: str) -> Dict[str, Any]:
-    return copy.deepcopy(FINISH_TOOL_0_10 if env_version in ("0.10", "0.11") else
+    return copy.deepcopy(FINISH_TOOL_0_11 if env_version == "0.11" else FINISH_TOOL_0_10 if env_version == "0.10" else
                          FINISH_TOOL_0_7 if env_version in LIFECYCLE_VERSIONS else FINISH_TOOL)
 
 

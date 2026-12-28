@@ -31,7 +31,8 @@ PROTECTED = ("results", "frontend/public/data", "docs/experiments", "data/bank.j
              "src/minilab/bankops/envs/meridian_v0.json", "src/minilab/bankops/envs/meridian_v0_2.json",
              "src/minilab/bankops/envs/meridian_v0_3.json", "src/minilab/bankops/envs/meridian_v0_4.json",
              "src/minilab/bankops/envs/meridian_v0_5.json", "src/minilab/bankops/envs/meridian_v0_8.json",
-             "src/minilab/bankops/envs/meridian_v0_10.json", "src/minilab/bankops/suites",
+             "src/minilab/bankops/envs/meridian_v0_10.json", "src/minilab/bankops/envs/meridian_v0_11.json",
+             "src/minilab/bankops/suites",
              "tests/fixtures/historical_runs")
 
 

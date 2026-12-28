@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **Environment 0.11, the harder bank** (runner 0.13.0). A lost answer is a bare error, no text says what to do about it, and a release sent again under a new `client_ref` is paid again. The texts state what the bank does with a reference,
+  as an API document would. 0.10's bank stays playable as the guided track. One agent and teams play the same version, and the report has a new form. It has no suite yet, and no model has played it. No older version changed.
+  [Details, and which text states each rule](docs/roadmap/BANK_0_11.md).
+- **The 14 episodes of the harder forms, read one by one:** all 14 released the same payment again under a new reference after a timeout, 13 without looking at anything first. [Counts and causes](docs/roadmap/HARDER_FORMS.md#the-14-episodes-read-one-by-one).
+
 ## v1.3.0: test your own agent, a result to decide on, and 50 pieces of bank work
 
 In short:

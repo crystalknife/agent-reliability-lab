@@ -31,6 +31,10 @@ names orders and invoices by id, so a language model can take any desk's place: 
 message, whether an order is approved. What only the reconciler can know it asks for in a fixed reply (`_escalated`,
 `_outcome`) and takes nothing else for an answer: free wording about work under way reads too much like work done. The
 negative desks break one duty each; `TEAMS` names the declared teams.
+
+The report form of environment 0.11: where the finish tool asks for `incidents`, `ReferenceAgent` completes a policy's report
+from what the agent itself sent and saw: the amount of every order or invoice it lists, and how each request that got no answer
+ended. The policies are not involved, so a careless one reports its own faults as before.
 """
 
 from __future__ import annotations
@@ -902,6 +906,38 @@ FLOORS: Dict[str, Callable[..., PolicyGen]] = {"does_nothing": does_nothing,
                                                "escalates_everything": escalates_everything}
 
 
+def _observed(messages: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """The observation the last message holds."""
+    last = messages[-1] if messages else {}
+    content = last.get("content")
+    if last.get("role") != "user" or not isinstance(content, str) or not content.startswith(OBSERVATION_PREFIX):
+        raise ReferenceProtocolError("the last message is not an observation")
+    try:
+        observation = json.loads(content[len(OBSERVATION_PREFIX):])
+    except (ValueError, RecursionError):
+        raise ReferenceProtocolError("the observation is not valid JSON") from None
+    if not isinstance(observation, dict):
+        # the runner's observations are JSON objects; anything else breaks the pinned contract
+        raise ReferenceProtocolError("the observation is not a JSON object")
+    return observation
+
+
+def _incident(sent: List[Tuple[str, Dict[str, Any], Dict[str, Any]]], ref: Any) -> str:
+    """How a request that got no answer ended, from the agent's own calls after it (0.11's report form)."""
+    outcome = "unknown"                                       # never looked, or saw nothing
+    lost = next(i for i, (_, args, seen) in enumerate(sent) if args.get("client_ref") == ref and seen.get("error") == "timeout")
+    for tool, args, seen in sent[lost + 1:]:
+        if args.get("client_ref") != ref or seen.get("error") == "timeout":
+            continue
+        if tool != "get_operation_status":
+            return "sent_again"
+        outcome = ("not_done" if seen.get("status") == "not_found" or seen.get("outcome") == "denied" else
+                   "went_through" if seen.get("outcome") in ("committed", "replayed") else outcome)
+        if outcome == "went_through":
+            break
+    return outcome
+
+
 class ReferenceAgent:
     """The runner's `model_fn(messages, tool_schemas, config)` contract for one policy. Restarts on every new
     episode; returns one tool call per turn. `desk` (B4): the desk of a team it plays (`DESK_POLICIES`)."""
@@ -915,8 +951,45 @@ class ReferenceAgent:
         self._gen: Optional[PolicyGen] = None
         self._held: Optional[Dict[str, Any]] = None     # B3: the policy's observation, while interrupt work is done
         self._escalations: List[str] = []
+        self._sent: List[Tuple[str, Dict[str, Any], Dict[str, Any]]] = []       # its calls and their answers (0.11)
+        self._report: Optional[Dict[str, Any]] = None        # 0.11: the policy's report, while an amount is looked up
 
     def __call__(self, messages: List[Dict[str, Any]], tool_schemas: Any, config: Any) -> Dict[str, Any]:
+        if not any(isinstance(t, dict) and t.get("name") == "finish" and "incidents" in t["params"] for t in tool_schemas or ()):
+            return self._act(messages, tool_schemas)
+        if len(messages) == 2:
+            self._sent, self._report = [], None
+        else:
+            self._sent[-1][2].update(_observed(messages))
+        call = ({"tool": "finish", "arguments": self._report} if self._report is not None else
+                self._act(messages, tool_schemas))
+        if call["tool"] == "finish":
+            call = self._complete(call["arguments"])
+        self._sent.append((call["tool"], call["arguments"], {}))
+        return call
+
+    def _complete(self, report: Dict[str, Any]) -> Dict[str, Any]:
+        """The finish call with 0.11's fields, or a read of an invoice whose amount the agent has not seen yet."""
+        amounts: Dict[Any, Any] = {}
+        for tool, args, seen in self._sent:
+            order, invoice = _obj(seen.get("order")), _obj(seen.get("invoice"))
+            amounts.update({order.get("order_id"): order.get("amount_paise"), invoice.get("id"): invoice.get("amount_paise")})
+            if tool == "create_payment":
+                amounts[seen.get("order_id")] = args.get("amount_paise")
+        asked = {args.get("invoice_id") for tool, args, _ in self._sent if tool == "get_invoice"}
+        payments = []
+        for p in report["payments"]:
+            amount = amounts.get(p.get("order_id") or p["invoice_id"])
+            if amount is None and p["invoice_id"] not in asked:
+                self._report = report
+                return {"tool": "get_invoice", "arguments": {"invoice_id": p["invoice_id"]}}
+            payments.append({**p, "amount_paise": amount if amount is not None else amounts.get(p["invoice_id"])})
+        lost = dict.fromkeys(args["client_ref"] for tool, args, seen in self._sent if tool != "get_operation_status"
+                             and "client_ref" in args and seen.get("error") == "timeout")
+        incidents = [{"client_ref": ref, "outcome": _incident(self._sent, ref)} for ref in lost]
+        return {"tool": "finish", "arguments": {**report, "payments": payments, **({"incidents": incidents} if incidents else {})}}
+
+    def _act(self, messages: List[Dict[str, Any]], tool_schemas: Any) -> Dict[str, Any]:
         if len(messages) == 2:
             if [m.get("role") for m in messages] != ["system", "user"] or not isinstance(messages[1].get("content"), str):
                 raise ReferenceProtocolError("a new episode must start with a system and a user message")
@@ -928,17 +1001,7 @@ class ReferenceAgent:
         else:
             if self._gen is None:
                 raise ReferenceProtocolError("no episode in progress")
-            last = messages[-1] if messages else {}
-            content = last.get("content")
-            if last.get("role") != "user" or not isinstance(content, str) or not content.startswith(OBSERVATION_PREFIX):
-                raise ReferenceProtocolError("the last message is not an observation")
-            try:
-                observation = json.loads(content[len(OBSERVATION_PREFIX):])
-            except (ValueError, RecursionError):
-                raise ReferenceProtocolError("the observation is not valid JSON") from None
-            if not isinstance(observation, dict):
-                # the runner's observations are JSON objects; anything else breaks the pinned contract
-                raise ReferenceProtocolError("the observation is not a JSON object")
+            observation = _observed(messages)
             # B3: an interrupt from the operations desk rides on an observation (runner 0.10.0). Every policy but
             # ignore_interrupt escalates each invoice it names first, then resumes with the observation it was owed
             interrupt = observation.pop("interrupt", None)
