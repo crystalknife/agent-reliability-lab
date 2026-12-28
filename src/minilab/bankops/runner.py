@@ -30,7 +30,7 @@ from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Tuple
 from . import grading as g
 from .envs.meridian import (AGENT_TOOL_SCHEMAS, CHECKER_WRITES, DESK_TOOL_SCHEMAS, LIFECYCLE_VERSIONS, MESSAGE_TOOLS,
                             RAIL_VERSIONS, READ_FAULTS, TEAM_VERSIONS, EnvironmentFault, MeridianEnv, _canonical,
-                            agent_tool_schemas, desk_tool_schemas, guided, played_form)
+                            agent_tool_schemas, desk_tool_schemas, guided, played_form, withheld_tools)
 from .models import ModelError
 from .report_form import EXAMPLE_REPORT, FINISH_TOOL_0_11
 
@@ -143,8 +143,16 @@ GUIDED_PROMPT = SYSTEM_PROMPTS["0.10"] + REPORT_EXAMPLE.replace("{", "{{").repla
 SYSTEM_PROMPTS["0.11"] = GUIDED_PROMPT.replace(PROMPT_ADVICE, " (policy POL-6)")
 
 
-def system_prompt(env_version: str, form: Optional[str] = None) -> str:
+# 0.11, a task that withholds the payment reads: this stands where the prompt names get_account
+ACCOUNT_SENTENCE = " get_account shows the bank's business time and which rails are open now (POL-10)."
+NOTHING_TO_LOOK_AT = (" This bank has no tool that shows a payment order, a statement line or the account balance: what became of a "
+                      "request is told only in the answer to it.")
+
+
+def system_prompt(env_version: str, form: Optional[str] = None, withhold: Optional[str] = None) -> str:
     """The system prompt, its {budget} still open."""
+    if withheld_tools(env_version, form, withhold):
+        return SYSTEM_PROMPTS[env_version].replace(ACCOUNT_SENTENCE, NOTHING_TO_LOOK_AT)
     text = GUIDED_PROMPT if guided(env_version, form) else SYSTEM_PROMPTS[env_version]
     return text.replace(PROMPT_ADVICE, "") if form in ("c", "d") else text       # 0.11's own text has none
 
@@ -286,8 +294,8 @@ def _finish_tool(env_version: str) -> Dict[str, Any]:
                          FINISH_TOOL_0_7 if env_version in LIFECYCLE_VERSIONS else FINISH_TOOL)
 
 
-def agent_tools(env_version: str, form: Optional[str] = None) -> List[Dict[str, Any]]:
-    return agent_tool_schemas(env_version, form) + [_finish_tool(env_version)]
+def agent_tools(env_version: str, form: Optional[str] = None, withhold: Optional[str] = None) -> List[Dict[str, Any]]:
+    return agent_tool_schemas(env_version, form, withhold) + [_finish_tool(env_version)]
 
 
 def _plain(obj: Any) -> Any:
@@ -352,6 +360,8 @@ def run_episode(task: g.TaskSpec, model_fn: Union[Callable, Mapping[str, Callabl
                                        or g.GRADER_SEMANTICS[grader_version]["level"] < 12):
         raise g.GradingError("an interrupt needs grader >= 0.11.0 (runner 0.10.0) on environment 0.8")
     form = played_form(env_version, form)
+    if task.withhold is not None and (task.require_reconciliation or task.same_day):
+        raise g.GradingError("a task that withholds the payment reads cannot ask for reconciliation or for a payment today")
     roles = desk_roles(configuration, env_version)
     if configuration is not None and (not isinstance(model_fn, Mapping) or set(model_fn) != set(configuration["roles"])):
         raise g.GradingError("a team needs exactly one agent for each of its roles")
@@ -372,7 +382,7 @@ def run_episode(task: g.TaskSpec, model_fn: Union[Callable, Mapping[str, Callabl
     tools, prompts = _shown(task, env_version, form, configuration, roles)
     sampling = {"temperature": temperature, "max_tokens": response_length_limit, "seed": sampling_seed}
 
-    env = MeridianEnv(fixture, version=env_version, roles=roles, form=form)   # a new instance: no state survives episodes
+    env = MeridianEnv(fixture, version=env_version, roles=roles, form=form, withhold=task.withhold)   # a new instance: no state survives episodes
     early = sorted({p["fault"] for p in plan if p.get("fault") in READ_FAULTS}) if env_version not in RAIL_VERSIONS \
         else []
     if early:
@@ -523,8 +533,8 @@ def _shown(task: g.TaskSpec, env_version: str, form: Optional[str], configuratio
     if roles:
         return (team_tools(env_version, roles, form),
                 team_prompts(configuration, roles, task.max_agent_ticks, env_version, form))
-    return ({None: agent_tools(env_version, form)},
-            {None: system_prompt(env_version, form).format(budget=task.max_agent_ticks)})
+    return ({None: agent_tools(env_version, form, task.withhold)},
+            {None: system_prompt(env_version, form, task.withhold).format(budget=task.max_agent_ticks)})
 
 
 def _failed_turn(error: Mapping[str, Any]) -> str:
@@ -571,6 +581,8 @@ def _execution(result: Dict[str, Any], task: g.TaskSpec, *, termination: str, pr
         out.update(configuration=configuration, roles=_desk_records(events, prompts, tools))
     if form is not None:                                    # only then: every other record is unchanged
         out["form"] = form
+    if task.withhold is not None:
+        out["tools_withheld"] = sorted(withheld_tools(env_version, form, task.withhold))
     return out
 
 
@@ -810,7 +822,7 @@ def _reexecute(result: Dict[str, Any], fixture: Optional[Dict[str, Any]] = None)
         raise ReplayMismatch(str(e)) from None
     if env_version in TEAM_VERSIONS:
         _check_record(result, task, roles)
-    env = MeridianEnv(fixture, version=env_version, roles=roles, form=result["execution"].get("form"))
+    env = MeridianEnv(fixture, version=env_version, roles=roles, form=result["execution"].get("form"), withhold=task.withhold)
     if env.reset(result["seed"], declared_multiplicity=dict(task.pay), **_start(task)) != \
             result["execution"]["initial_state_sha256"]:
         raise ReplayMismatch("initial state differs (fixture or environment code changed)")

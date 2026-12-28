@@ -89,7 +89,7 @@ from .. import run_manifest
 from ..bankops import grading as g
 from ..bankops import models as m
 from ..bankops import runner as r
-from ..bankops.envs.meridian import FORMS, FORMS_OF, MeridianEnv, played_form
+from ..bankops.envs.meridian import FORMS, FORMS_OF, MeridianEnv, played_form, withheld_tools
 from . import oracle, reference
 from .agent_door import AgentDidNotStart
 from .spec import Spec, SpecError, canonical_sha256, load_register, load_spec, payability, thaw
@@ -557,7 +557,8 @@ def executed_off_pin(res: Dict[str, Any], pins: Dict[str, Any],
     """The pins an episode's own record contradicts. The record states what the engine actually used: the
     fixture digest is computed by the environment from the very contents it loaded for this episode.
     `configuration`: the team the episode was planned with (None: one agent); a record of another one is off its plan.
-    `form` (P1): the form it was planned in (None: the version's standard one, if it has one); a form shows its own texts."""
+    `form` (P1): the form it was planned in (None: the version's standard one, if it has one); a form shows its own texts.
+    What the episode's task withholds (0.11) must be what the record says was withheld and the tools it was shown."""
     env, ex = res.get("environment") or {}, res.get("execution") or {}
     recorded = {"env_id": env.get("env_id"), "env_version": env.get("env_version"),
                 "fixture_sha256": env.get("fixture_sha256"), "agent_tools_sha256": ex.get("agent_tools_sha256"),
@@ -565,13 +566,21 @@ def executed_off_pin(res: Dict[str, Any], pins: Dict[str, Any],
                 "grading_contract": res.get("contract_version"), "result_schema": res.get("schema")}
     standard = played_form(pins["env_version"], None)
     form = form or standard
+    withhold = ((res.get("task") or {}).get("spec") or {}).get("withhold")
+    try:
+        withheld = sorted(withheld_tools(pins["env_version"], form, withhold)) or None
+    except (TypeError, ValueError):                            # a stored record can claim a set that no bank withholds
+        return ["tools_withheld"]
+    if withheld:
+        pins = {**pins, "agent_tools_sha256": r._sha(r.agent_tools(pins["env_version"], form, withhold))}
     if form != standard:
         roles = r.desk_roles(configuration, pins["env_version"])
         pins = {**pins, "agent_tools_sha256": r._sha(r.team_tools(pins["env_version"], roles, form) if roles else
                                                      r.agent_tools(pins["env_version"], form))}
     wrong = sorted(k for k, v in recorded.items() if v != pins[k])
     return (wrong + ([] if ex.get("configuration") == configuration else ["configuration"])
-            + ([] if ex.get("form") == form else ["form"]))
+            + ([] if ex.get("form") == form else ["form"])
+            + ([] if ex.get("tools_withheld") == withheld else ["tools_withheld"]))
 
 
 def _desks_problem(spec: Spec, policy: str, agent: Any) -> Optional[str]:

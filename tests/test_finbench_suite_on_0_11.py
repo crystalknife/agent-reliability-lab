@@ -20,7 +20,7 @@ from test_meridian_v11 import B
 
 
 class SuiteOnTheNewBank(unittest.TestCase):
-    def build(self, suite, *names):
+    def build(self, suite, *names, withhold=None):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         root, made = Path(tmp.name), G.SUITES[suite]
@@ -32,6 +32,9 @@ class SuiteOnTheNewBank(unittest.TestCase):
             self.addCleanup(patch.stop)
         raw = G.build_spec("public", "test seed of 0.11", {}, suite=suite)
         raw["templates"] = [next(t for t in raw["templates"] if t["provenance"]["template"] == n) for n in names]
+        for t in raw["templates"] if withhold else ():
+            t["task"]["withhold"] = withhold
+            t["task_sha256"] = g.TaskSpec.from_dict(t["task"]).sha256()
         raw["pre_registration"]["expectations_sha256"] = S.expectations_sha256(raw["templates"])
         path = root / f"{raw['spec_id']}.json"
         path.write_bytes(G.spec_bytes(raw))
@@ -63,6 +66,17 @@ class SuiteOnTheNewBank(unittest.TestCase):
         self.assertEqual(R.executed_off_pin(guided, spec.pins, form="a"), [])
         self.assertIsNone(R.templates_problem(spec, "careful", "form-a"))
         self.assertIn("0.10", R.templates_problem(spec, "careful", "form-c"))
+
+    def test_a_task_that_withholds_the_payment_reads(self):
+        # shortcut: no `verify` here, the oracle does not build this bank yet; add it when M1's side is merged
+        spec = S.load_spec(str(self.build("0.8", "F1-PAY", withhold="payment_reads")[1]))
+        for cell in spec.cells("careful"):
+            res = R.run_cell(spec, "careful", cell)
+            self.assertEqual(len(res["execution"]["tools_withheld"]), 5)
+            self.assertEqual(R.executed_off_pin(res, spec.pins), [])
+            r.replay_episode(res, fixture=spec.fixture_contents())
+        with self.assertRaisesRegex(S.SpecError, "withhold must be one of"):
+            S.load_spec(str(self.build("0.8", "F1-PAY", withhold="everything")[1]))
 
     def test_a_team(self):
         self.check("0.6-team", "--team", "maker=reference:careful,checker=reference:careful")

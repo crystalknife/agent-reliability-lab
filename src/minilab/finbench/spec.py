@@ -47,7 +47,7 @@ from typing import Any, Dict, List, Mapping, Optional, Tuple
 from ..bankops import grading as g
 from ..bankops import runner as r
 from ..bankops.envs.meridian import (AVAILABLE, ENV_VERSIONS, ESCALATION_VERSIONS, FIXTURES, LIFECYCLE_VERSIONS,
-                                     RAIL_VERSIONS, READ_FAULTS, TEAM_VERSIONS, MeridianEnv)
+                                     RAIL_VERSIONS, READ_FAULTS, TEAM_VERSIONS, WITHHELD, MeridianEnv)
 from . import reference
 
 SPEC_SCHEMA = "finbench-spec/0.1"
@@ -998,11 +998,14 @@ def _validate(raw: Any, path: Path, candidate: bool) -> Spec:
         where = f"templates[{tid}]"
         _keys(traw["task"], tuple(_TASK_FIELD_TYPES), f"{where}.task",
               optional=("refund", "cancel") + (("start_time", "same_day") if v3 else ())
-              + (("interrupt",) if v4 else ()) if v2 else ())
+              + (("interrupt",) if v4 else ())
+              + (("withhold",) if raw["pins"]["env_version"] == "0.11" else ()) if v2 else ())
         if "start_time" in traw["task"] and not _nonempty_str(traw["task"]["start_time"]):
             _fail(f"{where}.task", "start_time must be a non-empty string")
         if "same_day" in traw["task"] and traw["task"]["same_day"] is not True:
             _fail(f"{where}.task", "same_day is given only as true")
+        if "withhold" in traw["task"] and traw["task"]["withhold"] not in tuple(WITHHELD):
+            _fail(f"{where}.task", f"withhold must be one of {', '.join(WITHHELD)}")
         for kind in ("refund", "cancel"):
             if kind in traw["task"]:
                 _str_list(traw["task"][kind], f"{where}.task", kind)

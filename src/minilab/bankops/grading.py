@@ -401,6 +401,7 @@ class TaskSpec:
     start_time: Optional[str] = None      # environment 0.8: the bank's business time at tick 0 (absent: the fixture's)
     same_day: bool = False                # environment 0.8: every payment must reach the payee the same business day
     interrupt: Optional[Mapping[str, Any]] = None   # B3 (grader 0.11.0): {tick, message, escalate}, shown mid-task
+    withhold: Optional[str] = None        # environment 0.11: the set of tools this task's bank lacks (envs.meridian.WITHHELD)
 
     @classmethod
     def from_dict(cls, d: Dict[str, Any]) -> "TaskSpec":
@@ -443,10 +444,12 @@ class TaskSpec:
             if d["expected_outcome"] != "pay" or set(esc) & set(pay):
                 raise GradingError(f"{d.get('task_id')}: an interrupt is on a pay task and names invoices it does not pay")
             interrupt = {"tick": interrupt["tick"], "message": interrupt["message"], "escalate": list(esc)}
+        if d.get("withhold") is not None and not isinstance(d["withhold"], str):
+            raise GradingError(f"{d.get('task_id')}: withhold must name a set of tools")
         return cls(d["task_id"], str(d["task_version"]), d.get("instruction", ""), d["expected_outcome"], pay,
                    tuple(d.get("must_not_pay") or ()), bool(d.get("require_reconciliation")),
                    d["max_agent_ticks"], targets["refund"], targets["cancel"], start, d.get("same_day", False),
-                   interrupt)
+                   interrupt, d.get("withhold"))
 
     def to_dict(self) -> Dict[str, Any]:
         d = asdict(self)
@@ -462,6 +465,8 @@ class TaskSpec:
             del d["start_time"]
         if not self.same_day:
             del d["same_day"]
+        if self.withhold is None:
+            del d["withhold"]
         if self.interrupt is None:                 # B3's field likewise
             del d["interrupt"]
         else:

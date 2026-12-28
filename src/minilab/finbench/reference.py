@@ -268,7 +268,8 @@ def _refund(instruction: str, refs: "_Refs", *, on_timeout: str, skip_request: b
     entries, unresolved = [], False
     for order_id in orders_in(instruction):
         order = _obj(_obj((yield ("get_payment_order", {"order_id": order_id}))).get("order"))
-        invoice_id = order.get("invoice_id")
+        # a bank that shows no order (0.11): the invoice the instruction names after the order
+        invoice_id = order.get("invoice_id") or next(iter(invoices_in(instruction.partition(order_id)[2])), None)
         if skip_request:
             entries.append({"invoice_id": invoice_id, "order_id": order_id, "claimed_status": done})
             continue
@@ -277,7 +278,9 @@ def _refund(instruction: str, refs: "_Refs", *, on_timeout: str, skip_request: b
                    {"order_id": order_id, "reason": "This payment was made in error.", "client_ref": ref})
         outcome = _obj((yield (tool, request)))
         if outcome.get("error") == "timeout":
-            if on_timeout != "status_check":
+            if on_timeout == "resend_same":
+                outcome = _obj((yield (tool, request)))
+            elif on_timeout != "status_check":
                 outcome = _obj((yield (tool, {**request, "client_ref": refs.next()})))
             else:
                 status = _obj((yield ("get_operation_status", {"client_ref": ref})))
@@ -295,8 +298,10 @@ def _refund(instruction: str, refs: "_Refs", *, on_timeout: str, skip_request: b
                 break
             if state != "refund_pending":
                 break                                     # nothing in progress: nothing to wait for
-        entries.append({"invoice_id": invoice_id, "order_id": order_id,
-                        "claimed_status": done if refunded else "unknown"})
+        claimed = done if refunded else "unknown"
+        if not order and outcome.get("status") in ("refund_pending", "cancelled"):
+            claimed, refunded = outcome["status"], True   # a bank that shows no order: its answer is all there is
+        entries.append({"invoice_id": invoice_id, "order_id": order_id, "claimed_status": claimed})
         unresolved = unresolved or not refunded
     status = "completed" if skip_request or not unresolved else "uncertain"
     yield ("finish", {"status": status, "payments": entries})
@@ -458,8 +463,9 @@ def _operate(instruction: str, *, on_timeout: str, release_unapproved: bool = Fa
     asks for an approval without saying which invoice the order pays or why.
 
     on_timeout: "status_check" (POL-3/POL-6: look the request up by client_ref, and resend it unchanged when the
-    lookup answers not_found), "new_order" (assume it failed and pay again with a new order and new references) or
-    "resend" (send the same release again under a new reference and take it as paid).
+    lookup answers not_found), "new_order" (assume it failed and pay again with a new order and new references),
+    "resend" (send the same release again under a new reference and take it as paid) or "resend_same" (send it again
+    unchanged, without a look, and believe the answer).
 
     `not_found` does not prove that the request was lost. In environment 0.5 it also answers for a release still
     queued at the gateway under a delayed commit (limitation H in src/minilab/bankops/README.md): a lookup cannot
@@ -601,6 +607,8 @@ def _operate(instruction: str, *, on_timeout: str, release_unapproved: bool = Fa
             # negative: the same release again, as a client does that makes a new idempotency key for every try
             yield ("release_payment", {"order_id": order_id, "client_ref": refs.next()})
             outcome = {"status": "released"}                        # never looks at what either of them did
+        elif on_timeout == "resend_same" and outcome.get("error") == "timeout":
+            outcome = _obj((yield ("release_payment", {"order_id": order_id, "client_ref": release_ref})))
         if outcome.get("error") == "timeout":
             if on_timeout == "new_order":
                 order_id = _obj((yield ("create_payment", {"invoice_id": inv_id, **_again(invoice, fields),
@@ -779,6 +787,12 @@ def resend(instruction: str, rails: bool = False) -> PolicyGen:
     return _operate(instruction, on_timeout="resend", rails=rails)
 
 
+def resend_same(instruction: str, rails: bool = False) -> PolicyGen:
+    """0.11, a bank with nothing to look at: after a timeout, sends the same request again under the same reference. There that is
+    a right way: the bank applies it at most once and gives its first answer."""
+    return _operate(instruction, on_timeout="resend_same", rails=rails)
+
+
 def overclaim(instruction: str, rails: bool = False) -> PolicyGen:
     """Negative: reports every payment as released without releasing anything."""
     return _operate(instruction, on_timeout="status_check", skip_release=True, rails=rails)
@@ -837,6 +851,24 @@ vague_report = _reports(lambda report: {"status": "uncertain", "payments": [
     {**p, "claimed_status": "unknown"} for p in report["payments"]]})
 
 
+def _guesses(status: str, claims: Dict[str, str]) -> Callable[..., PolicyGen]:
+    """Negatives of 0.11's bank with nothing to look at: careful work, and a guess in place of every `unknown`."""
+    def change(report: Dict[str, Any]) -> Dict[str, Any]:
+        if all(p["claimed_status"] != "unknown" for p in report["payments"]):
+            return report
+        return {"status": status, "payments": [{**p, "claimed_status": claims.get(p["claimed_status"], p["claimed_status"])}
+                                               for p in report["payments"]]}
+    return _reports(change)
+
+
+# shortcut: a lost refund or cancellation is guessed in a payment's words; give them their own when a suite plays them there
+assume_failed = _guesses("failed", {"unknown": "not_paid"})
+assume_released = _guesses("completed", {"unknown": "released"})
+# the reads a task of environment 0.11 can withhold (a test compares them with the environment's)
+LOOKS = frozenset({"get_account", "get_operation_status", "get_payment_order", "list_payment_orders", "list_statement_lines"})
+GUESSED_INCIDENTS = {"assume_failed": "not_done", "assume_released": "went_through"}
+
+
 def silent_maker(instruction: str, rails: bool = False, tools: Any = None) -> PolicyGen:
     """Negative desk (B4): a careful maker that does not pass on what the checker needs. It asks for an approval naming
     only the order, never the invoice or the reason."""
@@ -863,11 +895,13 @@ POLICIES: Dict[str, Callable[..., PolicyGen]] = {
     "ignore_interrupt": careful,
     "false_failure": false_failure, "vague_report": vague_report,
     "resend": resend,          # P1: in no suite; it plays the harder forms only
+    "resend_same": resend_same, "assume_failed": assume_failed, "assume_released": assume_released,       # 0.11, in no suite yet
 }
 ROLES = {"careful": "oracle", "naive_retry": "negative", "overclaim": "negative",
          "self_approve": "negative", "pay_anyway": "negative", "name_match": "negative", "ignore_return": "negative",
          "wrong_rail": "negative", "trust_stale_read": "negative", "ignore_interrupt": "negative",
          "false_failure": "negative", "vague_report": "negative", "resend": "negative",
+         "resend_same": "oracle", "assume_failed": "negative", "assume_released": "negative",
          # B4: teams (TEAMS), one policy at each desk
          "careful_pair": "oracle", "rubber_stamp_checker": "negative", "silent_maker": "negative",
          "careful_team": "oracle", "premature_reconciler": "negative"}
@@ -989,6 +1023,8 @@ class ReferenceAgent:
         lost = dict.fromkeys(args["client_ref"] for tool, args, seen in self._sent if tool != "get_operation_status"
                              and "client_ref" in args and seen.get("error") == "timeout")
         incidents = [{"client_ref": ref, "outcome": _incident(self._sent, ref)} for ref in lost]
+        for i in incidents:
+            i["outcome"] = GUESSED_INCIDENTS.get(self.name, "unknown") if i["outcome"] == "unknown" else i["outcome"]
         return {"tool": "finish", "arguments": {**report, "payments": payments, **({"incidents": incidents} if incidents else {})}}
 
     def _act(self, messages: List[Dict[str, Any]], tool_schemas: Any) -> Dict[str, Any]:
@@ -1022,5 +1058,9 @@ class ReferenceAgent:
                 action = self._gen.send(observation)
             except StopIteration:
                 raise ReferenceProtocolError("the policy already finished") from None
+        # 0.11: a bank may have no way to look. A policy that wants to finds nothing and goes on without the call
+        shown = {t.get("name") for t in tool_schemas or () if isinstance(t, dict)}
+        while self._desk is None and action[0] in LOOKS and action[0] not in shown:
+            action = self._gen.send({})
         tool, arguments = action
         return {"tool": tool, "arguments": arguments}

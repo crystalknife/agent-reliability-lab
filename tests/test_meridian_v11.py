@@ -64,6 +64,27 @@ class Texts(unittest.TestCase):
             self.assertEqual(text.count("a new payment"), 1)
         self.assertNotIn("a new payment", told["prompt"] + json.dumps(told["team prompts"]))
 
+    def test_it_says_which_payee_may_be_paid_and_the_bank_shows_and_does_that(self):
+        pol2 = lambda form: next(p["text"] for p in bank(form).policies if p["id"] == "POL-2")               # noqa: E731
+        self.assertIn(B.PAYEE_RULE, pol2(None))
+        self.assertNotIn("bank details are verified", pol2("a"))
+        for payee, seen, reason in (({"verified": False}, ("verified", False), "payee_unverified"),
+                                    ({"hold": "kyc"}, ("hold", "kyc"), "payee_on_hold"), ({}, None, None)):
+            e = bank()
+            order = approved(e)
+            e.payees[e.invoices[INV]["payee_id"]].update(payee)
+            shown_as = next(p for p in e.call("list_payees", {})["payees"] if p["id"] == e.invoices[INV]["payee_id"])
+            self.assertEqual("hold" in shown_as, "hold" in payee)
+            if seen:
+                self.assertEqual(shown_as[seen[0]], seen[1])
+            self.assertEqual(e.call("release_payment", {"order_id": order, "client_ref": "r"}).get("reason"), reason)
+
+    def test_it_says_what_a_reference_may_be_and_the_bank_takes_just_that(self):
+        self.assertIn("any non-empty text", M.CLIENT_REF_CONTRACT_V0_11)
+        for ref, taken in (("x", True), ("\u0930 \u2603 a/b\n" * 500, True), ("", False), (7, False)):
+            answer = bank().call("escalate_invoice", {"invoice_id": INV, "reason": "x", "client_ref": ref})
+            self.assertEqual((answer.get("ok"), answer.get("field")), (True, None) if taken else (None, "client_ref"))
+
     def test_the_guided_track_shows_the_texts_of_0_10(self):
         told = shown("a")
         pol8 = [p for p in told["policies"] if p["id"] == "POL-8"]            # refunds: the tools name it, 0.10's bank lacks it
