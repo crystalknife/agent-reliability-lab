@@ -35,6 +35,7 @@ All are **CLAUDE DECIDED**.
 | HB-8 | `reward` is the oracle's success; the grader's is a second key | The oracle's is the workflow success of the metrics record |
 | HB-9 | Two floors, `does_nothing` and `escalates_everything`, outside the list of policies; computed on request (`report --floors`), not stored | No released suite, record or admission changes. They say how far no work gets on exactly these episodes |
 | HB-10 | Only public suites of the installed package | The images install the package; a private suite would have to be copied into them |
+| HB-11 | A folder's name does not say which fault the episode has; `[metadata]` in `task.toml` does | Harbor names containers and folders after it, and an agent with a shell can see those names |
 
 ## Floors
 Oracle success of the two scripts on the quick selection of `finrel-0.8-dev` (105 episodes, measured 28 December 2026). A check of the test, not a result of any model.

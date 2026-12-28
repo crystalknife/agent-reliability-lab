@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import hashlib
 import importlib.metadata
 import json
 import shutil
@@ -310,7 +311,9 @@ def generate(spec_id: str, out: Path, *, templates: Any = R.QUICK, seeds: Option
         raise R.RunRefused(f"{out} is not empty")
     written = []
     for cell in cells:
-        name = f"{cell.template_id}.s{cell.seed}.{cell.world}".replace("@", "-v").lower()
+        # Harbor names containers and folders after this one, and an agent with a shell can see those: no word of the fault
+        mark = hashlib.sha256(f"{spec.sha256} {cell.template_id} {cell.seed} {cell.world}".encode()).hexdigest()[:6]
+        name = f"{cell.template_id}.s{cell.seed}.{mark}".replace("@", "-v").lower()
         which = f"--suite {spec.spec_id} --template {cell.template_id} --seed {cell.seed} --world {cell.world}"
         bank_cmd = ["python", "-m", "minilab.finbench", "bank", *which.split(), "--out", "/record",
                     "--bind", "0.0.0.0", "--port", str(PORT)]

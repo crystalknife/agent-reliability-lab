@@ -140,7 +140,7 @@ class TheSameVerdict(Case):
 
     def test_a_record_that_was_changed_or_is_of_another_episode_is_not_scored(self):
         url, out = self.bank("FR8-F1-PAY-01@1", "none")
-        subprocess.run([sys.executable, str(self.solve_of("fr8-f1-pay-01-v1.s1.none"))], check=True, capture_output=True,
+        subprocess.run([sys.executable, str(self.solve_of("FR8-F1-PAY-01@1", "none"))], check=True, capture_output=True,
                        env={**os.environ, "FINREL_URL": url})
         self.done(out)
         record = json.loads((out / "episode.json").read_text("utf-8"))
@@ -150,8 +150,9 @@ class TheSameVerdict(Case):
             with self.assertRaisesRegex(R.RunRefused, "does not verify"):
                 H.judge("finrel-0.8-dev", template, 1, "none", path)
 
-    def solve_of(self, name):
-        return self.root / "tasks" / name / "solution" / "solve.py"
+    def solve_of(self, template, world):
+        folder, = (f for f in self.tasks if {f'template_id = "{template}"', f'world = "{world}"'} <= set((f / "task.toml").read_text("utf-8").splitlines()))
+        return folder / "solution" / "solve.py"
 
 
 class TheTaskFolders(Case):
@@ -174,7 +175,10 @@ class TheTaskFolders(Case):
             instruction = (folder / "instruction.md").read_text("utf-8")
             self.assertIn("The bank's rules", instruction)
             self.assertIn(H.URL + "/mcp", instruction)
-            self.assertNotIn(folder.name.rsplit(".", 1)[1].split("@")[0] + "@", instruction)     # the fault
+            world, = (line[9:-1] for line in (folder / "task.toml").read_text("utf-8").splitlines() if line.startswith("world = "))
+            self.assertNotIn(world.split("@")[0] + "@", instruction)
+            self.assertNotIn(world.split("@")[0], folder.name)          # the containers are named after it
+        self.assertEqual(len({f.name for f in self.tasks}), len(self.tasks))
 
     def test_a_suite_file_or_an_unknown_episode_is_refused(self):
         with self.assertRaisesRegex(R.RunRefused, "installed package"):
