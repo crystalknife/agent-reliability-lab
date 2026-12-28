@@ -8,7 +8,7 @@
   - τ-bench (MIT);
   - IdempotencyBench (MIT; duplicate side effects under retries);
   - the "Did It Happen?" artifact (MIT).
-- **Bank-World keeps its environments, graders and trajectories private.** Its commercial intent is **UNKNOWN**; do not infer one.
+- **Bank-World keeps its environments, graders and trajectories private.** The paper does not discuss a commercial interest; the author's lab offers evaluations and trained models to companies ([note 01](../research/2026-12-24-complete-plan/01-bank-world.md)).
 - **Limbo and "Did It Happen?" are research results, not products.** Their findings (idempotency contracts dominate; agents misreport duplicates) are public knowledge that buyers can act on without us.
 
 **Implication (INFERRED):** a buyer will not pay for "a banking benchmark" as such. Paid value, if any, must come from:

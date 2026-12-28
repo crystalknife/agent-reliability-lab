@@ -1,7 +1,9 @@
 # The next plan: from a benchmark to a test that a bank can use
 
-**Status:** proposal of 24 December 2026. The owner approved N1 that day, and it is [built](OWN_AGENT.md), except for the trial by an outside person and
-a real model; nothing after it is approved. It continues
+**Replaced on 24 December 2026** by [the complete plan](COMPLETE_PLAN.md), which takes in all steps of this page and which the owner approved. This page is kept for its reasons. What is being
+built stands on [the milestone page](MILESTONES_1_3.md).
+
+**Status then:** proposal of 24 December 2026. The owner approved N1 that day, and it is [built](OWN_AGENT.md). It continues
 [where FinRel stands](../research/FINREL_POSITION_2026-12.md). Which release each milestone belongs to is in [the release plan](RELEASE_PLAN.md). Four new research passes are in [the notes](../research/2026-12-24/), and a critical reader's
 15 objections are worked in. Where the notes differ from this page, this page counts.
 

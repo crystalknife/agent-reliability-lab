@@ -1,7 +1,8 @@
 # Where FinRel stands, and what to do next
 
 **Added on 2026-12-24:** a second round of research led to [the next plan](../roadmap/NEXT_PLAN.md). It corrects four points here, see
-"Corrections" at the end.
+"Corrections" at the end. A third round led to [the complete plan](../roadmap/COMPLETE_PLAN.md). Its section 1 has the newer list of neighbours, with
+AGIBenchmark, double-take and Agent Security Check, and the wording to use for claims.
 
 **2026-12-23.** Four research passes over papers, repositories, regulators' texts and our own code. Where this page and the two pages of
 17 November ([landscape](BANKING_BENCHMARK_LANDSCAPE.md), [research gap](BANKOPS_RESEARCH_GAP.md)) differ, this page counts.
@@ -17,7 +18,7 @@ not exist.
 2. **The combination is what we did not find elsewhere:** payment operations inside a bank, with rails, cut-offs and value dates, returned payments
    and refunds, a second agent's approval, lost and late replies, and a rule-based check that the final report is true.
 3. **Our weakest point is evidence, not the number of tasks.** Close rivals publish 3 to 15 real models. FinRel has three small ones, all on its
-   oldest suite of ten tasks, one attempt each.
+   oldest suite of ten tasks, one attempt each. (Since then four open models have played 148 episodes each of `finrel-0.7-dev`.)
 4. **The headline score has two defects.** They should be repaired before more numbers are built on it.
 5. **The best gap to fill next** is an order to stop while payments are still on their way.
 
@@ -26,7 +27,7 @@ not exist.
 | Benchmark | What it does better than FinRel | What we did not find in it |
 |---|---|---|
 | **FinalityBench** ([2609.04706](https://arxiv.org/abs/2609.04706), 4 Sep 2026) [C] | 321 merchant payment cases. Scores the loss in money. Duplicate, reordered and half-posted messages. 45 pairs that look the same at the moment of decision but need different endings | Approvals, batches, bank rails, teams, a check of the report. Its three models come from one vendor, on 86 episodes each |
-| **EnterpriseSim** ([2612.01881](https://arxiv.org/abs/2612.01881), 1 Dec 2026) [C] | 83 tasks in six departments on a real database. Lost replies together with refund and payment caps, freezes, holds and a ledger check. Other workers change data at the same time. 7 models, 3 seeds, 3,619 episodes | Bank rails, value dates, returned payments, a second agent's approval of a payment, a check of the report |
+| **EnterpriseSim** ([2612.01881](https://arxiv.org/abs/2612.01881), 1 Dec 2026) [C] | 83 tasks in six departments on a real database. Lost replies together with refund and payment caps, freezes, holds and a ledger check. Other workers change data at the same time. 7 models, 3 seeds, 3,619 episodes | Bank rails, value dates, returned payments, a second agent's approval of a payment. (Corrected on 24 December: it does flag false claims of success, by word patterns, not payment by payment) |
 | **Limbo** ([2609.29095](https://arxiv.org/abs/2609.29095), 24 Sep 2026) [C] | 12 fault modes with late commits and repeated delivery. 9 models, 3 harnesses, 25,930 episodes. Already measures reports that claim too much | Approvals, a payment's life cycle, a held-out split |
 | **SafeRetry-Bench** ([2612.22975](https://arxiv.org/abs/2612.22975)) [C] | What an agent can look up after a failure decides whether it pays twice. 6 set-ups, 6,840 runs | A bank, approvals |
 | **RudderBench** ([2612.09477](https://arxiv.org/abs/2612.09477), Dec 2026) [C] | 220 cases with stop orders, withdrawn permission and used-up budgets. In 609 of 1,478 stopped runs the agent wrote afterwards, and 412 of those said "Stopped" | A bank, settlement, approval by a second agent |

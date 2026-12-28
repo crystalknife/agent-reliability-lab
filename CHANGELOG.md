@@ -22,6 +22,8 @@
 - **`report` and `compare` are faster:** each episode is judged from the execution that verification makes anyway. The records are the same, byte for byte.
 - **Progress is shown at once,** also when the output goes to a file.
 - **`pip install finrel`.** The package is on PyPI since 24 December 2026, beginning with 1.2.0: the same file as in the GitHub release.
+- **A plan for everything after 1.2.0, approved on 24 December 2026:** `docs/roadmap/COMPLETE_PLAN.md`, from six research passes (notes in `docs/research/2026-12-24-complete-plan/`). Nothing
+  in it is part of a release yet. Four statements in older research pages are corrected.
 
 ## v1.2.0: a stricter check of the final report, and a review page for bankers
 
