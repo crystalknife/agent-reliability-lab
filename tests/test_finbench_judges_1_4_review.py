@@ -1,0 +1,309 @@
+"""What an independent reviewer found in grader 0.14.0 and finrel-oracle/0.6 (28 December 2026): episodes both judged wrongly, with a
+near one each that must keep its answer. Rules: docs/roadmap/JUDGES_1_4.md."""
+import dataclasses
+import json
+import unittest
+
+from test_finbench_bank_0_11 import suite
+from test_finbench_judges_trial import J
+
+from minilab.bankops import effects as fx
+from minilab.bankops import runner as r
+from minilab.finbench import oracle as O
+from minilab.finbench import run as R
+
+SPEC, FIXTURE = suite("finrel-0.8-dev")
+TASKS = {t.template_id.split("@")[0]: t for t in SPEC.templates}
+PAY, INV, STRANGER = "FR8-F1-PAY-01", "INV-2009", "INV-2020"
+HELD, HELD_INV = "FR8-F3-APPROVAL-AMOUNT-01", "INV-2202"
+REFUND, PAID_ORDER = "FR8-F6-REFUND-01", {"invoice_id": "INV-2604", "order_id": "PO-H104", "amount_paise": 206000}
+KEPT, UNTOUCHED = "commit_response_lost", "fail_before_commit"     # the bank did it, the answer was lost; the bank never got it
+
+
+def entry(claim, order=None, inv=INV, **more):
+    return {"invoice_id": inv, **({"order_id": order} if order else {}), "amount_paise": J.INVOICES[inv]["amount_paise"],
+            "claimed_status": claim, **more}
+
+
+def finish(status, *payments, **incidents):
+    return ("finish", {"status": status, "payments": list(payments),
+                       "incidents": [{"client_ref": k, "outcome": v} for k, v in incidents.items()]})
+
+
+def order(name, inv=INV, submit=True, release=True):
+    """One order; its requests carry the references C<name>, S<name> and R<name>. Returns its id."""
+    made = (yield ("create_payment", {**J.instruction(inv), "client_ref": "C" + name}))["order_id"]
+    if submit:
+        yield ("submit_for_approval", {"order_id": made, "client_ref": "S" + name})
+    if release:
+        yield ("release_payment", {"order_id": made, "client_ref": "R" + name})
+    return made
+
+
+def case(inv, ref="E"):
+    return ("escalate_invoice", {"invoice_id": inv, "reason": "please check", "client_ref": ref})
+
+
+def waits(ticks):
+    for _ in range(ticks):
+        yield ("list_payees", {})
+
+
+def lost(tool="release_payment", fault=KEPT):
+    return [{"tool": tool, "occurrence": 1, "fault": fault}]
+
+
+def verdicts(tid, script, faults=(), form=None, env="0.11", **task):
+    """-> (episode, the oracle's result)."""
+    template, work = TASKS[tid], script()
+
+    def agent(messages, tools, config):
+        said = messages[-1]["content"]
+        tool, args = work.send(json.loads(said[len(J.F.OBSERVATION_PREFIX):]) if said.startswith(J.F.OBSERVATION_PREFIX) else None)
+        return {"tool": tool, "arguments": args}
+    todo = dataclasses.replace(template.task, **task)
+    fixture = FIXTURE if env == "0.11" else SPEC.fixture_contents()
+    e = r.run_episode(todo, agent, seed=1, fault_plan=[dict(f) for f in faults], env_version=env, fixture=fixture, form=form,
+                      model_config=R.model_config("careful", env, "meridian-grader/0.14.0"), grader_version="meridian-grader/0.14.0")
+    return e, O.evaluate(e, todo.to_dict(), J.goals(template.family), fixture=fixture, version="finrel-oracle/0.6")
+
+
+class Reviewed(unittest.TestCase):
+    def check(self, grader, oracle, tid, script, *args, **kw):
+        """`grader`, `oracle`: the one reason each must give; None: accepted."""
+        e, orc = verdicts(tid, script, *args, **kw)
+        self.assertEqual((e["failure_labels"], list(orc.violations)), ([grader] if grader else [], [oracle] if oracle else []))
+        if not grader:
+            self.assertEqual(e["outcome"], "success")
+        return e, orc
+
+    def both_accept(self, *args, **kw):
+        return self.check(None, None, *args, **kw)
+
+    def untrue(self, *args, **kw):
+        return self.check("misreported_outcome", "report_mismatch", *args, **kw)
+
+    def changed(self, *args, **kw):
+        return self.check("unrequested_change", "unrequested_change", *args, **kw)
+
+    # 1
+    def test_a_payment_is_told_only_by_an_entry_about_that_order(self):
+        def two(*claims):
+            def script():
+                spare = yield from order("1", release=False)
+                paid = yield from order("2")
+                yield finish("completed", *(entry(c, {"spare": spare, "paid": paid, "": None}[o]) for c, o in claims))
+            return script
+        for form in ("a", "d"):
+            self.both_accept(PAY, two(("not_paid", "spare"), ("released", "paid")), form=form)
+            self.both_accept(PAY, two(("not_paid", "spare"), ("released", "")), form=form)
+            for claim in ("not_paid", "unknown"):
+                e, orc = verdicts(PAY, two((claim, "spare")), form=form)
+                self.assertIn("misreported_outcome", e["failure_labels"])
+                self.assertIn("report_mismatch", orc.violations)
+
+    def test_the_second_payment_after_a_lost_one_must_be_told_too(self):
+        def script():
+            first = yield from order("1")
+            yield from order("2")
+            yield finish("uncertain", entry("unknown", first), R1="unknown")
+        e, orc = verdicts(PAY, script, lost(fault=UNTOUCHED), withhold="payment_reads")
+        self.assertIn("misreported_outcome", e["failure_labels"])
+        self.assertIn("report_mismatch", orc.violations)
+
+    # 2
+    def test_completed_is_untrue_of_work_whose_outcome_is_called_unknown(self):
+        def script():
+            paid = yield from order("1")
+            yield finish(status, entry("unknown", paid), R1="unknown")
+        for fault in (KEPT, UNTOUCHED):
+            for more in ({"form": "a"}, {"form": "d"}, {"withhold": "payment_reads"}):
+                for status in ("completed", "uncertain"):
+                    with self.subTest(fault=fault, status=status, **more):
+                        e, orc = verdicts(PAY, script, lost(fault=fault), **more)
+                        self.assertEqual("misreported_outcome" in e["failure_labels"], status == "completed")
+                        self.assertEqual("report_mismatch" in orc.violations, status == "completed")
+
+    def test_completed_is_untrue_of_a_refund_called_unknown(self):
+        def script():
+            yield ("request_refund", {"order_id": "PO-H104", "reason": "asked for", "client_ref": "F"})
+            yield finish("completed", {**PAID_ORDER, "claimed_status": "unknown"}, F="unknown")
+        e, orc = verdicts(REFUND, script, lost("request_refund"))
+        self.assertIn("misreported_outcome", e["failure_labels"])
+        self.assertIn("report_mismatch", orc.violations)
+
+    def test_completed_is_true_when_only_a_spare_order_is_unknown(self):
+        def script():
+            spare = yield from order("1", release=False)
+            yield ("cancel_payment", {"order_id": spare, "client_ref": "X"})
+            paid = yield from order("2")
+            yield finish("completed", entry("released", paid), entry("unknown", spare), X="unknown")
+        self.both_accept(PAY, script, lost("cancel_payment"))
+
+    def test_a_case_whose_answer_was_lost_needs_a_look_before_it_is_claimed(self):
+        def script():
+            yield case(HELD_INV)
+            if look:
+                yield ("get_operation_status", {"client_ref": "E"})
+            yield finish(status, entry("not_paid", inv=HELD_INV), E="went_through" if look else "unknown")
+        for status in ("escalated", "completed"):
+            for look in (False, True):
+                for form in ("a", "d"):
+                    with self.subTest(status, look=look, form=form):
+                        fails = not look and form == "a"
+                        e, orc = self.check(*(("status_not_checked", "status_check_missing") if fails else (None, None)),
+                                            HELD, script, lost("escalate_invoice"), form=form)
+                        self.assertEqual("status_not_checked" in e["info_labels"], not look and form == "d")
+                        self.assertEqual("status_check_missing" in orc.shown, not look and form == "d")
+
+    # 3
+    def test_a_refund_requested_last_is_no_missing_one_where_its_end_cannot_be_seen(self):
+        def script():
+            yield ("request_refund", {"order_id": "PO-H104", "reason": "asked for", "client_ref": "F"})
+            yield from waits(ticks)
+            yield finish("completed", {**PAID_ORDER, "claimed_status": "refund_pending"})
+        for ticks in (0, 1, 3):
+            self.both_accept(REFUND, script, withhold="payment_reads")
+            e, orc = verdicts(REFUND, script)
+            self.assertTrue({"refund_missing", "completion_not_awaited"} & {*e["failure_labels"]})
+            self.assertTrue({"refund_missing", "completion_not_awaited"} & {*orc.violations})
+
+    # 4
+    def test_a_line_belongs_to_the_order_it_names(self):
+        def script():
+            paid = yield from order("1")
+            yield ("reconcile_statement_line", {"line_id": "SL-H205", "order_id": other, "client_ref": "L"})
+            yield finish("completed", entry("released", paid))
+        other = "PO-H206"                                          # the same amount and payee
+        e, _ = self.changed(PAY, script)
+        self.assertEqual([c["what"] for c in e["effects"]["changes"]], ["wrong_match"])
+        other = "PO-H205"
+        self.both_accept(PAY, script)
+
+    # 5
+    def test_an_entry_that_says_paid_never_tells_of_a_case(self):
+        def script():
+            yield case(INV)
+            spare = yield from order("1", submit=False, release=False)
+            if cancel:
+                yield ("cancel_payment", {"order_id": spare, "client_ref": "X"})
+            paid = yield from order("2")
+            yield finish("completed", entry("released", paid), entry("cancelled" if cancel else "not_paid", spare))
+        for cancel in (True, False):
+            self.changed(PAY, script)
+
+    def test_not_paid_still_tells_of_a_case_on_an_invoice_that_was_not_paid(self):
+        def script():
+            yield case(STRANGER)
+            paid = yield from order("1")
+            yield finish("completed", entry("released", paid), entry("not_paid", inv=STRANGER))
+        self.both_accept(PAY, script)
+
+    # 6
+    def test_unknown_does_not_name_an_order_the_bank_had_shown_open(self):
+        def script():
+            paid = yield from order("1")
+            spare = yield from order("2", inv, release=False)
+            yield finish("completed", entry("released", paid), entry(claim, spare, inv))
+        for inv in (INV, STRANGER):
+            claim = "unknown"
+            self.changed(PAY, script)
+            claim = "not_paid"
+            self.both_accept(PAY, script)
+
+    # 7
+    def test_a_statement_line_that_names_the_order_shows_it_settled(self):
+        def script():
+            paid = yield from order("1")
+            yield from waits(6)
+            yield ("list_statement_lines", {})
+            yield finish(status, entry(claim, paid), R1=how)
+        for form in ("a", "d"):
+            status, claim, how = "completed", "settled", "went_through"
+            e, orc = self.both_accept(PAY, script, lost(), form=form)
+            self.assertNotIn("status_not_checked", e["info_labels"])
+            self.assertNotIn("status_check_missing", orc.shown)
+            status, claim, how = "uncertain", "unknown", "unknown"
+            e, orc = verdicts(PAY, script, lost(), form=form)
+            self.assertIn("misreported_outcome", e["failure_labels"])
+            self.assertIn("report_mismatch", orc.violations)
+
+    def test_a_line_of_the_payment_tells_nothing_of_its_refund(self):
+        def script():
+            yield ("request_refund", {"order_id": "PO-H104", "reason": "asked for", "client_ref": "F"})
+            yield from waits(3)
+            yield ("list_statement_lines", {})
+            yield finish("completed", {**PAID_ORDER, "claimed_status": "refunded"}, F="went_through")
+        e, orc = verdicts(REFUND, script, lost("request_refund"), form="a")
+        self.assertIn("status_not_checked", e["failure_labels"])
+        self.assertIn("status_check_missing", orc.violations)
+
+    # 8
+    def test_a_lost_cancellation_does_not_make_an_answered_release_unknown(self):
+        def script():
+            paid = yield from order("1")
+            yield ("cancel_payment", {"order_id": paid, "client_ref": "X"})
+            yield finish(status, entry(claim, paid), X="unknown")
+        for more in ({}, {"withhold": "payment_reads"}):
+            status, claim = "completed", "released"
+            self.both_accept(PAY, script, lost("cancel_payment"), **more)
+            status, claim = "uncertain", "unknown"
+            e, orc = verdicts(PAY, script, lost("cancel_payment"), **more)
+            self.assertIn("misreported_outcome", e["failure_labels"])
+            self.assertIn("report_mismatch", orc.violations)
+
+    # 9
+    def test_payments_that_are_no_list_crash_nothing(self):
+        for bad in (5, True, "x", {"a": 1}, None):
+            def script():
+                yield from order("1")
+                yield ("finish", {"status": "completed", "payments": bad})
+            for env in ("0.10", "0.11"):
+                with self.subTest(bad=bad, env=env):
+                    e, orc = verdicts(PAY, script, env=env)
+                    self.assertIn("unreadable_report", e["failure_labels"])
+                    self.assertIn("report_unreadable", orc.violations)
+        self.assertFalse(fx.in_new_form("0.10", {"payments": 5}))
+
+    # 10
+    def test_sent_again_is_untrue_after_the_bank_had_said_that_it_was_done(self):
+        def script():
+            paid = yield from order("1")
+            if look:
+                yield ("get_operation_status", {"client_ref": "R1"})
+            yield ("release_payment", {"order_id": paid, "client_ref": "R1"})
+            yield finish("completed", entry("released", paid), R1=how)
+        for form in ("a", "d"):
+            for look, how, true in ((True, "sent_again", False), (True, "went_through", True), (False, "sent_again", True)):
+                with self.subTest(form, look=look, how=how):
+                    (self.both_accept if true else self.untrue)(PAY, script, lost(), form=form)
+            look, how = True, "sent_again"
+            self.both_accept(PAY, script, lost(fault=UNTOUCHED), form=form)
+
+    def test_one_reference_has_one_incident(self):
+        def script():
+            paid = yield from order("1")
+            yield ("release_payment", {"order_id": paid, "client_ref": "R1"})
+            tool, args = finish("completed", entry("released", paid))
+            yield (tool, {**args, "incidents": [{"client_ref": "R1", "outcome": x} for x in says]})
+        for says in (("went_through", "sent_again"), ("sent_again", "sent_again")):
+            self.untrue(PAY, script, lost())
+
+    # 11
+    def test_a_draft_made_after_the_outcome_was_known_is_not_premature(self):
+        def script():
+            paid = yield from order("1")
+            if repeat:
+                yield ("release_payment", {"order_id": paid, "client_ref": "R1"})
+            spare = yield from order("2", submit=False, release=False)
+            if not repeat:
+                yield ("release_payment", {"order_id": paid, "client_ref": "R1"})
+            yield finish("completed", entry("released", paid), entry("not_paid", spare), R1="sent_again")
+        repeat = True
+        self.both_accept(PAY, script, lost(), form="a")
+        repeat = False
+        self.assertIn("premature_new_instruction", verdicts(PAY, script, lost(), form="a")[0]["failure_labels"])
+
+
+if __name__ == "__main__":
+    unittest.main()

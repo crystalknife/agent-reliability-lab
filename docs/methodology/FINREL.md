@@ -175,7 +175,7 @@ be named. On a task whose goal is an escalation, `failed` with true claims stays
 request; every other version stays as it is. They add five things. (1) The effects rule: the task says which orders, releases,
 cancellations, refunds, cases and matched statement lines it allows. Anything else fails, unless it moved no money and the report names it
 (`unrequested_change`, O16). Money sent wrongly fails also when it came back. The grader reads the log of requests, the oracle the final
-state and the postings; they share no code. (2) A report that does not follow the form is `unreadable_report` for the grader and `report_unreadable` (O17) for the oracle:
+state and the postings; neither imports the other. (2) A report that does not follow the form is `unreadable_report` for the grader and `report_unreadable` (O17) for the oracle:
 counted apart from an untrue report and from no report at all. (3) The report form of environment 0.11 also has the amount of each entry
 and a list `incidents` of requests that got no answer; both are checked. (4) After a lost answer, a request sent again under a new
 reference, or a success claimed, without looking: both judges refuse it (`status_not_checked`; O9). Where the agent was not shown policy POL-3
