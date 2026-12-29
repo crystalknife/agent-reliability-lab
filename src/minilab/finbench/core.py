@@ -39,6 +39,7 @@ SPEC_ID = "finrel-core-1"
 DAYS_ID = "finrel-core-1-days"
 LONG_ID = "finrel-core-1-long"
 LONG_IN_SUITE = False                   # True: the suite has the long days too. Then a new page, registration and admission
+SEALED_SHA256 = ""                      # digest of the 4 sealed situations, which are kept outside the repository; empty: none registered
 VERSION = "1.0-core"                    # the budget rule 6k+8r+16, and one world per template (spec.one_world)
 ENV_VERSION = "0.11"
 FIXTURE_FILE = "finrel-fixture-core-1.json"
@@ -425,6 +426,8 @@ def build_spec(seed: str = SEED, fixture: Optional[Dict[str, Any]] = None, pilot
             t["expectations"] = {agent: {t["worlds"][0]: row[t["provenance"]["template"]]} for agent, row in cells.items()
                                  if t["provenance"]["template"] in row}
         raw["pre_registration"]["expectations_sha256"] = S.expectations_sha256(templates)
+        if SEALED_SHA256:
+            raw["heldout"] = {"spec_id": f"{SPEC_ID}-heldout", "spec_sha256": SEALED_SHA256, "templates": 4, "generator": GENERATOR}
     return raw
 
 

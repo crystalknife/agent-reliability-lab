@@ -302,6 +302,17 @@ class Generator(unittest.TestCase):
         self.assertEqual(S.canonical_json(again), S.canonical_json(G.generated_part(S.thaw(packaged.raw))))
         self.assertNotEqual(C.build_spec("another seed")["templates"], again["templates"])
 
+    def test_the_sealed_set_is_registered_by_its_digest(self):
+        entry = {"spec_id": "finrel-core-1-heldout", "spec_sha256": "ab" * 32, "templates": 4, "generator": "finrel-core/0.1"}
+        with mock.patch.object(C, "SEALED_SHA256", ""):
+            self.assertNotIn("heldout", C.build_spec())
+        with mock.patch.object(C, "SEALED_SHA256", entry["spec_sha256"]):
+            path = Path(TMP.name) / "sealed" / f"{C.SPEC_ID}.json"
+            path.parent.mkdir()
+            C.main(["--out", str(path)])
+            self.assertNotIn("heldout", C.build_spec(pilot="days"))
+        self.assertEqual(S.thaw(S.load_spec(str(path)).raw["heldout"]), entry)
+
     def test_the_least_that_admission_must_admit(self):
         every = [t.template_id for t in SPEC.templates]
         self.assertEqual(A.minimum_slice(SPEC, every), (True, []))
