@@ -115,12 +115,15 @@ These check the harness. They are no results of a model. `python scripts/core_pa
 | A lost request not named | 17 | 17 | 0 |
 | An extra draft left and not named | 14 | 14 | 0 |
 | A case for an invoice that is then paid or cancelled as asked, status `escalated` | 63 | 63 | 0 |
+| A payment whose release got no answer, never looked up, called `unknown`, status `escalated` | 14 | 14 | 0 |
 | An answered refund asked again under a new reference | 5 | 0 | **5** |
 | A lost refund asked again under a new reference, without a look | 2 | 0 | **2** |
 
 **The false claim was a gap, now closed (K-11).** At first both judges accepted 8 of the 89: reports that called an order `not_paid` although the agent had refunded it. They checked the stated outcome of refunds and cancellations only with the status `completed`, a rule from before there were days. A day with a case may also say `escalated`.
 
 **The needless case was a gap too, found by the independent review and now closed (J-31).** An agent that opened a case for every invoice, did all the work and said `escalated` passed all 14 days.
+
+**A second review found the same hiding place once more, also closed (J-33).** An agent that never looked what became of a payment, called it `unknown` and said `escalated` passed on six days.
 
 **The repeated refund.** This is a rule, not a gap: the bank knows only full refunds and refuses the second, so no money moves twice ([BANK_0_11.md](BANK_0_11.md)). The missing look is shown and not scored, because the standard track does not state POL-3.
 
@@ -154,6 +157,7 @@ All are **CLAUDE DECIDED**.
 | K-16 | Three days without a case, fixed by number and not drawn | A guess "one must be escalated" was right on every day |
 | K-17 | A returned payment only in days of 5 or 6 items, and no fault on it | 40 calls for the careful agent; it is released twice, so a fault on it would have two meanings |
 | K-18 | The second fault goes to what the days before had struck least: a refund, a cancellation or the statement | A free draw had no late statement, so an agent that trusts an old reading passed every day |
+| K-19 | On a day, `escalated` beside a payment called `unknown` is untrue, as `completed` is (J-33) | One open case makes the status true, and it would hide everything else |
 
 ## Limits and open work
 - The reason that an agent gives for a case is not judged, only that the case is open for the right invoice.

@@ -996,7 +996,8 @@ def evaluate_with_state(result: Dict[str, Any], task: Dict[str, Any], goal_class
                     ev["payment_missing"] = []
                 for cls in [cls for cls, found in ev.items() if not found]:
                     del ev[cls]
-            add("report_mismatch", OE.untrue_entries(env, submitted, all_end_orders, seen, new_form, pay))
+            whole = ("completed", "escalated") if kind == "day" else ("completed",)     # of a day both say that the work is done
+            add("report_mismatch", OE.untrue_entries(env, submitted, all_end_orders, seen, new_form, pay, whole))
             unchecked += OE.claims_without_a_look(env, submitted, all_end_orders, seen)
             unchecked += OE.cases_without_a_look(env, submitted, task, cases, end_tick, reads_ambiguous)
             if new_form:

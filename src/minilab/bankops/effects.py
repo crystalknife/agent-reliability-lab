@@ -217,12 +217,13 @@ def payment_untold(report: Mapping[str, Any], orders: Mapping[str, Mapping[str, 
             if oid not in before and o["status"] in PAID_CLAIMS and o["invoice_id"] in named and oid not in told]
 
 
-def completed_unknown(report: Mapping[str, Any], pay: Mapping[str, int]) -> List[Row]:
-    """`completed` although the report calls a payment the task asked for unknown and does not tell of it as paid by another entry."""
-    if report["status"] != "completed":
+def completed_unknown(report: Mapping[str, Any], pay: Mapping[str, int], day: bool) -> List[Row]:
+    """`completed` although the report calls a payment the task asked for unknown and does not tell of it as paid by another entry.
+    Of a working day `escalated` says as much: it is done, and a case is open."""
+    if report["status"] not in (("completed", "escalated") if day else ("completed",)):
         return []
     says = [(p["invoice_id"], p["claimed_status"]) for p in report["payments"]]
-    return [{"invoice_id": inv, "order_id": None, "claimed_status": "completed", "verdict": "misreported"} for inv, times in pay.items()
+    return [{"invoice_id": inv, "order_id": None, "claimed_status": report["status"], "verdict": "misreported"} for inv, times in pay.items()
             if (inv, "unknown") in says and sum(i == inv and claim in PAID_CLAIMS for i, claim in says) < times]
 
 

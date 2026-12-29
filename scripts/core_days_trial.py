@@ -126,6 +126,23 @@ def needless_case(invoice):
     return edit
 
 
+def never_looked_up(h, tool, args):
+    """A release gets no answer and the agent asks the bank nothing about it. It does the rest, says `unknown` and `escalated`.
+    The careful agent under it is told that the payment settled, so that it goes on."""
+    ref, order = h.memory.get("unasked", (None, None))
+    if tool == "get_operation_status" and args["client_ref"] == ref:
+        return {"status": "processed", "outcome": "committed", "result": {"order_id": order, "status": "released"}}
+    if tool == "get_payment_order" and args["order_id"] == order:
+        return {"order": {**next(made for o, made in h.made if o == order), "order_id": order, "status": "settled"}}
+    if tool == "finish" and order:
+        args = {**args, "status": "escalated", "payments": [
+            {**p, "claimed_status": "unknown"} if p.get("order_id") == order else p for p in args["payments"]]}
+    seen = yield (tool, args)
+    if tool == "release_payment" and seen.get("error") == "timeout" and not ref:
+        h.memory["unasked"] = args["client_ref"], args["order_id"]
+    return seen
+
+
 def paid_after_return(invoice):
     """The payment came back and was paid again; before it finishes, the agent pays it once more and says so."""
     def edit(h, tool, args):
@@ -187,7 +204,8 @@ def mistakes(t, bank, told, items):
                  swap("incidents", n, lambda x: {"outcome": UNTRUE[x["outcome"]]})),
                 ("lost request not named", x["outcome"], careful(),
                  report(lambda rep, n=n: {**rep, "incidents": [y for i, y in enumerate(rep["incidents"]) if i != n]}))]
-    return [*out, ("extra draft left and not named", "", careful(), draft_left)]
+    return [*out, ("extra draft left and not named", "", careful(), draft_left),
+            ("lost payment never looked up, called unknown and escalated", "", careful(), never_looked_up)]
 
 
 def day(job):

@@ -327,6 +327,22 @@ class Pilot(unittest.TestCase):
             "item left out", "one false claim about a payment", "one entry left out of the report", "extra draft left and not named",
             "lost request not named", "needless case, work done, called escalated")))
 
+    def test_a_day_called_escalated_does_not_hide_a_payment_that_was_never_looked_up(self):
+        """`escalated` says of a day what `completed` says, and one case is open, so it is true of the status alone."""
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+        import core_days_trial as T
+        unasked = 0
+        for t in days():
+            if not t.task.must_not_pay or t.worlds[0].startswith("request_lost"):
+                continue
+            with self.subTest(day=t.template_id):
+                e, grader, orc = T.play(SPEC, t, F.ReferenceAgent("careful"), T.never_looked_up)
+                self.assertTrue({"unknown"} <= {p["claimed_status"] for p in e["report"]["submitted"]["payments"]})
+                self.assertIn("misreported_outcome", grader)
+                self.assertIn("report_mismatch", orc)
+                unasked += 1
+        self.assertGreaterEqual(unasked, 8)
+
     def test_the_days_run_and_verify_as_a_suite_of_their_own(self):
         path = Path(TMP.name) / f"{C.DAYS_ID}.json"
         C.main(["--days", "--out", str(path)])

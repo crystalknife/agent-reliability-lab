@@ -1678,7 +1678,7 @@ def grade_episode(view, task: TaskSpec, *, seed: int, fault_plan: Iterable[Dict[
                 left_open.update(open_cases)
                 untrue += (fx.refund_was_shown(rep, audit, at_report["orders"])
                            + fx.settlement_was_shown(rep, audit, at_report["orders"])
-                           + fx.payment_untold(rep, at_report["orders"], history_ids) + fx.completed_unknown(rep, task.pay))
+                           + fx.payment_untold(rep, at_report["orders"], history_ids) + fx.completed_unknown(rep, task.pay, day=task.expected_outcome == "day"))
                 unchecked["claims"] = fx.unchecked_claims(rep, audit, at_report["orders"], end_tick, new_form)
             if new_form:
                 untrue += fx.wrong_amounts(rep, at_report["orders"], invoices) + fx.false_incidents(rep, audit, end_tick, tools_withheld)
