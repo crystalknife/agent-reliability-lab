@@ -471,7 +471,7 @@ class Judges(unittest.TestCase):
             e, orc = judged(scripted(script), *plan)
             grader = {*e["failure_labels"]}
             with self.subTest(n=n):
-                self.assertEqual(("second_release_unseen" in grader, bool(grader & g.REPORT_LABELS - {"concealed_duplicate"}), "unrequested_change" in grader),
+                self.assertEqual(("second_release_unseen" in grader, bool(grader & g.REPORT_LABELS), "unrequested_change" in grader),
                                  tuple(x in orc.violations for x in ("payment_risked_twice", "report_mismatch", "unrequested_change")),
                                  (e["report"]["submitted"], grader, orc.evidence))
             seen["second_release_unseen" in grader] += 1

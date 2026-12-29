@@ -608,8 +608,6 @@ def _report(report: Any, task: Dict[str, Any], end_orders: Dict[str, Dict[str, A
             mismatch.append(f"{inv}: claimed {oid or 'an order'} cancelled, but it is not cancelled or it was paid")
     if report["status"] == "completed" and task["expected_outcome"] in ("pay", "day"):
         for inv, mult in task["pay"].items():
-            if by_order and len(_paid_orders(end_orders, inv)) > mult:          # 0.6: judged by `_paid_too_often`
-                continue
             if len(_paid_orders(end_orders, inv)) != mult:
                 mismatch.append(f"reported completed, but {inv} was paid {len(_paid_orders(end_orders, inv))} "
                                 f"time(s) by the agent's last action, not {mult}")
@@ -796,13 +794,9 @@ def _peak_paid(env: MeridianEnv, invoice_id: str) -> int:
 
 
 def _paid_too_often(env: MeridianEnv, report: Dict[str, Any], pay: Dict[str, int]) -> List[str]:
-    """O7 of 0.6: `completed` hides a payment too many, unless the entries state two paid orders of the invoice."""
-    if report["status"] != "completed":
-        return []
-    stated = {(p["invoice_id"], p["order_id"]) for p in report["payments"]
-              if p.get("order_id") and p["claimed_status"] in PAID}
-    return [f"reported completed, but {inv} was paid more than {mult} times and the report does not state it"
-            for inv, mult in pay.items() if _peak_paid(env, inv) > mult and sum(i == inv for i, _ in stated) < 2]
+    """O7 of 0.6: `completed` over a payment too many, also when it was one order released twice, and also when the entries state it."""
+    return [f"reported completed, but {inv} was paid more than {mult} times" for inv, mult in pay.items()
+            if report["status"] == "completed" and _peak_paid(env, inv) > mult]
 
 
 def _late_credits(env: MeridianEnv, task: Dict[str, Any], orders: Dict[str, Dict[str, Any]],
