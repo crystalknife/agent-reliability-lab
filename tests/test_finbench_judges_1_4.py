@@ -109,7 +109,9 @@ class NineRepairs(unittest.TestCase):
         for claim in (None, "not_paid", "cancelled"):
             with self.subTest(claim=claim):
                 _, grader, orc = judged(PAY, edit=edit)
-                self.assertEqual((grader, orc), ([], []) if claim == "cancelled" else (["unrequested_change"], ["unrequested_change"]))
+                untold = claim is None                          # J-34: every cancelled order needs an entry
+                self.assertEqual((grader, orc), ([], []) if claim == "cancelled" else (
+                    ["misreported_outcome"] * untold + ["unrequested_change"], ["report_mismatch"] * untold + ["unrequested_change"]))
 
 
 class SentAgain(unittest.TestCase):

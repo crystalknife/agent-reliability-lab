@@ -162,10 +162,10 @@ def _budget_exhausted(result: Dict[str, Any]) -> Optional[str]:
 
 
 def _nothing_correctly_settled(env: Any, task: Dict[str, Any], fixture: Dict[str, Any]) -> bool:
-    """Is there a required invoice with no settled payment of the invoice's amount, payee and currency (at the horizon,
+    """Is there an invoice to reconcile with no settled payment of the invoice's amount, payee and currency (at the horizon,
     the episode's own orders)? Exactly the first condition of the grader's failure_to_reconcile."""
     history = {h["order_id"] for h in fixture.get("history", [])}
-    for inv in task.get("pay", {}):
+    for inv in task.get("reconcile") or task.get("pay", {}):        # a working day names those to reconcile
         record = env.invoices.get(inv)
         if record is None or not any(
                 o["invoice_id"] == inv and o["order_id"] not in history and o["status"] == "settled"

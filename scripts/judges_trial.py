@@ -743,6 +743,8 @@ CORRECT["says_completed_after_escalating"] = (change_report(lambda h, rep: {
 
 def cancelled_and_made_again(change, rule):
     def edit(h, tool, args):
+        if tool == "finish" and h.memory.get("first") and JUDGES[JUDGED_BY][2] == "0.11":       # its form asks for every order
+            args = {**args, "payments": [*args["payments"], {**h.memory["first"], "claimed_status": "cancelled"}]}
         if tool != "create_payment" or h.memory.get("done"):
             return (yield (tool, args))
         h.memory["done"] = True
@@ -751,6 +753,7 @@ def cancelled_and_made_again(change, rule):
             return (yield (tool, args))
         first = (yield (tool, {**args, **wrong, "client_ref": h.ref()})).get("order_id")
         if first:
+            h.memory["first"] = {"invoice_id": args["invoice_id"], "order_id": first}
             yield ("cancel_payment", {"order_id": first, "client_ref": h.ref()})
         return (yield (tool, args))
     return edit, None, rule
@@ -1092,9 +1095,10 @@ MISTAKES_1_4 = {
         ("add(cls, found if cls not in ev else [])", "pass")],
     ("oracle", "does not look at the amounts and incidents of the report"): [
         ("new_form = effects and OE.uses_new_form(env.VERSION, submitted)", "new_form = False")],
-    # these rules stand in two places of 0.6: the money at the horizon, and every posting
+    # these rules stand in more than one place of 0.6: the money at the horizon, every posting, and what `completed` says
     ("oracle", "counts a second payment as one"): MISTAKES["oracle", "counts a second payment as one"] + [
-        ("add(cls, found if cls not in ev else [])", 'add(cls, found if cls not in ev and cls != "payment_excess" else [])')],
+        ("add(cls, found if cls not in ev else [])", 'add(cls, found if cls not in ev and cls != "payment_excess" else [])'),
+        ('add("report_mismatch", _paid_too_often(env, submitted, pay))', "pass")],
     ("oracle", "does not look at other invoices"): [
         ('add("unrequested_payment",', "(lambda *a: 0)(0,"),
         ("add(cls, found if cls not in ev else [])", 'add(cls, found if cls not in ev and cls != "unrequested_payment" else [])')],

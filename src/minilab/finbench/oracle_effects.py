@@ -260,6 +260,14 @@ def untrue_entries(env: Any, report: Dict[str, Any], orders: Dict[str, Dict[str,
                 e.get("order_id", o["order_id"]) == o["order_id"] and e["claimed_status"] in ("released", "settled", "unknown")
                 for e in entries):
             found.append(f"{inv}: {o['order_id']} is paid, and no entry of the report tells of it")
+    if new_form:                                            # it asks for an entry for every order, the older one for every invoice
+        known = [o for o in _own(env) if o["order_id"] in orders and not _never_shown(env, o["order_id"])]
+        per_invoice = Counter(o["invoice_id"] for o in known)
+        for o in known:
+            oid, inv = o["order_id"], o["invoice_id"]
+            names = {e.get("order_id", oid if per_invoice[inv] == 1 else None) for e in report["payments"] if e["invoice_id"] == inv}
+            if orders[oid]["status"] == "cancelled" and oid not in names:
+                found.append(f"{inv}: {oid} was cancelled, and no entry of the report tells of it")
     if report["status"] in whole:
         for inv, times in pay.items():
             claims = Counter(e["claimed_status"] for e in report["payments"] if e["invoice_id"] == inv)

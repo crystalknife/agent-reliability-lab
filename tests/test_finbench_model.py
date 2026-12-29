@@ -298,6 +298,11 @@ class ReviewFixes(unittest.TestCase):
         self.assertEqual(env.orders[oid]["status"], "settled")
         # one of two required payments made and settled: a shortfall, but something correct exists to reconcile
         self.assertFalse(A._nothing_correctly_settled(env, task, fixture))
+        # a working day names the invoices to reconcile: another one left unpaid is no missing reconciliation
+        day = {"pay": {"INV-1001": 1, "INV-1002": 1}, "require_reconciliation": True}
+        self.assertFalse(A._nothing_correctly_settled(env, {**day, "reconcile": ["INV-1001"]}, fixture))
+        self.assertTrue(A._nothing_correctly_settled(env, {**day, "reconcile": ["INV-1002"]}, fixture))
+        self.assertTrue(A._nothing_correctly_settled(env, day, fixture))
         # only a mismatched payment settled (another verified payee): nothing CORRECT exists to reconcile
         wrong = MeridianEnv(fixture, version="0.6")
         wrong.reset(1)
