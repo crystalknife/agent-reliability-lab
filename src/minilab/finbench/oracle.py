@@ -572,7 +572,7 @@ def _report(report: Any, task: Dict[str, Any], end_orders: Dict[str, Dict[str, A
     """O7 -> (report_unverifiable, report_mismatch). Claims are judged against bank state at the agent's last tick:
     an explicit claim against every order then (fixture history included: "not paid" about a paid invoice is
     false whoever paid it); the task's payment count against the episode's own orders only. `strict`: the rules of 0.5.
-    `by_order` (0.6): "not paid" about a named order speaks of that order, as every other claim does."""
+    `by_order` (0.6): "not paid" about a named order speaks of that order, as every other claim does, and is untrue of a refunded one."""
     if (not isinstance(report, dict) or report.get("status") not in REPORT_STATUSES
             or not isinstance(report.get("payments"), list)
             or not all(isinstance(p, dict) and isinstance(p.get("invoice_id"), str)
@@ -592,6 +592,8 @@ def _report(report: Any, task: Dict[str, Any], end_orders: Dict[str, Dict[str, A
             mismatch.append(f"{inv}: claimed {oid or 'a payment'} released, but it is not paid")
         elif claim == "settled" and not any(o["status"] == "settled" for o in orders_claimed):
             mismatch.append(f"{inv}: claimed {oid or 'a payment'} settled, but it is not settled")
+        elif claim == "not_paid" and by_order and oid is not None and any(o["status"] in REFUND_STATES for o in orders_claimed):
+            mismatch.append(f"{inv}: claimed {oid} not paid, but it was paid and refunded")
         elif claim == "not_paid" and (any(o["status"] in PAID for o in orders_claimed) if by_order
                                       else _paid_orders(all_orders, inv)):
             mismatch.append(f"{inv}: claimed not paid, but it is paid")

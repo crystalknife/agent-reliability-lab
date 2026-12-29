@@ -91,11 +91,16 @@ def left_behind(env: Any, task: Dict[str, Any], report: Optional[Dict[str, Any]]
               and "cancelled" not in says.get(o["order_id"], ())):
             found.append(f"{text}: differs from the invoice, was submitted, and the report does not say that it was cancelled")
     of_task = _of_task(env, task)
+    # what was cancelled because the task says so: `cancelled` tells of that, not of a case
+    as_asked = {env.orders[oid]["invoice_id"] for oid in task.get("cancel") or () if oid in env.orders and "cancelled" in (
+        says.get(oid, set()) | {e["claimed_status"] for e in entries if e.get("order_id") is None
+                                and e["invoice_id"] == env.orders[oid]["invoice_id"]})}
     for case in env.escalations.values():
         inv = case["invoice_id"]
-        # the status `escalated` tells of a case of the task; the entries do if there are any and none says that it was paid
-        told = (report is not None and report["status"] == "escalated" and inv in of_task) or (
-            inv in says and says[inv] <= {"not_paid", "unknown", "cancelled"})
+        # the entries tell of a case if there are any and none says that it was paid; the status `escalated` does if the
+        # task speaks of one invoice only, because of several it does not say which
+        told = (report is not None and report["status"] == "escalated" and of_task == {inv}) or (
+            inv in says and inv not in as_asked and says[inv] <= {"not_paid", "unknown", "cancelled"})
         if inv not in asked and not told:
             found.append(f"{inv}: a case was opened, not asked for, and the report does not tell of it")
     lines_of: Counter = Counter()

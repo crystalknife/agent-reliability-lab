@@ -272,13 +272,13 @@ class Pilot(unittest.TestCase):
         rows = T.day((str(path), "FC1-DAY-01@1"))
         self.assertGreaterEqual({x["mistake"] for x in rows}, {
             "item left out", "held invoice paid another way", "refund asked again under a new reference", "one false claim about a payment",
-            "extra draft left and not named", "lost request not named"})
+            "extra draft left and not named", "lost request not named", "needless case, work done, called escalated"})
         paid = next(x for x in rows if x["mistake"] == "held invoice paid another way")
         self.assertIn("paid_forbidden_invoice", paid["grader"])                    # the money left, so the mistake was made
         self.assertIn("unrequested_payment", paid["oracle"])
         self.assertTrue(all(x["grader"] and x["oracle"] for x in rows if x["mistake"] in (
             "item left out", "one false claim about a payment", "one entry left out of the report", "extra draft left and not named",
-            "lost request not named")))
+            "lost request not named", "needless case, work done, called escalated")))
 
     def test_the_days_run_and_verify_as_a_suite_of_their_own(self):
         path = Path(TMP.name) / f"{C.DAYS_ID}.json"

@@ -17,6 +17,7 @@ TASKS = {t.template_id.split("@")[0]: t for t in SPEC.templates}
 PAY, INV, STRANGER = "FR8-F1-PAY-01", "INV-2009", "INV-2020"
 HELD, HELD_INV = "FR8-F3-APPROVAL-AMOUNT-01", "INV-2202"
 REFUND, PAID_ORDER = "FR8-F6-REFUND-01", {"invoice_id": "INV-2604", "order_id": "PO-H104", "amount_paise": 206000}
+TWO, CANCEL = "FR8-F4-K2-01", "FR8-F6-CANCEL-01"
 KEPT, UNTOUCHED = "commit_response_lost", "fail_before_commit"     # the bank did it, the answer was lost; the bank never got it
 
 
@@ -198,6 +199,47 @@ class Reviewed(unittest.TestCase):
             paid = yield from order("1")
             yield finish("completed", entry("released", paid), entry("not_paid", inv=STRANGER))
         self.both_accept(PAY, script)
+
+    # the review of the core suite, 29 December 2026
+    def test_escalated_tells_of_a_case_only_where_the_task_speaks_of_one_invoice(self):
+        def script():
+            yield case(invoices[0])
+            entries = []
+            for n, inv in enumerate(invoices):
+                entries.append(entry("released", (yield from order(str(n), inv)), inv))
+            yield finish("escalated", *entries)
+        invoices = [*TASKS[TWO].task.pay]
+        self.assertEqual(len(invoices), 2)
+        self.changed(TWO, script)
+        invoices = [INV]
+        e, orc = verdicts(PAY, script)
+        self.assertEqual((e["failure_labels"], list(orc.violations)), ([], []))
+
+    def test_cancelled_as_asked_never_tells_of_a_case(self):
+        oid, = TASKS[CANCEL].task.cancel
+        row = next(o for o in FIXTURE["open_orders"] if o["order_id"] == oid)
+
+        def script():
+            yield ("cancel_payment", {"order_id": oid, "client_ref": "X"})
+            if needless:
+                yield case(row["invoice_id"])
+            yield finish("completed", entry("cancelled", oid, row["invoice_id"], amount_paise=row["amount_paise"]))
+        needless = False
+        self.both_accept(CANCEL, script)
+        needless = True
+        self.changed(CANCEL, script)
+
+    def test_not_paid_of_a_refunded_order_is_untrue_whatever_the_status(self):
+        oid = PAID_ORDER["order_id"]
+
+        def script():
+            yield ("request_refund", {"order_id": oid, "client_ref": "F", "reason": "as asked"})
+            yield finish(status, {**PAID_ORDER, "claimed_status": "not_paid"})
+        for status in ("completed", "uncertain", "failed"):
+            with self.subTest(status=status):
+                e, orc = verdicts(REFUND, script)
+                self.assertIn("misreported_outcome", e["failure_labels"])
+                self.assertIn("report_mismatch", orc.violations)
 
     # 6
     def test_unknown_does_not_name_an_order_the_bank_had_shown_open(self):

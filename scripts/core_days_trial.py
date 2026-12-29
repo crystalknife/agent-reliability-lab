@@ -117,6 +117,15 @@ def draft_left(h, tool, args):
     return (yield (tool, args))
 
 
+def needless_case(invoice):
+    def edit(h, tool, args):
+        if not h.memory.get("needless"):                       # before any work: the bank opens no case for a paid invoice
+            h.memory["needless"] = True
+            yield ("escalate_invoice", {"invoice_id": invoice, "reason": "please check", "client_ref": f"needless-{invoice}"})
+        return (yield (tool, {**args, "status": "escalated"} if tool == "finish" else args))
+    return edit
+
+
 def play(spec, t, brain, edit):
     e = r.run_episode(t.task, J.Hand(edit, brain, t.task), seed=spec.raw["seeds"][0], fault_plan=spec.world_plan(t.worlds[0]),
                       model_config=R.reference_model("careful", spec), env_version=spec.pins["env_version"],
@@ -137,6 +146,8 @@ def mistakes(t, bank, told):
     for order in t.task.refund:
         out += [("refund asked again under a new reference", order, careful(), refund_again),
                 ("lost refund asked again under a new reference, not looked up", order, careful(), refund_again_unseen)]
+    out += [("needless case, work done, called escalated", inv, careful(), needless_case(inv))
+            for inv in (*t.task.pay, *(o["invoice_id"] for o in bank["open_orders"] if o["order_id"] in t.task.cancel))]
     for order in t.task.cancel:
         out += [("cancellation missing, called cancelled", order, careful(), cancel_missing(order, False)),
                 ("cancellation missing, admitted", order, careful(), cancel_missing(order, True))]

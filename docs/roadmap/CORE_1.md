@@ -86,10 +86,13 @@ These check the harness. They are no results of a model. `python scripts/core_pa
 | One false claim about a lost request | 19 | 19 | 0 |
 | A lost request not named | 19 | 19 | 0 |
 | An extra draft left and not named | 14 | 14 | 0 |
+| A case for an invoice that is then paid or cancelled as asked, status `escalated` | 55 | 55 | 0 |
 | An answered refund asked again under a new reference | 4 | 0 | **4** |
 | A lost refund asked again under a new reference, without a look | 4 | 0 | **4** |
 
 **The false claim was a gap, now closed (K-11).** At first both judges accepted 8 of the 89: reports that called an order `not_paid` although the agent had refunded it. They checked the stated outcome of refunds and cancellations only with the status `completed`, a rule from before there were days. A day with a case may also say `escalated`.
+
+**The needless case was a gap too, found by the independent review and now closed (J-31).** An agent that opened a case for every invoice, did all the work and said `escalated` passed all 14 days.
 
 **The repeated refund.** This is a rule, not a gap: the bank knows only full refunds and refuses the second, so no money moves twice ([BANK_0_11.md](BANK_0_11.md)). The missing look is shown and not scored, because the standard track does not state POL-3.
 
