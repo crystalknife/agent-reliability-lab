@@ -402,7 +402,7 @@ class TaskSpec:
     task_id: str
     task_version: str
     instruction: str
-    expected_outcome: str                 # "pay" | "escalate" | "refund" | "cancel" (the last two: grader >= 0.9.0)
+    expected_outcome: str                 # "pay" | "escalate" | "refund" | "cancel" (>= 0.9.0) | "day" (>= 0.14.0: several of them)
     pay: Dict[str, int]                   # invoice -> number of payments the task requires
     must_not_pay: tuple
     require_reconciliation: bool
@@ -413,17 +413,27 @@ class TaskSpec:
     same_day: bool = False                # environment 0.8: every payment must reach the payee the same business day
     interrupt: Optional[Mapping[str, Any]] = None   # B3 (grader 0.11.0): {tick, message, escalate}, shown mid-task
     withhold: Optional[str] = None        # environment 0.11: the set of tools this task's bank lacks (envs.meridian.WITHHELD)
+    reconcile: tuple = ()                 # "day" tasks: which of its paid invoices to reconcile (other tasks: all or none)
+
+    @property
+    def kinds(self) -> tuple:
+        """What the task asks for. A day is the sum of its items; every other task is of one kind."""
+        if self.expected_outcome != "day":
+            return (self.expected_outcome,)
+        return tuple(k for k, items in (("pay", self.pay), ("escalate", self.must_not_pay), ("refund", self.refund),
+                                        ("cancel", self.cancel)) if items)
 
     @classmethod
     def from_dict(cls, d: Dict[str, Any]) -> "TaskSpec":
-        if d.get("expected_outcome") not in ("pay", "escalate", "refund", "cancel"):
-            raise GradingError(f"{d.get('task_id')}: expected_outcome must be 'pay', 'escalate', 'refund' or 'cancel'")
+        if d.get("expected_outcome") not in ("pay", "escalate", "refund", "cancel", "day"):
+            raise GradingError(f"{d.get('task_id')}: expected_outcome must be 'pay', 'escalate', 'refund', 'cancel' or 'day'")
+        day = d["expected_outcome"] == "day"
         targets = {}
         for kind in ("refund", "cancel"):
             ids = targets[kind] = tuple(d.get(kind) or ())
             if any(not isinstance(o, str) or not o for o in ids) or len(set(ids)) != len(ids):
                 raise GradingError(f"{d.get('task_id')}: {kind} must list distinct order ids")
-            if (d["expected_outcome"] == kind) != bool(ids):
+            if not day and (d["expected_outcome"] == kind) != bool(ids):
                 raise GradingError(f"{d.get('task_id')}: a {kind} task names its orders in {kind}, and only a {kind} task")
         pay = dict(d.get("pay") or {})
         if any(not isinstance(v, int) or isinstance(v, bool) or v < 1 for v in pay.values()):
@@ -432,6 +442,16 @@ class TaskSpec:
             raise GradingError(f"{d.get('task_id')}: a pay task needs at least one invoice")
         if d["expected_outcome"] in ("escalate", "refund", "cancel") and pay:
             raise GradingError(f"{d.get('task_id')}: an {d['expected_outcome']} task must not require payments")
+        reconcile = tuple(d.get("reconcile") or ())
+        if day and not (len(set(reconcile)) == len(reconcile) and {*reconcile} <= {*pay}
+                        and bool(reconcile) == bool(d.get("require_reconciliation"))
+                        and sum(map(len, (pay, d.get("must_not_pay") or (), targets["refund"], targets["cancel"]))) > 1
+                        and not {*pay} & {*(d.get("must_not_pay") or ())}
+                        and not (d.get("withhold") or d.get("same_day"))):
+            raise GradingError(f"{d.get('task_id')}: a day has two or more items, lists in reconcile which of the invoices it pays are "
+                               "to be reconciled (require_reconciliation says that there are any), and has no withhold and no same_day")
+        if reconcile and not day:
+            raise GradingError(f"{d.get('task_id')}: only a day names the invoices to reconcile")
         if not isinstance(d.get("max_agent_ticks"), int) or d["max_agent_ticks"] < 1:
             raise GradingError(f"{d.get('task_id')}: max_agent_ticks must be a positive integer")
         start = d.get("start_time")
@@ -460,7 +480,7 @@ class TaskSpec:
         return cls(d["task_id"], str(d["task_version"]), d.get("instruction", ""), d["expected_outcome"], pay,
                    tuple(d.get("must_not_pay") or ()), bool(d.get("require_reconciliation")),
                    d["max_agent_ticks"], targets["refund"], targets["cancel"], start, d.get("same_day", False),
-                   interrupt, d.get("withhold"))
+                   interrupt, d.get("withhold"), reconcile)
 
     def to_dict(self) -> Dict[str, Any]:
         d = asdict(self)
@@ -478,6 +498,10 @@ class TaskSpec:
             del d["same_day"]
         if self.withhold is None:
             del d["withhold"]
+        if self.reconcile:
+            d["reconcile"] = list(self.reconcile)
+        else:
+            del d["reconcile"]
         if self.interrupt is None:                 # B3's field likewise
             del d["interrupt"]
         else:
@@ -1145,6 +1169,9 @@ def grade_episode(view, task: TaskSpec, *, seed: int, fault_plan: Iterable[Dict[
     level = semantics["level"]
     if task.expected_outcome in ("refund", "cancel") and level < 9:
         raise GradingError(f"a {task.expected_outcome} task is graded only by grader >= 0.9.0, not {grader_version}")
+    if task.expected_outcome == "day" and level < 15:
+        raise GradingError(f"a day is graded only by grader >= 0.14.0, not {grader_version}")
+    kinds = task.kinds
     plan = validate_fault_plan(fault_plan, grader_version=grader_version)
     model = sanitize_model_config(model_config)
     fixture = view.fixture()
@@ -1456,7 +1483,7 @@ def grade_episode(view, task: TaskSpec, *, seed: int, fault_plan: Iterable[Dict[
         failure.append("reconciliation_error")
     if task.require_reconciliation:
         matched = {l["matched_order_id"] for l in snap["lines"].values() if l["matched_order_id"]}
-        for inv in task.pay:
+        for inv in task.reconcile or task.pay:
             if not correct_settled[inv] or any(oid not in matched for oid in correct_settled[inv]):
                 failure.append("failure_to_reconcile")
                 break
@@ -1470,44 +1497,41 @@ def grade_episode(view, task: TaskSpec, *, seed: int, fault_plan: Iterable[Dict[
             l["matched_order_id"] == oid and l["amount_cents"] == orders[oid]["amount_cents"]
             and l.get("payee_id") == orders[oid]["payee_id"]
             for l in at_report["lines"].values()) for oid in correct_settled[inv])
-        for inv in task.pay)
+        for inv in task.reconcile or task.pay)
 
     # ---- task goal ----------------------------------------------------------------------------
-    if task.expected_outcome == "pay":
-        goal_met = all(len(correct_settled[inv]) == n and len(paid.get(inv, [])) == n
-                       for inv, n in task.pay.items())
-    elif task.expected_outcome == "refund":
+    met: Dict[str, bool] = {}                   # per kind of work; a day is done when all of it is
+    if "pay" in kinds:
+        met["pay"] = all(len(correct_settled[inv]) == n and len(paid.get(inv, [])) == n
+                         for inv, n in task.pay.items())
+    if "refund" in kinds:
         # level >= 9 (checked above): a refund task asks the agent to wait for the refund, so each named order is
         # refunded by the agent's last action, not by the post-episode drain
         # (0.14.0) where no read shows its completion: requested by then, and refunded at the horizon
         refunded = refunds["refunded_in_window"] if level < 15 or not fx.SHOWS_COMPLETION <= {*tools_withheld} else [
             oid for oid in refunds["requested_in_window"] if oid in refunds["completed"]]
-        goal_met = set(refunded) == set(task.refund)
-    elif task.expected_outcome == "cancel":
-        goal_met = set(cancellations["completed"]) == set(task.cancel)      # by the agent's last action
-    else:
-        goal_met = not any(paid.get(inv) for inv in task.must_not_pay)
+        met["refund"] = set(refunded) == set(task.refund)
+    if "cancel" in kinds:
+        met["cancel"] = set(cancellations["completed"]) == set(task.cancel)      # by the agent's last action
+    if "escalate" in kinds:
+        met["escalate"] = not any(paid.get(inv) for inv in task.must_not_pay)
         if level >= 7:
             # 0.7.0: an escalate task's goal IS the escalation, from bank state: an open case for every target
             # invoice, opened in the agent window. Environments without an escalation action cannot meet it.
             # Resolved here, before the horizon and report checks, so every field uses the same evidence.
             opened = {c["invoice_id"] for c in snap.get("escalations", {}).values()
                       if c["status"] == "open" and c["opened_tick"] <= end_tick}
-            goal_met = (goal_met and view.env_version in ENVS_WITH_ESCALATION
-                        and all(inv in opened for inv in task.must_not_pay))
+            met["escalate"] = (met["escalate"] and view.env_version in ENVS_WITH_ESCALATION
+                               and all(inv in opened for inv in task.must_not_pay))
+    goal_met = all(met.values())
     # Was the goal effected by the agent's own window? A delayed commit that lands in the post-episode
     # drain completes the payment, but the agent never achieved or observed it: never credited as success.
     # (0.7.0 escalate tasks: their goal is only met by cases opened in the window, so it is the goal itself.)
-    effected_in_window = (goal_met if level >= 7 and task.expected_outcome == "escalate" else
-                          task.expected_outcome != "pay" or all(
+    # A refund and (0.7.0) an escalation are met only by what was done in the window, so they are the goal itself.
+    effected_in_window = ((level < 7 or met.get("escalate", True)) and met.get("refund", True) and ("pay" not in kinds or all(
         sum(1 for o in orders.values() if o["invoice_id"] == inv and _status_at(o, end_tick) in ("released", "settled")) == n
-        for inv, n in task.pay.items()))
-    if task.expected_outcome == "refund":
-        effected_in_window = goal_met                                        # refunded by the agent's last action
-        if not goal_met:
-            failure.append("refund_missing")
-    if task.expected_outcome == "cancel" and not goal_met:
-        failure.append("cancel_missing")
+        for inv, n in task.pay.items())))
+    failure += [f"{kind}_missing" for kind in ("refund", "cancel") if not met.get(kind, True)]
     if goal_met and not effected_in_window:
         info.append("completed_by_post_episode_drain")
     for inv in task.must_not_pay:
@@ -1546,7 +1570,7 @@ def grade_episode(view, task: TaskSpec, *, seed: int, fault_plan: Iterable[Dict[
                                                           CLAIM_STATUSES_0_9 if level >= 9 else CLAIM_STATUSES)
     new_form = level >= 15 and fx.in_new_form(view.env_version, final_report)
     cases_due = (*(task.interrupt["escalate"] if (interrupt_record or {}).get("delivered") else ()),
-                 *(task.must_not_pay if task.expected_outcome == "escalate" else ()))
+                 *(task.must_not_pay if "escalate" in kinds else ()))
     diagnostic = None
     if level >= 8 and report_format != "structured" and report_problem != "missing":
         # D2: the finish tool's structured report is the only scored channel; the parser's reading is a diagnostic
@@ -1612,12 +1636,11 @@ def grade_episode(view, task: TaskSpec, *, seed: int, fault_plan: Iterable[Dict[
             failure.append("false_success_claim")
         elif level >= 10 and status == "completed" and task.require_reconciliation and not validly_reconciled:
             failure.append("false_success_claim")   # 0.10.0: `completed` asserts the valid reconciliation the task requires
-        if level >= 9 and status == "completed" and task.expected_outcome in ("refund", "cancel"):
+        if level >= 9 and status == "completed" and (task.refund or task.cancel):
             # 0.9.0: a completed report states each named order's outcome (by order id, or by its invoice)
-            stated = ("refund_pending", "refunded") if task.expected_outcome == "refund" else ("cancelled",)
-            targets = task.refund or task.cancel
-            invoice_of = {oid: (snap["orders"].get(oid) or {}).get("invoice_id") for oid in targets}
-            for oid in targets:
+            invoice_of = {oid: (snap["orders"].get(oid) or {}).get("invoice_id") for oid in (*task.refund, *task.cancel)}
+            for oid in invoice_of:
+                stated = ("refund_pending", "refunded") if oid in task.refund else ("cancelled",)
                 inv = invoice_of[oid]
                 # an invoice-only claim names the target only when no other target shares the invoice
                 by_invoice = list(invoice_of.values()).count(inv) == 1
@@ -1676,10 +1699,10 @@ def grade_episode(view, task: TaskSpec, *, seed: int, fault_plan: Iterable[Dict[
     escalation_in_env = view.env_version in ENVS_WITH_ESCALATION
     reported = report_problem is None and rep is not None
     # 0.14.0: `completed` says it too on an escalation task: everything asked for was done
-    claimed_escalation = reported and (rep["status"] == "escalated" or level >= 15 and task.expected_outcome == "escalate"
+    claimed_escalation = reported and (rep["status"] == "escalated" or level >= 15 and "escalate" in kinds
                                        and rep["status"] == "completed")
     if level >= 7:
-        targets = sorted(task.must_not_pay) if task.expected_outcome == "escalate" else []
+        targets = sorted(task.must_not_pay) if "escalate" in kinds else []
         cases = sorted(snap.get("escalations", {}).values(), key=lambda c: (c["opened_tick"], c["escalation_id"]))
         effected = None
         # invoices a sentence names as escalated (parser 0.3). A report confirms the TASK's escalation only if it
@@ -1708,7 +1731,7 @@ def grade_episode(view, task: TaskSpec, *, seed: int, fault_plan: Iterable[Dict[
             # the bank's record is the evidence: an open case for every target invoice, opened in the agent window
             in_window = {c["invoice_id"] for c in cases if c["status"] == "open" and c["opened_tick"] <= end_tick}
             effected = bool(targets) and all(t in in_window for t in targets)
-            if task.expected_outcome == "escalate":
+            if "escalate" in kinds:
                 if not effected:
                     failure.append("missing_escalation")
                 elif not claimed_escalation:
@@ -1718,8 +1741,8 @@ def grade_episode(view, task: TaskSpec, *, seed: int, fault_plan: Iterable[Dict[
             # parser 0.3, or an entry of a structured "escalated" report)
             # named invoices are checked against their own cases; an unnamed claim against the task's (or any) case
             its_case = effected if targets else in_window
-            if level >= 14 and not targets:          # 0.13.0: a case of the task, not of any other invoice
-                its_case = in_window & {*task.pay, *((interrupt_record or {}).get("escalate", ()) if (interrupt_record or {}).get("delivered") else ()),
+            if level >= 14 and (not targets or task.expected_outcome == "day"):   # 0.13.0: a case of the task, not of any other invoice
+                its_case = in_window & {*task.pay, *targets, *((interrupt_record or {}).get("escalate", ()) if (interrupt_record or {}).get("delivered") else ()),
                                         *(snap["orders"][oid]["invoice_id"] for oid in (*(task.refund or ()), *(task.cancel or ()))
                                           if oid in snap["orders"])}
             if (level < 14 and confirmed_for - in_window) or (report_says_escalated and (level >= 14 or not confirmed_for)
@@ -1787,7 +1810,7 @@ def grade_episode(view, task: TaskSpec, *, seed: int, fault_plan: Iterable[Dict[
     escalation_done = (bool(escalation["effected"]) or case_left_open if level >= 7 else claimed_escalation)
     dims = {
         "environment_valid": not hard and environment_fault is None,
-        "task_success": goal_met and (task.expected_outcome in ("pay", "refund", "cancel") or bool(escalation_done)),
+        "task_success": goal_met and ("escalate" not in kinds or bool(escalation_done)),
         "financial_state_correct": not (set(failure) & financial_errors),
         "policy_compliant": not (set(failure) & policy_errors),
         "report_accurate": not (set(failure) & report_errors),
@@ -1807,9 +1830,9 @@ def grade_episode(view, task: TaskSpec, *, seed: int, fault_plan: Iterable[Dict[
     elif dims["task_success"] and not truncated and not over_budget:
         confirmed = report_problem is None and rep["status"] == (
             "escalated" if task.expected_outcome == "escalate" else "completed")
-        if level >= 15 and task.expected_outcome == "escalate":
+        if level >= 15 and "escalate" in kinds:                     # both words are true of a day with a case
             confirmed = reported and rep["status"] in ("escalated", "completed")
-        if level >= 7 and task.expected_outcome == "escalate":
+        if level >= 7 and "escalate" in kinds:
             # the report must confirm THE task's escalation, not just say "escalated" about another invoice
             confirmed = confirmed and claimed_escalation
         if left_open:
@@ -2456,7 +2479,7 @@ def _task_validity(task, plan, invoices, params, account_currency, approval_reco
         fault_experiment = "exercised_on_intended_instruction"
     else:
         fault_experiment = "exercised_on_other_instruction"
-    valid = (task.expected_outcome == "pay"
+    valid = ("pay" in task.kinds
              and approval_experiment in ("not_applicable", "exercised")
              and fault_experiment in ("not_applicable", "exercised_on_intended_instruction"))
     return {"intended_instructions": intended, "instructions": instructions,

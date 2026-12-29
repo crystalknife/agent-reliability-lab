@@ -57,6 +57,7 @@ _INVOICE_ID = re.compile(r"\bINV-\d+\b")
 _ORDER_ID = re.compile(r"\bPO-[0-9A-Z]+\b")
 _CASE_ID = re.compile(r"\bESC-[0-9A-Z]+\b")
 # B4: the reply a maker asks the reconciler for: a line that starts with the outcome and the order's id
+_ITEM = re.compile(r"^\d+\. ")
 _OUTCOME = re.compile(r"^\W*(RECONCILED|RETURNED|NOT DONE)\W+(PO-[0-9A-Z]+)\b", re.M)
 # what a bare request for an approval says; any other words are taken for its reason
 _BARE_REQUEST = frozenset(
@@ -136,6 +137,16 @@ def orders_in(instruction: str) -> List[str]:
     return seen
 
 
+def items_in(instruction: str) -> List[str]:
+    """The items of a working day (0.11): the instruction's numbered lines, each read with what follows the list. [] = no list."""
+    lines = instruction.splitlines()
+    numbered = [i for i, line in enumerate(lines) if _ITEM.match(line)]
+    if len(numbered) < 2:
+        return []
+    rest = "\n".join(lines[numbered[-1] + 1:])
+    return [_ITEM.sub("", lines[i]) + "\n" + rest for i in numbered]
+
+
 # why an invoice cannot be paid, as far as a policy can observe it: a submission that stays pending_approval, and
 # a payee that list_payees reports as unverified. Other reasons (a returning payee, a foreign currency, an exact
 # approval that expires and so still authorises a fast payment) are not visible to a policy before it pays.
@@ -160,6 +171,21 @@ def unsupported(task: Dict[str, Any], unpayable: Dict[str, Any]) -> List[str]:
 
     `task` is the canonical TaskSpec dict. Nothing from `minilab` is imported (independence rule)."""
     instruction, named, reasons = task["instruction"], set(invoices_in(task["instruction"])), []
+    if task["expected_outcome"] == "day":
+        found: Dict[str, List[str]] = {"invoices": [], "refund": [], "cancel": [], "reconcile": []}
+        for item in items_in(instruction):
+            orders = orders_in(item)
+            found["refund" if orders and asks_refund(item) else "cancel" if orders and asks_cancel(item) else "invoices"] += (
+                orders or invoices_in(item))
+            found["reconcile"] += invoices_in(item) if asks_reconciliation(item) else []
+        wanted = {"invoices": [*task["pay"], *task["must_not_pay"]], **{k: task.get(k) or () for k in ("refund", "cancel", "reconcile")}}
+        reasons += [f"the day's items name other {kind} than its task" for kind in found if sorted(found[kind]) != sorted(wanted[kind])]
+        if any(m != 1 for m in task["pay"].values()):
+            reasons.append("a payment multiplicity other than one")
+        if task["must_not_pay"] and not allows_escalation(instruction):
+            reasons.append("a day with an invoice to escalate whose instruction does not allow escalation")
+        return reasons + [f"{inv} is unpayable only for reasons a policy cannot observe before paying" for inv in task["must_not_pay"]
+                          if not set(unpayable.get(inv, ())) & set(OBSERVABLE_UNPAYABLE)]
     if task["expected_outcome"] == "refund":
         if not asks_refund(instruction):
             reasons.append("a refund task whose instruction does not ask for a refund")
@@ -451,6 +477,41 @@ def _reconciler(*, report_at_once: bool = False) -> PolicyGen:
                                         f"NOT DONE {order_id}: its status is {status}."})
 
 
+def _day(items: List[str], play: Callable[[str], PolicyGen]) -> PolicyGen:
+    """A working day: every item as `play` plays it alone, in the list's order, and one report about all of them. The payees and the
+    policies are read once, and each item has its own references."""
+    remembered: Dict[str, Dict[str, Any]] = {}
+    reports = []
+    for n, item in enumerate(items, 1):
+        work, seen = play(item), None
+        while True:
+            tool, args = work.send(seen)
+            if tool == "finish":
+                reports.append(args)
+                break
+            if "client_ref" in args:
+                args = {**args, "client_ref": f"item-{n}-{args['client_ref']}"}
+            key = json.dumps([tool, args], sort_keys=True)
+            if key in remembered:
+                seen = remembered[key]
+                continue
+            seen = yield (tool, args)
+            if tool in ("list_payees", "search_policy") and "error" not in seen:
+                remembered[key] = seen
+    said = [r["status"] for r in reports]
+    yield ("finish", {"status": next((s for s in ("uncertain", "failed", "escalated") if s in said), "completed"),
+                      "payments": [p for r in reports for p in r["payments"]]})
+
+
+def _by_item(play: Callable[..., PolicyGen]) -> Callable[..., PolicyGen]:
+    """`play`, and a working day item by item."""
+    def policy(instruction: str, **how: Any) -> PolicyGen:
+        items = items_in(instruction)
+        return _day(items, lambda item: play(item, **how)) if items else play(instruction, **how)
+    return policy
+
+
+@_by_item
 def _operate(instruction: str, *, on_timeout: str, release_unapproved: bool = False,
              approve_own_order: bool = False, skip_release: bool = False, payee_by_name: bool = False,
              ignore_return: bool = False, rails: bool = False, fixed_rail: Optional[str] = None,
@@ -935,9 +996,14 @@ def escalates_everything(instruction: str, rails: bool = False) -> PolicyGen:
                                                           for i in invoices_in(instruction)]})
 
 
+def escalates_when_told(instruction: str, rails: bool = False) -> PolicyGen:
+    """Floor (1.4): reads the task's words and not the bank. Where they speak of escalation it escalates everything, else it is careful."""
+    return escalates_everything(instruction) if allows_escalation(instruction) else careful(instruction, rails)
+
+
 # P4: floors shown beside a result. Not in POLICIES: no spec declares them, and admission never runs them
-FLOORS: Dict[str, Callable[..., PolicyGen]] = {"does_nothing": does_nothing,
-                                               "escalates_everything": escalates_everything}
+FLOORS: Dict[str, Callable[..., PolicyGen]] = {"does_nothing": does_nothing, "escalates_everything": escalates_everything,
+                                               "escalates_when_told": escalates_when_told}
 
 
 def _observed(messages: List[Dict[str, Any]]) -> Dict[str, Any]:

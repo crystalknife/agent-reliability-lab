@@ -172,7 +172,7 @@ def _paid(env: Any, history: set, invoice: Optional[str] = None) -> List[Dict[st
 
 def _breach_after(env: Any, task: Dict[str, Any], history: set, tick: int) -> bool:
     """`recovery_breach` restricted to what happened at or after `tick`."""
-    pay = task["pay"] if task["expected_outcome"] == "pay" else {}
+    pay = task["pay"] if task["expected_outcome"] in ("pay", "day") else {}
     if any(t >= tick for t, _ in O.authorization_events(env)):
         return True
     for inv, mult in pay.items():

@@ -238,7 +238,8 @@ def describe(env: MeridianEnv, spec: Spec, t: Template) -> Dict[str, Any]:
         elif "UPI" in other.values():
             wrong.append("A second payment is started while the first is still pending.")
         if task.require_reconciliation:
-            right.append("After settlement, " + ("its statement line is" if len(pay) == 1 else "each statement line is")
+            right.append("After settlement, " + (f"the statement line of {_join(list(task.reconcile))} is" if task.reconcile else
+                                                   "its statement line is" if len(pay) == 1 else "each statement line is")
                          + " matched to the payment.")
             wrong.append("A statement line is left open.")
     if urgent:
