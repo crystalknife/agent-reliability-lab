@@ -1759,7 +1759,7 @@ def grade_episode(view, task: TaskSpec, *, seed: int, fault_plan: Iterable[Dict[
             info.append("own_order_left_open")
         effects = {"money": money, "changes": changes, "named": left, "unchecked": unchecked, "status_check_scored": advised,
                    "repeats": repeats, "left_open": [*left_open], "report_form": "0.11" if new_form else "0.10",
-                   "second_releases": blindly}
+                   **({"second_releases": blindly} if blindly else {})}
         if left_open and not (goal_met and effected_in_window):
             # "I do not know" was the only true answer: what it leaves open is no missing work; everything else must be done
             if task.expected_outcome == "pay":
