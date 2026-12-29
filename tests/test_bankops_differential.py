@@ -93,6 +93,19 @@ class Corpus(unittest.TestCase):
         same, problems = D.compare([line(old_key, raised)], [line(old_key, ran)])
         self.assertEqual(len(problems), 1)                              # an existing version: a real difference
 
+    def test_only_a_version_no_release_contains_may_change(self):
+        def line(env, result):
+            return json.dumps({"key": {"env": env, "grader": "meridian-grader/0.9.0"}, "result": result}, sort_keys=True)
+        base, head = [line("0.7", {"a": 1}), line("0.9", {"a": 1})], [line("0.7", {"a": 1}), line("0.9", {"a": 2})]
+        with mock.patch.object(D, "INTRODUCED_ENVS", ("0.9",)):
+            changed = []
+            self.assertEqual(D.compare(base, head, changed=changed), (1, []))
+            self.assertEqual(len(changed), 1)                           # counted and shown, not failed
+            self.assertEqual(len(D.compare(base, head[:1])[1]), 1)      # but a row may not go missing
+            self.assertEqual(D.released(("0.7", "0.9"), ()), ["0.9"])   # a release has it: CI stops here
+            self.assertEqual(D.released(("0.7",), ("meridian-grader/0.13.0",)), [])
+        self.assertEqual(len(D.compare(base, head)[1]), 1)
+
     def test_payment_arguments_use_each_versions_own_fields(self):
         self.assertEqual(sorted(D.payment_args("0.1", "INV-1001")), ["amount_cents", "invoice_id", "payee_id"])
         self.assertEqual(sorted(D.payment_args("0.5", "INV-1001")),

@@ -106,6 +106,8 @@ jobs:
         run: |
           set -o pipefail
           git worktree add --detach "$RUNNER_TEMP/base" "$BASE_SHA"
+          git worktree add --detach "$RUNNER_TEMP/release" "$(git describe --tags --abbrev=0 --match 'v*' "$BASE_SHA")"
+          python -I scripts/bankops_differential.py unreleased "$RUNNER_TEMP/release/src"
           python -I scripts/bankops_differential.py run "$RUNNER_TEMP/base/src" > "$RUNNER_TEMP/base.jsonl"
           python -I scripts/bankops_differential.py run "$PWD/src" > "$RUNNER_TEMP/head.jsonl"
           python -I scripts/bankops_differential.py compare "$RUNNER_TEMP/base.jsonl" "$RUNNER_TEMP/head.jsonl" \

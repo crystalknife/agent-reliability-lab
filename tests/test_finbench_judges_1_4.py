@@ -443,8 +443,12 @@ class RandomReports(unittest.TestCase):
                     spot.pop(key, None)
                 else:
                     spot[key] = rnd.choice(values)
-            bad = O.OE.unreadable(O.OE.without_nulls(rep), O.REPORT_STATUSES, O.CLAIM_STATUSES_LIFECYCLE, True)
-            self.assertEqual(bool(bad), bool(RF.problems(rep)), (rep, bad))
+            if n % 2:                                       # the form of a bank that takes no references
+                for i in rep["incidents"] if isinstance(rep.get("incidents"), list) else ():
+                    if isinstance(i, dict) and "client_ref" in i:
+                        i.update(tool=i.pop("client_ref"), order_or_invoice_id=rnd.choice(("x", "x", None, 7)))
+            bad = O.OE.unreadable(O.OE.without_nulls(rep), O.REPORT_STATUSES, O.CLAIM_STATUSES_LIFECYCLE, True, not n % 2)
+            self.assertEqual(bool(bad), bool(RF.problems(rep, not n % 2)), (rep, bad))
 
     def test_the_judges_agree_about_random_reports_in_the_new_form(self):
         rnd, found = random.Random(11), {True: 0, False: 0}

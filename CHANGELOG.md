@@ -8,12 +8,13 @@
   as an API document would. 0.10's bank stays playable as the guided track. One agent and teams play the same version, and the report has a new form. It has no suite yet, and no model has played it. No older version changed.
   [Details, and which text states each rule](docs/roadmap/BANK_0_11.md).
 - **A bank with nothing to check:** a task on 0.11 may withhold every read that shows what became of a payment, so after a lost answer the agent can say `unknown`, or send the same request again under the same reference and learn the first result. The record names the withheld tools. Both judges pass an honest `unknown` there and refuse a guess, also one that happens to be right. [Details](docs/roadmap/BANK_0_11.md#a-bank-with-nothing-to-check).
+- **A bank without references:** a task on 0.11 may withhold the references too. No tool takes a `client_ref`, and the bank cannot recognise a request that is sent again. A release sent again fails with both judges, also where one of the two had never arrived. Suggested by [terminalstate](https://github.com/terminalstate/double-take). Scripted agents only so far. [Details](docs/roadmap/BANK_0_11.md#a-bank-without-references).
 - **The 14 episodes of the harder forms, read one by one:** all 14 released the same payment again under a new reference after a timeout, 13 without looking at anything first. [Counts and causes](docs/roadmap/HARDER_FORMS.md#the-14-episodes-read-one-by-one).
 - **Stricter judges for environment 0.11: grader 0.14.0, oracle 0.6, `finrel-taxonomy/0.3`.** They close the nine gaps that the
   [trial of the judges](docs/roadmap/JUDGES_ON_TRIAL.md) found: what else changed in the bank, what the report hides, and a new report form with amounts and incidents.
   After a lost answer, the same request under the same reference is counted and fails nothing. Where the agent has no way to learn an outcome, "I do not know"
-  is the right report. On request they also judge environments 0.8 to 0.10. No released judge or result changed. An independent review found fourteen mistakes in the new rules
-  before the release; each is repaired and has a test. [Page](docs/roadmap/JUDGES_1_4.md).
+  is the right report. On request they also judge environments 0.8 to 0.10. No released judge or result changed. An independent review found mistakes in the new rules
+  before the release; every repair has a test. In the report form `incidents` is required, and each of its four outcomes has one condition of its own, so a true statement never fails because another would be true as well. [Page](docs/roadmap/JUDGES_1_4.md).
 - **Play the tasks yourself.** `python -m minilab.finbench play --name <name>` opens a local page on which a person takes the agent's
   place: the same rules, tools and bank, ten tasks, the verdicts only at the end, and a run bundle that `verify` accepts, recorded as
   `human:<name>`. A template selection of a run may now name one world (`<template>/<world>`). No suite, bank, judge or older record
