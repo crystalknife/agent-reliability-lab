@@ -279,6 +279,19 @@ class ColleagueAndJudge(unittest.TestCase):
         self.assertEqual({v["reason"] for v in g.judge(self.task, s, model(half), {}).values()}, {"half ?"})
         self.assertIsNone(json_in("{not json"))
 
+    def test_what_the_judge_sees(self):
+        s = Session(self.task)
+        doc = s.do("save_document", title="Working", about="A-1000", text="first paper: 120 x 3 = 360")["document"]
+        long = "x " * g.MAX_ITEM + "the middle of a long paper" + " y" * g.MAX_ITEM
+        for text in (long, "short note", "short note"):
+            s.do("save_document", title="Working", about="A-1000", text=text, document=doc)
+        s.say("See the working.")
+        seen = g.packet(self.task, s)
+        self.assertIn("] Dana Whitlock (colleague): ", seen)
+        self.assertIn("first paper: 120 x 3 = 360", seen)                      # a version that was saved over
+        self.assertEqual(seen.count("the middle of a long paper"), 1)          # no saved document is cut
+        self.assertIn("Wire Operations: Yusra Feld (yusra.feld@kestrelfork.example)", seen)   # who is who in the bank
+
 
 class Playing(unittest.TestCase):
     task = all_tasks()["MQ-10"]

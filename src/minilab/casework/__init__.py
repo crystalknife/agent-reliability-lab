@@ -4,4 +4,4 @@ Our own implementation, banks, people, papers and figures, written from the pape
 compared with the paper's. What is the same and what differs: docs/roadmap/CASEWORK.md.
 """
 
-SUITE = "finrel-casework-0.1-dev"
+SUITE = "finrel-casework-0.2-dev"
