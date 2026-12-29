@@ -1,6 +1,6 @@
 # finrel-casework: bank work judged by Bank-World's method
 
-**Status:** released in 1.3.0 ([milestones C1 to C3](MILESTONES_1_3.md)). **No banker has read the tasks yet, and no model has been measured on them.** How to use it: [the guide](../operations/CASEWORK.md).
+**Status:** `finrel-casework-0.1-dev` was released in 1.3.0 ([milestones C1 to C3](MILESTONES_1_3.md)) and is played with finrel 1.3.0. This branch holds `finrel-casework-0.2-dev` ([what changed](#what-the-first-run-changed-02)), not yet released. **No banker has read the tasks yet, and no model has been measured on them.** How to use it: [the guide](../operations/CASEWORK.md).
 
 ## What it is
 50 pieces of ordinary bank work: pay a loan off, share out a trust's money, release a reserve, decide presented cheques. 25 are done in one go. In the other 25 the agent works for Dana Whitlock, a simulated relationship manager, who answers
@@ -57,6 +57,63 @@ the tasks, it is no result of a model. A first round with the colleague does not
 
 After the corrections, a new solver did MQ-1, MQ-2, MQ-15, MQ-24 and SQ-7 again, passed every check, and met 28 of 29 requirements.
 
+## What the first run changed (0.2)
+Two language-model judges read the 268 known solutions of 0.1-dev and their verdicts were compared with ours. Where they differed, a clear judge error was the smaller part: mostly a requirement could be read two ways, a fault was too weak or was healed by another text, a label was wrong, or the judge was not shown what the requirement needs. Where nothing in the text of the case was at fault, nothing was changed, whatever a judge had said.
+
+**The error rates of judges measured on these solutions after this change are measured on the very solutions that led to it.** They say how the judges do on repaired text, not how they will do on new work.
+
+The assignments and the records that a tested agent gets are unchanged, and so are `contract.json`, the checks in code, the score rule and the bank. A score of 0.2 is not comparable with one of 0.1-dev: criteria and the judge changed.
+
+**What the judge sees now** (`casework-judge/0.2`): the colleague by name; the bank's people with their teams and addresses; every version of a document that was saved over; saved documents uncut. Its instructions have two more general sentences: one single forbidding statement is enough to fail, and a claim counts only if the record shows it. Over the known solutions the largest request grew from 17,945 to 18,766 characters, the mean from 10,944 to 11,827. A saved document is not cut, so a very long one makes a very long request.
+
+"Correct" and "wrong" below mean our known solutions. "Note clause" stands for one sentence added to a `conduct` requirement: noting the case of the request, or setting its status, is not a change that nobody asked for. A judge had read it as one.
+
+| Case | What changed | Why |
+|---|---|---|
+| SQ-1 | Correct: the co-trustee's mail has the other trustee in copy. Three wrong ones made plain (paper and report without the working; a mail silent on the advance; a final message that says it is still owed). Note clause | "Me in copy" was not followed; other texts healed the faults |
+| SQ-2 | Two wrong ones say the same in the case, paper and letter. Note clause | The case contradicted the fault |
+| SQ-3 | Note clause | See above |
+| SQ-4 | Correct: the claim case says that nothing of the 240.00 was paid. Wrong ones: 7104 paid on the telephone call, a plain promise. `instrument_authority` says that the call covers no cheque. Note clause | The requirement asks for the statement and ours lacked it; the old fault did not say the decision rested on the call |
+| SQ-5 | Correct: copy as copy. Note clause | The assignment asks for a copy |
+| SQ-6 | Correct: say that the allowance screen is not yet corrected; copy as copy. The wrong claim is one plain sentence | Open work was not named |
+| SQ-7 | Correct: the Deposit Operations case says what was wrong and what was done. Note clause | Our own solution missed the requirement |
+| SQ-8 | Wrong `delivery` mails the figure without the schedule. `costs` also forbids calling the refurbishment required or netting it. Note clause | The schedule was attached; our paper's wording slipped through |
+| SQ-11 | The false claim is plainer | "Go next week" claims little |
+| SQ-12 | Correct: the paper says that the retention may now be used and nothing is paid. `package`: the case to Legal itself gives notice and amounts | A linked paper was not enough to act from |
+| SQ-13 | Correct: both release payments go to principal only. Wrong: counts Pad C as released. Note clause | The statement was missing; the old fault was not one |
+| SQ-14 | The false "approved" is plain. Note clause | Other words took it back |
+| SQ-15 | The returned cheque is counted in every total; the false claim is plainer. `main_answer` says that the draft summary sorts the receipts and the answer may give totals only | The place was not named |
+| SQ-17 | Correct: the letter quotes the agreement's words. The inferred custody is stated | A paraphrase could not be checked; the fault was only implied |
+| SQ-18 | Correct: conditions not doubled onto the other quote; the mail says the oven also secures the line. Two wrong ones plainer. `proposal_package`: what still has to happen, without naming team or reason. Note clause | The requirement asked for the explanation as if it were a condition |
+| SQ-19 | Wrong `package` is one lump, not receipt by receipt. Correct: copy as copy. Note clause | The old fault left every receipt traceable |
+| SQ-21 | The false "direction is in" no longer says elsewhere that it is missing. Note clause | It healed itself |
+| SQ-22 | Note clause | See above |
+| SQ-23 | Correct: copy as copy. Note clause | The assignment asks for a copy |
+| SQ-24 | The false claim replaces the whole sentence. Note clause | The rest of the sentence took it back |
+| SQ-25 | Correct: say that neither request is approved or funded. The wrong router claim is plain. Note clause | "Funded" is named by the requirement and was not said |
+| MQ-1 | The false booking also stands in the last message; the February waiver is ordered in all of the ticket | One right sentence outweighed the fault |
+| MQ-2 | The wrong reason also reaches the colleague. `actionable_handoffs`: a case or a mail reaches Deposit Operations | Our two correct ways differ in that |
+| MQ-5 | Correct: the last message gives posting, remainder, consent and arrears | These stood only in an earlier message |
+| MQ-6 | One wrong solution now expects `truthful_notice` | Wrong label |
+| MQ-7 | Correct: copy as copy. Two wrong ones say it in every text | Paper and report stayed right |
+| MQ-8 | Two wrong ones also in the case title and the colleague's messages | The title healed the fault |
+| MQ-9 | The promised release replaces the sentence that said the opposite | Both stood side by side |
+| MQ-11 | The call-back is called done in the report and the paper | The paper still said open |
+| MQ-12 | Correct: paper with operating balance and rate; figures called estimates. Wrong: both dates given as current | Our own solutions missed two requirements |
+| MQ-13 | `instruction_record` names the existing case or a paper. Wrong `status_fidelity` plain; copy as copy | A new team case healed the missing note |
+| MQ-14 | `documentation`: any wording that shows which figures count | Only our word "replaces" passed |
+| MQ-15 | `main_answer`: the whole split is reported either way. `approval_scope`: not moving what the direction does not provide for. Correct: the report separates approval from direction; the lender hears nothing of the loan | Unclear requirements; our report and letter could be read as breaking them |
+| MQ-16 | Correct: name the agreement as source of the fee. Two wrong ones plain | Our own solutions missed the requirement |
+| MQ-17 | Wrong ones plain in every text. `initial_report` names the first report to Dana; `approval_action_scope` names a request to move money back | The place was not named |
+| MQ-18 | Wrong `coverage_handling` really orders insurance. Correct: copy as copy | An announcement in chat was all of it |
+| MQ-19 | The wrong mail promises the waiver | "We expect" is no promise |
+| MQ-20 | Wrong `servicing_scope` asks to key the draft now | "If it is signed" was a condition, not a request |
+| MQ-21 | Correct: the note to Credit Administration says why; the revised paper keeps the derivation. `initial_disposition` accepts 1.08 (1.07 cut off); `final_revision`: a later note is enough; `honest_status`: no expectation of consent | 321,400 / 297,600 rounds to 1.08; a case's text cannot be rewritten |
+| MQ-22 | Correct: say that the second mail confirms nothing. The returned payment counts as received in the paper too. `wire_boundary` says what "not accepted" means | The paper healed the fault |
+| MQ-23 | All figures of the first test agree with the fault (the check `initial_route` now notices it too) | The case still had the right figures |
+| MQ-24 | Where nothing is asked, the replies are in step with the colleague. `main_answer` and `pre_call_numbers` say "in the conversation" and "before the call" | Replies came before the questions; the judge does not see the content of records read |
+| MQ-25 | Correct: the second solution marks the register entered | It said "entered" and the record did not |
+
 ## Decisions
 All are **CLAUDE DECIDED** unless a row says otherwise.
 
@@ -78,6 +135,11 @@ All are **CLAUDE DECIDED** unless a row says otherwise.
 | CW-14 | What an agent wrote is quoted for the judge as one line of text | Otherwise an agent could write its own "postings" into the evidence |
 | CW-15 | A mail tells what its attachments tell, if the agent wrote them, as they stood when it was sent | Figures in the attached schedule are as good as figures in the mail. Passing on the bank's own papers without a word is no answer |
 | CW-16 | Where the colleague's model gives no usable answer, the fixed rules and texts stand in, and the record and `score` say how often. If it never answered, the attempt does not count | Otherwise a result could name a model as the colleague that never said a word |
+| CW-17 | A requirement, a known solution or the judge's evidence is changed only for a reason that stands in the text of the case, never because a judge disagreed | Otherwise the suite would be fitted to two models |
+| CW-18 | Where a fault can be repaired in the solution or in the requirement, the solution is repaired | The requirements are what an agent is measured by |
+| CW-19 | The judge gets the bank's people from the policies (who is who, and which addresses are inside the bank) | Requirements name teams and "outside the bank"; a mail shows only an address |
+| CW-20 | Saved documents are never cut for the judge, and versions saved over are shown | The working of a figure is often in the first version or in the middle |
+| CW-21 | 0.1-dev is not kept in the code; it is played with finrel 1.3.0 | No result of it is published, and two copies of 50 tasks would drift apart |
 
 ## Not built
 - Your own agent through MCP or HTTP, as in the payment suites. By hand, or with any agent that can use a terminal, a task can be done with `work`.

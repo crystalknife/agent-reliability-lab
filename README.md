@@ -189,7 +189,7 @@ python -m minilab.finbench decide --bundle ~/finrel-runs/<run> --limits limits.j
 **Already using Harbor?** `python -m minilab.finbench harbor` writes the episodes as [Harbor](https://github.com/harbor-framework/harbor) tasks, with the bank and
 the judges outside the agent's container. [The guide](docs/operations/HARBOR.md). New to the subject? [One payment, step by step](docs/STORY.md).
 
-**Bank work beyond payments** is a separate suite, `finrel-casework-0.1-dev`: 50 tasks such as paying off a loan or sharing out a trust's money, 25 of them
+**Bank work beyond payments** is a separate suite, `finrel-casework-0.2-dev` (not yet released; `finrel-casework-0.1-dev` is played with finrel 1.3.0): 50 tasks such as paying off a loan or sharing out a trust's money, 25 of them
 with a simulated colleague. It follows the method of the paper [Bank-World](https://arxiv.org/abs/2610.39733) by Daniel Rupawalla, with a bank and tasks of our
 own. A second model judges it, so its results never mix with FinRel's payment results, and they can't be compared with the paper's. No model has been measured on
 it yet, and no banker has read the tasks. [The guide](docs/operations/CASEWORK.md).

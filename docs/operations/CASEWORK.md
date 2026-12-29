@@ -2,6 +2,8 @@
 
 50 pieces of bank work, scored by the method of the Bank-World paper ([what is the same and what is not](../roadmap/CASEWORK.md)). A language model judges part of the work, so a result depends on the judge: always name it.
 
+This is `finrel-casework-0.2-dev` with `casework-judge/0.2`, not yet in a release ([what changed](../roadmap/CASEWORK.md#what-the-first-run-changed-02)). `finrel-casework-0.1-dev` is played with finrel 1.3.0; its results are not comparable with these.
+
 ## Look at a task
 ```bash
 python -m minilab.casework list

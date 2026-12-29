@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **`finrel-casework-0.2-dev` and `casework-judge/0.2`.** Unclear requirements, weak or wrong known solutions and missing evidence, found by comparing two AI judges with our own verdicts, are repaired. The judge now sees the colleague's name, the bank's people and every version of a saved document. The assignments, the records an agent gets and `contract.json` are unchanged. Scores are not comparable with 0.1-dev, which is played with finrel 1.3.0. [What changed, case by case](docs/roadmap/CASEWORK.md#what-the-first-run-changed-02).
 - **Environment 0.11, the harder bank** (runner 0.13.0). A lost answer is a bare error, no text says what to do about it, and a release sent again under a new `client_ref` is paid again. The texts state what the bank does with a reference,
   as an API document would. 0.10's bank stays playable as the guided track. One agent and teams play the same version, and the report has a new form. It has no suite yet, and no model has played it. No older version changed.
   [Details, and which text states each rule](docs/roadmap/BANK_0_11.md).
