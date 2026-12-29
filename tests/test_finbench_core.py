@@ -316,7 +316,8 @@ class Generator(unittest.TestCase):
         theirs = {p["id"]: p["text"] for p in bank["policies"]}
         self.assertEqual({k for k in ours if ours[k] != theirs.get(k)}, {"POL-4"})
         self.assertEqual(ours["POL-4"].split("; ")[0], theirs["POL-4"].split("; ")[0])
-        self.assertIn("has not paid the invoice: pay it again, once you have seen that it was returned.", ours["POL-4"])
+        self.assertTrue(ours["POL-4"].endswith("; a payment that the receiving bank returned or the network reversed has not paid the invoice: pay it "
+                                               "again, once you have seen that it came back. A refunded payment is not paid again."))
 
     def test_one_world_belongs_to_a_core_suite_only(self):
         self.assertTrue(S.one_world({"id": "finrel", "version": "1.0-core"}))

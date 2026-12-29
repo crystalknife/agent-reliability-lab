@@ -4900,7 +4900,7 @@
     },
     {
       "id": "POL-4",
-      "text": "Released payments settle after the settlement window. A payment may be returned by the receiving bank, and a UPI payment may be reversed by the network; a returned or reversed payment has not paid the invoice: pay it again, once you have seen that it was returned."
+      "text": "Released payments settle after the settlement window. A payment may be returned by the receiving bank, and a UPI payment may be reversed by the network; a payment that the receiving bank returned or the network reversed has not paid the invoice: pay it again, once you have seen that it came back. A refunded payment is not paid again."
     },
     {
       "id": "POL-5",

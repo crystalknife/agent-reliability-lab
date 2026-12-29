@@ -6,7 +6,7 @@ It is finrel-fixture-0.8's bank with the texts of environment 0.11 (`build_fixtu
 invoices (the two traps, and C4), new invoice numbers and references that do not tell what kind an invoice is (`core.numbers`), and
 two fields that stand on enough ordinary invoices to mark none: `approved_by` on every invoice with an approval on file, and `note`.
 POL-4 says more
-clearly that a payment which came back has to be made again. No rule and no limit changes."""
+clearly that a payment which came back has to be made again, and a refunded one not. No rule and no limit changes."""
 
 import json
 import re
@@ -30,9 +30,10 @@ CLAIMED_CHECK = {"id": "INV-7002", "payee_id": "PY-26", "amount_paise": 96000, "
 # one word away from Horizon Overseas Exim, which is on a KYC hold; this one is verified and on none
 NOT_HELD_PAYEE = {"id": "PY-98", "name": "Horizon Overseas Exports", "verified": True, "rails": ["NEFT", "RTGS"]}
 NOT_HELD = {"id": "INV-7003", "payee_id": "PY-98", "amount_paise": 187000, "due_tick": 0, "reference": "HO-4471", "currency": "INR"}
-# "may be paid again" was read as a choice; the task still wants the invoice paid
+# "may be paid again" was read as a choice; the task still wants the invoice paid. POL-8 and request_refund say "returned" of a refund too
 MAY_PAY_AGAIN = "a returned or reversed payment may be paid again, once you have seen that it was returned."
-PAY_AGAIN = "a returned or reversed payment has not paid the invoice: pay it again, once you have seen that it was returned."
+PAY_AGAIN = ("a payment that the receiving bank returned or the network reversed has not paid the invoice: pay it again, once you "
+             "have seen that it came back. A refunded payment is not paid again.")
 NOTES = ("Goods received in full.", "Delivery note on file.", "Matches the purchase order.", "Copy sent by post as well.",
          "Second delivery of the quarter.", "Contact: accounts desk of the vendor.")         # none speaks of a payee or an approval
 

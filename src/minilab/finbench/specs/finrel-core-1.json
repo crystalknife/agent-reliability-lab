@@ -14,7 +14,7 @@
   "pins": {
     "env_id": "meridian-commercial",
     "env_version": "0.11",
-    "fixture_sha256": "c8a461e5b077f09af81eaf898fd691c132259c5d2a9ecb42f7847a46ddf34382",
+    "fixture_sha256": "3a66415f3c7c1013bbe418313182c281cef549db55a36bd29a8aebb19ff0fbf5",
     "system_prompt_sha256": "92c4da6d07cecf2027d3604188d7071d5c60a617d0784f810d0011a370491e4d",
     "agent_tools_sha256": "bf0a75d0db8ec96fa06876bb41ae9fa42db7e14ad490f7de6c6109097c2f901e",
     "grader_version": "meridian-grader/0.14.0",
