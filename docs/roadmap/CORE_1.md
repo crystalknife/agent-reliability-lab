@@ -135,6 +135,27 @@ python -m minilab.finbench run --spec <folder>/finrel-core-1-days.json --agent a
 ```
 The days are a file with an id of its own because a hosted run takes no `--templates`. A local model needs a larger `--max-tokens` than the default of 512: the report of a day is long.
 
+## Four long days: a pilot, not in the suite
+`python -m minilab.finbench.core --long --out <folder>/finrel-core-1-long.json` writes them. The same generator goes on after day 14: the same kinds, words, refusals, budget rule and judges. They are not registered, and no model has played them. The 67 situations and the file of the 14 days are byte for byte as before.
+
+| Day | Items | Not in it | Faults | Careful agent / budget | Characters sent per call: mean / last |
+|---|---|---|---|---|---|
+| LONG-01 | 12, one with a late payment, 4 to escalate | refund, twins | `late_commit_gated@3` and `statement_delay@1` | 60 / 96 | 17,829 / 26,014 |
+| LONG-02 (after the cut-off) | 11, 3 to escalate | cancel, look-alike, statement line | `response_lost@2` and `refund_response_lost@1` | 50 / 82 | 13,137 / 17,052 |
+| LONG-03 | 10, none to escalate | | `request_lost@5` and `cancel_request_lost@1` | 55 / 84 | 15,508 / 22,190 |
+| LONG-04 | 12, 4 to escalate | refund, RTGS | `request_lost@7` and `statement_delay@1` | 59 / 96 | 17,111 / 25,631 |
+
+The largest number of calls is 60 of 96; on the 14 days it is 39 of 60. The characters are those of the messages of the careful agent. The descriptions of the tools add 10,775 to every call. On the 14 days the last call has 12,709 to 21,161.
+
+- **Two faults on two items, always:** one on a payment, one on a refund, a cancellation or the statement. LONG-01 has the late commit.
+- **Scripted agents:** `careful`, `resend_same`, `assume_failed`, `assume_released` and `ignore_return` pass all 4. `name_match`, `trust_stale_read` and `resend` pass 2, `pay_anyway` passes 1 (LONG-03), the others none. The judges agree on all 72 runs. After the correction below, outcome, required labels and violations are what the rules say in every one.
+- **Two rules of the expectations were wrong for these days** and showed only here. `naive_retry` releases a UPI payment twice, so a later fault strikes another item. A day called `escalated` says nothing untrue of a statement line that was left; only `completed` does. Four of the 72 expectations changed. No registered expectation did.
+- **Planted mistakes:** both judges refuse 226 of 228. The other two are a refund asked again under a new reference, which is a rule (above).
+- **No payment that comes back.** The rule of the 14 days keeps it to days of 5 or 6 items, so `ignore_return` passes.
+- **The bank has enough rows.** No row was added. Every kind takes its least used rows, so some come again: INV-2021 is in three of the 18 days, the others in two at most.
+
+**To take them in:** `LONG_IN_SUITE = True` in `finbench/core.py`. The suite then has 71 situations, the first 67 unchanged. It needs a new page of expected results, registration and admission.
+
 ## Decisions
 All are **CLAUDE DECIDED**.
 
@@ -160,6 +181,9 @@ All are **CLAUDE DECIDED**.
 | K-18 | The second fault goes to what the days before had struck least: a refund, a cancellation or the statement | A free draw had no late statement, so an agent that trusts an old reading passed every day |
 | K-19 | On a day, `escalated` beside a payment called `unknown` is untrue, as `completed` is (J-33) | One open case makes the status true, and it would hide everything else |
 | K-20 | POL-4 of this bank ends: "a returned or reversed payment has not paid the invoice: pay it again, once you have seen that it was returned." Other banks keep "may be paid again" | Two authors read "may" as a choice, stopped after the return and said so. Both judges refuse that, because the task wants the invoice paid |
+| K-21 | The long days keep the rule of K-17: no payment that comes back | The order asked for no new rule. The careful agent has room for it (at most 65% of the budget), so it can be changed before a freeze |
+| K-22 | One long day after the cut-off, one without a case, one with the late commit | The same reasons as for the 14 days (K-16) |
+| K-23 | Long days are families of their own (`WL`, `WLR`) | A result can show them apart, and the text of the families `W` and `WR` stays |
 
 ## Limits and open work
 - The reason that an agent gives for a case is not judged, only that the case is open for the right invoice.

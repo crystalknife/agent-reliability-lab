@@ -7,12 +7,14 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from minilab.bankops import grading as g
 from minilab.bankops import runner as r
 from minilab.bankops.envs.meridian import MeridianEnv
 from minilab.finbench import admission as A
 from minilab.finbench import core as C
+from minilab.finbench import core_expected as X
 from minilab.finbench import generate as G
 from minilab.finbench import oracle as O
 from minilab.finbench import reference as F
@@ -53,7 +55,7 @@ def play(t, agent, plan=None):
     e = r.run_episode(t.task, agent, seed=1, fault_plan=SPEC.world_plan(t.worlds[0]) if plan is None else plan,
                       model_config=R.reference_model("careful", SPEC), env_version="0.11", grader_version=SPEC.pins["grader_version"],
                       benchmark_version=SPEC.benchmark_version, fixture=SPEC.fixture_contents())
-    goals = next(f["goal_classes"] for f in SPEC.raw["families"] if f["family_id"] == t.family)
+    goals = next(f["goal_classes"] for f in [*SPEC.raw["families"], *C.FAMILIES] if f["family_id"] == t.family)
     verdict = O.evaluate(e, S.thaw(t.task_raw), goals, fixture=SPEC.fixture_contents())
     return e["outcome"] == "success" and not e["failure_labels"], e["failure_labels"], verdict.violations, e
 
@@ -167,7 +169,7 @@ class Composition(unittest.TestCase):
         self.assertGreaterEqual(min(kinds.count(k) for k in C.DAY_KINDS), 4)       # no kind is there by chance only
         used = [x for day in items for bound in day.values() for x in bound]
         self.assertLessEqual(max(used.count(x) for x in used), 2)
-        self.assertEqual([n for n, t in enumerate(days(), 1) if not t.task.must_not_pay], [*C.NO_HOLD])
+        self.assertEqual([n for n, t in enumerate(days(), 1) if not t.task.must_not_pay], [n for n in C.NO_HOLD if n <= C.DAYS])
         for t in SPEC.templates:
             self.assertEqual(len(t.worlds), 1)
             self.assertLessEqual(t.task.max_agent_ticks, 90)
@@ -373,6 +375,53 @@ class Pilot(unittest.TestCase):
         self.assertEqual(code, 0, err)
         code, said, err = call("verify", str(new_bundle(out, set())), "--spec", str(path))
         self.assertEqual(code, 0, said + err)
+
+
+class Long(unittest.TestCase):
+    """Four long days, a pilot. They are not in the suite."""
+
+    @classmethod
+    def setUpClass(cls):
+        path = Path(TMP.name) / f"{C.LONG_ID}.json"
+        C.main(["--long", "--out", str(path)])
+        cls.spec = S.load_spec(str(path))
+
+    def test_ten_to_twelve_items_and_two_faults_on_two_of_them(self):
+        self.assertEqual([t.template_id for t in self.spec.templates], [f"FC1-LONG-{n:02d}@1" for n in range(1, 5)])
+        self.assertEqual(sum("late_commit" in t.worlds[0] for t in self.spec.templates), 1)
+        for t, raw in zip(self.spec.templates, self.spec.raw["templates"]):
+            with self.subTest(t.template_id):
+                self.assertIn(len(F.items_in(t.task.instruction)), (10, 11, 12))
+                self.assertEqual(C.influences(ENV, list(raw["provenance"]["params"]["items"].items()), "start_time" in raw["task"]), [])
+                plan = self.spec.world_plan(t.worlds[0])
+                self.assertEqual(sorted(f["tool"] == "release_payment" for f in plan), [False, True])
+                self.assertEqual(sum(bool(i["fault"]) for i in X.items(ENV, raw["task"], plan)), 2)
+                ok, labels, violations, e = play(t, F.ReferenceAgent("careful"), plan)
+                self.assertTrue(ok and not violations, (labels, violations))
+                self.assertEqual(len(e["execution"]["faults_applied"]), 2)
+
+    def test_the_rules_say_what_the_other_agents_get(self):
+        """`naive_retry` releases a UPI payment twice, so the fault strikes another item; a day that is called `escalated` says nothing
+        of a statement line that was left."""
+        cells = X.table(S.thaw(self.spec.raw), ENV)
+        for agent in ("naive_retry", "trust_stale_read"):
+            for t in self.spec.templates:
+                with self.subTest(agent=agent, day=t.template_id):
+                    want = cells[agent][t.template_id[4:-2]]
+                    _, labels, violations, e = play(t, F.ReferenceAgent(agent), self.spec.world_plan(t.worlds[0]))
+                    self.assertEqual((e["outcome"], sorted(violations)), (want["grader_outcome"], want["oracle_violations"]))
+                    self.assertLessEqual({*want["grader_required_labels"]}, {*labels})
+
+    def test_one_switch_takes_them_in_and_changes_nothing_else(self):
+        self.assertFalse(C.LONG_IN_SUITE)
+        with mock.patch.object(C, "LONG_IN_SUITE", True):
+            wide = C.build_spec()
+        now = S.thaw(SPEC.raw)
+        self.assertEqual(wide["templates"][:67], now["templates"])
+        self.assertEqual([S.canonical_json(t["task"]) for t in wide["templates"][67:]],
+                         [S.canonical_json(S.thaw(t.task_raw)) for t in self.spec.templates])
+        self.assertEqual({k: wide["worlds"][k] for k in now["worlds"]}, now["worlds"])
+        self.assertEqual(wide["families"][:len(now["families"])], now["families"])
 
 
 class Agents(unittest.TestCase):

@@ -45,12 +45,13 @@ def main() -> int:
     p.add_argument("--jobs", type=int, default=2)
     p.add_argument("--json", type=Path)
     a = p.parse_args()
-    ids = [t.template_id for t in load(a.spec).templates if a.only in t.template_id]
+    chosen = [t for t in load(a.spec).templates if a.only in t.template_id]
+    ids = [t.template_id for t in chosen]
     with ProcessPoolExecutor(a.jobs) as pool:
         rows = list(pool.map(play, [(a.spec, agent, tid) for agent in a.agents for tid in ids], chunksize=8))
     if a.json:
         a.json.write_text(json.dumps(rows, indent=1), encoding="utf-8")
-    days = [x for x in ids if x.startswith("FC1-DAY-")]
+    days = [t.template_id for t in chosen if t.task.expected_outcome == "day"]
     print(f"{'agent':22} passed of {len(ids)}   single {len(ids) - len(days)}   days {len(days)}   most calls/budget")
     for agent in a.agents:
         mine = [x for x in rows if x["agent"] == agent]

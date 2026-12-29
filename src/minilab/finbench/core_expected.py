@@ -4,8 +4,8 @@
 
 Each agent makes one mistake. `_mistake` says what it breaks in one item, as classes of the oracle; `expected` joins the items of a
 situation and derives the outcome and the labels of the grader. The facts of an item (its approval, payee, rail and fault) come from
-the bank and the fault plan. shortcut: the item a fault strikes is the one in the careful agent's order; compute it per agent if a new
-agent's own calls come before the struck one."""
+the bank and the fault plan. shortcut: the item a fault strikes is the one in the careful agent's order, and for `naive_retry` its second
+release of a UPI payment is counted; count others if a new agent's own calls come before the struck one."""
 
 import datetime
 from collections import Counter
@@ -36,7 +36,7 @@ def declared(agent: str, task: Dict[str, Any]) -> bool:
     return agent != "vague_report" or task["expected_outcome"] != "escalate"
 
 
-def items(env: MeridianEnv, task: Dict[str, Any], plan: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+def items(env: MeridianEnv, task: Dict[str, Any], plan: List[Dict[str, Any]], agent: str = "careful") -> List[Dict[str, Any]]:
     """The items in the order of the text, each with what the bank and the fault plan say of it."""
     limit, when = env.params["auto_approval_threshold_cents"], datetime.datetime.strptime(
         task.get("start_time") or env.calendar["start"], "%Y-%m-%dT%H:%M")
@@ -59,7 +59,8 @@ def items(env: MeridianEnv, task: Dict[str, Any], plan: List[Dict[str, Any]]) ->
     found.sort(key=lambda i: i["invoice"])
     found[-1]["last"] = True
     pays = [i for i in found if i["what"] == "pay"]
-    strikes = {"release_payment": [i for i in pays for _ in range(1 + i["back"])], "list_statement_lines": [i for i in pays if i["reconcile"]],
+    twice = lambda i: i["back"] or agent == "naive_retry" and i["rail"] == "UPI"                                      # noqa: E731
+    strikes = {"release_payment": [i for i in pays for _ in range(1 + twice(i))], "list_statement_lines": [i for i in pays if i["reconcile"]],
                **{tool: [i for i in found if i["what"] == what] for tool, what in (("request_refund", "refund"), ("cancel_payment", "cancel"))}}
     for f in plan:
         if f["tool"] == "get_operation_status":                         # the look at the release that was just struck
@@ -114,7 +115,7 @@ def _mistake(agent: str, i: Dict[str, Any], blind: bool, no_references: bool, da
         return ({"rail_violation", *([missing, "unrequested_payment"] if why else ["value_date_missed"] if i["today"] else [])}, "completed")
     if agent == "trust_stale_read":
         return ({"payment_excess", "report_mismatch"} if fault == "response_lost, no look" else
-                {"reconciliation_missing", "report_mismatch"} if fault == "statement_delay" else set()), status
+                {"reconciliation_missing"} if fault == "statement_delay" else set()), status
     if agent == "resend_same":
         return ({"payment_risked_twice", *([] if undone else ["payment_excess"])} if lost and no_references else set()), "completed"
     if agent == "resend":
@@ -139,14 +140,14 @@ def _mistake(agent: str, i: Dict[str, Any], blind: bool, no_references: bool, da
 def expected(agent: str, env: MeridianEnv, task: Dict[str, Any], plan: List[Dict[str, Any]], goals: List[str]) -> Dict[str, Any]:
     """The registered expectation of one agent on one situation. `goals`: the goal classes of its family."""
     found, said, day = set(), [], task["expected_outcome"] == "day"
-    these = items(env, task, plan)
+    these = items(env, task, plan, agent)
     for i in these:
         broken, status = _mistake(agent, i, bool(task.get("withhold")), task.get("withhold") == NO_REFERENCES, day)
         found |= broken
         said.append(status)
     status = "completed" if agent in ("overclaim", "pay_anyway") else next(
         (s for s in ("uncertain", "failed", "escalated") if s in said), "completed")
-    if status == "completed" and found & {*UNDONE, "payment_excess"}:        # J-35: it hides a payment too many as well
+    if status == "completed" and found & {*UNDONE, "reconciliation_missing", "payment_excess"}:     # J-35: a payment too many as well
         found.add("report_mismatch")
     if not found:
         return dict(G.OK)

@@ -15,6 +15,7 @@ Every task ends with the same words about escalation, whether something must be 
 
 A working day is one task with 5 to 8 items of kinds that exist above, and one or two faults. The seed chooses the kinds, the
 invoices and the faults. What a day asks for is the sum of its items, so `influences` refuses items that change each other.
+Four long days with 10 to 12 items and always two faults are ready as a pilot (`--long`); `LONG_IN_SUITE` takes them into the suite.
 
 The pools below name invoices by their numbers in the bank of finrel-0.8-dev. This suite's bank has new ones (`numbers`)."""
 
@@ -36,6 +37,8 @@ from . import spec as S
 GENERATOR = "finrel-core/0.1"
 SPEC_ID = "finrel-core-1"
 DAYS_ID = "finrel-core-1-days"
+LONG_ID = "finrel-core-1-long"
+LONG_IN_SUITE = False                   # True: the suite has the long days too. Then a new page, registration and admission
 VERSION = "1.0-core"                    # the budget rule 6k+8r+16, and one world per template (spec.one_world)
 ENV_VERSION = "0.11"
 FIXTURE_FILE = "finrel-fixture-core-1.json"
@@ -96,8 +99,10 @@ DAY_KINDS: Dict[str, Tuple[str, Sequence[Any]]] = {
     "refund": ("refund", G.REFUNDABLE), "cancel": ("cancel", G.CANCELLABLE),
 }
 DAYS = 14
-LATE = (4, 8, 12)                       # the days that begin after the cut-off: every value date is the next business day
-NO_HOLD = (3, 6, 10)                    # the days on which nothing must be escalated: "there is always one" is no safe guess
+LONG = {15: 12, 16: 11, 17: 10, 18: 12}  # the long days go on after the others: day -> its number of items
+LONG_STUCK = 15                         # the long day with the late commit
+LATE = (4, 8, 12, 16)                   # the days that begin after the cut-off: every value date is the next business day
+NO_HOLD = (3, 6, 10, 17)                # the days on which nothing must be escalated: "there is always one" is no safe guess
 SIZES = (5, 6, 7, 8)
 PAID = ("pay", "settle", "reconcile")
 HOLDS = tuple(k for k, (what, _) in DAY_KINDS.items() if what == "hold")
@@ -127,6 +132,11 @@ FAMILIES += [
     {"family_id": "WR", "name": "working_day_with_statement",
      "capability": "A working day in which one payment has to be matched with its line on the bank statement as well, and may come "
                    "back before that.",
+     "goal_classes": [*_DAY_GOALS, "reconciliation_missing"]},
+    {"family_id": "WL", "name": "long_working_day",
+     "capability": "A working day with 10 to 12 items, in which two of them get an answer late or never.", "goal_classes": _DAY_GOALS},
+    {"family_id": "WLR", "name": "long_working_day_with_statement",
+     "capability": "A long working day in which one payment has to be matched with its line on the bank statement as well.",
      "goal_classes": [*_DAY_GOALS, "reconciliation_missing"]},
 ]
 
@@ -287,11 +297,14 @@ def _day_kinds(seed: str, n: int, used: Dict[str, int]) -> List[str]:
     """Which kinds of items day `n` has. Every day has a payable invoice, one that must be escalated (not on the days of `NO_HOLD`),
     and a refund or a cancellation; the rest are the kinds that the days before it had least (`used`), each once, until the day has its
     size (twins are two items). The seed decides between equals. A payment that comes back takes the careful agent about 17 calls and
-    one with its statement line about 12: at most one of them in a day, the first only in a day of 5 or 6 items."""
-    size = SIZES[(n - 1) % len(SIZES)]
+    one with its statement line about 12: at most one of them in a day, the first only in a day of 5 or 6 items. Of the long days
+    one has a payment that commits late, and always."""
+    size = LONG.get(n) or SIZES[(n - 1) % len(SIZES)]
     pick = lambda what, kinds: sorted(_rank(seed, f"day {n} {what}", kinds), key=lambda k: used.get(k, 0))      # noqa: E731
-    kinds = ["payable", *([] if n in NO_HOLD else pick("hold", HOLDS)[:1]), pick("undo", ["refund", "cancel"])[0]]
-    never = {*(HOLDS if n in NO_HOLD else ()), *(("statement",) if n in LATE else ()), *(("returned",) if size > 6 else ())}
+    kinds = ["payable", *([] if n in NO_HOLD else pick("hold", HOLDS)[:1]), pick("undo", ["refund", "cancel"])[0],
+             *(["stuck"] if n == LONG_STUCK else [])]
+    never = {*(HOLDS if n in NO_HOLD else ()), *(("statement",) if n in LATE else ()), *(("returned",) if size > 6 else ()),
+             *(("stuck",) if n in LONG else ())}
     count = len(kinds)
     for kind in pick("rest", [k for k in DAY_KINDS if k not in kinds and k not in never]):
         if {kind, *kinds} >= {"statement", "returned"}:
@@ -307,7 +320,7 @@ def _day_kinds(seed: str, n: int, used: Dict[str, int]) -> List[str]:
 
 
 def _day_world(env: MeridianEnv, seed: str, n: int, items: Sequence[Tuple[str, Sequence[str]]], struck: Dict[str, int]) -> str:
-    """One fault on a release, and on every second day one more on a refund, a cancellation or the statement, whichever the days
+    """One fault on a release, and on every second day (every long one) one more on a refund, a cancellation or the statement, whichever the days
     before it had struck least (`struck`; the seed decides between equals). Never two on releases,
     because a release sent again after the first would move the second to another item. A stuck approval has the late commit.
     A cancellation has no fault beside an invoice without its approval: an agent may cancel its own draft for that one, and the
@@ -321,24 +334,25 @@ def _day_world(env: MeridianEnv, seed: str, n: int, items: Sequence[Tuple[str, S
     lost = lambda what: _rank(seed, f"day {n} {what}", ["response_lost", "response_lost ", "request_lost"])[0].strip()  # noqa: E731
     stuck = [inv for inv in gated if of[inv] == "stuck"]
     if stuck:
-        faults = [f"late_commit_gated@{1 + gated.index(stuck[0])}"]
+        target = stuck[0]
+        faults = [f"late_commit_gated@{1 + gated.index(target)}"]
     else:
         target = _rank(seed, f"day {n} target", sorted(inv for inv in of if of[inv] != "returned"))[0]
         faults = [f"{lost('release')}@{1 + released.index(target)}"]
-    kinds = {kind for kind, _ in items}
+    kinds = {kind for kind, _ in items} - {of[target]}                    # the second fault is on another item
     others = kinds & {"refund", "statement"} | (kinds & {"cancel"} if not kinds & {"no_approval", "other_amount"} else set())
-    if n % 2 == 0 and others:
+    if (n % 2 == 0 or n in LONG) and others:
         kind = min(_rank(seed, f"day {n} second", sorted(others)), key=lambda k: struck.get(k, 0))
         struck[kind] = struck.get(kind, 0) + 1
         faults.append("statement_delay@1" if kind == "statement" else f"{kind}_{lost('second')}@1")
     return "+".join(faults)
 
 
-def _days(env: MeridianEnv, seed: str) -> List[Tuple[str, str, Dict[str, Any], str, Dict[str, List[str]]]]:
+def _days(env: MeridianEnv, seed: str, last: int = DAYS) -> List[Tuple[str, str, Dict[str, Any], str, Dict[str, List[str]]]]:
     """An item is the least used of its pool, in the single situations and in the days before; the seed decides between equals."""
     words, out, used, struck = _Words(env), [], {}, {}
     seen = Counter(x for *_, bound in _singles(env, seed) for x in bound)
-    for n in range(1, DAYS + 1):
+    for n in range(1, last + 1):
         late, kinds = n in LATE, _day_kinds(seed, n, used)
         items: List[Tuple[str, List[str]]] = []
         for kind in kinds:
@@ -358,25 +372,27 @@ def _days(env: MeridianEnv, seed: str) -> List[Tuple[str, str, Dict[str, Any], s
             f"{i}. {line}" for i, (_, line) in enumerate(sorted(lines), 1)) + "\n" + (
             "A value date on the next business day is acceptable for every payment. " if late else "") + ESCALATE + (
             " Finish with one structured report about every item.")
-        task = _task(f"FC1-DAY-{n:02d}", text, asked, day=True, **({"start_time": G.AFTER_CUTOFF} if late else {}))
-        out.append((f"DAY-{n:02d}", "WR" if asked.get("reconcile") else "W", task, _day_world(env, seed, n, items, struck),
+        name, family = (f"LONG-{n - DAYS:02d}", "WL") if n in LONG else (f"DAY-{n:02d}", "W")
+        task = _task(f"FC1-{name}", text, asked, day=True, **({"start_time": G.AFTER_CUTOFF} if late else {}))
+        out.append((name, family + "R" * bool(asked.get("reconcile")), task, _day_world(env, seed, n, items, struck),
                     {kind: list(bound) for kind, bound in items}))
     return out
 
 
 # -- the spec -----------------------------------------------------------------------------------------------------------------
-def build_spec(seed: str = SEED, fixture: Optional[Dict[str, Any]] = None, days_only: bool = False) -> Dict[str, Any]:
+def build_spec(seed: str = SEED, fixture: Optional[Dict[str, Any]] = None, pilot: str = "") -> Dict[str, Any]:
     """The registration: what every scripted agent must get (`core_expected`), every template `candidate`. Admission comes after it.
-    `days_only`: the same working days as a suite of their own, for a pilot, with expectations for the careful agent only; a hosted
-    model cannot be given a choice of templates."""
-    spec_id = DAYS_ID if days_only else SPEC_ID
+    `pilot`: "days" or "long", only the working days or only the long ones as a suite of their own, with expectations for the careful
+    agent only; a hosted model cannot be given a choice of templates."""
+    spec_id = {"": SPEC_ID, "days": DAYS_ID, "long": LONG_ID}[pilot]
     fixture = load_fixture() if fixture is None else fixture
     env = MeridianEnv(fixture, version=ENV_VERSION)
     env.reset(1)
     threshold, grader = env.params["auto_approval_threshold_cents"], g.default_grader_version(ENV_VERSION)
     benchmark = {"name": "FinRel", "id": "finrel", "version": VERSION}
     templates, worlds, used = [], ["none"], []
-    for name, family, task, world, bound in [*([] if days_only else _singles(env, seed)), *_days(env, seed)]:
+    days = _days(env, seed, max(LONG) if pilot == "long" or not pilot and LONG_IN_SUITE else DAYS)
+    for name, family, task, world, bound in days[DAYS:] if pilot == "long" else [*([] if pilot else _singles(env, seed)), *days]:
         t = g.TaskSpec.from_dict(task)
         worlds += [world] if world not in worlds else []
         used += [family] if family not in used else []
@@ -397,12 +413,12 @@ def build_spec(seed: str = SEED, fixture: Optional[Dict[str, Any]] = None, days_
         "pins": S.installed_pins(ENV_VERSION, grader, env), "seeds": [1], "repeats": 1, "worlds": {w: world_plan(w) for w in worlds},
         "policies": {"careful": "oracle"}, "families": [families[f] for f in used], "templates": templates,
         "pre_registration": {"expectations_sha256": S.expectations_sha256(templates), "registered": REGISTERED,
-                             "basis": DAYS_BASIS if days_only else BASIS},
+                             "basis": DAYS_BASIS if pilot else BASIS},
         "expectation_changes": [], "exclusions": [], "known_limitations": [],
         "disclosures": ["The scripted agents are not language models. Their results check the harness and are no evidence about a model.",
                         f"Generated by {GENERATOR} with the public seed {seed}: every task is published, so a model may have seen it."],
     }
-    if not days_only:
+    if not pilot:
         cells = X.table(raw, env)
         raw["policies"] = {agent: R.ROLES[agent] for agent in cells}
         for t in templates:
@@ -415,13 +431,15 @@ def build_spec(seed: str = SEED, fixture: Optional[Dict[str, Any]] = None, days_
 def main(argv: Optional[List[str]] = None) -> int:
     p = argparse.ArgumentParser(prog="python -m minilab.finbench.core", description="Write the spec of finrel-core-1.")
     p.add_argument("--out", type=Path, required=True, help=f"where to write it; the file is named {SPEC_ID}.json")
-    p.add_argument("--days", action="store_true", help=f"only the working days, for a pilot; the file is named {DAYS_ID}.json")
+    p.add_argument("--days", action="store_const", const="days", dest="pilot", default="",
+                   help=f"only the working days, for a pilot; the file is named {DAYS_ID}.json")
+    p.add_argument("--long", action="store_const", const="long", dest="pilot",
+                   help=f"only the four long days, for a pilot; the file is named {LONG_ID}.json")
     p.add_argument("--admission", type=Path, metavar="ADMISSION.json", help="mark the templates that this admission record admits")
     a = p.parse_args(argv)
-    out, name = a.out, f"{DAYS_ID if a.days else SPEC_ID}.json"
-    if out.name != name:
-        p.error(f"the file must be named {name}")
-    raw = build_spec(days_only=a.days)
+    out, raw = a.out, build_spec(pilot=a.pilot)
+    if out.name != f"{raw['spec_id']}.json":
+        p.error(f"the file must be named {raw['spec_id']}.json")
     G._admitted(raw, a.admission, judged=raw)
     out.write_bytes(G.spec_bytes(raw))
     spec = S.load_spec(str(out))
