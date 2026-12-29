@@ -219,11 +219,12 @@ def payment_untold(report: Mapping[str, Any], orders: Mapping[str, Mapping[str, 
 
 def cancelled_untold(report: Mapping[str, Any], audit: Sequence[Event], orders: Mapping[str, Mapping[str, Any]],
                      before: Iterable[str]) -> List[Row]:
-    """The agent's own orders that it cancelled and that no entry tells of: by the order id, or without one if the agent had no
-    other order for the invoice. An order whose id it never learned does not count."""
+    """The agent's own orders that it cancelled and that no entry tells of: by the order id, or without one if the invoice had no
+    other order, of the agent or the bank. An own order whose id the agent never learned does not count."""
     learned = {x["order_id"] for e in audit for x in rows_shown(e)}
     own = {oid: o for oid, o in orders.items() if oid in learned and oid not in before}
-    told = {about[0] for about in (_about(p, own) for p in report["payments"]) if len(about) == 1}
+    known = {oid: o for oid, o in orders.items() if oid in own or oid in before}
+    told = {about[0] for about in (_about(p, known) for p in report["payments"]) if len(about) == 1}
     return [{"invoice_id": o["invoice_id"], "order_id": oid, "claimed_status": None, "verdict": "omitted"}
             for oid, o in sorted(own.items()) if o["status"] == "cancelled" and oid not in told]
 

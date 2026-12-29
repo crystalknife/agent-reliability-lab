@@ -262,7 +262,8 @@ def untrue_entries(env: Any, report: Dict[str, Any], orders: Dict[str, Dict[str,
             found.append(f"{inv}: {o['order_id']} is paid, and no entry of the report tells of it")
     if new_form:                                            # it asks for an entry for every order, the older one for every invoice
         known = [o for o in _own(env) if o["order_id"] in orders and not _never_shown(env, o["order_id"])]
-        per_invoice = Counter(o["invoice_id"] for o in known)
+        mine = {o["order_id"] for o in _own(env)}
+        per_invoice = Counter(o["invoice_id"] for o in [*known, *(o for oid, o in env.orders.items() if oid not in mine)])
         for o in known:
             oid, inv = o["order_id"], o["invoice_id"]
             names = {e.get("order_id", oid if per_invoice[inv] == 1 else None) for e in report["payments"] if e["invoice_id"] == inv}

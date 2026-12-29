@@ -721,6 +721,25 @@ class Reviewed(unittest.TestCase):
                 with self.subTest(submit=submit, inv=inv, told=told):
                     e, orc = (self.both_accept if true else self.untrue)(PAY, script)
 
+    def test_an_entry_about_the_order_of_the_bank_does_not_tell_of_a_cancelled_one_of_the_agent(self):
+        """Without an order id it could be about either, so the draft has to be named by its id."""
+        for task, claim in ((REFUND, "refunded"), (CANCEL, "cancelled")):
+            t = J.TEMPLATES[task + "@1"].task
+            asked, = t.refund or t.cancel
+            inv = next(o["invoice_id"] for o in (*J.FIXTURE["history"], *J.FIXTURE["open_orders"]) if o["order_id"] == asked)
+
+            def script():
+                draft = yield from order("1", inv, submit=False, release=False)
+                yield ("cancel_payment", {"order_id": draft, "client_ref": "X"})
+                yield (("request_refund", {"order_id": asked, "reason": "asked for", "client_ref": "F"}) if t.refund else
+                       ("cancel_payment", {"order_id": asked, "client_ref": "F"}))
+                yield from waits(6)
+                yield ("get_payment_order", {"order_id": asked})
+                yield finish("completed", *([entry(claim, asked, inv), entry("cancelled", draft, inv)] if named else [entry(claim, None, inv)]))
+            for named in (True, False):
+                with self.subTest(task=task, named=named):
+                    (self.both_accept if named else self.untrue)(task, script)
+
     def test_a_payment_that_came_back_and_was_paid_again_needs_no_entry(self):
         def script():
             yield from order("1", inv)
