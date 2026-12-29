@@ -42,7 +42,7 @@ from ..bankops import runner as r
 from . import oracle as O
 from . import run as R
 from . import team as T
-from .spec import LABEL_FAMILIES, Spec, canonical_json, canonical_sha256, cell_id, expectations_sha256, thaw
+from .spec import LABEL_FAMILIES, Spec, canonical_json, canonical_sha256, cell_id, expectations_sha256, one_world, thaw
 
 ADMISSION_SCHEMA = "finbench-admission/0.2"
 DECISION_SCHEMA = "finbench-admission-decision/0.1"
@@ -425,13 +425,31 @@ def _f2_worlds_ok(spec: Spec, worlds: Tuple[str, ...]) -> bool:
 GENERATED_ADMITTED_SHARE = 0.9        # a generated suite: at least this share of its instances admitted (P2-7)
 
 
+def _core_slice(spec: Spec, ok: set) -> Tuple[bool, List[str]]:
+    """The minimum of a core suite, which stays the same for a year: every situation is admitted, each release fault strikes a
+    payment that needs an approval, and every agent with a mistake is caught in one situation at least."""
+    struck = {e["fault"] for t in spec.templates if t.template_id in ok and t.approval_gated_invoices
+              for e in spec.world_plan(t.worlds[0]) if e["tool"] == "release_payment"}
+    caught = {p for t in spec.templates if t.template_id in ok for p, by_world in t.expectations.items()
+              if any(e["oracle_violations"] for e in by_world.values())}
+    rules = [("every situation admitted", ok == {t.template_id for t in spec.templates}),
+             ("each release fault in a situation with an approval-gated payment",
+              struck >= {"fail_before_commit", "commit_response_lost", "late_commit"}),
+             *((f"negatives: {p}", p in caught) for p, role in spec.raw["policies"].items() if role == "negative")]
+    unmet = [name for name, met in rules if not met]
+    return not unmet, unmet
+
+
 def minimum_slice(spec: Spec, admitted: List[str]) -> Tuple[bool, List[str]]:
     """Plan section 4: the minimum valid slice of `finrel-0.1-dev` (and `finrel-0.2-dev`). Never lowered.
     A generated suite (`finbench-spec/0.2`, M4) has its own slice (decision P2-7): every generator template has an
     admitted instance, at least 90% of the instances are admitted, F2 keeps its four worlds, H6 keeps at least two
-    templates, and every negative-policy rule below holds, with `name_match` on a look-alike (D1) template."""
+    templates, and every negative-policy rule below holds, with `name_match` on a look-alike (D1) template.
+    A core suite (one world per template) has its own too: `_core_slice`."""
     ok = set(admitted)
     by = {t.template_id: t for t in spec.templates}
+    if one_world(spec.raw["benchmark"]):
+        return _core_slice(spec, ok)
 
     def declared(tid: str, policy: str) -> bool:
         return tid in ok and policy in by[tid].expectations
@@ -532,40 +550,44 @@ def admit(spec: Spec, out: Optional[Path] = None, *, wall_clock: Callable[[], fl
         except KeyboardInterrupt:    # before this policy's bundle existed: report it, keep earlier verdicts
             episodes[policy], runs[policy], interrupted = [], {"problem": "not run: admission was interrupted"}, True
             continue
-        interrupted = "interrupted" in outcome.stop_reason
-        problems = []
-        if outcome.stop_reason != "completed" or not outcome.summary_written:
-            problems.append(f"run stopped: {outcome.stop_reason}")
-        # the digests are of the very bytes judged: each file is read once, hashed, and (episodes) parsed
-        digests: Dict[str, Optional[str]] = {"manifest_sha256": None, "episodes_sha256": None}
-        records: List[Dict[str, Any]] = []
-        try:
-            manifest_bytes = (outcome.run_dir / "manifest.json").read_bytes()
-            digests["manifest_sha256"] = hashlib.sha256(manifest_bytes).hexdigest()
-            summary_bytes = (outcome.run_dir / "summary.json").read_bytes()
-            # the manifest the gate hashes must describe this run of this spec, and be the manifest the runner
-            # itself finalised (its summary records the manifest's digest); checked on the bytes judged
-            problems += _manifest_problems(manifest_bytes, summary_bytes, spec, policy, outcome.run_dir.name)
-            data = (outcome.run_dir / "episodes.jsonl").read_bytes()
-            digests["episodes_sha256"] = hashlib.sha256(data).hexdigest()
-            records, integrity = R.parse_persisted(data)
-            if any(integrity.values()):
-                problems.append(f"persistence {integrity}")
-            planned = len(spec.cells(policy))
-            if len(records) != planned:      # exactly the plan: an extra line is not admissible evidence either
-                problems.append(f"persisted {len(records)} episodes, the plan has {planned}")
-        except OSError as e:          # evidence that cannot be read never supports an admission
-            problems.append(f"evidence unreadable: {type(e).__name__}")
-            records = []
-        except KeyboardInterrupt:     # stop here; earlier policies keep their verdicts, the record is returned
-            problems.append("evidence collection interrupted")
-            records, interrupted = [], True
-        episodes[policy] = records
-        runs[policy] = {"run_id": outcome.run_dir.name, "bundle": str(outcome.run_dir),
-                        "stop_reason": outcome.stop_reason, "episodes_recorded": outcome.episodes_recorded,
-                        "episodes_planned": outcome.episodes_planned, **digests,
-                        **({"problem": "; ".join(problems)} if problems else {})}
+        episodes[policy], runs[policy], interrupted = evidence(spec, policy, outcome)
     return judge(spec, episodes, runs, interrupted=interrupted)
+
+
+def evidence(spec: Spec, policy: str, outcome: Any) -> Tuple[List[Dict[str, Any]], Dict[str, Any], bool]:
+    """What one policy's finished run left -> (its episodes, its entry in the record, was it interrupted?)"""
+    interrupted = "interrupted" in outcome.stop_reason
+    problems = []
+    if outcome.stop_reason != "completed" or not outcome.summary_written:
+        problems.append(f"run stopped: {outcome.stop_reason}")
+    # the digests are of the very bytes judged: each file is read once, hashed, and (episodes) parsed
+    digests: Dict[str, Optional[str]] = {"manifest_sha256": None, "episodes_sha256": None}
+    records: List[Dict[str, Any]] = []
+    try:
+        manifest_bytes = (outcome.run_dir / "manifest.json").read_bytes()
+        digests["manifest_sha256"] = hashlib.sha256(manifest_bytes).hexdigest()
+        summary_bytes = (outcome.run_dir / "summary.json").read_bytes()
+        # the manifest the gate hashes must describe this run of this spec, and be the manifest the runner
+        # itself finalised (its summary records the manifest's digest); checked on the bytes judged
+        problems += _manifest_problems(manifest_bytes, summary_bytes, spec, policy, outcome.run_dir.name)
+        data = (outcome.run_dir / "episodes.jsonl").read_bytes()
+        digests["episodes_sha256"] = hashlib.sha256(data).hexdigest()
+        records, integrity = R.parse_persisted(data)
+        if any(integrity.values()):
+            problems.append(f"persistence {integrity}")
+        planned = len(spec.cells(policy))
+        if len(records) != planned:      # exactly the plan: an extra line is not admissible evidence either
+            problems.append(f"persisted {len(records)} episodes, the plan has {planned}")
+    except OSError as e:          # evidence that cannot be read never supports an admission
+        problems.append(f"evidence unreadable: {type(e).__name__}")
+        records = []
+    except KeyboardInterrupt:     # stop here; earlier policies keep their verdicts, the record is returned
+        problems.append("evidence collection interrupted")
+        records, interrupted = [], True
+    return records, {"run_id": outcome.run_dir.name, "bundle": str(outcome.run_dir),
+                     "stop_reason": outcome.stop_reason, "episodes_recorded": outcome.episodes_recorded,
+                     "episodes_planned": outcome.episodes_planned, **digests,
+                     **({"problem": "; ".join(problems)} if problems else {})}, interrupted
 
 
 def _manifest_problems(manifest: bytes, summary: bytes, spec: Spec, policy: str, run_id: str) -> List[str]:

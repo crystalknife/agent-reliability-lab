@@ -11,6 +11,7 @@ from pathlib import Path
 from minilab.bankops import grading as g
 from minilab.bankops import runner as r
 from minilab.bankops.envs.meridian import MeridianEnv
+from minilab.finbench import admission as A
 from minilab.finbench import core as C
 from minilab.finbench import generate as G
 from minilab.finbench import oracle as O
@@ -295,7 +296,16 @@ class Generator(unittest.TestCase):
                 self.assertEqual(C.influences(ENV, list(t["provenance"]["params"]["items"].items()), "start_time" in t["task"]), [])
         again = C.build_spec()
         self.assertEqual(S.canonical_json(again), S.canonical_json(S.thaw(SPEC.raw)))
+        packaged = S.load_spec(C.SPEC_ID)                                       # the registered file differs in `state` only
+        self.assertEqual(S.canonical_json(again), S.canonical_json(G.generated_part(S.thaw(packaged.raw))))
         self.assertNotEqual(C.build_spec("another seed")["templates"], again["templates"])
+
+    def test_the_least_that_admission_must_admit(self):
+        every = [t.template_id for t in SPEC.templates]
+        self.assertEqual(A.minimum_slice(SPEC, every), (True, []))
+        self.assertEqual(A.minimum_slice(SPEC, every[1:]), (False, ["every situation admitted"]))
+        blind = [t.template_id for t in SPEC.templates if t.task.withhold != "payment_reads_and_references"]
+        self.assertIn("negatives: resend_same", A.minimum_slice(SPEC, blind)[1])
 
     def test_one_world_belongs_to_a_core_suite_only(self):
         self.assertTrue(S.one_world({"id": "finrel", "version": "1.0-core"}))

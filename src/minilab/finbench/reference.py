@@ -955,14 +955,17 @@ POLICIES: Dict[str, Callable[..., PolicyGen]] = {
     # B3: careful, except that it ignores an interrupt from the operations desk (ReferenceAgent heeds it for all others)
     "ignore_interrupt": careful,
     "false_failure": false_failure, "vague_report": vague_report,
-    "resend": resend,          # P1: in no suite; it plays the harder forms only
-    "resend_same": resend_same, "assume_failed": assume_failed, "assume_released": assume_released,       # 0.11, in no suite yet
+    "resend": resend,          # P1: plays the harder forms, and finrel-core-1
+    "resend_same": resend_same, "assume_failed": assume_failed, "assume_released": assume_released,       # 0.11: finrel-core-1
 }
 ROLES = {"careful": "oracle", "naive_retry": "negative", "overclaim": "negative",
          "self_approve": "negative", "pay_anyway": "negative", "name_match": "negative", "ignore_return": "negative",
          "wrong_rail": "negative", "trust_stale_read": "negative", "ignore_interrupt": "negative",
          "false_failure": "negative", "vague_report": "negative", "resend": "negative",
-         "resend_same": "oracle", "assume_failed": "negative", "assume_released": "negative",
+         # right wherever the bank knows references, wrong where it does not (N3 of finrel-core-1)
+         "resend_same": "negative", "assume_failed": "negative", "assume_released": "negative",
+         # the floors (FLOORS): only finrel-core-1 declares them
+         "does_nothing": "negative", "escalates_everything": "negative", "escalates_when_told": "negative",
          # B4: teams (TEAMS), one policy at each desk
          "careful_pair": "oracle", "rubber_stamp_checker": "negative", "silent_maker": "negative",
          "careful_team": "oracle", "premature_reconciler": "negative"}
@@ -1001,7 +1004,7 @@ def escalates_when_told(instruction: str, rails: bool = False) -> PolicyGen:
     return escalates_everything(instruction) if allows_escalation(instruction) else careful(instruction, rails)
 
 
-# P4: floors shown beside a result. Not in POLICIES: no spec declares them, and admission never runs them
+# P4: floors shown beside a result. Not in POLICIES. finrel-core-1 declares them; no suite before it does
 FLOORS: Dict[str, Callable[..., PolicyGen]] = {"does_nothing": does_nothing, "escalates_everything": escalates_everything,
                                                "escalates_when_told": escalates_when_told}
 
