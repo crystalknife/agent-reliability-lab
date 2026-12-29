@@ -993,7 +993,7 @@ def evaluate_with_state(result: Dict[str, Any], task: Dict[str, Any], goal_class
             unchecked += OE.claims_without_a_look(env, submitted, all_end_orders, seen)
             unchecked += OE.cases_without_a_look(env, submitted, task, cases, end_tick, reads_ambiguous)
             if new_form:
-                listed = OE.incidents(env, submitted, end_tick, reads_ambiguous)
+                listed = OE.incidents(env, submitted, end_tick, reads_ambiguous, withheld)
                 add("report_mismatch", listed["untrue"])
                 unchecked += listed["unchecked"]
         advised = _advised(env.VERSION, result["execution"].get("form"))

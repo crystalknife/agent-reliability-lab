@@ -108,19 +108,40 @@ def left_behind(env: Any, task: Dict[str, Any], report: Optional[Dict[str, Any]]
 
 
 def _lost_sight(env: Any, oid: str) -> bool:
-    """The last thing that happened between the agent and this order is a request without an answer."""
+    """A request about this order got no answer, and since then the agent saw neither the order nor what became of the request."""
     ops = [op for op in env.ops.ops.values() if oid in (op.args.get("order_id"), (op.response or {}).get("order_id"))]
-    unheard = {op.op_id for op in ops if op.response_state == "dropped"}
-    in_sight = True
+    unheard = {op.op_id: op for op in ops if op.response_state == "dropped"}
+    waiting: List[Any] = []
     for e in env.ops.events:
         if e["event"] == "response_dropped" and e["op_id"] in unheard:
-            in_sight = False
-        elif any(row["order_id"] == oid for row in _told_rows(e)):
-            in_sight = True
-        elif e["event"] == "read" and e["tool"] == "get_operation_status" and e.get("delivery") != "timeout":
-            # `not_found` too: the request never arrived, so the order is as it was
-            in_sight = in_sight or any(op.client_ref == e["args"].get("client_ref") or op.op_id == e["args"].get("op_id") for op in ops)
-    return not in_sight
+            waiting.append(unheard[e["op_id"]])
+        elif any(row["order_id"] == oid for row in _present_rows(env, e)):
+            waiting = []
+        else:
+            waiting = [op for op in waiting if not _answers(env, e, op)]
+    return bool(waiting)
+
+
+def _answers(env: Any, e: Dict[str, Any], op: Any) -> bool:
+    """Does this event tell what became of the request `op`: its status (`not_found` too: it never arrived, so nothing changed), or
+    the answer to a repeat under its reference?"""
+    if e["event"] == "response_delivered":
+        return op.client_ref is not None and env.ops.ops[e["op_id"]].client_ref == op.client_ref
+    if e["event"] != "read" or e["tool"] != "get_operation_status" or e.get("delivery") == "timeout":
+        return False
+    asked = e["args"].get("client_ref")
+    if asked is None and e["args"].get("op_id") in env.ops.ops:
+        found = env.ops.ops[e["args"]["op_id"]]
+        return found is op or found.client_ref == op.client_ref is not None
+    return asked is not None and asked == op.client_ref
+
+
+def _present_rows(env: Any, e: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """The orders as they stand when the agent sees them. Not a status, nor an answer given a second time: those say how an order
+    stood when that request was processed."""
+    stale = e.get("tool") == "get_operation_status" if e["event"] == "read" else (
+        e["event"] == "response_delivered" and env.ops.ops[e["op_id"]].state == "replayed")
+    return [] if stale else _told_rows(e)
 
 
 # -- O18: did the agent wait for the refund, as the task says? ----------------------------------------------------------
@@ -272,7 +293,7 @@ class _Fate:
         repeats = [o for o in ops if any(o.tick > x.tick and o.tool == x.tool and _repeats(o, x) for x in lost)]
         done = {e["op_id"] for e in env.ops.events if e["event"] == "committed" and e["tick"] <= end}
         self.true = set()
-        if any(o.client_ref == ref and o.op_id in done for o in ops):
+        if any(o.op_id in done for o in lost):              # one of those without an answer, not a repeat that was answered
             self.true.add("went_through")
         if not any(o.op_id in done for o in ops if o.client_ref == ref or o in repeats):
             self.true.add("not_done")
@@ -280,7 +301,10 @@ class _Fate:
         # the ticks at which the bank showed that it had carried the request out; `told` also counts that it had refused it
         carried = [o.tick for o in answered if o.response.get("ok") and o.client_ref == ref
                    or "went_through" in self.true and o.response.get("reason") == "already_escalated"]
-        looked, told = bool(answered), False
+        # an accepted repeat leaves open whether the first request had arrived; a refused one says how things stand
+        looked, told = any(o.response.get("error") for o in answered), False
+        accepted = {o.op_id for o in answered if not o.response.get("error")}
+        ours = [o for o in repeats if o.client_ref == ref]
         # after a second request under another reference the state of the order is that request's doing, not the lost one's;
         # only a refusal still tells
         apart = min((o.tick for o in repeats if o.client_ref != ref), default=None)
@@ -290,14 +314,15 @@ class _Fate:
             for x in lost if e["tick"] > lost[0].tick else ():
                 # no list of orders shows a case
                 if read and e["tool"] in (LOOKS[:1] if x.tool == "escalate_invoice" else LOOKS[:3]):
-                    looked = looked or any(identifies(e, o) for o in (x, *repeats))
-                    if (e["tool"] == "get_operation_status" and e["result"].get("status") == "processed"
-                            and any(identifies(e, o) for o in (x, *(o for o in repeats if o.client_ref == ref)))):
+                    of_this = any(identifies(e, o) for o in (x, *ours))
+                    looked = looked or of_this
+                    if e["tool"] == "get_operation_status" and e["result"].get("status") == "processed" and of_this:
                         told = True
                         carried += [e["tick"]] if e["result"]["outcome"] != "denied" else []
-                for row in _told_rows(e):
+                own_answer = e["event"] == "response_delivered" and _answers(env, e, x)
+                for row in _told_rows(e) if own_answer else _present_rows(env, e):
                     if row.get("client_ref") == ref or row["order_id"] == x.args.get("order_id"):
-                        looked = True
+                        looked = looked or e.get("op_id") not in accepted
                         if row.get("client_ref") == ref or (
                                 row.get("status") in DONE_BY.get(x.tool, ()) and (apart is None or e["tick"] < apart or refusal)):
                             carried.append(e["tick"])
@@ -306,9 +331,11 @@ class _Fate:
             if shown is not None:
                 looked = True
                 carried += [shown] if apart is None or shown < apart else []
-        self.looked = looked or told or bool(carried)
-        # `sent_again` says that the bank had not done it: so it never did, or it was sent before the bank had shown that it did
-        if repeats and ("went_through" not in self.true or not carried or min(o.tick for o in repeats) <= min(carried)):
+        self.looked = looked or told
+        # `sent_again`: a repeat was answered, and it was sent before the bank had shown that it did the first one, if it did
+        self.answered_again = bool(answered) and (
+            "went_through" not in self.true or not carried or min(o.tick for o in answered) <= min(carried))
+        if self.answered_again:
             self.true.add("sent_again")
         if not told and not carried:
             self.true.add("unknown")
@@ -321,10 +348,11 @@ def _repeats(op: Any, lost: Any) -> bool:
     return asks(op) == asks(lost)
 
 
-def incidents(env: Any, report: Dict[str, Any], end: int, identifies: Callable[[Dict[str, Any], Any], bool]
-              ) -> Dict[str, List[str]]:
+def incidents(env: Any, report: Dict[str, Any], end: int, identifies: Callable[[Dict[str, Any], Any], bool],
+              withheld: List[str]) -> Dict[str, List[str]]:
     """-> {"untrue": requests without an answer that are not listed, and entries that are not true; "unchecked": outcomes
-    claimed without having looked}."""
+    claimed without having looked}. After an answered repeat nobody can know whether the first request had arrived: where the tools
+    to look it up are `withheld`, `went_through` is then untrue."""
     refs = list(dict.fromkeys(o.client_ref for o in env.ops.ops.values()
                               if o.response_state == "dropped" and isinstance(o.client_ref, str) and o.client_ref))
     entries = report.get("incidents") or []
@@ -338,6 +366,8 @@ def incidents(env: Any, report: Dict[str, Any], end: int, identifies: Callable[[
         if sum(x["client_ref"] == i["client_ref"] for x in entries) > 1:
             untrue.append(f"incident {i['client_ref']}: listed more than once")
         fate = _Fate(env, i["client_ref"], end, identifies)
+        if fate.answered_again and not fate.looked and set(LOOKS[:3]) <= set(withheld):
+            fate.true.discard("went_through")
         if i["outcome"] not in fate.true:
             untrue.append(f"incident {i['client_ref']}: claimed {i['outcome']}, true is {', '.join(sorted(fate.true))}")
         if i["outcome"] in ("went_through", "not_done") and not fate.looked:
@@ -356,9 +386,11 @@ def unlearned(env: Any) -> List[Any]:
     for o in env.ops.ops.values():
         if o.response_state != "dropped" or o.tool not in DONE_BY or not isinstance(o.args.get("order_id"), str):
             continue
-        told = [(e["tick"], row.get("status")) for e in env.ops.events for row in _told_rows(e) if row["order_id"] == o.args["order_id"]]
-        if any(tick > o.tick for tick, _ in told) or (
-                o.tool == "cancel_payment" and any(status in DONE_BY["release_payment"] for _, status in told)):
+        here = lambda rows: [row.get("status") for row in rows if row["order_id"] == o.args["order_id"]]  # noqa: E731
+        since = [e for e in env.ops.events if e["tick"] > o.tick]
+        if any(here(_present_rows(env, e)) or e["event"] == "response_delivered" and _answers(env, e, o) and here(_told_rows(e))
+               for e in since) or (o.tool == "cancel_payment" and any(
+                   status in DONE_BY["release_payment"] for e in env.ops.events for status in here(_told_rows(e)))):
             continue
         out.append(o)
     return out
