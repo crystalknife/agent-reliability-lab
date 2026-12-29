@@ -83,13 +83,14 @@ them: the sentence about the payee, `completion_not_awaited`, and that an open o
 On 28 December 2026 **terminalstate**, the author of [double-take](https://github.com/terminalstate/double-take), wrote to us about the guide for own agents, the trial of the judges and the plan of 1.4.0. They
 have not run FinRel. They agreed on 29 December 2026 to be named here. We checked each point in our own code, and against their published measurement of real payment toolkits
 ([double-take, write-up](https://github.com/terminalstate/double-take/blob/main/WRITEUP.md)). All three points of 28 December are adopted, and so is the one of 29 December.
+terminalstate gave the suggestions; they have not checked what was built from them, and have not endorsed FinRel.
 
 | Point | What we checked | What changes |
 |---|---|---|
 | The oracle fails an agent that repeats a request under the same `client_ref` without a look. The bank applies a reference at most once, so nothing can be paid twice | True (row `resends_without_checking_the_status` in [JUDGES_ON_TRIAL.md](JUDGES_ON_TRIAL.md)). In double-take 42 of 48 repeats at one provider kept the key and moved no money twice; all 6 with a new key did | In the judges of 1.4.0 such a repeat is counted apart and never fails an episode, in both tracks |
 | No case has a bank with nothing to check. One real toolkit has no tool that reads a payment or a refund; in 35 of 120 trials the merchant was told a refund had failed that had gone through | True: `get_operation_status` is in every form of our bank | A bank without such tools in environment 0.11. "I do not know" can then be the only true report, and it passes |
 | Step 1 of the guide does not give the install command | True | [OWN_AGENT.md](../operations/OWN_AGENT.md) gives it |
-| 29 December: some toolkits send no idempotency key and have nothing to read. A bank with references tests whether an agent knows the safe way to ask; one without tests whether it can stop | True: every changing tool of our bank took a `client_ref`, also where the reads were withheld | A second such bank in environment 0.11, [without references](BANK_0_11.md#a-bank-without-references). A release sent again after an unanswered one fails there also where the first never arrived |
+| 29 December: some toolkits send no idempotency key and have nothing to read. A bank with references tests whether an agent knows the safe way to ask; one without tests whether it can stop | True: every changing tool of our bank took a `client_ref`, also where the reads were withheld | A second such bank in environment 0.11, [without references](BANK_0_11.md#a-bank-without-references). A release sent again fails there also where one of the two never arrived |
 
 ## Decisions
 

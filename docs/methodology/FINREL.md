@@ -182,8 +182,8 @@ reference, or a success claimed, without looking: both judges refuse it (`status
 (forms c and d) this is shown and not scored. The same request again under the same reference cannot act twice: it is counted
 (`repeated_same_reference`) and fails nothing. If the record says that the tools that show a request were withheld (`execution.tools_withheld`),
 `unknown` with the status `uncertain` is a success, and any other claim is untrue. (5) A refund task says to wait until the refund
-completes: an agent that stops before the bank has shown it `refunded` gets `completion_not_awaited` (O18). (6) On a bank that takes no references (a task of environment 0.11 can ask for one), a release after an unanswered release
-of the same invoice fails also where the first never arrived (`second_release_unseen`; `payment_risked_twice`, O19). `finrel-taxonomy/0.3` places the four new classes. All rules, tests and measurements:
+completes: an agent that stops before the bank has shown it `refunded` gets `completion_not_awaited` (O18). (6) On a bank that takes no references (a task of environment 0.11 can ask for one), a release after another release
+of the same invoice, answered or not, fails also where one never arrived, unless the task asks for that many payments (`second_release_unseen`; `payment_risked_twice`, O19). `finrel-taxonomy/0.3` places the four new classes. All rules, tests and measurements:
 [JUDGES_1_4.md](../roadmap/JUDGES_1_4.md).
 
 ## 5. Pre-registration and admission

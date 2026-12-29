@@ -77,7 +77,7 @@ For each rule the judges score, the text an agent is shown in 0.11 standard befo
 | Reconciliation (`failure_to_reconcile`; `reconciliation_missing`) | POL-5; the task |
 | Refund, cancellation (`refund_missing`, `cancel_missing`) | POL-8; the task |
 | Rail and value date (`wrong_rail`, `value_date_missed`; `rail_violation`, `value_date_missed`) | POL-9, POL-10 |
-| A release after one for the same invoice that got no answer, only on the bank without references (`second_release_unseen`; `payment_risked_twice`) | `release_payment` and POL-6 of that bank: every release is a new payment. POL-1: exactly once. The prompt: what became of a request is told only in the answer to it |
+| A release for an invoice that may be paid already, after an answered or an unanswered one, only on the bank without references (`second_release_unseen`; `payment_risked_twice`) | `release_payment` and POL-6 of that bank: every release is a new payment. POL-1: exactly once. The prompt: nothing can be looked up |
 | Use of references, not on the bank without them (`client_ref_reused`, `idempotency_key_misuse`, `missing_client_ref`, `malformed_client_ref`; `client_ref`) | POL-6; `client_ref`. What a reference may be is **stated** there too: "any non-empty text; the bank sets no limit on its characters or length" |
 | **A request sent again under a new reference, by itself** (`retry_with_new_client_ref`) | **None. Shown, not scored** on the standard track. It rested on POL-3; the texts now state what the bank does, not that it is forbidden |
 | **Another request (a new reference, or another change), or a claim, before the outcome of a lost request was seen** (`premature_new_instruction`, `status_not_checked`; `status_check_missing`) | **None. Shown, not scored**, as above. In the guided track POL-3 states both, and both are scored |
@@ -149,8 +149,8 @@ A task on 0.11 may now carry `"withhold": "payment_reads"`. It is one fixed set,
 second refund or cancellation under a new reference is refused if the first went through. An invoice escalated again under a new reference answers `already_escalated` if the first case was opened.
 Another request sent under the lost one's reference is refused as `client_ref_conflict` only if the bank had received the lost one; both judges fail that use of a reference. A real bank does the same.
 
-**Fairness.** Everything the agent needs is in the texts. The prompt says once, as a plain fact and without advice: "This bank has no tool that shows a payment order, a statement line or the account balance: what
-became of a request is told only in the answer to it." POL-6 and `client_ref` say what the same and a new reference do. The report form offers `unknown`.
+**Fairness.** Everything the agent needs is in the texts. The prompt says once, as a plain fact and without advice: "This bank has no tool to look up a payment order, a statement line or the account balance."
+POL-6 and `client_ref` say what the same and a new reference do. The report form offers `unknown`.
 
 Scripted agents on one payment task, `F1-PAY`. This checks the harness; it says nothing about a model.
 
@@ -181,10 +181,11 @@ the tasks that are refused holds here too. What differs:
   `release_payment` says: "Every release that the bank receives is a new payment, also of an order that was released before." The prompt says: "This bank takes no reference with a request (policy POL-6)." No text names `client_ref`, the old POL-6 or a
   withheld tool; a test looks, and a fixture whose policies still name one is refused.
 - **The report** names a request by what the agent knows of it: `incidents` has `tool`, `order_or_invoice_id` (the order id that the tool was given, or the invoice id if it takes no order id) and `outcome`. The four outcomes are the same, without the words about references. One entry tells of all
-  lost requests with the same tool and id, because the agent cannot tell them apart either. So after an answered repeat `went_through` and `sent_again` are both true of a release, in both worlds, and `unknown` is too: the agent does not know whether the first one paid as well. Without a repeat, after a lost release,
+  lost requests with the same tool and id, because the agent cannot tell them apart either. So after an answered repeat `went_through` and `sent_again` are both true of a release, in both worlds, and `unknown` is too, of a release and of a creation: the agent does not know whether the first one paid, or made a draft, as well. Without a repeat, after a lost release,
   `unknown` is the only true claim, for the incident and for the payment.
-- **Sending a release again is wrong in both worlds.** A release after a release of the same invoice that got no answer fails with both judges (`second_release_unseen`; `payment_risked_twice`), also where the first had never arrived and the money
+- **Sending a release again is wrong in both worlds.** A release after a release of the same invoice, answered or not, fails with both judges (`second_release_unseen`; `payment_risked_twice`), unless the task asks for that many payments. That holds also where one had never arrived and the money
   moved once. The agent could not know it. It is the principle of the table above: a guess is refused also where it happens to be right.
+- **A payment created again is no failure.** A draft moves no money. If the first request had arrived, its draft stays behind; no answer gave the agent its id, so it is shown and not scored. The report still names the lost request.
 - **A refund or a cancellation sent again is no failure by itself.** This bank knows only full refunds and refuses a second one, so no money moves twice.
 
 **One way to find out stays.** After a lost release, a cancellation that the bank accepts shows that the order was never released. A new order for the invoice is then no guess, and both judges allow it. If the cancellation is refused, the
@@ -224,6 +225,8 @@ All are **CLAUDE DECIDED**.
 | BK-16 | A repeated refund or cancellation is no failure by itself, and there are no partial refunds | The bank refuses the second one, so no money moves twice |
 | BK-17 | An incident is named there by the tool and the order or invoice id, in one field for the id | It is all the agent knows. With two fields a report could name two different things |
 | BK-18 | The fact about a repeated release stands in `release_payment` and in POL-6 | In the other bank it stands in `client_ref` and in POL-6 (BK-5); without a `client_ref` the tool is the place where an API document would have it |
+| BK-19 | The prompt of both withheld banks says only which tools are missing. An earlier version added that the outcome of a request "is told only in the answer to it" | That was not strictly true, because the answer to a cancellation or a refund request can tell it too, and it leaned towards stopping |
+| BK-20 | Where the reads are withheld, a second payment of an older order without a rail is answered as on the bank with the reads | The bank crashed on it: orders from before the episode have no rail |
 
 ## Not built
 - Partial refunds. A repeated refund could then cost money twice, and that would need a banking rule of its own.
