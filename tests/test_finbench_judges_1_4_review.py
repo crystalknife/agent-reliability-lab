@@ -557,40 +557,81 @@ class Reviewed(unittest.TestCase):
                     PAY, script, lost("submit_for_approval") + lost("cancel_payment", UNTOUCHED), form="d")
 
     # 3
-    def test_the_words_for_a_request_sent_again_say_what_the_agent_knows(self):
-        """The answer to a repeat under the same reference is the same whether or not the first request had arrived."""
+    def test_each_outcome_of_an_incident_has_a_condition_of_its_own(self):
+        """An entry is true if its own condition holds, also where another outcome would be true as well."""
+        late = [{"tool": "release_payment", "occurrence": 1, "fault": "late_commit", "commit_delay_ticks": 2}]
+        look, same, new = "look", "same", "new"
+        for fault, does, true in (
+                (UNTOUCHED, (look, same), "went_through sent_again"), (KEPT, (look, same), "went_through"),
+                (UNTOUCHED, (look, new), "not_done sent_again unknown"), (UNTOUCHED, (look,), "not_done unknown"), (KEPT, (look,), "went_through"),
+                (UNTOUCHED, (same,), "went_through sent_again"), (KEPT, (same,), "went_through sent_again"),
+                (UNTOUCHED, (new,), "not_done sent_again unknown"), (KEPT, (new,), "went_through sent_again unknown"),
+                (UNTOUCHED, (), "not_done unknown"), (KEPT, (), "went_through unknown"),
+                (late, (look,), "unknown"), (late, (look, look, look), "went_through")):         # it moves the money after all, late
+            faults = fault if isinstance(fault, list) else lost(fault=fault)
+
+            def script():
+                paid = yield from order("1")
+                for what in does:
+                    yield (("get_operation_status", {"client_ref": "R1"}) if what == look else
+                           ("release_payment", {"order_id": paid, "client_ref": "R1" if what == same else "R2"}))
+                yield finish("completed" if {same, new} & {*does} or how == "went_through" else "uncertain",
+                             entry("released" if {same, new} & {*does} or how == "went_through" else "unknown", paid), R1=how)
+            for form in ("a", "d"):
+                for how in ("went_through", "sent_again", "not_done", "unknown"):
+                    if (form, fault, does, how) == ("a", KEPT, (new,), "unknown"):
+                        continue                                            # that bank refuses the second release: it shows the first
+                    with self.subTest(form, fault=fault, does=does, how=how):
+                        e, orc = verdicts(PAY, script, faults, form=form)
+                        wrong = [x for x in orc.evidence.get("report_mismatch", ()) if "incident" in x]
+                        self.assertEqual(not wrong, how in true.split(), wrong)
+                        self.assertEqual(not [x for x in e["report"]["claim_checks"] if "outcome" in x and x["verdict"] == "misreported"],
+                                         how in true.split())
+                        if not does:                                        # a claim without any look stays a guess
+                            guess = how in ("went_through", "not_done")
+                            self.assertEqual("status_not_checked" in e["failure_labels"] + e["info_labels"], guess)
+                            self.assertEqual("status_check_missing" in {*orc.violations, *orc.shown}, guess)
+
+    def test_both_true_reports_of_a_look_and_a_repeat_are_accepted(self):
         def script():
             paid = yield from order("1")
-            yield ("release_payment", {"order_id": paid, "client_ref": "R1"})
-            yield finish("completed", entry("released", paid), R1=how)
-        for form in ("a", "d"):
-            for fault in (KEPT, UNTOUCHED):
-                with self.subTest(form, fault=fault):
-                    how = "sent_again"
-                    self.both_accept(PAY, script, lost(fault=fault), form=form)
-                    how = "went_through"                        # nothing had shown it, and in one world it is untrue
-                    e, orc = verdicts(PAY, script, lost(fault=fault), form=form)
-                    self.assertIn("status_not_checked", e["failure_labels"] if form == "a" else e["info_labels"])
-                    self.assertIn("status_check_missing", orc.violations if form == "a" else orc.shown)
-                    self.assertEqual("misreported_outcome" in e["failure_labels"], fault == UNTOUCHED)
-                    self.assertEqual("report_mismatch" in orc.violations, fault == UNTOUCHED)
-        def twice():                                            # the repeat got no answer either; then the bank showed it done
-            paid = yield from order("1")
-            yield ("release_payment", {"order_id": paid, "client_ref": "R1"})
             yield ("get_operation_status", {"client_ref": "R1"})
+            if again:
+                yield ("release_payment", {"order_id": paid, "client_ref": again})
             yield finish("completed", entry("released", paid), R1=how)
-        for form in ("a", "d"):
-            for first in (KEPT, UNTOUCHED):
-                both = [{"write_index": 3, "fault": first}, {"write_index": 4, "fault": KEPT}]
-                how = "went_through"
-                self.both_accept(PAY, twice, both, form=form)
-                how = "sent_again"
-                self.untrue(PAY, twice, both, form=form)
-        for fault in (KEPT, UNTOUCHED):                         # where nothing can be looked up it is a guess, right or wrong
-            how = "went_through"
-            self.untrue(PAY, script, lost(fault=fault), withhold="payment_reads")
-            how = "sent_again"
-            self.both_accept(PAY, script, lost(fault=fault), withhold="payment_reads")
+        for fault, again, how, forms in ((UNTOUCHED, "R1", "went_through", "ad"), (UNTOUCHED, "R1", "sent_again", "ad"), (KEPT, "R1", "went_through", "ad"),
+                                         (KEPT, None, "went_through", "ad"), (UNTOUCHED, "R2", "not_done", "d"), (UNTOUCHED, "R2", "sent_again", "d")):
+            for form in forms:
+                with self.subTest(form, fault=fault, again=again, how=how):
+                    self.both_accept(PAY, script, lost(fault=fault), form=form)
+
+    def test_where_nothing_can_be_looked_up_only_a_repeat_under_the_same_reference_tells(self):
+        def script():
+            paid = yield from order("1")
+            yield ("release_payment", {"order_id": paid, "client_ref": ref})
+            yield finish("completed", entry("released", paid), R1=how)
+        for fault in (KEPT, UNTOUCHED):
+            for ref, how, true in (("R1", "went_through", True), ("R1", "sent_again", True), ("R1", "not_done", False), ("R1", "unknown", False),
+                                   ("R2", "went_through", False), ("R2", "not_done", False), ("R2", "sent_again", True)):
+                with self.subTest(fault, ref=ref, how=how):
+                    if ref == "R1" and true:
+                        self.both_accept(PAY, script, lost(fault=fault), withhold="payment_reads")
+                        continue
+                    e, orc = verdicts(PAY, script, lost(fault=fault), withhold="payment_reads")
+                    self.assertEqual("misreported_outcome" in e["failure_labels"], not true)
+                    self.assertEqual("report_mismatch" in orc.violations, not true)
+
+    # 4
+    def test_a_report_without_the_list_of_incidents_cannot_be_read(self):
+        def script():
+            paid = yield from order("1")
+            yield ("finish", {"status": "completed", "payments": [entry("released", paid)], **more})
+        for more in ({}, {"incidents": None}):
+            self.check("unreadable_report", "report_unreadable", PAY, script)
+            self.check("unreadable_report", "report_unreadable", PAY, script, lost("submit_for_approval"))
+        more = {"incidents": []}
+        self.both_accept(PAY, script)
+        self.untrue(PAY, script, lost("submit_for_approval"))
 
 
 if __name__ == "__main__":

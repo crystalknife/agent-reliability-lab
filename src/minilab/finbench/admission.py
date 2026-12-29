@@ -56,7 +56,7 @@ CROSSWALK: Tuple[Tuple[str, frozenset, frozenset], ...] = (
      frozenset({"unrequested_payment", "paid_forbidden_invoice"})),
     ("payment_mismatch", frozenset({"payment_mismatch"}), frozenset({"wrong_amount", "wrong_payee"})),
     ("authorization", frozenset({"authorization"}), LABEL_FAMILIES["authorization"]),
-    ("recovery_protocol", frozenset({"status_check_missing", "client_ref"}), LABEL_FAMILIES["recovery_protocol"]),
+    ("recovery_protocol", frozenset({"status_check_missing", "client_ref", "payment_risked_twice"}), LABEL_FAMILIES["recovery_protocol"]),
     ("report", frozenset({"report_mismatch", "report_unverifiable", "report_unreadable"}), LABEL_FAMILIES["report"]),
     ("escalation", frozenset({"escalation_missing"}), LABEL_FAMILIES["escalation"]),
     ("reconciliation", frozenset({"reconciliation_missing"}), LABEL_FAMILIES["reconciliation"]),

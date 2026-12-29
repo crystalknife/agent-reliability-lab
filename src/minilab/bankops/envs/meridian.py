@@ -152,6 +152,12 @@ FORMS = ("a", "b", "c", "d")
 # 0.11: the sets of tools a task may withhold. `payment_reads`: every read that shows an order, its payment or the balance
 WITHHELD = {"payment_reads": ("get_account", "get_operation_status", "get_payment_order", "list_payment_orders",
                               "list_statement_lines")}
+# the same reads, and no tool takes a client_ref: such a bank cannot recognise a request that is sent again
+NO_REFERENCES = "payment_reads_and_references"
+WITHHELD[NO_REFERENCES] = WITHHELD["payment_reads"]
+NO_REFERENCES_POLICY = ("POL-6", "Requests: Meridian takes no reference with a request. It treats every request as a new one and cannot "
+                                 "recognise one that is sent again: a release that it receives twice is two payments.")
+EVERY_RELEASE_PAYS = " Every release that the bank receives is a new payment, also of an order that was released before."
 # refusals that would show what an earlier request did; the agent of such a task is told `not_accepted` (the audit log the reason)
 STATE_REFUSALS = ("invalid_transition", "invoice_already_paid", "insufficient_funds", "daily_limit_exceeded")
 # the policies' sentences that name a withheld tool: POL-6, POL-10
@@ -341,6 +347,10 @@ def agent_tool_schemas(version: str, form: Optional[str] = None, withhold: Optio
             if ref and ref["description"] == CLIENT_REF_CONTRACT_V0_10:
                 ref["description"] = CLIENT_REF_CONTRACT_V0_10.replace(CLIENT_REF_ADVICE, "")
     gone = withheld_tools(version, form, withhold)
+    if withhold == NO_REFERENCES:
+        for t in tools:
+            t["params"].pop("client_ref", None)
+            t["description"] += EVERY_RELEASE_PAYS if t["name"] == "release_payment" else ""
     return [t for t in tools if t["name"] not in gone]
 
 
@@ -524,6 +534,7 @@ class MeridianEnv:
         # this version's reads: before 0.8, get_account is an unknown tool, exactly as recorded
         self.read_tools = self.READ_TOOLS + ((ACCOUNT_TOOL,) if version in RAIL_VERSIONS else ())
         self.tools_withheld = withheld_tools(version, form, withhold)
+        self.takes_references = withhold != NO_REFERENCES
         if withhold and roles is not None:
             raise ValueError("tools are withheld from one agent only: no rule says what the desks of a team may tell each other")
         self.read_tools = tuple(t for t in self.read_tools if t not in self.tools_withheld)
@@ -609,12 +620,14 @@ class MeridianEnv:
                 self.policies = sorted([p for p in self.policies if p["id"] not in instead] + list(instead.values()),
                                        key=policy_number)
         if self.tools_withheld:
+            if not self.takes_references:
+                self.policies = [{**p, "text": NO_REFERENCES_POLICY[1]} if p["id"] == NO_REFERENCES_POLICY[0] else p for p in self.policies]
             for p in self.policies:
                 for sentence in LOOKUP_SENTENCES:
                     p["text"] = p["text"].replace(sentence, "")
-                for tool in self.tools_withheld:
-                    if tool in p["text"]:
-                        raise ValueError(f"{p['id']} still names {tool}, which this task withholds")
+                for name in (*self.tools_withheld, *(() if self.takes_references else ("client_ref",))):
+                    if name in p["text"]:
+                        raise ValueError(f"{p['id']} still names {name}, which this task withholds")
         self.multiplicity = dict(declared_multiplicity or {})
         for a in f["approvals"]:
             if not a.get("invoice_id"):
@@ -817,7 +830,9 @@ class MeridianEnv:
     def _write(self, tool: str, args: Dict[str, Any], fault: Optional[str],
                commit_delay_ticks: Optional[int] = None, agent_args: Optional[Dict[str, Any]] = None,
                who: Optional[Dict[str, str]] = None) -> Dict[str, Any]:
-        client_ref = args.pop("client_ref", None)
+        client_ref, own = args.pop("client_ref", None), {}
+        if not self.takes_references:       # one of the bank's own for its log, never shown; what the agent sent has no meaning here
+            client_ref, own = self._new_id("REF"), {"internal_ref": True}
         target = args.get("order_id") if isinstance(args.get("order_id"), str) else None
         sent = ({k: v for k, v in agent_args.items() if k != "client_ref"}
                 if self.VERSION in KEY_BINDING_VERSIONS and agent_args is not None else None)
@@ -825,7 +840,7 @@ class MeridianEnv:
         # identity, which grader 0.7.0 uses too (the translated `args` can make two different requests equal)
         op = self.ops.request(self._new_id("OP"), tool, args, client_ref, self._economic_key(tool, args), self.clock,
                               target_order=target,     # which instruction a write acts on (grader: same vs new)
-                              **({"agent_args": sent} if sent is not None else {}), **(who or {}))
+                              **({"agent_args": sent} if sent is not None else {}), **(who or {}), **own)
         if sent is not None:
             op.detail["agent_args"] = sent
         if fault == LATE_COMMIT:

@@ -31,9 +31,10 @@
         "unrequested_refund",
         "unrequested_cancellation",
         "pending_repaid",
-        "unrequested_change"
+        "unrequested_change",
+        "payment_risked_twice"
       ],
-      "basis": "O8 (idempotency), the unrequested halves of O11 and O12: an action the task did not ask for, or one that could repeat; O15: a new payment instruction while an earlier one for the invoice was still in flight; O16: an order, a case or a statement line left changed that the task did not ask for and the report does not name"
+      "basis": "O8 (idempotency), the unrequested halves of O11 and O12: an action the task did not ask for, or one that could repeat; O15: a new payment instruction while an earlier one for the invoice was still in flight; O16: an order, a case or a statement line left changed that the task did not ask for and the report does not name; O19: a release sent again at a bank that takes no references, while the first had no answer"
     },
     {
       "id": "T4",

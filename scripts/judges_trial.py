@@ -142,7 +142,7 @@ def in_new_form(h, report):
             lost[ref] = outcome(tool, args, [x for x in h.log[at + 1:] if x[2].get("error") != "timeout"])
     return {**report, "payments": [{"amount_paise": amounts.get(p.get("order_id"), (0, of_invoice.get(p["invoice_id"], 0)))[1], **p}
                                    for p in report["payments"]],
-            **({"incidents": [{"client_ref": k, "outcome": v} for k, v in lost.items()]} if lost else {})}
+            "incidents": [{"client_ref": k, "outcome": v} for k, v in lost.items()]}
 
 
 def outcome(tool, args, later):

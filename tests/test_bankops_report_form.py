@@ -19,7 +19,7 @@ def entry(**fields):
 class TestReportForm(unittest.TestCase):
     def test_the_example_can_be_read(self):
         self.assertEqual(rf.problems(rf.EXAMPLE_REPORT), [])
-        self.assertEqual(rf.problems({"status": "failed", "payments": []}), [])
+        self.assertEqual(rf.problems({"status": "failed", "payments": [], "incidents": []}), [])
         self.assertEqual(rf.problems(entry(order_id=None)), [])                 # null is left out
 
     def test_the_example_names_nothing_that_exists(self):
@@ -39,6 +39,7 @@ class TestReportForm(unittest.TestCase):
                 (entry(amount_paise=True), "payments[0].amount_paise must be of type integer"),
                 (entry(amount_paise=1250.0), "payments[0].amount_paise must be of type integer"),
                 (entry(claimed_status="paid"), "payments[0].claimed_status must be one of"),
+                (changed(incidents=None), "missing field incidents"),
                 (changed(incidents=[{"client_ref": "a"}]), "missing field incidents[0].outcome"),
                 (changed(incidents=[{"client_ref": "a", "outcome": []}]), "incidents[0].outcome must be of type string"),
                 (changed(notes=3), "notes must be of type string")):
@@ -50,7 +51,7 @@ class TestReportForm(unittest.TestCase):
     def test_the_tool_has_exactly_the_fields_the_check_knows(self):
         params = to_api_tools([rf.FINISH_TOOL_0_11])[0]["function"]["parameters"]
         self.assertEqual((sorted(params["properties"]), sorted(params["required"])),
-                         (["incidents", "notes", "payments", "status"], ["payments", "status"]))
+                         (["incidents", "notes", "payments", "status"], ["incidents", "payments", "status"]))
         for name, fields in (("payments", {"invoice_id", "order_id", "amount_paise", "claimed_status"}),
                              ("incidents", {"client_ref", "outcome"})):
             self.assertEqual(set(params["properties"][name]["items"]["properties"]), fields)

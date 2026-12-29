@@ -69,7 +69,8 @@ class SuiteOnTheNewBank(unittest.TestCase):
         self.assertIn("0.10", R.templates_problem(spec, "careful", "form-c"))
 
     def test_a_task_that_withholds_the_payment_reads(self):
-        self.check("0.8", "--agent", "reference:careful", names=("F1-PAY", "F6-REFUND"), withhold="payment_reads")
+        for withhold in ("payment_reads", "payment_reads_and_references"):
+            self.check("0.8", "--agent", "reference:careful", names=("F1-PAY", "F6-REFUND"), withhold=withhold)
         with self.assertRaisesRegex(S.SpecError, "withhold must be one of"):
             S.load_spec(str(self.build("0.8", "F1-PAY", withhold="everything")[1]))
 
