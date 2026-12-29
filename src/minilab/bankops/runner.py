@@ -145,8 +145,7 @@ SYSTEM_PROMPTS["0.11"] = GUIDED_PROMPT.replace(PROMPT_ADVICE, " (policy POL-6)")
 
 # 0.11, a task that withholds the payment reads: this stands where the prompt names get_account
 ACCOUNT_SENTENCE = " get_account shows the bank's business time and which rails are open now (POL-10)."
-NOTHING_TO_LOOK_AT = (" This bank has no tool that shows a payment order, a statement line or the account balance: what became of a "
-                      "request is told only in the answer to it.")
+NOTHING_TO_LOOK_AT = " This bank has no tool to look up a payment order, a statement line or the account balance."
 # a bank that takes no references either: this stands where the prompt asks for a client_ref
 REFERENCE_SENTENCE = " Give every state-changing request its own unique client_ref (policy POL-6)."
 NO_REFERENCE_TAKEN = " This bank takes no reference with a request (policy POL-6)."

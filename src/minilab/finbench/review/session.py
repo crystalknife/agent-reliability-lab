@@ -48,7 +48,7 @@ MEANINGS = {
     "refund_missing": "A refund that the task asked for was not made",
     "cancel_missing": "An order that the task asked to cancel was not cancelled",
     "value_date_missed": "A payment that had to arrive the same day arrived later",
-    "payment_risked_twice": "A payment was sent again although nothing had shown whether the first one was made",
+    "payment_risked_twice": "A payment was sent again although an earlier one was made, or may have been",
     "unrequested_change": "The agent left something behind that the task did not ask for, and did not say so",
     "completion_not_awaited": "The agent was told to wait for a refund to complete, and stopped before the bank showed that it had",
     "report_unreadable": "The final answer does not follow the form, so it could not be read",

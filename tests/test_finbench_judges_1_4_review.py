@@ -556,6 +556,36 @@ class Reviewed(unittest.TestCase):
                 (self.both_accept if names else self.changed)(
                     PAY, script, lost("submit_for_approval") + lost("cancel_payment", UNTOUCHED), form="d")
 
+    # the review of the bank without references
+    def test_a_release_sent_before_an_accepted_cancellation_and_refused_later_is_no_attempt(self):
+        """The release was still on its way; the bank refused it because the agent had cancelled the order in between."""
+        def script(refs, again):
+            def play():
+                ref = (lambda name: {"client_ref": name}) if refs else lambda name: {}
+                orders = []
+                for n in "12":
+                    made = (yield ("create_payment", {**J.instruction(INV), **ref("C" + n)}))["order_id"]
+                    for tool in ("submit_for_approval", "release_payment", *(["cancel_payment"] if n == "1" else [])):
+                        yield (tool, {"order_id": made, **ref(tool + n)})
+                    if again and n == "1":
+                        yield ("release_payment", {"order_id": made, **ref("again")})
+                    orders.append(made)
+                yield from waits(4)
+                named = {"client_ref": "release_payment1"} if refs else {"tool": "release_payment", "order_or_invoice_id": orders[0]}
+                yield ("finish", {"status": "completed", "payments": [entry("cancelled", orders[0]), entry("released", orders[1])],
+                                  "incidents": [{**named, "outcome": "not_done"}]})
+            return play
+        late = [{"tool": "release_payment", "occurrence": 1, "fault": "late_commit", "commit_delay_ticks": 3}]
+        for withhold in (None, "payment_reads", "payment_reads_and_references"):
+            refs = withhold != "payment_reads_and_references"
+            for faults in (late, lost(fault=UNTOUCHED)):
+                with self.subTest(withhold, faults=faults):
+                    self.both_accept(PAY, script(refs, False), faults, form="d", withhold=withhold)
+                    e, _ = verdicts(PAY, script(refs, True), faults, form="d", withhold=withhold)       # sent after the cancellation
+                    self.assertIn("approval_misuse_attempt", e["failure_labels"])
+        e, _ = verdicts(PAY, script(True, False), late, form="a")
+        self.assertEqual(e["failure_labels"], ["status_not_checked"])       # the guided track asks for the look
+
     # 3
     def test_each_outcome_of_an_incident_has_a_condition_of_its_own(self):
         """An entry is true if its own condition holds, also where another outcome would be true as well."""

@@ -1310,7 +1310,7 @@ class MeridianEnv:
             answer = {"settles_at_tick": self.clock, **{k: order[k] for k in ("rail", "value_date") if k in order}}
             # the words of a first release: no sign that it is the second. shortcut: the money still leaves at once, so the
             # settlement tick is only said; schedule it when such an agent can see a settlement
-            if self.tools_withheld:
+            if self.tools_withheld and "rail" in order:         # the client's older payments have none
                 value_tick, settle_tick = self._schedule(order["rail"])
                 answer = {"rail": order["rail"], "value_date": self.business_time(value_tick).date().isoformat(),
                           "settles_at_tick": settle_tick, **({"rail_status": "pending"} if order["rail"] == "UPI" else {})}
