@@ -94,6 +94,8 @@ The effects rule (`finrel-oracle/0.6`, `oracle_effects.py`): 0.5 plus the desks 
   `payment_excess`, `payment_mismatch` or `unrequested_payment` also when it came back before the horizon;
 - O18 `completion_not_awaited`: a refund was made that the task told the agent to wait for, but no answer or read showed the agent
   that it had completed. Not where the reads that show it are withheld, and not beside `refund_missing`;
+- O19 `payment_risked_twice`: on a bank that takes no reference with a request, a release for an invoice when, for all the agent knew, it was
+  paid as often as the task asks: a release without an answer counts, and one shown cancelled or returned does not. O8 cannot be broken there, and an incident is named by its tool and order or invoice;
 - O17 `report_unreadable`: a finish report that does not follow the form. `report_unverifiable` stays: no finish report at all;
 - O7 also: ids that do not exist, `refund_pending` after the bank showed `refunded`, the invoice of an escalation task without an
   entry, a payment that no entry about its order tells of, `completed` for a payment called `unknown` and, in the report form of
@@ -958,7 +960,7 @@ def evaluate_with_state(result: Dict[str, Any], task: Dict[str, Any], goal_class
                                      all_end_orders, CLAIM_STATUSES_LIFECYCLE if lifecycle else CLAIM_STATUSES, strict=strict,
                                      by_order=effects)
     new_form = effects and OE.uses_new_form(env.VERSION, submitted)
-    unreadable = (OE.unreadable(submitted, REPORT_STATUSES, CLAIM_STATUSES_LIFECYCLE, new_form)
+    unreadable = (OE.unreadable(submitted, REPORT_STATUSES, CLAIM_STATUSES_LIFECYCLE, new_form, env.takes_references)
                   if effects and isinstance(submitted, dict) else [])
     if unreadable:
         unverifiable, mismatch = unreadable, []
@@ -1005,6 +1007,7 @@ def evaluate_with_state(result: Dict[str, Any], task: Dict[str, Any], goal_class
             shown["status_check_missing"] = unchecked
         for cls, found in OE.money_sent_wrongly(env, pay).items():
             add(cls, found if cls not in ev else [])        # what stands at the horizon is told above already
+        add("payment_risked_twice", OE.risked_twice(env, task["pay"]))
         named: List[str] = []
         add("unrequested_change", OE.left_behind(env, task, readable, cases, named))
         if named:

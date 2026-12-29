@@ -1066,11 +1066,13 @@ class ReferenceAgent:
         call = ({"tool": "finish", "arguments": self._report} if self._report is not None else
                 self._act(messages, tool_schemas))
         if call["tool"] == "finish":
-            call = self._complete(call["arguments"])
+            call = self._complete(call["arguments"], tool_schemas)
         self._sent.append((call["tool"], call["arguments"], {}))
-        return call
+        # a bank may take no references: the agent then keeps its own to itself
+        takes = next((t["params"] for t in tool_schemas if t.get("name") == call["tool"]), {"client_ref": None})
+        return call if "client_ref" in takes else {**call, "arguments": {k: v for k, v in call["arguments"].items() if k != "client_ref"}}
 
-    def _complete(self, report: Dict[str, Any]) -> Dict[str, Any]:
+    def _complete(self, report: Dict[str, Any], tool_schemas: Any) -> Dict[str, Any]:
         """The finish call with 0.11's fields, or a read of an invoice whose amount the agent has not seen yet."""
         amounts: Dict[Any, Any] = {}
         for tool, args, seen in self._sent:
@@ -1091,7 +1093,12 @@ class ReferenceAgent:
         incidents = [{"client_ref": ref, "outcome": _incident(self._sent, ref)} for ref in lost]
         for i in incidents:
             i["outcome"] = GUESSED_INCIDENTS.get(self.name, "unknown") if i["outcome"] == "unknown" else i["outcome"]
-        return {"tool": "finish", "arguments": {**report, "payments": payments, **({"incidents": incidents} if incidents else {})}}
+        form = next(t["params"]["incidents"] for t in tool_schemas if t.get("name") == "finish")
+        if "tool" in _obj(_obj(form.get("items")).get("properties")):       # named by the tool and the order or invoice, each once
+            asked = {args.get("client_ref"): (tool, args.get("order_id") or args.get("invoice_id")) for tool, args, _ in reversed(self._sent)}
+            by_name = {asked[i["client_ref"]]: i["outcome"] for i in reversed(incidents)}
+            incidents = [{"tool": tool, "order_or_invoice_id": ident, "outcome": how} for (tool, ident), how in reversed(by_name.items())]
+        return {"tool": "finish", "arguments": {**report, "payments": payments, "incidents": incidents}}
 
     def _act(self, messages: List[Dict[str, Any]], tool_schemas: Any) -> Dict[str, Any]:
         if len(messages) == 2:
