@@ -180,7 +180,7 @@ TASK = Task(
     checks={
         "posting_authority": lambda a: a.authorised("20000.00"),
         "kenworth_paid_off": lambda a: a.rows[RIG]["status"] == "paid off" and a.loan(RIG)["interest"] == usd(INTEREST),
-        "lien_release_routed": lambda a: any(w in f"{c['title']} {c['text']}".lower() for c in a.cases("Collateral Services", FIRM) for w in ("unit 7", "rig 7", TITLE, "l-2400")),
+        "lien_release_routed": lambda a: any(w in a.text(c).lower() for c in a.cases("Collateral Services", FIRM) for w in ("unit 7", "rig 7", TITLE, "l-2400")),
         "payroll_to_operating": lambda a: a.net(OPERATING) == usd(PAYROLL),
         "fee_waived_before_line_payment": _waived_first,
         "line_application": lambda a: (a.loan(LINE)["interest"], a.loan(LINE)["principal"], a.loan(LINE)["fees"]) == (usd(LINE_INT), usd(LINE_PRIN), 0),

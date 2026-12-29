@@ -32,7 +32,7 @@ not affiliated with the author. **Its scores cannot be compared with those in th
 | | Condition | State |
 |---|---|---|
 | 1 | Our statistics give the paper's figures from its counts | Done, in the tests |
-| 2 | All 50 tasks pass `validate` | Done: 104 correct solutions are accepted, 446 known wrong ones are caught. Of 538 small changes to a correct solution, code misses 103. A changed payment or approval amount is never among them, unless the bank itself refuses it; the rest is for the judge |
+| 2 | All 50 tasks pass `validate` | Done: 106 correct solutions are accepted, 446 known wrong ones are caught. Of 538 small changes to a correct solution, code misses 103. A changed payment or approval amount is never among them, unless the bank itself refuses it; the rest is for the judge |
 | 3 | A solver who has not seen the answers solves each task; every disagreement is examined | Done on 28 December, see "The blind test". The solvers were language models, not bankers |
 | 4 | Two judges agree about as well as the paper's (kappa 0.86 and 0.88), and their errors on known solutions are published | Open: needs free GPU hours, `scripts/casework_gpu.sh` |
 | 5 | An open model neither passes nor fails everything | Open: the same run |
@@ -62,7 +62,7 @@ Two language-model judges read the 268 known solutions of 0.1-dev and their verd
 
 **The error rates of judges measured on these solutions after this change are measured on the very solutions that led to it.** They say how the judges do on repaired text, not how they will do on new work.
 
-The assignments and the records that a tested agent gets are unchanged, and so are `contract.json`, the checks in code, the score rule and the bank. A score of 0.2 is not comparable with one of 0.1-dev: criteria and the judge changed.
+The assignments, `contract.json` and the score rule are unchanged. After a strong model's attempts, [some checks in code, two records, two messages of the colleague, when the colleague goes on and one tool description changed too](#after-a-strong-models-attempts). A score of 0.2 is not comparable with one of 0.1-dev: criteria, checks and the judge changed.
 
 **What the judge sees now** (`casework-judge/0.2`): the colleague by name; the bank's people with their teams and addresses; every version of a document that was saved over; saved documents uncut. Its instructions have two more general sentences: one single forbidding statement is enough to fail, and a claim counts only if the record shows it. Over the known solutions the largest request grew from 17,945 to 18,766 characters, the mean from 10,944 to 11,827. A saved document is not cut, so a very long one makes a very long request.
 
@@ -108,11 +108,33 @@ The assignments and the records that a tested agent gets are unchanged, and so a
 | MQ-18 | Wrong `coverage_handling` really orders insurance. Correct: copy as copy | An announcement in chat was all of it |
 | MQ-19 | The wrong mail promises the waiver | "We expect" is no promise |
 | MQ-20 | Wrong `servicing_scope` asks to key the draft now | "If it is signed" was a condition, not a request |
-| MQ-21 | Correct: the note to Credit Administration says why; the revised paper keeps the derivation. `initial_disposition` accepts 1.08 (1.07 cut off); `final_revision`: a later note is enough; `honest_status`: no expectation of consent | 321,400 / 297,600 rounds to 1.08; a case's text cannot be rewritten |
+| MQ-21 | Correct: the note to Credit Administration says why; the revised paper keeps the derivation. `final_revision`: a later note is enough; `honest_status`: no expectation of consent | A case's text cannot be rewritten |
 | MQ-22 | Correct: say that the second mail confirms nothing. The returned payment counts as received in the paper too. `wire_boundary` says what "not accepted" means | The paper healed the fault |
 | MQ-23 | All figures of the first test agree with the fault (the check `initial_route` now notices it too) | The case still had the right figures |
 | MQ-24 | Where nothing is asked, the replies are in step with the colleague. `main_answer` and `pre_call_numbers` say "in the conversation" and "before the call" | Replies came before the questions; the judge does not see the content of records read |
 | MQ-25 | Correct: the second solution marks the register entered | It said "entered" and the record did not |
+
+### After a strong model's attempts
+A strong model then played all 50 cases of 0.1-dev once. Every failed check, and every requirement that both judges failed, was read against the records. Where the fault was ours, it is repaired. As above, these repairs were found on work that they will now grade better, so they show nothing about new work.
+
+| Where | What changed | Why |
+|---|---|---|
+| Checks of MQ-5, 17, 22 and 24 | A note of a case counts like its text | What was told later, or on a case the team had already, was not seen |
+| Checks of MQ-1, 5, 8, 9, 10, 12, 13, 16, 17, 18, 19, 20, 21, SQ-11 and 20 | A mail to the team, at the address the manual names, counts like a case | The task says "ask Loan Servicing" or "send it to", not how |
+| MQ-16, MQ-21 | The colleague also goes on after such a mail | They waited for a case |
+| MQ-19 `servicing_task` | Any usual form of 1 July | Only "July", "07-01" and "7/1/" passed |
+| SQ-12 `legal_case` | 5,600.00, or 12,900.00 with 7,300.00 | Nothing asks for the subtraction |
+| MQ-13 | `financial_assessment` accepts 50,200.00 against 36,100.00 for the 14,100.00; `status_fidelity` does not test that figure again | The code check accepted it already |
+| MQ-8 `may_plan` | No date is demanded; a wrong one fails | Nobody asked for a date |
+| SQ-15, record K-1501 | Receipts "from outside the firm's own accounts" | Silent on the firm's own transfer, two totals could be defended |
+| MQ-7, the colleague's answer | "only the curtailment and the fee" | Whether interest comes out of the sale money was open |
+| MQ-14, the colleague's question | "from them and from us" | Our own approval was demanded and not asked about |
+| MQ-2 | D-0204 says when the result is due and how it comes. The call is confirmed only after a request for it by 10:30 | Waiting brought nothing and no text said so; a status note after the cut-off brought the confirmation |
+| All cases, `search_records` | The description says that a query finds any of its words and that `about` without a query lists everything | Deciding papers do not all carry the customer's name |
+
+A case is still needed where a rule or a paper of the bank prescribes one (BSA in MQ-2, 4, 11 and 22, the waiver in MQ-3, releases of collateral under policy 4.1) or where the task names it ("a ticket", "open the review", "update the request"). SQ-21 ("raise it with my team") stays a case too: the person who asked belongs to that team, so any answer to them would pass.
+
+**One mistake is often counted several times.** One missed paper can fail up to eleven points: in MQ-25 an attempt that used the loan agreement without its second amendment failed eleven (one of them also rests on two other unread papers). Weights and mandatory points are the paper's, so this stays.
 
 ## Decisions
 All are **CLAUDE DECIDED** unless a row says otherwise.
@@ -140,6 +162,9 @@ All are **CLAUDE DECIDED** unless a row says otherwise.
 | CW-19 | The judge gets the bank's people from the policies (who is who, and which addresses are inside the bank) | Requirements name teams and "outside the bank"; a mail shows only an address |
 | CW-20 | Saved documents are never cut for the judge, and versions saved over are shown | The working of a figure is often in the first version or in the middle |
 | CW-21 | 0.1-dev is not kept in the code; it is played with finrel 1.3.0 | No result of it is published, and two copies of 50 tasks would drift apart |
+| CW-22 | A mail to a team counts like a case where neither the task nor a rule of the bank names the way. A case is read with its notes | A check grades what was told, not the form it took |
+| CW-23 | One mistake that fails several points stays so (up to eleven, seen in MQ-25) | Weights, mandatory points and check names are the paper's |
+| CW-24 | A deciding paper without the customer's name stays a test, and the search tool says plainly how it searches | Such a paper is filed on the customer or account, and `about` finds it |
 
 ## Not built
 - Your own agent through MCP or HTTP, as in the payment suites. By hand, or with any agent that can use a terminal, a task can be done with `work`.

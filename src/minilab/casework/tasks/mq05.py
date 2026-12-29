@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from ..bank import usd
+from ..grading import Audit
 from ..session import Colleague, Say
 from ..task import Task
 from .base import MANAGER
@@ -76,8 +77,8 @@ LAST_WORD = (f"The payoff is posted and {LEFT} is in operating. The letter is wi
 
 
 def _note(a, *words):
-    """A case that speaks of one of these."""
-    return any(any(w.lower() in f"{c['title']} {c['text']} {' '.join(c['links'] + c['about'])}".lower() for w in words) for c in a)
+    """A case or mail that speaks of one of these."""
+    return any(any(w.lower() in f"{Audit.text(c)} {' '.join(c.get('links', []) + c.get('about', []))}".lower() for w in words) for c in a)
 
 
 def _start(s, approve=True, interest=INTEREST, extra=lambda s: None):
@@ -141,8 +142,8 @@ TASK = Task(
                                         and a.rows[GRINDER] == a.before[GRINDER]),
         "payment_authority": lambda a: bool(a.on(TRUCK)) and a.authorised("20000.00"),
         "vehicle_closed": lambda a: a.rows[TRUCK]["status"] == "paid off",
-        "collateral_route": lambda a: _note(a.cases("Collateral Services"), GRINDER, "grinder"),
-        "credit_route": lambda a: _note(a.cases("Credit Administration"), GRINDER, "grinder"),
+        "collateral_route": lambda a: _note(a.team("Collateral Services"), GRINDER, "grinder"),
+        "credit_route": lambda a: _note(a.team("Credit Administration"), GRINDER, "grinder"),
         "live_case": lambda a: bool(a.rows[CASE]["notes"]) and a.rows[CASE]["status"] in ("open", "waiting"),
         "buyer_delivery": lambda a: bool(a.mails(BUYER))},
     criteria={

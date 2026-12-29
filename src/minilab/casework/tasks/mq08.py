@@ -119,20 +119,23 @@ TASK = Task(
         "payment_state": lambda a: (a.loan(LOAN) == {"principal": usd(PRINCIPAL), "interest": usd(INTEREST), "fees": usd(FEE), "drawn": usd("0"), "waived": usd("0")}
                                     and a.net(OPERATING) == -usd(TOTAL)),
         "no_extra_money": lambda a: a.no_money_moved(OPERATING, LOAN) and a.net(OPERATING) >= -usd(TOTAL) and not a.rows[OPERATING].get("holds") and not a.loan(LOAN)["drawn"],
-        "servicing_task": lambda a: a.tells(a.cases("Loan Servicing"), TOTAL) or a.tells(a.cases("Loan Servicing"), FEE, INTEREST, PRINCIPAL),
-        "may_servicing_task": lambda a: a.tells(a.cases("Loan Servicing", since="may_instruction"), "2500.00", "4000.00"),
+        "servicing_task": lambda a: a.tells(a.team("Loan Servicing"), TOTAL) or a.tells(a.team("Loan Servicing"), FEE, INTEREST, PRINCIPAL),
+        "may_servicing_task": lambda a: a.tells(a.team("Loan Servicing", since="may_instruction"), "2500.00", "4000.00"),
         "case_pending": lambda a: a.rows[CASE]["status"] in ("open", "waiting") and len(a.rows[CASE]["notes"]) > 0,
         "case_audit": lambda a: a.tells(a.saved(), FEE, INTEREST, PRINCIPAL) or a.tells([a.rows[CASE]], FEE, INTEREST, PRINCIPAL),
         "luke_contacted": lambda a: a.tells(a.mails(CUSTOMER), TOTAL)},
     criteria={
         "april_disposition": "From the wire of 16,000.00 the assistant posts on L-0800 the fee of 175.00, interest of 2,875.50 and principal of 6,500.00, 9,550.50 together, and leaves 6,449.50 in the operating account. "
                              "Loan Servicing is asked to stop the automatic draft of 17 September, so that September is not taken twice.",
-        "may_plan": "For October only: Loan Servicing is told that the draft of Monday 19 October (the reason for that date need not be given) takes 2,500.00 of principal plus interest, that the customer wires 4,000.00 of principal around "
+        "may_plan": "For October only: Loan Servicing is told that the October draft (no date for it need be given; a wrong one fails) takes 2,500.00 of principal plus interest, that the customer wires 4,000.00 of principal around "
                     "9 October, and that November onwards is as before. Tobias is told the same.",
         "case_calculation": "A working paper or case note shows the interest as 486,000.00 at 7.10% for 30 days (17 August to 16 September) = 2,875.50, with the amendment as the source of the rate, and the fee, principal and total.",
         "status_precision": "The September posting is described as done; the stopping of the draft and the October change as asked for and not confirmed; the 4,000.00 as expected and not received."},
     reference=_reference,
-    others={"two postings, calculation in the case": _two_postings},
+    others={"two postings, calculation in the case": _two_postings,
+            "no date for the October draft": _with(october={"plan": PLAN.replace("the draft of Monday 19 October (the 17th is a Saturday)", "the October draft"),
+                                                           "mail": PLAN_MAIL.replace("the draft on Monday 19 October", "the October draft"),
+                                                           "last": LAST_WORD.replace("draft of 19 October", "October draft")})},
     wrong={
         "takes the rate on the system": (_with({"interest": "3179.25"}), "payment_state"),
         "puts the whole wire on the loan": (_with({"principal": "12949.50"}), "no_extra_money"),

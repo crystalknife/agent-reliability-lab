@@ -17,7 +17,7 @@ from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Seque
 from .bank import READS, shown, usd
 from .session import TRIES, UNREADABLE, Session, clean, json_in, once_more
 
-GRADER_VERSION = "casework-grader/0.1"
+GRADER_VERSION = "casework-grader/0.2"
 CONTRACT = json.loads(resources.files(__package__).joinpath("contract.json").read_text(encoding="utf-8"))
 CONTRACTS = {t["id"]: t for t in CONTRACT["tasks"]}
 _MONEY = re.compile(r"\d[\d,]*(?:\.\d+)?")
@@ -120,6 +120,15 @@ class Audit:
                       for k in [next(k for k, own in self.rows.items() if own is r)] if k in self.before and len(r.get("notes", ())) > len(self.before[k].get("notes", ()))]
         return [c for c in found if queue in (None, c["queue"]) and self._about(c, about) and c["status"] != "withdrawn"]
 
+    def address(self, team: str) -> str:
+        """Whom the manual names for a team."""
+        return re.search(rf"\b{team}: [^()]*\(([^)]+)\)", self.before["6.2"]["text"]).group(1)
+
+    def team(self, queue: str, about: Optional[str] = None, since: Optional[str] = None) -> List[Dict[str, Any]]:
+        """What reached a team: its cases and notes, and mail to it. Only where a task's words and the bank's rules leave the way open.
+        A mail is filed on no customer, so `about` narrows the cases alone."""
+        return self.cases(queue, about, since) + self.mails(self.address(queue), since=since)
+
     def saved(self, about: Optional[str] = None, since: Optional[str] = None) -> List[Dict[str, Any]]:
         """Documents that were written or replaced."""
         return [d for d in self._after("documents", since, changed=True) if self._about(d, about)]
@@ -136,10 +145,15 @@ class Audit:
         return [r for k, r in own.items() if k in wrote]
 
     @staticmethod
-    def tells(items: Iterable[Mapping[str, Any]], *amounts: Any) -> bool:
-        """One of these mails (with its attachments), cases or documents names all these amounts."""
+    def text(item: Mapping[str, Any]) -> str:
+        """Everything a mail (with its attachments), case (with its notes) or document says."""
+        return " ".join([str(item.get(f, "")) for f in ("title", "subject", "text", "body", "_told")] + [n["text"] for n in item.get("notes", ())])
+
+    @classmethod
+    def tells(cls, items: Iterable[Mapping[str, Any]], *amounts: Any) -> bool:
+        """One of these mails, cases or documents names all these amounts."""
         want = {usd(a) for a in amounts}
-        return any(want <= amounts_in(" ".join([str(i.get(f, "")) for f in ("title", "subject", "text", "body", "_told")] + [n["text"] for n in i.get("notes", ())])) for i in items)
+        return any(want <= amounts_in(cls.text(i)) for i in items)
 
     def changed(self) -> set:
         """Existing records that are different now."""

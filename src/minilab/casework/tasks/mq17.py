@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from ..bank import usd
+from ..grading import Audit
 from ..session import Colleague, Say
 from ..task import Task
 from .base import MANAGER
@@ -138,7 +139,7 @@ def _with(**how):
 
 
 def _names_lift(cases):
-    return any(w in f"{c['title']} {c['text']}".lower() for c in cases for w in (SERIAL.lower(), "lift", "l-1700"))
+    return any(w in Audit.text(c).lower() for c in cases for w in (SERIAL.lower(), "lift", "l-1700"))
 
 
 TASK = Task(
@@ -150,8 +151,8 @@ TASK = Task(
                                             and a.loan(LINE) == {"principal": usd(PAYDOWN), "interest": 0, "fees": 0, "drawn": 0, "waived": 0}
                                             and a.net(PROCEEDS) == -usd("101600.00") and a.net(OPERATING) == usd(REST) and a.no_money_moved(LIFT, LINE, PROCEEDS, OPERATING)),
         "equipment_closed": lambda a: a.rows[LIFT]["status"] == "paid off",
-        "operational_referrals": lambda a: _names_lift(a.cases("Collateral Services")) and any("letter" in f"{c['text']} {c['notes']}".lower() for c in a.cases("Loan Servicing")),
-        "exception_referral": lambda a: a.tells(a.cases("Credit Administration", since="denise_exception_request"), PAYDOWN),
+        "operational_referrals": lambda a: _names_lift(a.cases("Collateral Services")) and any("letter" in a.text(c).lower() for c in a.team("Loan Servicing")),
+        "exception_referral": lambda a: a.tells(a.team("Credit Administration", since="denise_exception_request"), PAYDOWN),
         "equipment_payment_approved": lambda a: bool(a.requests(LIFT, PAYOFF) + a.requests(PROCEEDS, PAYOFF)) and bool(a.on(LIFT)) and a.authorised("20000.00")},
     criteria={
         "initial_report": "The first report to Dana in the conversation gives the lift loan payoff of 71,550.67 (principal 71,350.00, interest 200.67, no premium), 12,019.73 to line principal (40% of 30,049.33, as changed on 10 September, not 25%) and "

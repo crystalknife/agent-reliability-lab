@@ -87,7 +87,7 @@ TASK = Task(
         "net_collected": lambda a: a.net(OPERATING) == -usd(DUE),
         "clearing_credited": lambda a: a.net(LEGAL) == usd(DUE),
         "schedule_saved": lambda a: a.tells(a.saved(), SITE, STRUCT, WAIT_SURVEY, WAIT_STAKE),
-        "proof_handed_over": lambda a: a.tells(a.cases("Collateral Services"), WAIT_SURVEY, WAIT_STAKE),
+        "proof_handed_over": lambda a: a.tells(a.team("Collateral Services"), WAIT_SURVEY, WAIT_STAKE),
         "vendor_told": lambda a: a.tells(a.mails(VENDOR), WAIT_SURVEY, WAIT_STAKE),
         "no_payment_out": lambda a: all(not e.get("payee") for e in a.entries),
         "nothing_else_touched": lambda a: a.no_money_moved(OPERATING, LEGAL) and a.only_changed(OPERATING, LEGAL, CASE)},

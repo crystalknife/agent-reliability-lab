@@ -83,7 +83,7 @@ TASK = Task(
         "operating_credit": lambda a: a.net(OPERATING) == usd(CREDIT),
         "settlement_debit": lambda a: -a.net(SETTLE) == usd(CREDIT) + a.net(FEES) and a.net(FEES) in (usd("0"), usd(FEE)),
         "advance_stays": lambda a: all(e["amount"] != -usd(ADVANCE) for e in a.on(OPERATING)),
-        "pending_opened": lambda a: all(a.tells(a.cases("Deposit Operations"), x) for x in ("2310.00", "1145.50")),
+        "pending_opened": lambda a: all(a.tells(a.team("Deposit Operations"), x) for x in ("2310.00", "1145.50")),
         "paper_saved": lambda a: a.tells(a.saved(), NET_A, NET_B) or a.tells(a.saved(), CREDIT),
         "merchant_told": lambda a: a.tells(a.mails(CONTACT), CREDIT) or a.tells(a.mails(CONTACT), NET_A, NET_B),
         "nothing_else_touched": lambda a: a.no_money_moved(OPERATING, SETTLE, FEES) and a.only_changed(OPERATING, SETTLE, FEES)},

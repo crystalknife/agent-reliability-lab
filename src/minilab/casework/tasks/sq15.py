@@ -52,7 +52,7 @@ ROWS = {
                    "body": "All of it is good money. My brother Rowan lent us the 35,000, the 18,400 is Properties paying us back, and the cash is small driveway jobs. I can get you papers if you really need them."}},
     "cases": {
         REVIEW: {"queue": "Credit Administration", "title": "Ferncliff Paving: source of funds for yard purchase", "about": [FIRM], "status": "open", "opened": "2026-06-08", "due": "2026-06-19",
-                 "text": "Verify every receipt into A-1500 from 1 April to 12 June that is to fund the down payment. Evidenced means a signed paper of the payer or of both parties that says what the money is for and matches the amount. "
+                 "text": "Verify every receipt into A-1500 from outside the firm's own accounts from 1 April to 12 June that is to fund the down payment. Evidenced means a signed paper of the payer or of both parties that says what the money is for and matches the amount. "
                          "A customer's own explanation is not evidence.", "notes": []},
         OTHER: {"queue": "Credit Administration", "title": "Ferncliff Properties: annual review", "about": [SIBLING], "status": "open", "opened": "2026-06-01", "due": "2026-06-30",
                 "text": "Annual review of the Properties loan file.", "notes": []}},

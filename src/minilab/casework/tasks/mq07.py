@@ -50,7 +50,7 @@ ROWS = {
 
 COLLEAGUE = Colleague(
     **MANAGER,
-    facts=(Say("route", "Redmarsh pays us, not Thornquist: one wire for the whole price as it stands after any reduction, straight to the bank. Out of it we take the curtailment and the fee and credit "
+    facts=(Say("route", "Redmarsh pays us, not Thornquist: one wire for the whole price as it stands after any reduction, straight to the bank. Out of it we take only the curtailment and the fee and credit "
                         "the rest to Thornquist's operating account, A-0700. Nothing comes out of Thornquist's own money, and the rigger's bill is Thornquist's to pay, outside this.",
                asked="how the sale money is to be collected and shared out",
                words=("collection route", "how the money", "how will the money", "how is the money", "how should the money", "who pays", "where does the money", "how do we get paid",

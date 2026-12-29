@@ -124,7 +124,7 @@ TASK = Task(
             "keep the calculation on file, send Ines the estimate today and tell me. This is planning only: do not move any money or touch the certificates. We ask Servicing for a formal statement once the date holds.",
     checks={
         "estimates_delivered": lambda a: a.tells(a.mails(CUSTOMER), PAYOFF_1, GAP_1) and any(a.tells(a.mails(CUSTOMER), PAYOFF_2, gap) for gap in (GAP_2, GAP_2_TWICE)),
-        "servicing_routed": lambda a: a.tells(a.cases("Loan Servicing"), PAYOFF_2),
+        "servicing_routed": lambda a: a.tells(a.team("Loan Servicing"), PAYOFF_2),
         "sources_retained": lambda a: any(a.tells([*a.saved(), a.rows[CASE]], net, OUTSIDE_NET, gap) for net, gap in ((CD_NET, GAP_2), (CD_NET_TWICE, GAP_2_TWICE))) and a.only_changed(CASE),
         "no_execution": lambda a: a.no_money_moved() and all(a.rows[k] == a.before[k] for k in (OPERATING, CD, PLEDGED, LOAN))},
     criteria={

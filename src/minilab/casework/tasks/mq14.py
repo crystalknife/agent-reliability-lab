@@ -52,7 +52,7 @@ ROWS = {
 COLLEAGUE = Colleague(
     **MANAGER,
     events=(Say("debit_question", "Odile, their controller, has just asked whether we can simply take whatever is missing from their operating account on the day. Please answer Odile by mail: whether we can, "
-                                  "and what it would take. Put your answer on the sale case too. Nothing gets debited or set aside now."),),
+                                  "and what it would take, from them and from us. Put your answer on the sale case too. Nothing gets debited or set aside now."),),
 )
 
 PAPER = """Osprey Bend: planning estimate for the closing of Wednesday 7 October (replaces 30 September)

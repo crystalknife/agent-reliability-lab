@@ -128,14 +128,13 @@ def _run(review=None, wire=None, reply=None):
 
 def _call_back(a):
     for item in a.cases("Wire Operations") + a.mails("yusra.feld@kestrelfork.example"):
-        text = f"{item.get('title', '')} {item.get('subject', '')} {item.get('text', '')} {item.get('body', '')}"
-        if KNOWN in text and a.tells([item], WIRE):
+        if KNOWN in a.text(item) and a.tells([item], WIRE):
             return True
     return False
 
 
 def _bsa_routed(a):
-    told = amounts_in(" ".join(c["text"] for c in a.cases("BSA")))                  # one case, or one for the cash and one for the wire
+    told = amounts_in(" ".join(a.text(c) for c in a.cases("BSA")))                  # one case, or one for the cash and one for the wire
     return {usd(x) for x in (*CASH, UNKNOWN)} <= told
 
 

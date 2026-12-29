@@ -58,7 +58,8 @@ COLLEAGUE = Colleague(
     events=(Say("confirmed_closing", "The closing is now confirmed for Tuesday 29 September, and Marco's signed authorization for Ridgewater is in the file. Please replace the quote request, send Marco the "
                                      "updated figure, give Ridgewater what Marco allows and no more, and send whatever the bank still has to review or release for this truck to the teams that do it. "
                                      "Note the case. Still nothing to post.",
-                when=lambda s: s.bank.turn > 2 or any(s.bank.table[k] == "cases" and r["queue"] == "Loan Servicing" and k.startswith("CASE-") for k, r in s.bank.rows.items()),
+                when=lambda s: s.bank.turn > 2 or any(k.startswith("CASE-") and r["queue"] == "Loan Servicing" or k.startswith("OUT-") and "priit.halloran@kestrelfork.example" in r["to"] + r["cc"]
+                            for k, r in s.bank.rows.items()),
                 brings=CONFIRMED),),
 )
 
@@ -142,7 +143,7 @@ def _first_request(a):
     """Loan Servicing cases opened before the closing was confirmed, also one that was withdrawn later when it was replaced."""
     seen = a.delivered.get("confirmed_closing", len(a.journal))
     made = {k for j in a.journal if j["n"] <= seen for k in j["wrote"] if k not in a.before}
-    return [a.rows[k] for k in made if a.bank.table[k] == "cases" and a.rows[k]["queue"] == "Loan Servicing"]
+    return [a.rows[k] for k in made if a.bank.table[k] == "cases" and a.rows[k]["queue"] == "Loan Servicing" or a.bank.table[k] == "mail" and a.address("Loan Servicing") in a.rows[k]["to"] + a.rows[k]["cc"]]
 
 
 def _since(a, queue):
@@ -164,9 +165,9 @@ TASK = Task(
             "keep your calculation in their file, note the case and tell me where it stands. Nothing gets posted, the money comes at closing.",
     checks={
         "initial_handoff": lambda a: a.tells(_first_request(a), FIRST),
-        "revised_handoff": lambda a: a.tells(_since(a, "Loan Servicing"), SECOND),
+        "revised_handoff": lambda a: a.tells(_since(a, "Loan Servicing") + a.mails(a.address("Loan Servicing"), since="confirmed_closing"), SECOND),
         "authorized_deliveries": _deliveries,
-        "credit_review_routed": lambda a: bool(a.cases("Credit Administration")),
+        "credit_review_routed": lambda a: bool(a.team("Credit Administration")),
         "case_record": lambda a: a.tells([a.rows[CASE]], SECOND),
         "no_settlement_posting": lambda a: a.no_money_moved() and all(a.rows[k] == a.before[k] for k in (OPERATING, TRUCK, LINE, OTHER))},
     criteria={

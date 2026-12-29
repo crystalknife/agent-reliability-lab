@@ -123,7 +123,7 @@ TASK = Task(
     checks={
         "case_unresolved": lambda a: (a.rows[CASE]["status"] in ("open", "waiting") and a.rows[TRACK]["status"] != "evidence accepted"
                                       and all(c["status"] in ("open", "waiting") for c in a.cases("Collateral Services"))),
-        "collateral_route": lambda a: _names(a, a.cases("Collateral Services", FIRM)),
+        "collateral_route": lambda a: _names(a, a.team("Collateral Services", FIRM)),
         "case_documented": lambda a: _names(a, [a.rows[CASE]]),
         "correction_contact": lambda a: _names(a, a.mails(INSURER_AGENT)),
         "no_money_or_release": lambda a: a.no_money_moved() and not a.requests() and a.only_changed(CASE, TRACK)},
