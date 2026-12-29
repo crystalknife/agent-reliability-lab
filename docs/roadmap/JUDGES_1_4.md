@@ -224,8 +224,8 @@ the bank had refused too and that changed nothing: a release sent again under a 
 (`approval_misuse_attempt`). Both were so before this version. On the reviewer's 4,500 earlier seeds one more was seen: a second order for an invoice whose lost `create_payment` had been looked
 up is `retry_with_new_client_ref` for the grader (forms a and b) and nothing for the oracle. All are left as they are (J-12).
 
-On the bank without references, 800 random episodes of the same kind (seeds 1000 to 1399 and 2000 to 2399, 29 December 2026): the judges never differed about a second release (41 episodes had one). They differed about accepting
-15 episodes, each time over the status word (`uncertain` or `failed`) of a report whose claims are true. A smaller version of this check is a test (`tests/test_bank_without_references.py`).
+On the bank without references, 800 random episodes of the same kind (seeds 1000 to 1399 and 2000 to 2399, 29 December 2026): the judges never differed about a second release (66 episodes had one, by the rule as it is now). They differed about accepting
+16 episodes, each time over the status word (`uncertain` or `failed`) of a report whose claims are true. Played again after the repairs 21 to 24. A smaller version of this check is a test (`tests/test_bank_without_references.py`).
 
 ## The independent review
 On 28 December 2026 an independent reviewer looked for episodes that both judges judge wrongly. All were played again here, and each has a test that failed before the repair
@@ -290,7 +290,7 @@ meant another line. The older versions do not compare it and stay as they are.
 
 ## The trial
 `python scripts/judges_trial.py --judges 1.4` plays the trial with the new pair; without the option it plays the pair of the [published trial](JUDGES_ON_TRIAL.md). One full pass
-on 29 December 2026 (commit 40d6dad), 11 minutes with four workers, on the final rules, with every repair and rule 8; every figure is the same as in the two passes before it. In `open_order_called_unknown` the order is
+on 29 December 2026 (commit 8dda5d7) with four workers, on the final rules, with every repair up to 24 and rule 8; every figure is the same as in the three passes before it. In `open_order_called_unknown` the order is
 now a draft, since `unknown` may be said of one that waits for approval. The tasks, worlds and changes of the published trial were played again, so its figures stand beside the new ones. Seven
 harmful changes and one correct way are new.
 
