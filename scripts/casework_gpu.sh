@@ -41,7 +41,9 @@ keep() { tar czf $W/keep.$BASHPID -C $W runs 2>/dev/null || true; mv $W/keep.$BA
 both() { LIMIT=$(left); casework judge $1 --judge $GEMMA --name first --max-tokens 8192 & a=$!; casework judge $1 --judge $GPT --name second --max-tokens 8192; wait $a; LIMIT=600; casework score $1 | tail -40; keep; }
 LIMIT=$((MINUTES*30)); casework play --agent $GPT --colleague $GEMMA --attempts $ATTEMPTS --out $W/runs/play; keep
 LIMIT=600; casework verify $W/runs/play | tail -3; both $W/runs/play
-[ -d runs/controls ] || casework controls --out $W/runs/controls
+# the known solutions are written anew each time (some of the first run did not play again); a verdict stays if its solution is unchanged
+mkdir -p verdicts; mv runs/controls/judge-*.json verdicts/ 2>/dev/null || true; rm -rf runs/controls
+casework controls --out $W/runs/controls; mv verdicts/*.json runs/controls/ 2>/dev/null || true
 both $W/runs/controls
 kill $saver; keep; ls -l $KEEP; sha256sum $KEEP/casework.tar.gz
 echo "CASEWORK DONE after $((SECONDS-T0)) s"

@@ -332,6 +332,12 @@ class Playing(unittest.TestCase):
             got = json.loads((run / "scores.json").read_text(encoding="utf-8"))["controls"]["first"]
             self.assertEqual((len(got["missed"]), got["known_faults"], [x[:2] for x in got["rejected"]]), (3, 3, [["SQ-22.1", "status"]]))
 
+    def test_every_known_solution_plays_again(self):
+        """Three of them end before the colleague has closed the talk; written as finished, they stopped the judge (28 December 2026)."""
+        with tempfile.TemporaryDirectory() as d, contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(main(["controls", "--out", str(Path(d) / "c")]), 0)
+            self.assertEqual(main(["verify", str(Path(d) / "c")]), 0)
+
     def test_by_hand_the_tools_are_shown_with_what_they_accept(self):
         out = io.StringIO()
         with tempfile.TemporaryDirectory() as d, contextlib.redirect_stdout(out):

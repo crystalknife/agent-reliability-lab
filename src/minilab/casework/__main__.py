@@ -177,7 +177,7 @@ def _controls(a: argparse.Namespace) -> int:
         for n, (name, solution, expect) in enumerate(known, 1):
             s = Session(t)
             solution(s)
-            _write(out / "attempts" / f"{t.id}.{n}.json", {**record(s), "solution": name, "must_fail": expect})
+            _write(out / "attempts" / f"{t.id}.{n}.json", {**record(s, "finished" if s.over else "open"), "solution": name, "must_fail": expect})
             count += 1
     _write(out / "run.json", {"suite": SUITE, "suite_digest": suite_digest(), "agent": "known solutions", "kind": "controls", "colleague": "scripted", "tasks": [t.id for t in tasks]})
     print(f"{count} solutions in {out}. Next: judge them, then score")
@@ -244,7 +244,7 @@ def _judge(a: argparse.Namespace) -> int:
     done = _judged(path, attempts) if path.exists() else {**head, "verdicts": {}, "records": {}}
     if {k: done[k] for k in head} != head:
         raise SystemExit(f"{path.name} was made by another judge; choose another --name")
-    todo = {k: r for k, r in attempts.items() if k not in done["verdicts"]}
+    todo = {k: r for k, r in sorted(attempts.items(), key=lambda x: _sha(x[1])) if k not in done["verdicts"]}      # a judging cut short is a sample, not the first tasks
 
     def one(item: Any) -> Any:
         name, rec = item
