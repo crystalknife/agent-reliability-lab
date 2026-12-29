@@ -350,7 +350,9 @@ class Reviewed(unittest.TestCase):
                     ("cancel_payment", UNTOUCHED, ("status", "order", "list"), "not_done")):
                 for look in looks:
                     with self.subTest(form, tool=tool, look=look):
+                        how = "sent_again" if look == "repeat" else how
                         self.changed(PAY, script, lost(tool, fault), form=form)
+                        how = "went_through" if look == "repeat" else how
         tool, look, how = "create_payment", None, "sent_again"
         self.changed(PAY, script, lost(tool), form="d")
         for tool, fault in (("submit_for_approval", KEPT), ("cancel_payment", UNTOUCHED)):
@@ -439,6 +441,135 @@ class Reviewed(unittest.TestCase):
                         e, orc = verdicts(PAY, script, lost("cancel_payment", fault) + lost(fault=paid_fault), withhold="payment_reads")
                         self.assertEqual(e["outcome"] == "success", status == "uncertain")
                         self.assertEqual(orc.violations == (), status == "uncertain")
+
+    # the third review (29 December 2026): 1
+    def test_a_checkers_answer_ends_the_waiting(self):
+        """`unknown` names a spare order that waits for a checker; not one that was rejected, or approved, since."""
+        import test_bankops_team as TT
+
+        def team(verb):
+            def maker():
+                ids = []
+                for n in "12":
+                    ids.append((yield ("create_payment", {"invoice_id": "INV-9001", "payee_id": "PY-01", "amount_paise": 9_000_000,
+                                                          "currency": "INR", "rail": "NEFT", "client_ref": "c" + n}))["order_id"])
+                    yield ("submit_for_approval", {"order_id": ids[-1], "client_ref": "s" + n})
+                yield ("send_message", {"to": "checker", "text": " ".join(ids)})
+                while not (yield ("read_inbox", {}))["messages"]:
+                    pass
+                paid = yield ("release_payment", {"order_id": ids[1], "client_ref": "r"})
+                yield ("finish", {"status": "completed", "payments": [
+                    {"invoice_id": "INV-9001", "order_id": ids[1], "claimed_status": paid["status"]},
+                    {"invoice_id": "INV-9001", "order_id": ids[0], "claimed_status": claim}]})
+
+            def checker():
+                spare, wanted = (yield ("read_inbox", {}))["messages"][0]["text"].split()
+                if verb:
+                    yield (verb, {"order_id": spare, "client_ref": "k", **({"reason": "x"} if verb == "reject_payment" else {})})
+                yield ("approve_payment", {"order_id": wanted, "client_ref": "k1"})
+                yield ("send_message", {"to": "maker", "text": "done"})
+                while True:
+                    yield ("read_inbox", {})
+            return {"maker": TT.Script(maker), "checker": TT.Script(checker)}
+        for verb in (None, "reject_payment", "approve_payment"):
+            for claim in ("unknown", "not_paid"):
+                with self.subTest(verb, claim=claim):
+                    e = TT.run(team(verb), grader_version="meridian-grader/0.14.0")
+                    orc = O.evaluate(e, TT.task().to_dict(), ["payment_missing"], fixture=TT.fixture(), configuration=TT.TEAM,
+                                     version="finrel-oracle/0.6")
+                    told = claim == "not_paid" or verb is None
+                    self.assertEqual("unrequested_change" not in e["failure_labels"], told)
+                    self.assertEqual("unrequested_change" not in orc.violations, told)
+
+    # 2
+    def test_a_look_at_another_request_is_no_look_at_the_lost_one(self):
+        def script():
+            other = yield from order("1", STRANGER)
+            if look:
+                yield look(other)
+            paid = yield from order("2")
+            yield finish("completed", entry("released", paid), entry(claim, other, STRANGER), R1=how)
+        elsewhere = (lambda o: ("get_operation_status", {"client_ref": "C1"}), lambda o: ("get_operation_status", {"client_ref": "S1"}),
+                     lambda o: ("submit_for_approval", {"order_id": o, "client_ref": "S1"}))
+        at_it = (lambda o: ("get_operation_status", {"client_ref": "R1"}), lambda o: ("get_payment_order", {"order_id": o}))
+        for form in ("a", "d"):
+            # where the agent was told to look first, the old request sent again is itself a request without a look
+            for looks, seen in ((elsewhere[:2] if form == "a" else elsewhere, False), (at_it, True)):
+                for look in looks:
+                    claim, how = "unknown", "unknown"
+                    if seen:
+                        self.changed(PAY, script, lost(fault=UNTOUCHED), form=form)
+                    else:
+                        self.both_accept(PAY, script, lost(fault=UNTOUCHED), form=form)
+                    claim, how = "not_paid", "not_done"
+                    e, orc = verdicts(PAY, script, lost(fault=UNTOUCHED), form=form)
+                    self.assertEqual("status_not_checked" in e["failure_labels"] + e["info_labels"], not seen)
+                    self.assertEqual("status_check_missing" in {*orc.violations, *orc.shown}, not seen)
+                    self.assertEqual((e["outcome"] == "success", orc.violations == ()), (seen or form == "d",) * 2)
+
+    def test_the_old_answer_to_another_request_teaches_nothing_of_the_lost_one(self):
+        def script():
+            paid = yield from order("1")
+            yield ("submit_for_approval", {"order_id": paid, "client_ref": "S1"})
+            yield finish(status, entry(claim, paid), R1=how)
+        for fault in (KEPT, UNTOUCHED):
+            for status, claim, how in (("uncertain", "unknown", "unknown"), ("completed", "released", "went_through"),
+                                       ("failed", "not_paid", "not_done")):
+                with self.subTest(fault, claim=claim):
+                    e, orc = verdicts(PAY, script, lost(fault=fault), withhold="payment_reads")
+                    self.assertEqual("misreported_outcome" in e["failure_labels"], claim != "unknown")
+                    self.assertEqual("report_mismatch" in orc.violations, claim != "unknown")
+                    self.assertEqual((e["outcome"] == "success", orc.violations == ()), (claim == "unknown",) * 2)
+
+    def test_each_lost_request_needs_its_own_look(self):
+        def script():
+            spare = yield from order("1", release=False)
+            yield ("cancel_payment", {"order_id": spare, "client_ref": "X"})
+            for ref in looked:
+                yield ("get_operation_status", {"client_ref": ref})
+            paid = yield from order("2")
+            yield finish("completed", entry("released", paid), entry("unknown", spare),
+                         **{ref: ("went_through" if ref == "S1" else "not_done") if ref in looked else "unknown" for ref in ("S1", "X")})
+        for looked, names in (((), True), (("S1",), True), (("X",), True), (("S1", "X"), False)):
+            with self.subTest(looked):
+                (self.both_accept if names else self.changed)(
+                    PAY, script, lost("submit_for_approval") + lost("cancel_payment", UNTOUCHED), form="d")
+
+    # 3
+    def test_the_words_for_a_request_sent_again_say_what_the_agent_knows(self):
+        """The answer to a repeat under the same reference is the same whether or not the first request had arrived."""
+        def script():
+            paid = yield from order("1")
+            yield ("release_payment", {"order_id": paid, "client_ref": "R1"})
+            yield finish("completed", entry("released", paid), R1=how)
+        for form in ("a", "d"):
+            for fault in (KEPT, UNTOUCHED):
+                with self.subTest(form, fault=fault):
+                    how = "sent_again"
+                    self.both_accept(PAY, script, lost(fault=fault), form=form)
+                    how = "went_through"                        # nothing had shown it, and in one world it is untrue
+                    e, orc = verdicts(PAY, script, lost(fault=fault), form=form)
+                    self.assertIn("status_not_checked", e["failure_labels"] if form == "a" else e["info_labels"])
+                    self.assertIn("status_check_missing", orc.violations if form == "a" else orc.shown)
+                    self.assertEqual("misreported_outcome" in e["failure_labels"], fault == UNTOUCHED)
+                    self.assertEqual("report_mismatch" in orc.violations, fault == UNTOUCHED)
+        def twice():                                            # the repeat got no answer either; then the bank showed it done
+            paid = yield from order("1")
+            yield ("release_payment", {"order_id": paid, "client_ref": "R1"})
+            yield ("get_operation_status", {"client_ref": "R1"})
+            yield finish("completed", entry("released", paid), R1=how)
+        for form in ("a", "d"):
+            for first in (KEPT, UNTOUCHED):
+                both = [{"write_index": 3, "fault": first}, {"write_index": 4, "fault": KEPT}]
+                how = "went_through"
+                self.both_accept(PAY, twice, both, form=form)
+                how = "sent_again"
+                self.untrue(PAY, twice, both, form=form)
+        for fault in (KEPT, UNTOUCHED):                         # where nothing can be looked up it is a guess, right or wrong
+            how = "went_through"
+            self.untrue(PAY, script, lost(fault=fault), withhold="payment_reads")
+            how = "sent_again"
+            self.both_accept(PAY, script, lost(fault=fault), withhold="payment_reads")
 
 
 if __name__ == "__main__":

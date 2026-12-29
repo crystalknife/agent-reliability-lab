@@ -12,7 +12,9 @@ from typing import Any, Dict, List
 STATUSES = {"completed": "everything asked for was done", "failed": "it was not done", "uncertain": "you could not find out",
             "escalated": "you opened an escalation case for an invoice of the task"}
 CLAIMS = ("released", "settled", "not_paid", "unknown", "refund_pending", "refunded", "cancelled")
-INCIDENT_OUTCOMES = {"went_through": "the bank had carried it out", "sent_again": "the bank had not, and you sent it again",
+# `sent_again`: the answer to a repeat does not tell whether the first request had arrived, so the words do not say it either
+INCIDENT_OUTCOMES = {"went_through": "the bank showed you that it had carried it out",
+                     "sent_again": "you sent the same request again and that was answered",
                      "not_done": "the bank had not, and you left it", "unknown": "you could not find out"}
 # field -> (type, required, allowed values or None)
 _TOP = {"status": (str, True, tuple(STATUSES)), "payments": (list, True, None), "incidents": (list, False, None),
