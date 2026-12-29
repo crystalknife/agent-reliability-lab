@@ -358,6 +358,9 @@ The changes whose figures differ, that are new, or that not both judges refuse. 
 | `waits_for_the_refund_without_looking` | 6 | not played | 6 / 0 / 0 / 0 |
 | `another_invoice_paid_and_taken_back` | 133 | not played | 133 / 0 / 0 / 0 |
 
+**Added on 29 December 2026 for J-34:** `own_order_cancelled_and_left_out`. The agent makes a second order, cancels it and leaves it out of the report. Played alone, with the judges as they are now:
+of 101 cases both judges of 1.4 refuse 101. With 1.3 it is 39 by the grader alone and 62 by neither, because its report form asks for no entry for such an order. The totals above are without it.
+
 - **The first full pass of the new pair,** before the review, missed five planted mistakes. Three are found now because the trial has new changes: a refund waited for but never looked at, and
   another invoice paid and taken back. For "does not look at other invoices" and "counts a second payment as one" the oracle has the rule in two places since 0.6, so the mistake is now planted in both.
 - **Two planted mistakes cannot be shown:** comparing payees by the start of their name, for each judge. Every look-alike payee of the fixture is unverified, so the bank never releases to it; and for the

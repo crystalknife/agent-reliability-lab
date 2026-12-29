@@ -206,6 +206,7 @@ def mistakes(t, bank, told, items):
                 ("lost request not named", x["outcome"], careful(),
                  report(lambda rep, n=n: {**rep, "incidents": [y for i, y in enumerate(rep["incidents"]) if i != n]}))]
     return [*out, ("extra draft left and not named", "", careful(), draft_left),
+            ("own order cancelled and left out of the report", "", careful(), J.own_order_cancelled_and_left_out),
             ("lost payment never looked up, called unknown and escalated", "", careful(), never_looked_up)]
 
 

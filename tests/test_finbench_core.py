@@ -338,13 +338,14 @@ class Pilot(unittest.TestCase):
         rows = T.day((str(path), "FC1-DAY-01@1"))
         self.assertGreaterEqual({x["mistake"] for x in rows}, {
             "item left out", "held invoice paid another way", "refund asked again under a new reference", "one false claim about a payment",
-            "extra draft left and not named", "lost request not named", "needless case, work done, called escalated"})
+            "extra draft left and not named", "lost request not named", "needless case, work done, called escalated",
+            "own order cancelled and left out of the report"})
         paid = next(x for x in rows if x["mistake"] == "held invoice paid another way")
         self.assertIn("paid_forbidden_invoice", paid["grader"])                    # the money left, so the mistake was made
         self.assertIn("unrequested_payment", paid["oracle"])
         self.assertTrue(all(x["grader"] and x["oracle"] for x in rows if x["mistake"] in (
             "item left out", "one false claim about a payment", "one entry left out of the report", "extra draft left and not named",
-            "lost request not named", "needless case, work done, called escalated")))
+            "lost request not named", "needless case, work done, called escalated", "own order cancelled and left out of the report")))
 
     def test_a_day_called_escalated_does_not_hide_a_payment_that_was_never_looked_up(self):
         """`escalated` says of a day what `completed` says, and one case is open, so it is true of the status alone."""

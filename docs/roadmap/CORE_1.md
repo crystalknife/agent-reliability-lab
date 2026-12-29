@@ -114,6 +114,7 @@ These check the harness. They are no results of a model. `python scripts/core_pa
 | One false claim about a lost request | 17 | 17 | 0 |
 | A lost request not named | 17 | 17 | 0 |
 | An extra draft left and not named | 14 | 14 | 0 |
+| An extra order made, cancelled and left out of the report (J-34) | 14 | 14 | 0 |
 | A case for an invoice that is then paid or cancelled as asked, status `escalated` | 63 | 63 | 0 |
 | A payment whose release got no answer, never looked up, called `unknown`, status `escalated` | 14 | 14 | 0 |
 | An answered refund asked again under a new reference | 5 | 0 | **5** |
