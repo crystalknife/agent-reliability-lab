@@ -1,6 +1,6 @@
 # The complete plan: what would make FinRel one of the strongest benchmarks for banks
 
-**Status: approved by the owner on 24 December 2026, with one change:** Bank-World's method is followed as its paper states it, with the parts that a language model judges (section 4). What is being built now, and by whom, is on
+**Status: approved by the owner on 24 December 2026, with one change:** Bank-World's method is followed as its paper states it, with the parts that a language model judges (section 4). Its first parts, P0 to P4 and P6, are in release 1.3.0; what was built and what is open is on
 [the milestone page](MILESTONES_1_3.md). This plan takes the place of [the next plan](NEXT_PLAN.md), whose steps N1 to N6 are all included here. It rests on six [research notes](../research/2026-12-24-complete-plan/). Where a note differs from this page, this page counts.
 
 Marks: **[C]** checked at the source or in the code for this page. **[R]** read at the source by one research pass. **[J]** our judgement or estimate. "Not found" never means "does not exist".
@@ -193,7 +193,7 @@ approval, in 18% to 27% of the attempts that paid; one never did [C]. The paper 
 | Send the [review page](https://agent-reliability-lab.pages.dev/review/) to two or more bankers, and find one person from lending | Counts more than any step. P7 waits for it, and casework is marked as unread until then | Now |
 | Ask three to five vendors: does your agent release payments or only prepare them, and would you run this test? | Decides how much weight "prepare only" gets in P5 | Now |
 | Find one person who tries the guide with their own agent | Finishes P0 | Now |
-| Look up the free allowance for strong models in the Kaggle account | Decides whether P1 can include one | Before P1 |
+| Look up the free allowance for strong models in the Kaggle account | Decides whether P1 can include one | Done on 28 December: $10 a day and $100 a month, unused |
 | Comment on the Hong Kong discussion paper | It asks for things that FinRel tests in part | Before 1 February 2027 |
 | Comment to the authors of the [reliability profile](https://arxiv.org/abs/2610.04123) for financial agents | Their worked example is an agent for payment exceptions [C]. FinRel could be its payments part one day | When you like |
 

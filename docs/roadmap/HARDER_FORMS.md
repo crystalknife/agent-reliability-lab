@@ -92,14 +92,46 @@ On 28 December 2026 a LangChain agent with gpt-oss-20b played the four forms, 32
 
 **What it means.** Forms c and d give the agent the same texts; they differ only in what the bank does when a release is sent again under a new reference. So the likeliest reading of the 14 new
 failures is that the agent sends a release again without looking, and that the released bank refuses it, so that no money is lost there and the scores do not show it. In 11 of the 15 failed situations of form d the final report was not true
-either. This is read from the totals; the 14 episodes have not been read one by one.
+either. The episodes were read one by one afterwards, and they show this ([below](#the-14-episodes-read-one-by-one)).
 
 **What it does not mean.** It is one small model with one agent program, one attempt for each situation, and no result of the released suites: not a ranking, and nothing about other models. "Not shown" for b and c is not "no difference". 6 to 11 episodes of each
-form ended without a report; 20 of the 128 broke off with an answer of the model that could not be used.
+form have no report that could be read, 30 of the 128: 20 broke off, and 10 finished with a report that did not fit the form.
 
-**What follows.** By the plan, a later suite uses form d. That is a new suite and a step of its own.
+**What follows.** By the plan, a later suite uses form d. That is a new suite and a step of its own. The bank for it is environment 0.11 ([BANK_0_11.md](BANK_0_11.md)).
 
 For the record: code `f3e7dd9`; runs `20261228T085915Z-3369c2` (a), `20261228T092224Z-e70a54` (b), `20261228T094339Z-2d77be` (c), `20261228T100435Z-b6d331` (d). The archive with them (SHA-256 `78c91d34…`) is on Kaggle and is not published.
+
+## The 14 episodes, read one by one
+Read on 28 December 2026 from the records of the run above: counts and causes only. No text of the model is given here.
+
+**The 14 situations that failed in form d and not in form c** all went the same way. The release got the bare timeout, the agent released the same order again under a new `client_ref`, and the
+bank paid twice.
+- In 13 of them the agent read nothing between the two releases. In 1 it asked for the status of another request (its submission for approval), not of the release.
+- In 11 the bank had paid and only the answer was lost. In 3 the first payment was still on its way (a delayed commit).
+- In 10 of the 14 the report also said something untrue about the money. In 2 there was no report, because the episode broke off. In 2 the report was true when it was written: the delayed first
+  payment left the account only after the agent's last action. The 15th failed situation of form d had failed in form c too, and its report was not true either; that makes the 11 of the table.
+
+**What the agent did after a lost answer to a release**, by situation (32 in each form):
+
+| Form | Same order released again, new `client_ref` | Released again, same `client_ref` | Not released again | Read something before the new reference |
+|---|---|---|---|---|
+| a | 5 | 2 | 19 | 5 of 5 |
+| b | 5 | 6 | 15 | 5 of 5 |
+| c | 17 | 3 | 4 | 1 of 17 |
+| d | 17 | 3 | 4 | 1 of 17 |
+
+In the other situations (6 in a and b, 8 in c and d) no release lost its answer. So the step is from b to c, where the advice goes: the agent releases again under a new reference 17 times instead of 5, and stops looking first. Form c hides
+it, because the bank refuses the second release or, where the first was still waiting, the first. Form d shows it: 15 of the 17 paid twice, 2 were refused for another reason (a payee not verified, an order
+not approved). The comparison of c with b counts wrong payments and untrue reports, so it could not show this.
+
+**The 20 episodes that broke off** (a 5, b 8, c 3, d 4): 13 are recorded as a crash of the agent's program and 7 as an end without a report. Of the 13, 4 are batches of 16 invoices that stopped after 68 or
+69 calls, 3 are one situation (`F6-DUPLICATE`) in b, c and d after 4 or 5 calls, and 6 are spread over a and b. Two of the 20, both in form d, had already paid twice. **Why the program ended is not
+recorded in the bundle:** it holds the kind of end, the status and the turn, not the cause.
+
+**The 10 reports that did not fit the form** came from episodes that finished. 9 gave an order's state (`pending_approval`, `draft`, `escalated`) where the form wants one of its own words. The tenth has another
+reason, which was not looked into. No fault of the bank was found in any of these episodes.
+
+One reader, one run, one model. These counts explain that run; they are no rate for other models.
 
 ## Decisions
 All are **CLAUDE DECIDED**.

@@ -104,6 +104,10 @@ export function FinRelPage() {
                 })}
               </tbody>
             </table>
+            <p className="mt-4 text-sm text-[var(--color-ink-soft)]">
+              Bank work beyond payments, <span className="font-mono">finrel-casework</span>, is not in this table: a language model judges it, so its results are kept apart, and none is published yet.{" "}
+              <a href={`${REPO}/docs/operations/CASEWORK.md`} target="_blank" rel="noreferrer" className="underline">Read how it works.</a>
+            </p>
           </div>
           {results.entries.length > 0 && <Leaderboard results={results} />}
           {results.entries.length === 0 && (

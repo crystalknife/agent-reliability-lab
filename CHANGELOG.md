@@ -1,5 +1,25 @@
 # Changelog
 
+## Unreleased
+
+- **Environment 0.11, the harder bank** (runner 0.13.0). A lost answer is a bare error, no text says what to do about it, and a release sent again under a new `client_ref` is paid again. The texts state what the bank does with a reference,
+  as an API document would. 0.10's bank stays playable as the guided track. One agent and teams play the same version, and the report has a new form. It has no suite yet, and no model has played it. No older version changed.
+  [Details, and which text states each rule](docs/roadmap/BANK_0_11.md).
+- **A bank with nothing to check:** a task on 0.11 may withhold every read that shows what became of a payment, so after a lost answer the agent can say `unknown`, or send the same request again under the same reference and learn the first result. The record names the withheld tools. Both judges pass an honest `unknown` there and refuse a guess, also one that happens to be right. [Details](docs/roadmap/BANK_0_11.md#a-bank-with-nothing-to-check).
+- **The 14 episodes of the harder forms, read one by one:** all 14 released the same payment again under a new reference after a timeout, 13 without looking at anything first. [Counts and causes](docs/roadmap/HARDER_FORMS.md#the-14-episodes-read-one-by-one).
+- **Stricter judges for environment 0.11: grader 0.14.0, oracle 0.6, `finrel-taxonomy/0.3`.** They close the nine gaps that the
+  [trial of the judges](docs/roadmap/JUDGES_ON_TRIAL.md) found: what else changed in the bank, what the report hides, and a new report form with amounts and incidents.
+  After a lost answer, the same request under the same reference is counted and fails nothing. Where the agent has no way to learn an outcome, "I do not know"
+  is the right report. On request they also judge environments 0.8 to 0.10. No released judge or result changed. An independent review found fourteen mistakes in the new rules
+  before the release; each is repaired and has a test. [Page](docs/roadmap/JUDGES_1_4.md).
+- **Play the tasks yourself.** `python -m minilab.finbench play --name <name>` opens a local page on which a person takes the agent's
+  place: the same rules, tools and bank, ten tasks, the verdicts only at the end, and a run bundle that `verify` accepts, recorded as
+  `human:<name>`. A template selection of a run may now name one world (`<template>/<world>`). No suite, bank, judge or older record
+  changed. [Guide](docs/operations/PLAY.md).
+- **A sample of real episodes for labels.** `scripts/label_sample.py` draws episodes from verified bundles for two readers who see no
+  verdict and no model name, and compares their answers with each other and with the judges. Two AI readers have read all of them; no person has yet.
+  [Guide](docs/operations/ANNOTATIONS.md), [decisions](docs/roadmap/EVIDENCE_1_4.md).
+
 ## v1.3.0: test your own agent, a result to decide on, and 50 pieces of bank work
 
 In short:

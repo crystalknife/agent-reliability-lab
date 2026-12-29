@@ -216,7 +216,7 @@ def build_record(bundle: Path, spec: Optional[Spec] = None, metrics_version: str
             metrics = {**metrics, "metrics_version": metrics_version,
                        "horizon": H.analyse(facts, ratings, source)["horizon"]}
         if metrics_version == RESULTS_METRICS:
-            metrics["results"] = M.results_block(facts)
+            metrics["results"] = M.results_block(facts, known=taxonomy.tier_of)
     except Exception as e:  # noqa: BLE001 - verified episodes should never fail here; if one does, no record
         return None, [f"metrics could not be computed ({type(e).__name__}: {e})"], verification
     if metrics["exposure_agreement"]["disagree"]:

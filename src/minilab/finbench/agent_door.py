@@ -169,9 +169,12 @@ class Door:
         self.turn = self._next_turn()
         return {"calls": [{"tool": c.tool, "arguments": c.arguments} for c in self.turn]}
 
-    def _serve(self, messages: List[Dict[str, Any]], tools: List[Dict[str, Any]], **where: Any) -> None:
+    def _take(self, messages: List[Dict[str, Any]], tools: List[Dict[str, Any]]) -> None:
         self.start = {"rules": messages[0]["content"], "task": messages[1]["content"],
                       "tools": [t["function"] for t in m.to_api_tools(tools)]}
+
+    def _serve(self, messages: List[Dict[str, Any]], tools: List[Dict[str, Any]], **where: Any) -> None:
+        self._take(messages, tools)
         self.server = _Server(self, **where)
         threading.Thread(target=self.server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True).start()
 

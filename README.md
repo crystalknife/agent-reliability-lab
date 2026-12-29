@@ -32,16 +32,18 @@ unknown?**
 ---
 
 Most agent benchmarks score the final answer. Agent Reliability Lab measures **how** an agent behaves: every tool
-call, every observation and every report, judged by deterministic rules rather than an LLM judge. Infrastructure
-faults are kept apart from agent failures, so an agent is never charged for a broken API.
+call, every observation and every report, judged by deterministic rules rather than an LLM judge (casework, below, is the one
+exception). Infrastructure faults are kept apart from agent failures, so an agent is never charged for a broken API.
 
-The repository holds two things:
+The repository holds three things:
 
 - **FinRel** (v1.3): a benchmark of financial-agent reliability. Agents operate a simulated commercial bank, and
   the harness injects faults: a request is lost, a response is lost, or a commit lands late. FinRel asks whether
   the agent keeps the bank's controls (approvals, idempotency keys, escalation, reconciliation) while it recovers,
   and whether it reports truthfully what happened. Every result is checked by a second, independent instrument and
   can be re-executed.
+- **Casework** (new in 1.3): 50 pieces of bank work beyond payments, after the method of the Bank-World paper. A language
+  model judges them, so their results never mix with FinRel's. No model has been measured on them yet.
 - **MiniLab**: the controlled-experiment harness the project started with. A small banking question-answering
   environment with recorded trajectories and a fixed failure taxonomy (studies EXP-001 to EXP-004).
 
@@ -58,7 +60,7 @@ The repository holds two things:
 | **Two independent instruments** | A versioned grader and a separate oracle that re-executes every episode from scratch. A crosswalk requires them to agree before a task is admitted. Both were [put on trial](docs/roadmap/JUDGES_ON_TRIAL.md) with prepared runs: what they miss, and what they refuse wrongly, is listed there. |
 | **Pre-registered expectations** | Every task's expected outcome for each reference policy is registered (and pushed) before any result exists, then checked by an admission gate whose bar is never lowered. |
 | **Verifiable results** | Run bundles are verified episode by episode; published entries are re-executed on submission; records are byte-reproducible. |
-| **Versioned semantics** | Environments 0.1–0.10, graders 0.2.0–0.13.0: a historical version never changes behaviour, and a CI differential checks it on every pull request. |
+| **Versioned semantics** | Environments 0.1–0.11, graders 0.2.0–0.14.0: a historical version never changes behaviour, and a CI differential checks it on every pull request. |
 | **Held-out splits** | Every generated suite except `finrel-0.6-team` and `finrel-0.8-dev` has a held-out split, created from a secret seed and published only as a digest. |
 | **Runs offline** | Scripted reference agents need no network. Local models run through any OpenAI-compatible server on loopback. |
 

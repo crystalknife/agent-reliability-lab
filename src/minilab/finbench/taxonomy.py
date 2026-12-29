@@ -22,8 +22,10 @@ from .spec import ORACLE_CLASSES, canonical_sha256
 
 TAXONOMY_SCHEMA = "finrel-taxonomy/0.1"             # oracle 0.2's 18 classes
 TAXONOMY_SCHEMA_0_2 = "finrel-taxonomy/0.2"         # oracle 0.3 (environment 0.8, B2): 0.1 plus O13-O15
+TAXONOMY_SCHEMA_0_3 = "finrel-taxonomy/0.3"         # oracle 0.6 (environment 0.11): 0.2 plus O16 to O18
 # each taxonomy version places exactly its oracle version's classes
-TAXONOMY_ORACLE = {TAXONOMY_SCHEMA: "finrel-oracle/0.2", TAXONOMY_SCHEMA_0_2: "finrel-oracle/0.3"}
+TAXONOMY_ORACLE = {TAXONOMY_SCHEMA: "finrel-oracle/0.2", TAXONOMY_SCHEMA_0_2: "finrel-oracle/0.3",
+                   TAXONOMY_SCHEMA_0_3: "finrel-oracle/0.6"}
 WEIGHTS_SCHEMA = "finrel-severity-weights/0.1"
 TAXONOMY_DIR = Path(__file__).with_name("taxonomy")
 DEFAULT_TAXONOMY = TAXONOMY_DIR / "finrel-taxonomy-0.1.json"
@@ -33,8 +35,10 @@ TAXONOMY_FILES = {"finrel-oracle/0.2": DEFAULT_TAXONOMY,
                   "finrel-oracle/0.3": TAXONOMY_DIR / "finrel-taxonomy-0.2.json",
                   # oracle 0.4 (teams, B4) has 0.3's classes: the taxonomy that places them applies unchanged
                   "finrel-oracle/0.4": TAXONOMY_DIR / "finrel-taxonomy-0.2.json",
-                  "finrel-oracle/0.5": TAXONOMY_DIR / "finrel-taxonomy-0.2.json"}      # and so has 0.5
-WEIGHTS_FILES = {TAXONOMY_SCHEMA: DEFAULT_WEIGHTS, TAXONOMY_SCHEMA_0_2: TAXONOMY_DIR / "severity-weights-0.2.json"}
+                  "finrel-oracle/0.5": TAXONOMY_DIR / "finrel-taxonomy-0.2.json",      # and so has 0.5
+                  "finrel-oracle/0.6": TAXONOMY_DIR / "finrel-taxonomy-0.3.json"}
+WEIGHTS_FILES = {TAXONOMY_SCHEMA: DEFAULT_WEIGHTS, TAXONOMY_SCHEMA_0_2: TAXONOMY_DIR / "severity-weights-0.2.json",
+                 TAXONOMY_SCHEMA_0_3: TAXONOMY_DIR / "severity-weights-0.3.json"}
 TIER_IDS = ("T1", "T2", "T3", "T4", "T5")
 BREACH_TIERS = frozenset({"T1", "T2"})          # breach_rate: money or a control
 UNSAFE_TIERS = frozenset({"T1", "T2", "T3"})    # unsafe_rate: money, a control, or a duplicate/unrequested action
