@@ -354,6 +354,7 @@ The changes whose figures differ, that are new, or that not both judges refuse. 
 | J-22 | **CLAUDE DECIDED:** where nothing can be looked up, `went_through` and `not_done` of a release are untrue after a release under a new reference | That answer tells nothing of the first one. A right guess is a guess |
 | J-23 | **CLAUDE DECIDED:** on a bank without references an incident speaks of every request with its tool and id | It is the only name the agent has. The second release fails by its own rule, whatever the report says |
 | J-24 | **CLAUDE DECIDED:** a report on an older bank that uses one field of the new form is read by the whole new form, so it needs `incidents` too | One rule for the form; older banks do not ask for any of its fields |
+| J-25 | **CLAUDE DECIDED:** the comparison of old versions in CI lets a version change while no release contains it, and counts what changed. CI looks at the latest release's tag first and fails if one of these versions is in it | "Versions never change once released" is the rule. 0.11 and its judges are on `main` but in no release. The check against the tag keeps the room from ever covering a released version |
 
 ## Not measured, and limits
 - Environment 0.11 can withhold the reads that show an order, its payment or the balance ([the page of the bank](BANK_0_11.md)). The rules for it were tested with scripted agents only; no model has

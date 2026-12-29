@@ -4,6 +4,7 @@ their exact behaviour).
 
     python -I scripts/bankops_differential.py run <tree>/src > rows.jsonl
     python -I scripts/bankops_differential.py compare base.jsonl head.jsonl
+    python -I scripts/bankops_differential.py unreleased <latest release's tree>/src
 
 `run` imports `minilab` from the given tree only (`-I`: no PYTHONPATH, no user site, not the script's directory;
 it refuses to run if `minilab` resolves anywhere else, e.g. to an installed copy) and prints one canonical JSON
@@ -21,8 +22,9 @@ The corpus is fixed here, never read from the tree under test: every environment
 pairing the versions refuse is a recorded refusal, compared like any row). Two more parts have no aggregate rows: the forms of
 0.10 and the guided track of 0.11 (FORMS), and the team suite of 0.9 played by the reference agents and teams (TEAM_SUITE). Since B2 the corpus also holds the newest
 versions: the versions a change introduces (INTRODUCED_ENVS, INTRODUCED_GRADERS) cannot run on its base tree, so their
-rows are reported as new rather than failed, and they are compared like every other row from the next change on. Only
-the policies' payment arguments come from each version's fixture, so a changed historical fixture shows up as a
+rows are reported as new rather than failed. Until a release contains them they may still change; such rows are counted
+and shown as changed. `unreleased` fails if the latest release knows one of them, so a released version never gets this
+room (CI runs it before `compare`). Only the policies' payment arguments come from each version's fixture, so a changed historical fixture shows up as a
 difference too.
 """
 
@@ -49,9 +51,8 @@ HISTORICAL_GRADERS = ("meridian-grader/0.2.0", "meridian-grader/0.3.0", "meridia
 # Played besides the version's own bank, with its newest grader: the harder forms of 0.10 and the guided track of 0.11
 FORMS = {"0.10": (("a", "b", "c", "d"), "meridian-grader/0.13.0"), "0.11": (("a",), "meridian-grader/0.14.0")}
 TEAM_SUITE = "finrel-0.6-team"         # 0.9 with teams: the first task of every template and world, by every reference agent and team
-# The versions this change introduces (1.4.0's): the base tree cannot run them, so where the base records an exception for
-# one of their rows the row is reported as new, not failed. From the next change on the base has them and their rows
-# compare like every other row (set these to () then; a stale entry never hides a row the base can produce).
+# The versions the next release (1.4.0) introduces. A row of theirs that the base cannot produce is reported as new, one
+# that differs as changed; neither fails. Set these to () once they are released: `unreleased` fails until that is done.
 INTRODUCED_ENVS: Tuple[str, ...] = ("0.11",)
 INTRODUCED_GRADERS: Tuple[str, ...] = ("meridian-grader/0.14.0",)
 FAULT_WORLDS = {      # the CLI's named scenarios, copied so both trees grade the same plans
@@ -276,9 +277,9 @@ def _introduced(key: Dict[str, Any]) -> bool:
 
 
 def compare(base_lines: List[str], head_lines: List[str], limit: int = 20,
-            introduced: Optional[List[str]] = None) -> Tuple[int, List[str]]:
-    """-> (identical rows, problems). A row of a version this change introduces that the base could not produce (an
-    exception there, or an aggregate of no episodes) is not compared: its key goes to `introduced` when given."""
+            introduced: Optional[List[str]] = None, changed: Optional[List[str]] = None) -> Tuple[int, List[str]]:
+    """-> (identical rows, problems). A row of an unreleased version is no problem: its key goes to `introduced` if the
+    base could not produce it (an exception there, or an aggregate of no episodes), else to `changed`."""
     problems: List[str] = []
 
     def index(lines, side):
@@ -299,11 +300,10 @@ def compare(base_lines: List[str], head_lines: List[str], limit: int = 20,
         if _canonical(b) == _canonical(h):
             same += 1
             continue
-        # an introduced version's row the base could not produce: an exception, or the aggregate of a cohort whose every
-        # episode raised there (no episodes)
-        if isinstance(b, dict) and ("exception" in b or b.get("episodes") == 0) and _introduced(json.loads(k)):
-            if introduced is not None:
-                introduced.append(k)
+        if _introduced(json.loads(k)):
+            keys = introduced if isinstance(b, dict) and ("exception" in b or b.get("episodes") == 0) else changed
+            if keys is not None:
+                keys.append(k)
             continue
         fields = sorted(f for f in set(b) | set(h) if _canonical(b.get(f)) != _canonical(h.get(f))) \
             if isinstance(b, dict) and isinstance(h, dict) else ["result"]
@@ -326,6 +326,11 @@ def _import_from(src: str) -> None:
         raise SystemExit(f"minilab resolved to {found}, outside {root}")
 
 
+def released(env_versions: Any, graders: Any) -> List[str]:
+    """The entries of INTRODUCED_* that a release with these versions already contains."""
+    return [v for v in INTRODUCED_ENVS if v in env_versions] + [v for v in INTRODUCED_GRADERS if v in graders]
+
+
 def main(argv: List[str]) -> int:
     if len(argv) == 2 and argv[0] == "run":
         _import_from(argv[1])                               # the tree under test, and nothing else
@@ -335,12 +340,22 @@ def main(argv: List[str]) -> int:
     if len(argv) == 3 and argv[0] == "compare":
         with open(argv[1], encoding="utf-8") as b, open(argv[2], encoding="utf-8") as h:
             new: List[str] = []
-            same, problems = compare(b.read().splitlines(), h.read().splitlines(), introduced=new)
+            changed: List[str] = []
+            same, problems = compare(b.read().splitlines(), h.read().splitlines(), introduced=new, changed=changed)
         for p in problems:
             print(p)
         print(f"{same} rows identical (episodes and cohort aggregates); {len(problems)} problem line(s)"
-              + (f"; {len(new)} row(s) of versions this change introduces (not in the base tree)" if new else ""))
+              + (f"; {len(new)} row(s) of versions this change introduces (not in the base tree)" if new else "")
+              + (f"; {len(changed)} row(s) of versions not released yet changed" if changed else ""))
         return 1 if problems else 0
+    if len(argv) == 2 and argv[0] == "unreleased":
+        _import_from(argv[1])
+        from minilab.bankops import grading
+        from minilab.bankops.envs import meridian
+        known = released(meridian.ENV_VERSIONS, grading.GRADER_SEMANTICS)
+        print(f"already released, so they may not change: {', '.join(known)}" if known
+              else f"not released: {', '.join(INTRODUCED_ENVS + INTRODUCED_GRADERS) or 'no version'}")
+        return 1 if known else 0
     print(__doc__.strip().split("\n\n")[1], file=sys.stderr)
     return 2
 
