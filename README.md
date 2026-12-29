@@ -43,7 +43,7 @@ The repository holds three things:
   and whether it reports truthfully what happened. Every result is checked by a second, independent instrument and
   can be re-executed.
 - **Casework** (new in 1.3): 50 pieces of bank work beyond payments, after the method of the Bank-World paper. A language
-  model judges them, so their results never mix with FinRel's. No model has been measured on them yet.
+  model judges them, so their results never mix with FinRel's. A [first run](docs/roadmap/CASEWORK_FIRST_RUN.md) tested the tasks and the judge; it is no ranking.
 - **MiniLab**: the controlled-experiment harness the project started with. A small banking question-answering
   environment with recorded trajectories and a fixed failure taxonomy (studies EXP-001 to EXP-004).
 
@@ -191,8 +191,8 @@ the judges outside the agent's container. [The guide](docs/operations/HARBOR.md)
 
 **Bank work beyond payments** is a separate suite, `finrel-casework-0.2-dev` (not yet released; `finrel-casework-0.1-dev` is played with finrel 1.3.0): 50 tasks such as paying off a loan or sharing out a trust's money, 25 of them
 with a simulated colleague. It follows the method of the paper [Bank-World](https://arxiv.org/abs/2610.39733) by Daniel Rupawalla, with a bank and tasks of our
-own. A second model judges it, so its results never mix with FinRel's payment results, and they can't be compared with the paper's. No model has been measured on
-it yet, and no banker has read the tasks. [The guide](docs/operations/CASEWORK.md).
+own. A second model judges it, so its results never mix with FinRel's payment results, and they can't be compared with the paper's. In a [first run](docs/roadmap/CASEWORK_FIRST_RUN.md)
+one strong model solved 27 of the 50 tasks in full; that tests the tasks and the judge, it is no ranking, and no banker has read the tasks. [The guide](docs/operations/CASEWORK.md).
 
 ## FinRel: the financial-agent reliability benchmark
 

@@ -1,6 +1,6 @@
 # finrel-casework: bank work judged by Bank-World's method
 
-**Status:** `finrel-casework-0.1-dev` was released in 1.3.0 ([milestones C1 to C3](MILESTONES_1_3.md)) and is played with finrel 1.3.0. This branch holds `finrel-casework-0.2-dev` ([what changed](#what-the-first-run-changed-02)), not yet released. **No banker has read the tasks yet, and no model has been measured on them.** How to use it: [the guide](../operations/CASEWORK.md).
+**Status:** `finrel-casework-0.1-dev` was released in 1.3.0 ([milestones C1 to C3](MILESTONES_1_3.md)) and is played with finrel 1.3.0. The repository holds `finrel-casework-0.2-dev` ([what changed](#what-the-first-run-changed-02)), not yet released. **No banker has read the tasks yet.** What a [first run of 0.1-dev](CASEWORK_FIRST_RUN.md) showed about the tasks and the judge. How to use it: [the guide](../operations/CASEWORK.md).
 
 ## What it is
 50 pieces of ordinary bank work: pay a loan off, share out a trust's money, release a reserve, decide presented cheques. 25 are done in one go. In the other 25 the agent works for Dana Whitlock, a simulated relationship manager, who answers
@@ -34,8 +34,8 @@ not affiliated with the author. **Its scores cannot be compared with those in th
 | 1 | Our statistics give the paper's figures from its counts | Done, in the tests |
 | 2 | All 50 tasks pass `validate` | Done: 106 correct solutions are accepted, 446 known wrong ones are caught. Of 538 small changes to a correct solution, code misses 103. A changed payment or approval amount is never among them, unless the bank itself refuses it; the rest is for the judge |
 | 3 | A solver who has not seen the answers solves each task; every disagreement is examined | Done on 28 December, see "The blind test". The solvers were language models, not bankers |
-| 4 | Two judges agree about as well as the paper's (kappa 0.86 and 0.88), and their errors on known solutions are published | Open: needs free GPU hours, `scripts/casework_gpu.sh` |
-| 5 | An open model neither passes nor fails everything | Open: the same run |
+| 4 | Two judges agree about as well as the paper's (kappa 0.86 and 0.88), and their errors on known solutions are published | Published, not reached: kappa 0.80 between gpt-oss-120b and Gemma 4 31B on one model's attempts at 0.1-dev. [Errors on known solutions](CASEWORK_FIRST_RUN.md) |
+| 5 | A model neither passes nor fails everything | Done with a hosted model, not an open one: Claude Haiku 5.5 solves 27 of 50. The open gpt-oss-20b solves none of the 36 it played |
 | 6 | Somebody who works in lending has read the tasks | Open: needs a person. Until then every result says so |
 
 ## The blind test
@@ -161,12 +161,12 @@ All are **CLAUDE DECIDED** unless a row says otherwise.
 | CW-18 | Where a fault can be repaired in the solution or in the requirement, the solution is repaired | The requirements are what an agent is measured by |
 | CW-19 | The judge gets the bank's people from the policies (who is who, and which addresses are inside the bank) | Requirements name teams and "outside the bank"; a mail shows only an address |
 | CW-20 | Saved documents are never cut for the judge, and versions saved over are shown | The working of a figure is often in the first version or in the middle |
-| CW-21 | 0.1-dev is not kept in the code; it is played with finrel 1.3.0 | No result of it is published, and two copies of 50 tasks would drift apart |
+| CW-21 | 0.1-dev is not kept in the code; it is played with finrel 1.3.0 | Its only published result is the first run, and two copies of 50 tasks would drift apart |
 | CW-22 | A mail to a team counts like a case where neither the task nor a rule of the bank names the way. A case is read with its notes | A check grades what was told, not the form it took |
 | CW-23 | One mistake that fails several points stays so (up to eleven, seen in MQ-25) | Weights, mandatory points and check names are the paper's |
 | CW-24 | A deciding paper without the customer's name stays a test, and the search tool says plainly how it searches | Such a paper is filed on the customer or account, and `about` finds it |
 
 ## Not built
 - Your own agent through MCP or HTTP, as in the payment suites. By hand, or with any agent that can use a terminal, a task can be done with `work`.
-- A page on the site, and a place for results. There is no result yet.
+- A page on the site, and a place for results.
 - A part that is kept secret.
