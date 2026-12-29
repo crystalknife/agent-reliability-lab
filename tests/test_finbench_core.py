@@ -16,6 +16,7 @@ from minilab.finbench import oracle as O
 from minilab.finbench import reference as F
 from minilab.finbench import run as R
 from minilab.finbench import spec as S
+from test_finbench_team import call, new_bundle
 
 
 def setUpModule():
@@ -231,6 +232,19 @@ class Generator(unittest.TestCase):
         path.write_text(json.dumps(raw), encoding="utf-8")
         with self.assertRaisesRegex(S.SpecError, "exactly one world"):
             S.load_spec(str(path))
+
+
+class Pilot(unittest.TestCase):
+    def test_the_days_run_and_verify_as_a_suite_of_their_own(self):
+        path = Path(TMP.name) / f"{C.DAYS_ID}.json"
+        C.main(["--days", "--out", str(path)])
+        spec = S.load_spec(str(path))
+        self.assertEqual([S.thaw(t.task_raw) for t in spec.templates], [S.thaw(t.task_raw) for t in days()])
+        out = Path(TMP.name) / "runs"
+        code, _, err = call("run", "--spec", str(path), "--agent", "reference:careful", "--out", str(out))
+        self.assertEqual(code, 0, err)
+        code, said, err = call("verify", str(new_bundle(out, set())), "--spec", str(path))
+        self.assertEqual(code, 0, said + err)
 
 
 class Agents(unittest.TestCase):

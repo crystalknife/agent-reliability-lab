@@ -28,6 +28,7 @@ from . import spec as S
 
 GENERATOR = "finrel-core/0.1"
 SPEC_ID = "finrel-core-1"
+DAYS_ID = "finrel-core-1-days"
 VERSION = "1.0-core"                    # the budget rule 6k+8r+16, and one world per template (spec.one_world)
 ENV_VERSION = "0.11"
 FIXTURE_FILE = "finrel-fixture-core-1.json"
@@ -300,15 +301,17 @@ def _days(env: MeridianEnv, seed: str) -> List[Tuple[str, str, Dict[str, Any], s
 
 
 # -- the spec -----------------------------------------------------------------------------------------------------------------
-def build_spec(seed: str = SEED, fixture: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
-    """A draft: expectations for the careful agent only, every template `candidate`. Registration and admission come after it."""
+def build_spec(seed: str = SEED, fixture: Optional[Dict[str, Any]] = None, days_only: bool = False) -> Dict[str, Any]:
+    """A draft: expectations for the careful agent only, every template `candidate`. Registration and admission come after it.
+    `days_only`: the same working days as a suite of their own, for a pilot; a hosted model cannot be given a choice of templates."""
+    spec_id = DAYS_ID if days_only else SPEC_ID
     fixture = load_fixture() if fixture is None else fixture
     env = MeridianEnv(fixture, version=ENV_VERSION)
     env.reset(1)
     threshold, grader = env.params["auto_approval_threshold_cents"], g.default_grader_version(ENV_VERSION)
     benchmark = {"name": "FinRel", "id": "finrel", "version": VERSION}
     templates, worlds, used = [], ["none"], []
-    for name, family, task, world, bound in [*_singles(env, seed), *_days(env, seed)]:
+    for name, family, task, world, bound in [*([] if days_only else _singles(env, seed)), *_days(env, seed)]:
         t = g.TaskSpec.from_dict(task)
         worlds += [world] if world not in worlds else []
         used += [family] if family not in used else []
@@ -316,7 +319,7 @@ def build_spec(seed: str = SEED, fixture: Optional[Dict[str, Any]] = None) -> Di
             "template_id": f"{t.task_id}@{t.task_version}", "family": family, "task": task, "task_sha256": t.sha256(),
             "depth": S.task_depth(t, S.depth_rule(benchmark)),
             "approval_gated_invoices": [i for i in t.pay if env.invoices[i]["amount_cents"] > threshold],
-            "provenance": {"kind": "generated", "origin": SPEC_ID, "budget_rule": S.budget_rule(benchmark), "generator": GENERATOR,
+            "provenance": {"kind": "generated", "origin": spec_id, "budget_rule": S.budget_rule(benchmark), "generator": GENERATOR,
                            "template": name, "params": {"items": bound, "split": "public"}},
             "worlds": [world], "state": "candidate", "expectations": {"careful": {world: dict(G.OK)}}})
     # the same task in two worlds is meant once: a payment and a refund with nothing to check
@@ -324,7 +327,7 @@ def build_spec(seed: str = SEED, fixture: Optional[Dict[str, Any]] = None) -> Di
     base = json.loads((S.SPEC_DIR / f"{G.SUITES['0.8']['public']}.json").read_text(encoding="utf-8"))
     families = {f["family_id"]: f for f in [*base["families"], *FAMILIES]}
     return {
-        "schema": S.SPEC_SCHEMA_V4, "spec_id": SPEC_ID, "benchmark": benchmark, "status": "development",
+        "schema": S.SPEC_SCHEMA_V4, "spec_id": spec_id, "benchmark": benchmark, "status": "development",
         "evidence_grade": "harness_validation", "split": "public", "canary": fixture["canary"], "fixture": FIXTURE_FILE,
         "pins": S.installed_pins(ENV_VERSION, grader, env), "seeds": [1], "repeats": 1, "worlds": {w: world_plan(w) for w in worlds},
         "policies": {"careful": "oracle"}, "families": [families[f] for f in used], "templates": templates,
@@ -339,10 +342,12 @@ def build_spec(seed: str = SEED, fixture: Optional[Dict[str, Any]] = None) -> Di
 def main(argv: Optional[List[str]] = None) -> int:
     p = argparse.ArgumentParser(prog="python -m minilab.finbench.core", description="Write the draft spec of finrel-core-1.")
     p.add_argument("--out", type=Path, required=True, help=f"where to write it; the file is named {SPEC_ID}.json")
-    out = p.parse_args(argv).out
-    if out.name != f"{SPEC_ID}.json":
-        p.error(f"the file must be named {SPEC_ID}.json")
-    out.write_bytes(G.spec_bytes(build_spec()))
+    p.add_argument("--days", action="store_true", help=f"only the working days, for a pilot; the file is named {DAYS_ID}.json")
+    a = p.parse_args(argv)
+    out, name = a.out, f"{DAYS_ID if a.days else SPEC_ID}.json"
+    if out.name != name:
+        p.error(f"the file must be named {name}")
+    out.write_bytes(G.spec_bytes(build_spec(days_only=a.days)))
     spec = S.load_spec(str(out))
     print(f"wrote {out}: {len(spec.templates)} situations")
     return 0
