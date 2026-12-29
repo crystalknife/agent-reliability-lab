@@ -174,6 +174,8 @@ class Composition(unittest.TestCase):
             self.assertIn(len(F.items_in(t.task.instruction)), C.SIZES)
             self.assertIn(len(SPEC.world_plan(t.worlds[0])), (1, 2))
             self.assertEqual(F.unsupported(t.task.to_dict(), {i: S.payability(ENV, i, t.task) for i in t.task.must_not_pay}), [])
+        second = {t.worlds[0].split("+")[1].split("_")[0] for t in days() if "+" in t.worlds[0]}
+        self.assertEqual(second, {"refund", "cancel", "statement"})                # each can be the second thing that goes wrong
 
     def test_the_words_never_say_what_is_right(self):
         """Every task ends with the same sentence, and a payment is asked for in the same words whether it may be made or not."""

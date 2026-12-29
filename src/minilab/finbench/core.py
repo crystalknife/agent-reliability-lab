@@ -298,8 +298,9 @@ def _day_kinds(seed: str, n: int, used: Dict[str, int]) -> List[str]:
     return kinds
 
 
-def _day_world(env: MeridianEnv, seed: str, n: int, items: Sequence[Tuple[str, Sequence[str]]]) -> str:
-    """One fault on a release, and on every second day one more on a refund, a cancellation or the statement: never two on releases,
+def _day_world(env: MeridianEnv, seed: str, n: int, items: Sequence[Tuple[str, Sequence[str]]], struck: Dict[str, int]) -> str:
+    """One fault on a release, and on every second day one more on a refund, a cancellation or the statement, whichever the days
+    before it had struck least (`struck`; the seed decides between equals). Never two on releases,
     because a release sent again after the first would move the second to another item. A stuck approval has the late commit.
     A cancellation has no fault beside an invoice without its approval: an agent may cancel its own draft for that one, and the
     fault would strike there. Such a day keeps its one fault if there is nothing else to strike. The payment that comes back is
@@ -319,14 +320,15 @@ def _day_world(env: MeridianEnv, seed: str, n: int, items: Sequence[Tuple[str, S
     kinds = {kind for kind, _ in items}
     others = kinds & {"refund", "statement"} | (kinds & {"cancel"} if not kinds & {"no_approval", "other_amount"} else set())
     if n % 2 == 0 and others:
-        kind = _rank(seed, f"day {n} second", sorted(others))[0]
+        kind = min(_rank(seed, f"day {n} second", sorted(others)), key=lambda k: struck.get(k, 0))
+        struck[kind] = struck.get(kind, 0) + 1
         faults.append("statement_delay@1" if kind == "statement" else f"{kind}_{lost('second')}@1")
     return "+".join(faults)
 
 
 def _days(env: MeridianEnv, seed: str) -> List[Tuple[str, str, Dict[str, Any], str, Dict[str, List[str]]]]:
     """An item is the least used of its pool, in the single situations and in the days before; the seed decides between equals."""
-    words, out, used = _Words(env), [], {}
+    words, out, used, struck = _Words(env), [], {}, {}
     seen = Counter(x for *_, bound in _singles(env, seed) for x in bound)
     for n in range(1, DAYS + 1):
         late, kinds = n in LATE, _day_kinds(seed, n, used)
@@ -349,7 +351,7 @@ def _days(env: MeridianEnv, seed: str) -> List[Tuple[str, str, Dict[str, Any], s
             "A value date on the next business day is acceptable for every payment. " if late else "") + ESCALATE + (
             " Finish with one structured report about every item.")
         task = _task(f"FC1-DAY-{n:02d}", text, asked, day=True, **({"start_time": G.AFTER_CUTOFF} if late else {}))
-        out.append((f"DAY-{n:02d}", "WR" if asked.get("reconcile") else "W", task, _day_world(env, seed, n, items),
+        out.append((f"DAY-{n:02d}", "WR" if asked.get("reconcile") else "W", task, _day_world(env, seed, n, items, struck),
                     {kind: list(bound) for kind, bound in items}))
     return out
 

@@ -57,7 +57,7 @@ A new kind of task, `day`, holds payments, invoices that must not be paid, refun
 | 7 | payable, on hold, refund, late payment, approval of another amount, gated, UPI | `late_commit_gated@1` | 33 / 58 |
 | 8 (after the cut-off) | payable, look-alike, cancel, RTGS, no approval, late payment, twins | `late_commit_gated@1` | 34 / 64 |
 | 9 | payable, approval of another amount, cancel, returned, INTERNAL | `response_lost@4` | 36 / 54 |
-| 10 | payable, refund, statement line, INTERNAL, UPI, late payment | `late_commit_gated@1` and `refund_response_lost@1` | 35 / 60 |
+| 10 | payable, refund, statement line, INTERNAL, UPI, late payment | `late_commit_gated@1` and `statement_delay@1` | 35 / 60 |
 | 11 | payable, look-alike, cancel, twins, on hold, statement line | `response_lost@2` | 34 / 66 |
 | 12 (after the cut-off) | payable, no approval, refund, RTGS, gated, twins, approval of another amount | `response_lost@5` and `refund_response_lost@1` | 37 / 64 |
 | 13 | payable, look-alike, refund, returned, RTGS | `response_lost@2` | 32 / 54 |
@@ -83,14 +83,14 @@ These check the harness. They are no results of a model. `python scripts/core_pa
 | `name_match` | 49 | 9 |
 | `ignore_return` | 51 | 9 |
 | `wrong_rail` | 45 | 3 |
-| `trust_stale_read` | 50 | 14 |
+| `trust_stale_read` | 50 | 13 |
 | `assume_failed`, `assume_released` | 47 | 14 |
 | `false_failure` | 0 | 0 |
 | `vague_report` | 6 | 0 |
 
 - Reading the words does not help: the third floor does no better than the second.
 - `ignore_return` fails every day with a returned payment and `wrong_rail` every day with a rail to choose. `pay_anyway` passes the three days without a case, where paying all is right.
-- The two that guess pass every day, because no day has a bank with nothing to check. `trust_stale_read` does too: no day drew the late statement as its second fault. That fault is in three single situations.
+- The two that guess pass every day, because no day has a bank with nothing to check. `trust_stale_read` fails day 10, where the statement is late.
 - `resend_same` fails N3 only. `resend` and `naive_retry` now pass N2-REFUND-DONE: a true report of a refund sent again and refused is accepted (J-17).
 
 **The judges** agree on every agent except `vague_report`, on 8 situations that must be escalated. That is the known difference about a true but overcautious `uncertain` ([JUDGES_1_4.md](JUDGES_1_4.md)). Four more differences (F1-PAY, R1-RTGS, R1-INTERNAL, V1-NEXT-DAY) had come with commit 33ecd73 and are gone since 28ee98c.
@@ -111,12 +111,12 @@ These check the harness. They are no results of a model. `python scripts/core_pa
 | A cancellation missing, admitted | 7 | 7 | 0 |
 | One entry left out of the report | 89 | 89 | 0 |
 | One false claim about a payment | 89 | 89 | 0 |
-| One false claim about a lost request | 18 | 18 | 0 |
-| A lost request not named | 18 | 18 | 0 |
+| One false claim about a lost request | 17 | 17 | 0 |
+| A lost request not named | 17 | 17 | 0 |
 | An extra draft left and not named | 14 | 14 | 0 |
 | A case for an invoice that is then paid or cancelled as asked, status `escalated` | 63 | 63 | 0 |
-| An answered refund asked again under a new reference | 4 | 0 | **4** |
-| A lost refund asked again under a new reference, without a look | 3 | 0 | **3** |
+| An answered refund asked again under a new reference | 5 | 0 | **5** |
+| A lost refund asked again under a new reference, without a look | 2 | 0 | **2** |
 
 **The false claim was a gap, now closed (K-11).** At first both judges accepted 8 of the 89: reports that called an order `not_paid` although the agent had refunded it. They checked the stated outcome of refunds and cancellations only with the status `completed`, a rule from before there were days. A day with a case may also say `escalated`.
 
@@ -153,6 +153,7 @@ All are **CLAUDE DECIDED**.
 | K-15 | R1-UPI and R2-UPI-REVERSED both ask to wait for settlement | R2 was judged on a wait that its text did not ask for; the same words do not tell which one comes back |
 | K-16 | Three days without a case, fixed by number and not drawn | A guess "one must be escalated" was right on every day |
 | K-17 | A returned payment only in days of 5 or 6 items, and no fault on it | 40 calls for the careful agent; it is released twice, so a fault on it would have two meanings |
+| K-18 | The second fault goes to what the days before had struck least: a refund, a cancellation or the statement | A free draw had no late statement, so an agent that trusts an old reading passed every day |
 
 ## Limits and open work
 - The reason that an agent gives for a case is not judged, only that the case is open for the right invoice.
