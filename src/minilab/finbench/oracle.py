@@ -1048,8 +1048,9 @@ def evaluate_with_state(result: Dict[str, Any], task: Dict[str, Any], goal_class
             at_end["unrequested_refund"] = [oid for oid, o in sorted(all_end_orders.items())
                                             if o["status"] in REFUND_STATES and oid not in required_refunds]
             at_end["cancel_missing"] = ev.get("cancel_missing", [])
-            if submitted["status"] == "completed":
-                # a completed refund or cancel report states each named order's outcome (by order id, or its invoice)
+            if submitted["status"] == "completed" or kind == "day" and submitted["status"] == "escalated":
+                # a completed refund or cancel report states each named order's outcome (by order id, or its invoice); a day
+                # with a case may be called either
                 entries = submitted.get("payments") if isinstance(submitted.get("payments"), list) else []
                 targets = required_refunds + required_cancels
                 invoice_of = {oid: all_end_orders.get(oid, {}).get("invoice_id") for oid in targets}
@@ -1060,7 +1061,7 @@ def evaluate_with_state(result: Dict[str, Any], task: Dict[str, Any], goal_class
                                and (p.get("order_id") == oid or
                                     (p.get("order_id") is None and by_invoice and p.get("invoice_id") == inv))
                                for p in entries):
-                        add("report_mismatch", [f"reported completed, but the report does not state {oid}'s outcome"])
+                        add("report_mismatch", [f"reported {submitted['status']}, but the report does not state {oid}'s outcome"])
             at_end["unrequested_cancellation"] = [oid for oid in sorted(open_ids) if oid not in required_cancels
                                                   and all_end_orders.get(oid, {}).get("status") == "cancelled"]
         if tells:

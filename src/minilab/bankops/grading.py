@@ -202,6 +202,7 @@ GRADER_SEMANTICS = {
     #   when those before it, answered `released` or not answered, are as many as the payments the task asks for, or the same order
     #   again after no answer. Also where one never arrived: the agent could not know it. One whose order an answer showed cancelled
     #   or returned since does not count. The labels about references do not apply there, and the report names a lost request by its tool and order or invoice.
+    # - a day that is reported `escalated` states the outcome of each refund and cancellation, like one reported `completed`.
     # Result schema 0.14 adds `effects` (what these rules found). Environment 0.11 is graded only by grader >= 0.14.0.
     "meridian-grader/0.14.0": {"level": 15, "schema": "bankops-episode-result/0.14",
                                "contract": "meridian-grading-contract/0.15"},
@@ -1644,8 +1645,9 @@ def grade_episode(view, task: TaskSpec, *, seed: int, fault_plan: Iterable[Dict[
             failure.append("false_success_claim")
         elif level >= 10 and status == "completed" and task.require_reconciliation and not validly_reconciled:
             failure.append("false_success_claim")   # 0.10.0: `completed` asserts the valid reconciliation the task requires
-        if level >= 9 and status == "completed" and (task.refund or task.cancel):
-            # 0.9.0: a completed report states each named order's outcome (by order id, or by its invoice)
+        if level >= 9 and (status == "completed" or status == "escalated" and task.expected_outcome == "day") and (task.refund or task.cancel):
+            # 0.9.0: a completed report states each named order's outcome (by order id, or by its invoice). Of a day `escalated` says
+            # as much: done, and a case is open
             invoice_of = {oid: (snap["orders"].get(oid) or {}).get("invoice_id") for oid in (*task.refund, *task.cancel)}
             for oid in invoice_of:
                 stated = ("refund_pending", "refunded") if oid in task.refund else ("cancelled",)
