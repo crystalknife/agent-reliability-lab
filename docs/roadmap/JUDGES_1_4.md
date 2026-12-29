@@ -290,7 +290,7 @@ The review of the core suite the same day played 269 episodes by hand and found 
 | 26 | `not_paid` about a refunded order was refused only with the status `completed` | Untrue with every status (J-32) | `test_not_paid_of_a_refunded_order_is_untrue_whatever_the_status` |
 | 27 | On a day called `escalated`, a payment whose release got no answer could be called `unknown` without one look, and a needless case on it was told by that entry | Refused, as with `completed` (J-33). Found in the second review, on six of the 14 days | `test_a_day_called_escalated_does_not_hide_a_payment_that_was_never_looked_up` |
 
-The fresh set, the first admission of the core suite and the review of J-34, also on 29 December, showed four more:
+The [fresh set](FRESH_SETS.md), the first admission of the core suite and the review of J-34, also on 29 December, showed four more:
 
 | # | Before | Now | Test |
 |---|---|---|---|

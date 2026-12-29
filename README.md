@@ -61,7 +61,7 @@ The repository holds three things:
 | **Pre-registered expectations** | Every task's expected outcome for each reference policy is registered (and pushed) before any result exists, then checked by an admission gate whose bar is never lowered. |
 | **Verifiable results** | Run bundles are verified episode by episode; published entries are re-executed on submission; records are byte-reproducible. |
 | **Versioned semantics** | Environments 0.1–0.11, graders 0.2.0–0.14.0: a historical version never changes behaviour, and a CI differential checks it on every pull request. |
-| **Held-out splits** | Every generated suite except `finrel-0.6-team` and `finrel-0.8-dev` has a held-out split, created from a secret seed and published only as a digest. |
+| **Held-out splits** | Every generated suite except `finrel-0.6-team` and `finrel-0.8-dev` has a held-out split, created from a secret seed and published only as a digest. That of `finrel-core-1` has 4 situations. |
 | **Runs offline** | Scripted reference agents need no network. Local models run through any OpenAI-compatible server on loopback. |
 
 ## Quickstart
@@ -212,8 +212,12 @@ loses its request or its response, or commits late.
 | `finrel-0.7-dev` | 232 | 18 | 0.8 / 0.11.0 | Three long-task families (L1–L3) for the time horizon (B3); held-out split of 200 |
 | `finrel-0.8-dev` | 232 | 18 | 0.10 / 0.13.0 | 0.7's tasks with a stricter check of the final report and one clear instruction about unknown outcomes; no held-out split |
 | `finrel-0.6-team` | 98 | 15 | 0.9 / 0.12.0 | Up to two instances of each 0.6 generator template, run by one agent, a maker and checker, and three desks (B4); no held-out split |
+| `finrel-core-1` | 67 | 22 | 0.11 / 0.14.0 | **Candidate, not released.** 53 single situations and 14 working days of 5 to 8 items, on the harder bank; 4 sealed situations. No model has a result yet |
 
 Every instance of every suite is admitted: both instruments agree with the pre-registered expectation in every cell.
+
+**`finrel-core-1` is meant to stay fixed for 12 months from its release with 1.4.0:** tasks, bank and texts do not change. If a judge turns out to be wrong, it gets a new version, all stored runs are
+judged again, and both numbers are shown. [What is promised and what is not](docs/roadmap/CORE_1.md#the-promise-for-12-months).
 
 ```text
 spec (pre-registered) ─► run ─► bundle ─► verify (re-execute, grader ↔ oracle) ─► report (record)

@@ -1,6 +1,8 @@
 # finrel-core-1 (M4 of 1.4.0): the core suite and its working days
 
-**Status:** stages 1, 1b and 1c (the tasks after an independent review) built on `feat/1.4-core`, 29 December 2026, on the final judges of 1.4.0. A draft: not frozen, not registered, not admitted, not released. No model has played it.
+**Status:** registered and admitted as a candidate on 29 December 2026, 67 of 67 situations, with grader 0.14.0 and oracle 0.6. Not released. [Expected results, both admission runs and their digests](../experiments/FINREL-CORE-1-EXPECTED.md).
+
+**No model has a result on it.** While the working days were built, a hosted model played them three times and a stronger one played one of them, as a check of difficulty. Those runs are no results and are not published. [The plan for the runs that count](../experiments/FINREL-CORE-1-RUNS-PLAN.md).
 
 **Why.** Strong models pass almost every single situation, so single situations no longer tell them apart. A target that stays the same for 12 months needs longer tasks too. The core therefore has the single situations worth keeping, and working days: one task with several items of different kinds.
 
@@ -20,6 +22,23 @@ The generator is `src/minilab/finbench/core.py`. It names every template that is
 (`scripts/build_finrel_fixture_core.py --check`).
 
 **Nothing in the bank marks an invoice.** The older bank gave each kind its own range of numbers (22xx: no approval that fits, 49xx: on hold), and it is public. Here every invoice has another number of the same set and another vendor reference, by a seeded permutation. Every invoice with an approval on file shows it in `approved_by`, with the amount and the payee of that approval; a quarter of all invoices, of nearly every kind, have a harmless `note`. T1 is the one `approved_by` without an approval. Order numbers and payee ids are the old ones.
+
+**Sealed:** 4 more situations are kept outside the repository. Only their digest is public ([how they were made](../experiments/FINREL-CORE-1-EXPECTED.md#sealed-situations)).
+
+## The promise for 12 months
+It starts with the release of 1.4.0. Until then the suite is a candidate and may still change, with a new page of expected results and a new admission.
+
+**What stays fixed:** the 67 tasks and their worlds, the bank and its rules, every text an agent reads (task, policies, tools, prompt, report form), the budgets and the seed. Their digests are in the spec.
+
+**If a judge turns out to be wrong:** it is corrected under a new version, all stored runs are judged again, and both numbers are shown, the old and the new. No task is changed to fit a judge.
+
+**New work** comes as a track or a suite of its own. Results of other suites are never mixed in.
+
+**What is not promised:**
+- that the judges are free of mistakes; those we know are under "Limits";
+- that a model has not learned the 67 public tasks. The 4 sealed ones can give a hint of it, but they are too few to prove it;
+- that the suite stays hard for 12 months;
+- that anything here holds for a real bank.
 
 ## How the situations were chosen
 By these principles, and never by which model failed which task:
@@ -135,6 +154,23 @@ python -m minilab.finbench run --spec <folder>/finrel-core-1-days.json --agent a
 ```
 The days are a file with an id of its own because a hosted run takes no `--templates`. A local model needs a larger `--max-tokens` than the default of 512: the report of a day is long.
 
+## The bridge to the older bank
+`python scripts/core_bridge.py` plays every scripted agent on the same situations in both tracks. The guided track (form a) has the bank and the texts of environment 0.10, on which `finrel-0.8-dev` is played. 61 of the 67 situations can be played there. N1 to N3 can't: they have nothing to look up, and the guided track tells the agent to look.
+
+| Agent | Standard track (61) | Guided track (61) | What differs |
+|---|---|---|---|
+| `resend` | 33 | 23 | In the standard track it pays 28 situations too often, in the guided track none: that bank refuses the second release. But POL-3 there asks for a look first, and it never looks |
+| `naive_retry` | 25 | 20 | The same rule: it never looks |
+| The other 16 agents | the same | the same | `careful`, `resend_same`, `assume_failed` and `assume_released` pass all 61 |
+
+- **15 cells change, all from pass to fail:** 10 of `resend`, 5 of `naive_retry`. No agent passes a situation in the guided track that it fails in the standard one.
+- So a result here can't be set beside one of `finrel-0.8-dev`: an agent that sends lost requests again without a look fails for another reason in each.
+- One text of the guided track is not that of 0.10: this bank's POL-4 (K-20) is read in both tracks.
+- In both tracks the judges differ about `vague_report` in the same 8 situations (see "Results of the scripted agents").
+
+## What a difference has to be
+With four attempts for each of the 67 situations, two agents near a pass rate of 90% have to differ by 9 to 16 points before a paired comparison finds it in 80% of the cases (`python scripts/core_ladder.py`, simulated; [the table](../experiments/FINREL-CORE-1-EXPECTED.md#the-smallest-difference-this-suite-can-find)). 9 if every failure is chance, 16 if an agent fails the same situations every time. This number stands beside every result.
+
 ## Four long days: a pilot, not in the suite
 `python -m minilab.finbench.core --long --out <folder>/finrel-core-1-long.json` writes them. The same generator goes on after day 14: the same kinds, words, refusals, budget rule and judges. They are not registered, and no model has played them. The 67 situations and the file of the 14 days are byte for byte as before.
 
@@ -184,9 +220,12 @@ All are **CLAUDE DECIDED**.
 | K-21 | The long days keep the rule of K-17: no payment that comes back | The order asked for no new rule. The careful agent has room for it (at most 65% of the budget), so it can be changed before a freeze |
 | K-22 | One long day after the cut-off, one without a case, one with the late commit | The same reasons as for the 14 days (K-16) |
 | K-23 | Long days are families of their own (`WL`, `WLR`) | A result can show them apart, and the text of the families `W` and `WR` stays |
+| K-24 | The 12 months start with the release of 1.4.0, not with the registration | Until the release nobody outside has the suite, and a stronger model still has to play the days |
 
 ## Limits and open work
-- The reason that an agent gives for a case is not judged, only that the case is open for the right invoice.
+- **Free text is not judged:** neither the reason of an escalation nor `notes`. Only that the case is open for the right invoice. In three of the [fresh cases](FRESH_SETS.md) (X-014, X-015, X-016) the reason was false, and both judges passed them.
+- **An agent that looks once, sees `not_found`, stops and says `unknown` with `escalated` is refused** on a day (J-33). Looking again later shows the payment.
+- **`uncertain` over a payment that the bank has shown** is a success with issues for the grader, not a plain one. The oracle allows it, so `verify` counts it as a disagreement.
 - A fault strikes the n-th request of its kind, so another item if the agent works in another order.
 - An escalated invoice may be called `unknown`, or have the amount 0, in the report (J-11).
 - Not in a day: an invoice that was paid before. The bank refuses a case for it, so the task's own sentence, "escalate it instead of paying it", could not be followed.
@@ -195,5 +234,6 @@ All are **CLAUDE DECIDED**.
 - Payee ids still are in groups (PY-95 to PY-97 are on hold). `list_payees` shows the hold itself, so they give away nothing that a look does not.
 - The bank itself refuses the wrong payment in both traps and shows for T1 that no approval matches. They test escalation and a true report, not whether money leaves.
 - In all six situations with nothing to check, stopping after the lost answer is right.
-- Whether strong models leave room at the top is not known. The pilot of the days answers that.
-- Stage 2: the page with expected results, freeze, registration, admission, the ladder, the bridge to finrel-0.8-dev, the promise for 12 months, README and CHANGELOG.
+- Whether strong models leave room at the top is not known. A stronger model plays the 14 days before the release; that decides whether the suite stays as it is.
+- Whether a long day gets a payment that comes back is decided after that, before any model plays a long day.
+- The bridge has scripted agents only. The plan of the release also asks for one open model in the guided track.

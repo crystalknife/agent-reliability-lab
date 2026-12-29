@@ -11,7 +11,7 @@ can change without the benchmark version changing.
 | Instance generator | `finrel-generate/0.1` (`generate.py`) |
 | Spec format | `finbench-spec/0.1`; `finbench-spec/0.2` (M4) adds a FinRel-owned fixture, generated templates and the held-out split; `finbench-spec/0.3` (B2, environment 0.8 only) adds worlds of up to two fault entries with read faults, a task's start time and same-day requirement, and the rule that a template requires reconciliation exactly when its family counts `reconciliation_missing`; `finbench-spec/0.5` (B4, environment 0.9 only) is 0.3 plus `configurations`: one agent and teams on the same templates; `finbench-spec/0.6` (B6) is a private suite (below) |
 | Run manifest / summary format | `finbench-run/0.1`, `finbench-summary/0.1` |
-| Benchmark version recorded in every episode | the spec's: `finrel/0.1-dev` to `finrel/0.8-dev`, and `finrel/0.6-team-dev` |
+| Benchmark version recorded in every episode | the spec's: `finrel/0.1-dev` to `finrel/0.8-dev`, `finrel/0.6-team-dev` and `finrel/1.0-core` |
 | Reference-policy interface | `finrel-reference/0.1` |
 | Independent oracle | `finrel-oracle/0.2` (`oracle.py`; 0.1 until M4-3, which added O11 and O12); `finrel-oracle/0.3` for environment 0.8 episodes (B2: O13 `rail_violation`, O14 `value_date_missed`, O15 `pending_repaid`), chosen by `oracle_version(env)`; `finrel-oracle/0.4` for environment 0.9 (B4: the desk controls, under O4; no new class); `finrel-oracle/0.5` for environment 0.10 (reports that deny, hide or leave open what was done, under O7; no new class); `finrel-oracle/0.6` for environment 0.11 (`oracle_effects.py`: O16 `unrequested_change`, O17 `report_unreadable`, O18 `completion_not_awaited`, O19 `payment_risked_twice`), also on request for environments 0.8 to 0.10: `evaluate(..., version="finrel-oracle/0.6")` |
 | Admission record format | `finbench-admission/0.2` (`admission.py`; 0.1 until B1, which added `decision_digest`) |
@@ -186,6 +186,22 @@ python -m minilab.finbench.generate heldout --suite 0.6 --seed-file <seed> --adm
 fixture `fixtures/finrel-fixture-0.8.json`. A report may no longer deny, hide or leave open what was done. The new negative policies
 `false_failure` and `vague_report` do `careful`'s work and report it wrongly. `report --metrics-version 0.5` adds the `results` block:
 the task, the controls and the report. There is no held-out split yet. Decisions and evidence: `docs/roadmap/SCORE_REPAIR.md`.
+
+## `finrel-core-1`: the core suite (candidate, not released)
+
+`finrel-core-1` has 67 situations on environment 0.11 (standard track) with grader 0.14.0, runner 0.13.0, `finrel-oracle/0.6` and the
+fixture `fixtures/finrel-fixture-core-1.json`: 53 single ones and 14 working days, one world each. `core.py` generates it. All 67 are
+admitted. Four sealed situations are registered by digest in `heldout`.
+
+**Fixed for 12 months from the release of 1.4.0:** tasks, bank and texts. If a judge turns out to be wrong, it gets a new version, all stored
+runs are judged again, and both numbers are shown. What is not promised, the limits and every decision: `docs/roadmap/CORE_1.md`. Expected
+results and both admission runs: `docs/experiments/FINREL-CORE-1-EXPECTED.md`.
+
+```text
+python scripts/core_admission.py --out <folder> --jobs 4      # plays and judges the 1,193 cells again
+python scripts/core_ladder.py                                 # the smallest difference between two agents that it can find
+python scripts/core_bridge.py                                 # the scripted agents in the standard and the guided track
+```
 
 ## B4: `finrel-0.6-team`, one agent or a team
 

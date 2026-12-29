@@ -23,12 +23,13 @@ load = lru_cache(1)(S.load_spec)                 # once per process
 
 
 def play(job):
-    path, agent, tid = job
+    path, agent, tid, *form = job                # form: "a" is the guided track; nothing: the standard one
     spec = load(path)
     t = spec.template(tid)
     e = r.run_episode(t.task, reference.ReferenceAgent(agent), seed=spec.raw["seeds"][0], fault_plan=spec.world_plan(t.worlds[0]),
                       model_config=R.reference_model(agent, spec), env_version=spec.pins["env_version"],
-                      benchmark_version=spec.benchmark_version, grader_version=spec.pins["grader_version"], fixture=spec.fixture_contents())
+                      benchmark_version=spec.benchmark_version, grader_version=spec.pins["grader_version"], fixture=spec.fixture_contents(),
+                      form=form[0] if form else None)
     goals = next(f["goal_classes"] for f in spec.raw["families"] if f["family_id"] == t.family)
     verdict = oracle.evaluate(e, S.thaw(t.task_raw), goals, fixture=spec.fixture_contents())
     return {"agent": agent, "situation": tid, "grader": e["outcome"] == "success" and not e["failure_labels"],
