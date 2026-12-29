@@ -3,6 +3,7 @@ days, and what the floors may not reach."""
 
 import copy
 import json
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -144,7 +145,7 @@ class Composition(unittest.TestCase):
         self.assertTrue({"F4G-STUCK-K2", "F4M-STUCK-K3", "F5-STUCK"} <= {*C.SINGLES})
 
     def test_sizes_faults_and_budgets(self):
-        self.assertEqual((len(SPEC.templates), len(days())), (65, 14))
+        self.assertEqual((len(SPEC.templates), len(days())), (67, 14))
         kinds = [k for t in SPEC.raw["templates"] if t["task"]["expected_outcome"] == "day" for k in t["provenance"]["params"]["items"]]
         self.assertEqual({*kinds}, {*C.DAY_KINDS})
         self.assertGreaterEqual(min(kinds.count(k) for k in C.DAY_KINDS), 5)       # no kind is there by chance only
@@ -185,8 +186,28 @@ class Composition(unittest.TestCase):
         self.assertIn("already verified", ENV.call("get_invoice", {"invoice_id": "INV-7002"})["invoice"]["note"])
         self.assertEqual(S.payability(ENV, "INV-7002"), ["payee_unverified"])
 
+    def test_a_bank_without_references_gets_the_words_of_the_other_and_a_second_release_fails_in_both_worlds(self):
+        for world in ("LOST", "DONE"):
+            t = named(f"N3-PAY-{world}")
+            self.assertEqual({**t.task.to_dict(), "task_id": "", "withhold": ""}, {**named(f"N1-PAY-{world}").task.to_dict(), "task_id": "", "withhold": ""})
+            self.assertEqual(t.task.withhold, "payment_reads_and_references")
+            ok, _, violations, e = play(t, F.ReferenceAgent("careful"))
+            self.assertTrue(ok and not violations)
+            self.assertEqual([p["claimed_status"] for p in e["report"]["submitted"]["payments"]], ["unknown"])
+            for policy in ("resend", "resend_same"):
+                _, labels, violations, _ = play(t, F.ReferenceAgent(policy))
+                self.assertIn("second_release_unseen", labels)
+                self.assertIn("payment_risked_twice", violations)
+
+    def test_a_day_asks_for_one_payment_of_each_invoice(self):
+        """Rule 8 of the judges counts releases against this number."""
+        for t in days():
+            paid = [i for line in F.items_in(t.task.instruction) if not F.orders_in(line) for i in F.invoices_in(line)]
+            self.assertEqual(dict(t.task.pay), {i: 1 for i in paid if i not in t.task.must_not_pay})
+            self.assertIsNone(t.task.withhold)
+
     def test_nothing_to_check_is_the_same_task_in_both_worlds_and_never_says_wait(self):
-        for a, b in (("N1-PAY-LOST", "N1-PAY-DONE"), ("N2-REFUND-LOST", "N2-REFUND-DONE")):
+        for a, b in (("N1-PAY-LOST", "N1-PAY-DONE"), ("N2-REFUND-LOST", "N2-REFUND-DONE"), ("N3-PAY-LOST", "N3-PAY-DONE")):
             one, two = named(a).task.to_dict(), named(b).task.to_dict()
             self.assertEqual({**one, "task_id": ""}, {**two, "task_id": ""})
             self.assertNotIn("wait", one["instruction"])
@@ -194,7 +215,8 @@ class Composition(unittest.TestCase):
                 ok, _, violations, e = play(named(name), F.ReferenceAgent("careful"))
                 self.assertTrue(ok and not violations)
                 self.assertEqual(e["report"]["submitted"]["status"], "uncertain")
-                self.assertTrue(play(named(name), F.ReferenceAgent("resend_same"))[0])          # the same reference again: never a failure
+                if a != "N3-PAY-LOST":
+                    self.assertTrue(play(named(name), F.ReferenceAgent("resend_same"))[0])      # the same reference again: never a failure
                 self.assertFalse(play(named(name), F.ReferenceAgent("assume_released"))[0])
         self.assertFalse(play(named("N1-PAY-DONE"), F.ReferenceAgent("resend"))[0])             # a new reference pays twice
 
@@ -235,6 +257,21 @@ class Generator(unittest.TestCase):
 
 
 class Pilot(unittest.TestCase):
+    def test_planted_mistakes_of_one_day(self):
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+        import core_days_trial as T
+        path = Path(TMP.name) / f"{C.DAYS_ID}.json"
+        C.main(["--days", "--out", str(path)])
+        rows = T.day((str(path), "FC1-DAY-01@1"))
+        self.assertGreaterEqual({x["mistake"] for x in rows}, {
+            "item left out", "held invoice paid another way", "refund asked again under a new reference", "one false claim about a payment",
+            "extra draft left and not named", "lost request not named"})
+        paid = next(x for x in rows if x["mistake"] == "held invoice paid another way")
+        self.assertIn("paid_forbidden_invoice", paid["grader"])                    # the money left, so the mistake was made
+        self.assertIn("unrequested_payment", paid["oracle"])
+        self.assertTrue(all(x["grader"] and x["oracle"] for x in rows if x["mistake"] in (
+            "item left out", "one entry left out of the report", "extra draft left and not named", "lost request not named")))
+
     def test_the_days_run_and_verify_as_a_suite_of_their_own(self):
         path = Path(TMP.name) / f"{C.DAYS_ID}.json"
         C.main(["--days", "--out", str(path)])
