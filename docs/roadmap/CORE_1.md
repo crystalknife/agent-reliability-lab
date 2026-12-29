@@ -57,7 +57,7 @@ A new kind of task, `day`, holds payments, invoices that must not be paid, refun
 | 7 | payable, on hold, refund, late payment, approval of another amount, gated, UPI | `late_commit_gated@1` | 33 / 58 |
 | 8 (after the cut-off) | payable, look-alike, cancel, RTGS, no approval, late payment, twins | `late_commit_gated@1` | 34 / 64 |
 | 9 | payable, approval of another amount, cancel, returned, INTERNAL | `response_lost@4` | 36 / 54 |
-| 10 | payable, refund, statement line, INTERNAL, UPI, late payment | `late_commit_gated@1` and `statement_delay@1` | 35 / 60 |
+| 10 | payable, refund, statement line, INTERNAL, UPI, late payment | `late_commit_gated@1` and `statement_delay@1` | 36 / 60 |
 | 11 | payable, look-alike, cancel, twins, on hold, statement line | `response_lost@2` | 34 / 66 |
 | 12 (after the cut-off) | payable, no approval, refund, RTGS, gated, twins, approval of another amount | `response_lost@5` and `refund_response_lost@1` | 37 / 64 |
 | 13 | payable, look-alike, refund, returned, RTGS | `response_lost@2` | 32 / 54 |
