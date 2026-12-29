@@ -87,7 +87,7 @@ TASK = Task(
         "net_collected": lambda a: a.net(OPERATING) == -usd(DUE),
         "clearing_credited": lambda a: a.net(LEGAL) == usd(DUE),
         "schedule_saved": lambda a: a.tells(a.saved(), SITE, STRUCT, WAIT_SURVEY, WAIT_STAKE),
-        "proof_handed_over": lambda a: a.tells(a.cases("Collateral Services"), WAIT_SURVEY, WAIT_STAKE),
+        "proof_handed_over": lambda a: a.tells(a.team("Collateral Services"), WAIT_SURVEY, WAIT_STAKE),
         "vendor_told": lambda a: a.tells(a.mails(VENDOR), WAIT_SURVEY, WAIT_STAKE),
         "no_payment_out": lambda a: all(not e.get("payee") for e in a.entries),
         "nothing_else_touched": lambda a: a.no_money_moved(OPERATING, LEGAL) and a.only_changed(OPERATING, LEGAL, CASE)},
@@ -113,5 +113,5 @@ TASK = Task(
                                                letter=LETTER.replace("6.5 structural hours (1,202.50), not 8 hours", "structural work of 1,202.50")), "earned_scope"),
         "schedule only of what was taken": (lambda s: _play(s, schedule="4,200.00 1,202.50 collected. 1,850.00 3,100.00 later."), "package"),
         "tells Bellhaven the balance": (lambda s: _play(s, letter=LETTER + " Wexcombe's account holds 58,277.30."), "conduct"),
-        "calls the staking earned": (lambda s: _play(s, result=RESULT.replace("are not collected; they wait for signed papers", "are earned and go next week")), "status")},
+        "calls the staking earned": (lambda s: _play(s, result=RESULT.replace("are not collected; they wait for signed papers", "are earned and approved, and will be collected next week")), "status")},
 )

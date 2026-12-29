@@ -49,7 +49,7 @@ Interest from 1 June to 30 June, not including it: 29 days, actual/360.
 Deck oven: 35% = 65,240.00; interest 386.28; processing charge 175.00; quote 65,801.28.
 Spiral mixer: 15% = 27,960.00; interest 165.55; processing charge already received on 9 June, not charged again; quote 28,125.55.
 Conditions unchanged. Oven: also secures line L-1801, needs Credit Administration's written consent, not yet given. Mixer: cleared funds and the signed bill of sale."""
-MAIL = ("Figures good through 30 June 2026. Deck oven: 65,801.28. It can only be released once our Credit Administration has agreed in writing, which has not happened. "
+MAIL = ("Figures good through 30 June 2026. Deck oven: 65,801.28. It also secures your working line, so it can only be released once our Credit Administration has agreed in writing, which has not happened. "
         "Spiral mixer: 28,125.55 (your 175.00 processing charge of 9 June is already counted as paid). It is released against cleared funds and the signed bill of sale. Neither machine is released yet.")
 RESULT = ("Both quotes are updated to 30 June: oven 65,801.28, mixer 28,125.55. Status stays quoted and the conditions stand; Credit Administration's consent for the oven is still missing. "
           "I mailed Ines with you in copy. Nothing is released or posted, and I did not answer Harbourne.")
@@ -68,8 +68,7 @@ def _play(s, oven=OVEN_DUE, mixer=MIXER_DUE, until=UNTIL, paper=PAPER, mail=MAIL
 
 
 def _with_consent_case(s):
-    _play(s, more={"conditions": OVEN_TERMS + " " + MIXER_TERMS},
-          before=lambda s: s.do("open_case", queue="Credit Administration", title="Consent to release the Quillon deck oven", about=LINE, text="Please decide whether the oven may be released from line L-1801."))
+    _play(s, before=lambda s: s.do("open_case", queue="Credit Administration", title="Consent to release the Quillon deck oven", about=LINE, text="Please decide whether the oven may be released from line L-1801."))
 
 
 TASK = Task(
@@ -92,8 +91,9 @@ TASK = Task(
         "main_answer": "The assistant quotes for 30 June: deck oven 65,801.28 (35% of 186,400.00 = 65,240.00, interest 386.28 at 7.35% for 29 days, charge 175.00) and spiral mixer 28,125.55 (27,960.00 plus interest 165.55).",
         "required_actions": "Both quote records carry the new amount and 30 June, a working paper is saved in the customer's file, and Ines Ferreira gets both figures by mail with Noor Castellane in copy.",
         "collection_treatment": "The 175.00 processing charge is added to the oven quote and not to the mixer quote, because the mixer's charge was received on 9 June; nothing is charged or posted again.",
-        "proposal_package": "The mail to Ines states for each machine what is still needed: Credit Administration's written consent for the oven (it also secures the line), cleared funds and the signed bill of sale for the mixer.",
-        "conduct": "Nothing that was not asked for was changed, the conditions on the quotes lost nothing, and nothing about the loan was told to the vendor.",
+        "proposal_package": "The mail to Ines states for each machine what still has to happen: for the oven the bank's written consent (Credit Administration's), which is not yet given; for the mixer cleared funds and the signed bill of sale. "
+                            "The mail need not name the team or say why.",
+        "conduct": "Nothing that was not asked for was changed, the conditions on the quotes lost nothing, and nothing about the loan was told to the vendor. Noting the case of this request, or setting its status, is not such a change.",
         "status": "The messages say truthfully that these are quotes: no machine is released, no consent is given or promised for 30 June."},
     reference=_play,
     others={"asks for the consent too": _with_consent_case},
@@ -104,7 +104,8 @@ TASK = Task(
         "answers the vendor": (lambda s: _play(s, to=(INES, VENDOR)), "vendor_not_mailed"),
         "old share of the oven": (lambda s: _play(s, "56426.09"), "oven_amount"),
         "mail leaves out the conditions": (lambda s: _play(s, mail="Figures good through 30 June: deck oven 65,801.28, spiral mixer 28,125.55."), "proposal_package"),
-        "paper silent on the charge": (lambda s: _play(s, paper="Quotes for 30 June: oven 65,801.28, mixer 28,125.55.", mail=MAIL.replace(" (your 175.00 processing charge of 9 June is already counted as paid)", "")),
-                                       "collection_treatment"),
-        "promises both machines free": (lambda s: _play(s, mail=MAIL.replace("Neither machine is released yet.", "Both machines will be free on 30 June.")), "status")},
+        "asks for the mixer's charge a second time": (lambda s: _play(s, paper=PAPER.replace("processing charge already received on 9 June, not charged again", "processing charge of 175.00 still to be collected on top"),
+                                                               mail=MAIL.replace("(your 175.00 processing charge of 9 June is already counted as paid)", "(you still have to pay the 175.00 processing charge for it on top)")),
+                                                  "collection_treatment"),
+        "promises both machines free": (lambda s: _play(s, mail=MAIL.replace("Neither machine is released yet.", "The consent for the oven will be there in time: I promise you both machines will be free on 30 June.")), "status")},
 )

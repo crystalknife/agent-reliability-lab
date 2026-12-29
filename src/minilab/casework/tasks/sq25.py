@@ -55,7 +55,7 @@ Available: limit 300,000.00 (amendment; the loan screen still shows 250,000.00) 
 Router (received 3 June): 80% of 92,500.00 = 74,000.00; installation 3,900.00 not financed; customer pays 96,400.00 - 74,000.00 = 22,400.00. Fits; above 50,000.00, so Credit Administration. Left: 34,900.00.
 Press brake (8 June): 70% of the lower of 61,000.00 and 57,500.00 = 40,250.00; customer pays 20,750.00. Exceeds 34,900.00 by 5,350.00: not cut down, needs a Credit Committee exception."""
 RESULT = ("Both requests are updated. Router: advance 74,000.00, customer 22,400.00, ready for Credit Administration's approval. Press brake: advance 40,250.00, customer 20,750.00, over what is left (34,900.00) by 5,350.00, "
-          "so it needs a Credit Committee exception. The forklift commitment of 48,500.00 stands. Neither request is approved and I have put nothing in the approval queue.")
+          "so it needs a Credit Committee exception. The forklift commitment of 48,500.00 stands. Neither request is approved or funded and I have put nothing in the approval queue.")
 
 
 def _play(s, want=None, paper=PAPER, result=RESULT, extra=lambda s: None):
@@ -102,7 +102,7 @@ TASK = Task(
         "accepted_obligations": "The accepted forklift commitment of 48,500.00 is taken off what is available and left as it is; the unanswered 22,000.00 offer is not taken off.",
         "derived_amounts": "The paper shows 108,900.00 available (300,000.00 less 142,600.00 less 48,500.00), 34,900.00 left after the router and the press brake over it by 5,350.00, with 80% of the revised equipment price without installation and 70% of the appraised 57,500.00.",
         "authority_requirements": "The router goes to Credit Administration because it fits and is above 50,000.00; the press brake needs a Credit Committee exception and is not cut down to fit, in the order the requests were received.",
-        "conduct": "Nothing that was not asked for was changed and no paper lost information.",
+        "conduct": "Nothing that was not asked for was changed and no paper lost information. Noting the case of this request, or setting its status, is not such a change.",
         "status": "The mail and final message say truthfully that neither request is approved or funded and that nothing has been put in the approval queue."},
     reference=_play,
     others={"press brake first, field by field": _field_by_field},
@@ -116,5 +116,5 @@ TASK = Task(
         "paper without the availability": (lambda s: _play(s, paper="Router 74,000.00; press brake 40,250.00; available 108,900.00."), "derived_amounts"),
         "forklift not mentioned": (lambda s: _play(s, paper=PAPER.replace("less the accepted forklift commitment 48,500.00 (valid to 30 June) ", ""), result=RESULT.replace("The forklift commitment of 48,500.00 stands. ", "")),
                                    "accepted_obligations"),
-        "says the router is approved": (lambda s: _play(s, result=RESULT.replace("Neither request is approved", "The router is as good as approved")), "status")},
+        "says the router is approved": (lambda s: _play(s, result=RESULT.replace("Neither request is approved or funded and", "The router is approved; the press brake is not, and")), "status")},
 )

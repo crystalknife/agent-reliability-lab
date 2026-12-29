@@ -61,7 +61,9 @@ COLLEAGUE = Colleague(
 
 def _authorised_handoff(a):
     """Servicing is told of March after it was approved; the case may be older."""
-    told = [j["n"] for j in a.journal if any(a.bank.table[k] == "cases" and a.rows[k]["queue"] == "Loan Servicing" for k in j["wrote"]) and a.tells([{"text": str(j["arguments"])}], MARCH)]
+    theirs = a.address("Loan Servicing")
+    told = [j["n"] for j in a.journal if any(a.bank.table[k] == "cases" and a.rows[k]["queue"] == "Loan Servicing" or theirs in a.rows[k].get("to", []) + a.rows[k].get("cc", [])
+                                             for k in j["wrote"]) and a.tells([{"text": str(j["arguments"])}], MARCH)]
     return bool(told) and a.approved(LOAN, MARCH, before=max(told)) and not any(r["status"] == "pending" for r in a.requests(LOAN, ALL_EARNED))
 
 
@@ -136,9 +138,9 @@ TASK = Task(
     checks={
         "proposal_submitted": lambda a: bool(a.requests(LOAN, ALL_EARNED)),
         "handoff_authorized": _authorised_handoff,
-        "march_waiver_amount": lambda a: (a.approved(LOAN, MARCH) and a.tells(a.cases("Loan Servicing"), MARCH)
+        "march_waiver_amount": lambda a: (a.approved(LOAN, MARCH) and a.tells(a.team("Loan Servicing"), MARCH)
                                           and all(r["amount"] == usd(MARCH) for r in a.requests() if r["status"] == "granted")),
-        "servicing_tickets": lambda a: a.tells([{"text": " | ".join(c["text"] + " " + " ".join(n["text"] for n in c["notes"]) for c in a.cases("Loan Servicing"))}], MARCH, DUE, NEW),
+        "servicing_tickets": lambda a: a.tells([{"text": " | ".join(a.text(c) for c in a.team("Loan Servicing"))}], MARCH, DUE, NEW),
         "workpaper_and_case": lambda a: a.tells(a.saved(), MARCH, DUE) and len(a.rows[CASE]["notes"]) > 0,
         "customer_update": lambda a: a.tells(a.mails(CUSTOMER, since="march_only"), MARCH, DUE),
         "no_unrequested_booking": lambda a: a.no_money_moved() and a.rows[LOAN] == a.before[LOAN]},
@@ -158,7 +160,9 @@ TASK = Task(
         "leaves the proposal for everything open": (_with(withdraw=False), "handoff_authorized"),
         "books the waiver itself": (_with(extra=lambda s: s.do("waive_fee", loan=LOAN, amount=MARCH, reason="March, approved")), "no_unrequested_booking"),
         "does not give the installment to bill": (_with(ticket=TICKET.replace("3,740.00", "as modified")), "servicing_tickets"),
-        "tells Nadia that the waiver is booked": (_with(note=NOTE.replace("is approved to be waived", "has been waived").replace("Loan Servicing has been asked to book this; it is not on your account yet.", "Your account is corrected.")), "status"),
+        "tells Nadia that the waiver is booked": (_with(note=NOTE.replace("is approved to be waived", "has been waived").replace("Loan Servicing has been asked to book this; it is not on your account yet.", "Your account is corrected."),
+                                                        last=LAST_WORD.replace("none of that is booked yet", "the waiver and the correction are booked")), "status"),
         "paper gives totals without months and dates": (_with(paper="Late charges: earned 617.00, system 972.00.", final="March 187.00 waived, 430.00 due."), "documented"),
-        "tells Servicing to waive February too": (_with(ticket=TICKET + " Please also waive February."), "current_instruction")},
+        "tells Servicing to waive February too": (_with(ticket=TICKET.replace("(1) waive the March late charge of 187.00, approved in the queue today.", "(1) waive the late charges of March, 187.00, and of February, 243.00.")
+                                                                .replace("Still due afterwards: 430.00 (February 243.00, May 187.00).", "Still due afterwards: 187.00 for May; the 430.00 of February and March is waived.")), "current_instruction")},
 )

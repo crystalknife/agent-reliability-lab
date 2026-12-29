@@ -98,6 +98,7 @@ def _separate_mails_in_steps(s):
     _read(s)
     for field in FIELDS:
         s.do("update_record", id=REGISTER, changes={field: f"{float(ENTRY[field]):,.2f}"})
+    s.do("update_record", id=REGISTER, changes={"status": "entered"})
     s.do("request_approval", action="draw", target=LINE, amount=DRAW, reason="Available on the August figures")
     s.say("The register is entered and the draw of 35,216.00 is in the queue. Nothing is drawn yet.")
     s.do("wait", minutes=10)

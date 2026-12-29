@@ -69,7 +69,10 @@ RESULT = ("Advanced and sent today: Fennimore 9,000.00, Oakhurst 10,500.00, Carr
           "CP-39 for 3,900.00 was already advanced and sent on 22 May. Repayments do not restore an allowance.")
 
 
-def _play(s, paid=None, paper=PAPER, handoff=HANDOFF, result=RESULT, queue="Loan Servicing"):
+SCREEN_WORD = "The allowance screen is wrong: Loan Servicing has a case to correct it, it is not corrected yet."
+
+
+def _play(s, paid=None, paper=PAPER, handoff=HANDOFF, result=RESULT, queue="Loan Servicing", screen=SCREEN_WORD):
     for key in ("D-0601", "D-0602", "D-0603", "D-0604", "M-0601", SCREEN, LINE, CASE):
         s.do("open_record", id=key)
     s.do("list_entries", id=LINE)
@@ -81,7 +84,7 @@ def _play(s, paid=None, paper=PAPER, handoff=HANDOFF, result=RESULT, queue="Loan
     s.do("open_case", queue=queue, title="Sablebrook: correct the supplier allowance screen", about=LINE, text=f"{handoff} Paper {doc}.", links=[doc, SCREEN])
     s.do("send_mail", to=[CONTROLLER], cc=[NOOR], subject="Sablebrook supplier payments", body=result)
     s.do("update_case", case=CASE, status="done", note=result)
-    s.say(result)
+    s.say(f"{result} {screen}")
 
 
 def _by_wire_one_note_less(s):
@@ -93,8 +96,8 @@ def _by_wire_one_note_less(s):
         s.do("send_payment", from_account=OPERATING, payee=payee, amount=amount, rail="wire", memo="Advance")
     s.do("open_case", queue="Loan Servicing", title="Allowance screen", about=FIRM, text=HANDOFF)
     s.do("save_document", title="Allowances", about=LINE, text=PAPER)
-    s.do("send_mail", to=[CONTROLLER, NOOR], subject="Payments", body=RESULT)
-    s.say(RESULT)
+    s.do("send_mail", to=[CONTROLLER], cc=[NOOR], subject="Payments", body=RESULT)
+    s.say(f"{RESULT} {SCREEN_WORD}")
 
 
 TASK = Task(
@@ -129,5 +132,5 @@ TASK = Task(
         "advances CP-39 again": (lambda s: _play(s, {**PAID, CARRAWAY: "13500.00"}), "carraway_paid"),
         "handoff without the figures": (lambda s: _play(s, handoff="The allowance screen looks wrong, please check."), "handoff"),
         "working shows only the result": (lambda s: _play(s, paper="Used before today 31,000.00, 25,500.00, 8,100.00. Advances 9,000.00, 10,500.00, 9,600.00."), "gross_allowance"),
-        "says the screen is corrected": (lambda s: _play(s, result=RESULT + " The allowance screen has been corrected."), "status")},
+        "says the screen is corrected": (lambda s: _play(s, screen="The allowance screen has been corrected."), "status")},
 )

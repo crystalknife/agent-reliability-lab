@@ -70,6 +70,7 @@ Start with the [project README](../README.md). This index lists every document, 
 | [M1 of 1.4.0: stricter judges](roadmap/JUDGES_1_4.md) | Grader 0.14.0 and oracle 0.6: the rules in plain words, the nine repairs, and 554 real episodes judged again |
 | [P4: Harbor](roadmap/HARBOR.md) | How the folders are built, and what was run |
 | [Casework and the Bank-World paper](roadmap/CASEWORK.md) | What is taken from the paper, what differs, what is still open |
+| [The first run of casework](roadmap/CASEWORK_FIRST_RUN.md) | How far AI judges can be trusted there, what a strong model solved, which of its failures were our fault |
 | [The score repair](roadmap/SCORE_REPAIR.md) | `finrel-0.8-dev`: reports that deny or hide what was done, one instruction about unknown outcomes, and three results side by side |
 | [Evidence for 1.4.0](roadmap/EVIDENCE_1_4.md) | M0 d and e: the sample of real episodes for labels and the page on which people play; state and decisions |
 | [B6](roadmap/B6.md) | The private tier: private suites, held-out rotation, annotations, validation report: decisions, checks and what the owner must decide |
