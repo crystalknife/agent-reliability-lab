@@ -136,6 +136,7 @@ c942da4192a8d0d1fb53dc21919b45e9e21d665ca341329a142570a29f553939  src/minilab/fi
 7f777cbf66860996de7a60df325698b6bd5501993d537b504869ecf4b983e248  src/minilab/finbench/fixtures/finrel-fixture-0.6.json
 c0d67191f428cadc13d53a03b91f055bb5466a39915be4cb887645b9e92c4069  src/minilab/finbench/fixtures/finrel-fixture-0.7.json
 7a5e9698fa9ab123e79c2ec6cfa65463f5e7bd338983ca7c3a609c00f6a26052  src/minilab/finbench/fixtures/finrel-fixture-0.8.json
+68ffccd549539b9fcdb42a1ba56b54a7b229290da3b4276e4e2082cefd8a2db8  src/minilab/finbench/fixtures/finrel-fixture-core-1.json
 75e99e900e39c7f6ba974d99fb45a259458390975bb3abd666531a6e63e89ce1  src/minilab/finbench/specs/finrel-0.1-dev.json
 45cc141b31263340aa157c6dbc32e2dfeeef4a97d2f742b1091cbec1b8f50aa4  src/minilab/finbench/specs/finrel-0.2-dev.json
 f0e894ee41aab8f729dcc189ca1b52615a2ca0d9db37f7cbeae6ff4de45931fe  src/minilab/finbench/specs/finrel-0.3-dev.json
