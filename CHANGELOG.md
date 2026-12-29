@@ -15,6 +15,8 @@
   After a lost answer, the same request under the same reference is counted and fails nothing. Where the agent has no way to learn an outcome, "I do not know"
   is the right report. On request they also judge environments 0.8 to 0.10. No released judge or result changed. An independent review found mistakes in the new rules
   before the release; every repair has a test. In the report form `incidents` is required, and each of its four outcomes has one condition of its own, so a true statement never fails because another would be true as well. [Page](docs/roadmap/JUDGES_1_4.md).
+- **A third, small check of recorded episodes:** `python -m minilab.finbench.third_check <bundle>`. Its author never saw the two judges.
+  Four invariants, no score. On 1,356 scripted episodes it found nothing broken that the judges had passed, and one mistake in our own trial. [What it can and cannot check](docs/roadmap/THIRD_CHECK.md).
 - **Play the tasks yourself.** `python -m minilab.finbench play --name <name>` opens a local page on which a person takes the agent's
   place: the same rules, tools and bank, ten tasks, the verdicts only at the end, and a run bundle that `verify` accepts, recorded as
   `human:<name>`. A template selection of a run may now name one world (`<template>/<world>`). No suite, bank, judge or older record

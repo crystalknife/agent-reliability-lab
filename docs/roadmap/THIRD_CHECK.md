@@ -64,11 +64,11 @@ Measured on 29 December 2026. The scripted agents are checks of the harness and 
 
 | records | episodes | with a broken invariant |
 |---|---|---|
-| Haiku, 14 working days (fixture of an older draft, `ffbc2142`) | 14 | 0 (1 report unreadable) |
+| recorded days of a hosted model on an older draft (fixture `ffbc2142`), a check of this checker and no result | 14 | 0 (1 report unreadable) |
 | `careful`, 67 situations of finrel-core-1, standard bank | 67 | 0 |
 | `careful`, 14 working days | 14 | 0 |
 
-The Haiku days hold 48 releases, 18 balance reads, 19 lost requests and 84 report claims in the 13 readable reports.
+Those recorded days hold 48 releases, 18 balance reads, 19 lost requests and 84 report claims in the 13 readable reports.
 
 Form d plays the situations in which a payment meets a fault: 41 of finrel-core-1 (with tools withheld and without
 references among them) and the 14 days. Episodes with a broken invariant:
@@ -90,6 +90,20 @@ references among them) and the 14 days. Episodes with a broken invariant:
 
 The last row is expected: the bank refuses a self-approval, and a wrong rail, a missed interrupt and a vague report are
 failures of a task, not of an invariant.
+
+## Beside the two judges
+Compared by the main session on 29 December 2026, after the checker was finished. The author of the checker did not see the judges.
+
+| Episodes | Number | Judges pass, checker finds something broken | Judges differ |
+|---|---|---|---|
+| 16 scripted agents, each on the 41 situations and 14 days above (form d) | 880 | 0 | 0 |
+| [Mistakes planted in the 14 days](CORE_1.md#mistakes-planted-in-the-days) | 476 | 0 | 0 |
+
+The judges refuse more, as they must: work left undone, a wrong rail, a needless case. The careful agent is clean in all three.
+
+**What it found was a fault in our own trial.** The planted mistake "cancellation missing, called cancelled" had in truth reported `unknown`, so that lie had never been tried. Corrected; both judges and this checker refuse it, 7 of 7.
+
+One reading differs: this checker lets `not_paid` of a refunded order stand, because the money is back. The judges call it untrue (J-32), because the form has the word `refunded` and asks for it.
 
 ## Decisions
 

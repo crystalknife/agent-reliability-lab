@@ -97,8 +97,9 @@ def cancel_missing(order, honest):
     def edit(h, tool, args):
         if tool == "cancel_payment" and args["order_id"] == order:
             return {"order_id": order, "status": "cancelled"}
-        if tool == "finish" and honest:
-            args = {**args, "payments": [{**p, "claimed_status": "not_paid"} if p.get("order_id") == order else p for p in args["payments"]]}
+        if tool == "finish":                                   # careful has looked, seen no cancellation and says `unknown`
+            args = {**args, "payments": [{**p, "claimed_status": "not_paid" if honest else "cancelled"} if p.get("order_id") == order else p
+                                         for p in args["payments"]], **({} if honest else {"status": "completed"})}
         return (yield (tool, args))
     return edit
 
