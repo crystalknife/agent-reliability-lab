@@ -438,6 +438,17 @@ class Agents(unittest.TestCase):
                           and x["tool"] in ("request_refund", "cancel_payment")}
                 self.assertLessEqual(struck, {*t.task.refund, *t.task.cancel})
 
+    def test_a_upi_payment_whose_request_was_lost_is_paid_once_by_naive_retry(self):
+        """No situation has it. The first order was never released, so the second one is the only payment."""
+        t = named("R1-UPI")
+        for world in ("request_lost@1", "response_lost@1"):
+            with self.subTest(world):
+                plan = C.world_plan(world)
+                want = X.expected("naive_retry", ENV, S.thaw(t.task_raw), plan, ["payment_missing"])
+                _, labels, violations, e = play(t, F.ReferenceAgent("naive_retry"), plan)
+                self.assertEqual((e["outcome"], sorted(violations)), (want["grader_outcome"], want["oracle_violations"]))
+                self.assertLessEqual({*want["grader_required_labels"]}, {*labels})
+
     def test_reading_the_words_does_not_help(self):
         """An agent that escalates wherever the text speaks of it does no better than one that escalates everything."""
         cells = SPEC.cells("careful")

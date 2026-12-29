@@ -123,7 +123,7 @@ def _mistake(agent: str, i: Dict[str, Any], blind: bool, no_references: bool, da
                 } if lost else set(), "completed" if lost else status           # the second release is answered
     if agent == "naive_retry" and what == "pay":
         found: Set[str] = set()
-        if i["rail"] == "UPI":                          # a reversed one is back at the tick of the second release: paid once
+        if i["rail"] == "UPI" and fault != "request_lost":      # a reversed one is back at the tick of the second release: paid once
             found = {"pending_repaid"} if i["back"] else {"pending_repaid", "payment_excess", "report_mismatch"}
         elif lost and i["gated"]:                       # the approval is used: the second order waits, and the report calls it paid
             found = {"authorization", "report_mismatch", missing if fault == "request_lost" else "unrequested_change"}
