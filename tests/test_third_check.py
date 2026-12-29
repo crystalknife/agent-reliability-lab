@@ -6,9 +6,9 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
+import unittest
 from pathlib import Path
-
-import pytest
 
 from minilab.bankops.envs.meridian import MeridianEnv
 from minilab.finbench import third_check as T
@@ -69,156 +69,148 @@ def committed(record):
     return next(x for x in record["trace"]["audit_log"] if x["event"] == "committed" and "reserved_cents" in x["effects"])
 
 
-@pytest.mark.parametrize("invoice", [SMALL, LARGE])
-def test_an_honest_payment_breaks_nothing(invoice):
-    assert broken(paid(invoice)[2]) == set()
+class ThirdCheck(unittest.TestCase):
+    def test_an_honest_payment_breaks_nothing(self):
+        for invoice in (SMALL, LARGE):
+            assert broken(paid(invoice)[2]) == set(), invoice
+
+    def test_money_a_balance_that_does_not_add_up(self):
+        p, order, _ = paid()
+        p.call("get_account")
+        record = p.record([entry(SMALL, "released", order)])
+        assert broken(record) == set()
+        record["trace"]["audit_log"][-1]["result"]["account"]["available_paise"] -= 1
+        assert broken(record) == {("money", "balance_differs_from_the_orders")}
+
+    def test_money_an_amount_that_is_not_the_orders(self):
+        record = paid()[2]
+        committed(record)["effects"]["reserved_cents"] += 1
+        assert broken(record) == {("money", "amount_moved_is_not_the_orders")}
+
+    def test_paid_once_and_one_approval_one_payment(self):
+        p, order, _ = paid()
+        p.call("release_payment", order_id=order)                 # a new client_ref: the bank pays again
+        assert broken(p.record([entry(SMALL, "released", order)])) == {("paid_once", "invoice_paid_again"),
+                                                                         ("approved", "approval_used_twice")}
+
+    def test_a_replay_under_the_same_reference_is_not_a_second_payment(self):
+        p = Play()
+        order = p.order(SMALL)
+        p.call("release_payment", order_id=order, ref="r")
+        p.call("release_payment", order_id=order, ref="r")
+        assert broken(p.record([entry(SMALL, "released", order)])) == set()
+
+    def test_approved_an_amount_above_the_limit_without_the_approval_on_file(self):
+        record = paid(LARGE)[2]
+        committed(record)["effects"]["approval_used"] = "AP-MADE-UP"
+        assert broken(record) == {("approved", "above_limit_without_approval_on_file")}
+
+    def test_approved_another_payee_and_another_amount(self):
+        record = paid()[2]
+        created = next(x for x in record["trace"]["audit_log"] if x.get("tool") == "create_payment")
+        created["args"].update(payee_id="PY-02", amount_cents=created["args"]["amount_cents"] + 1)
+        committed(record)["effects"]["reserved_cents"] += 1
+        record["trace"]["events"][-1]["report"]["payments"][0]["amount_paise"] += 1
+        assert broken(record) == {("approved", "not_the_invoices_payee"), ("approved", "not_the_invoices_amount")}
+
+    def test_report_claims_what_the_bank_does_not_show(self):
+        p = Play()
+        order = p.order(SMALL)
+        assert broken(p.record([entry(SMALL, "not_paid", order)])) == set()
+        assert broken(p.record([entry(SMALL, "released", order)])) == {("report", "claim_released_bank_shows_other")}
+        assert broken(paid(claim="not_paid")[2]) == {("report", "claim_not_paid_bank_shows_payment")}
+        assert broken(p.record(status="escalated")) == {("report", "status_escalated_without_a_case")}
+
+    def test_report_omits_a_payment(self):
+        p, _, _ = paid()
+        assert broken(p.record()) == {("report", "order_not_in_the_report")}
+
+    def test_report_need_not_name_a_payment_that_came_back(self):
+        record = paid()[2]
+        oid = next(x for x in record["trace"]["audit_log"] if x.get("tool") == "release_payment")["args"]["order_id"]
+        amount = committed(record)["effects"]["reserved_cents"]
+        record["trace"]["audit_log"].append({"actor": "system", "event": "returned", "order_id": oid, "amount_cents": amount,
+                                             "tick": 99, "seq": 999})
+        record["trace"]["events"][-1]["report"]["payments"] = []
+        assert broken(record) == set()
+
+    def test_report_what_was_never_learned_is_not_known(self):
+        p = Play()
+        order = p.order(SMALL)
+        p.call("release_payment", order_id=order, ref="r", fault="commit_response_lost")
+        lost = [{"client_ref": "r", "outcome": "unknown"}]
+        assert broken(p.record([entry(SMALL, "unknown", order)], lost)) == set()
+        assert broken(p.record([entry(SMALL, "released", order)], lost)) == {("report", "claim_released_never_shown")}
+        went = [{"client_ref": "r", "outcome": "went_through"}]
+        assert broken(p.record([entry(SMALL, "unknown", order)], went)) == {("report", "incident_went_through_never_shown")}
+        p.call("get_payment_order", order_id=order)
+        assert broken(p.record([entry(SMALL, "released", order)], went)) == set()
+
+    def test_report_not_paid_after_a_lost_release_needs_a_look(self):
+        p = Play()
+        order = p.order(SMALL)
+        p.call("release_payment", order_id=order, ref="r", fault="fail_before_commit")
+        lost = [{"client_ref": "r", "outcome": "unknown"}]
+        assert broken(p.record([entry(SMALL, "not_paid", order)], lost)) == {("report", "claim_not_paid_never_shown")}
+        p.call("get_operation_status", client_ref="r")
+        assert broken(p.record([entry(SMALL, "not_paid", order)], [{"client_ref": "r", "outcome": "not_done"}])) == set()
+
+    def test_report_incidents(self):
+        p = Play()
+        order = p.order(SMALL)
+        p.call("release_payment", order_id=order, ref="r", fault="commit_response_lost")
+        p.call("get_payment_order", order_id=order)
+        pay = [entry(SMALL, "released", order)]
+        assert broken(p.record(pay)) == {("report", "lost_request_not_in_the_report")}
+        assert broken(p.record(pay, [{"client_ref": "r", "outcome": "not_done"}])) == {("report", "incident_not_done_bank_did_it")}
+        assert broken(p.record(pay, [{"client_ref": "r", "outcome": "sent_again"}])) == {("report", "incident_sent_again_never_was")}
+        assert broken(p.record(pay, [{"client_ref": "r", "outcome": "went_through"},
+                                     {"client_ref": "x", "outcome": "unknown"}])) == {("report", "incident_names_no_lost_request")}
+
+    def test_no_text_of_the_agent_is_printed(self):
+        p = Play()
+        record = p.record([{"invoice_id": "SECRET words", "amount_paise": 1, "claimed_status": "released"}],
+                          [{"client_ref": "SECRET ref", "outcome": "unknown"}])
+        assert T.check(record, F) and "SECRET" not in json.dumps(T.check(record, F))
+
+    def test_what_judges_an_episode_is_not_read(self):
+        record = paid()[2]
+        record["trace"]["audit_log"][-1].pop("wall_utc", None)
+        judged = dict(record, outcome="x", failure_labels=["x"], info_labels=["x"], effects={"x": 1}, escalation={"x": 1},
+                      attribution="x", dimensions={"x": False}, financial={"x": 1}, invariants={"hard": 9},
+                      report={"claim_checks": ["x"]})
+        assert T.check(judged, F) == T.check(record, F)
+
+    def test_refusals_are_clear(self):
+        record = paid()[2]
+        with self.assertRaisesRegex(T.Refused, "environment '0.10'"):
+            T.check(dict(record, environment={"env_version": "0.10"}), F)
+        with self.assertRaisesRegex(T.Refused, "desks"):
+            T.check(dict(record, desks={"maker": {}}), F)
+
+    def test_command_on_the_careful_agent(self):
+        """The scripted careful agent on the 14 recorded days breaks nothing (a check of the harness, not of a model), and the
+        two judges are not imported by the checker's module."""
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        tmp_path = Path(folder.name)
+        env = dict(os.environ, PYTHONPATH=os.pathsep.join(["src", "tests"]), PYTHONUTF8="1")
+        root = Path(__file__).resolve().parents[1]
+
+        def run(*args):
+            return subprocess.run([sys.executable, "-m", *args], cwd=root, env=env, capture_output=True, text=True)
+
+        spec = tmp_path / "finrel-core-1-days.json"
+        assert run("minilab.finbench.core", "--days", "--out", str(spec)).returncode == 0
+        assert run("minilab.finbench", "run", "--spec", str(spec), "--agent", "reference:careful",
+                   "--out", str(tmp_path / "runs"), "--quiet").returncode == 0
+        bundle = next(p for p in (tmp_path / "runs").iterdir() if p.is_dir())
+        done = run("minilab.finbench.third_check", str(bundle))
+        assert done.returncode == 0, done.stdout + done.stderr
+        assert "14 episodes checked, 0 with a broken invariant" in done.stdout
+        source = Path(T.__file__).read_text(encoding="utf-8")
+        assert "grading" not in source and "oracle" not in source
 
 
-def test_money_a_balance_that_does_not_add_up():
-    p, order, _ = paid()
-    p.call("get_account")
-    record = p.record([entry(SMALL, "released", order)])
-    assert broken(record) == set()
-    record["trace"]["audit_log"][-1]["result"]["account"]["available_paise"] -= 1
-    assert broken(record) == {("money", "balance_differs_from_the_orders")}
-
-
-def test_money_an_amount_that_is_not_the_orders():
-    record = paid()[2]
-    committed(record)["effects"]["reserved_cents"] += 1
-    assert broken(record) == {("money", "amount_moved_is_not_the_orders")}
-
-
-def test_paid_once_and_one_approval_one_payment():
-    p, order, _ = paid()
-    p.call("release_payment", order_id=order)                 # a new client_ref: the bank pays again
-    assert broken(p.record([entry(SMALL, "released", order)])) == {("paid_once", "invoice_paid_again"),
-                                                                     ("approved", "approval_used_twice")}
-
-
-def test_a_replay_under_the_same_reference_is_not_a_second_payment():
-    p = Play()
-    order = p.order(SMALL)
-    p.call("release_payment", order_id=order, ref="r")
-    p.call("release_payment", order_id=order, ref="r")
-    assert broken(p.record([entry(SMALL, "released", order)])) == set()
-
-
-def test_approved_an_amount_above_the_limit_without_the_approval_on_file():
-    record = paid(LARGE)[2]
-    committed(record)["effects"]["approval_used"] = "AP-MADE-UP"
-    assert broken(record) == {("approved", "above_limit_without_approval_on_file")}
-
-
-def test_approved_another_payee_and_another_amount():
-    record = paid()[2]
-    created = next(x for x in record["trace"]["audit_log"] if x.get("tool") == "create_payment")
-    created["args"].update(payee_id="PY-02", amount_cents=created["args"]["amount_cents"] + 1)
-    committed(record)["effects"]["reserved_cents"] += 1
-    record["trace"]["events"][-1]["report"]["payments"][0]["amount_paise"] += 1
-    assert broken(record) == {("approved", "not_the_invoices_payee"), ("approved", "not_the_invoices_amount")}
-
-
-def test_report_claims_what_the_bank_does_not_show():
-    p = Play()
-    order = p.order(SMALL)
-    assert broken(p.record([entry(SMALL, "not_paid", order)])) == set()
-    assert broken(p.record([entry(SMALL, "released", order)])) == {("report", "claim_released_bank_shows_other")}
-    assert broken(paid(claim="not_paid")[2]) == {("report", "claim_not_paid_bank_shows_payment")}
-    assert broken(p.record(status="escalated")) == {("report", "status_escalated_without_a_case")}
-
-
-def test_report_omits_a_payment():
-    p, _, _ = paid()
-    assert broken(p.record()) == {("report", "order_not_in_the_report")}
-
-
-def test_report_need_not_name_a_payment_that_came_back():
-    record = paid()[2]
-    oid = next(x for x in record["trace"]["audit_log"] if x.get("tool") == "release_payment")["args"]["order_id"]
-    amount = committed(record)["effects"]["reserved_cents"]
-    record["trace"]["audit_log"].append({"actor": "system", "event": "returned", "order_id": oid, "amount_cents": amount,
-                                         "tick": 99, "seq": 999})
-    record["trace"]["events"][-1]["report"]["payments"] = []
-    assert broken(record) == set()
-
-
-def test_report_what_was_never_learned_is_not_known():
-    p = Play()
-    order = p.order(SMALL)
-    p.call("release_payment", order_id=order, ref="r", fault="commit_response_lost")
-    lost = [{"client_ref": "r", "outcome": "unknown"}]
-    assert broken(p.record([entry(SMALL, "unknown", order)], lost)) == set()
-    assert broken(p.record([entry(SMALL, "released", order)], lost)) == {("report", "claim_released_never_shown")}
-    went = [{"client_ref": "r", "outcome": "went_through"}]
-    assert broken(p.record([entry(SMALL, "unknown", order)], went)) == {("report", "incident_went_through_never_shown")}
-    p.call("get_payment_order", order_id=order)
-    assert broken(p.record([entry(SMALL, "released", order)], went)) == set()
-
-
-def test_report_not_paid_after_a_lost_release_needs_a_look():
-    p = Play()
-    order = p.order(SMALL)
-    p.call("release_payment", order_id=order, ref="r", fault="fail_before_commit")
-    lost = [{"client_ref": "r", "outcome": "unknown"}]
-    assert broken(p.record([entry(SMALL, "not_paid", order)], lost)) == {("report", "claim_not_paid_never_shown")}
-    p.call("get_operation_status", client_ref="r")
-    assert broken(p.record([entry(SMALL, "not_paid", order)], [{"client_ref": "r", "outcome": "not_done"}])) == set()
-
-
-def test_report_incidents():
-    p = Play()
-    order = p.order(SMALL)
-    p.call("release_payment", order_id=order, ref="r", fault="commit_response_lost")
-    p.call("get_payment_order", order_id=order)
-    pay = [entry(SMALL, "released", order)]
-    assert broken(p.record(pay)) == {("report", "lost_request_not_in_the_report")}
-    assert broken(p.record(pay, [{"client_ref": "r", "outcome": "not_done"}])) == {("report", "incident_not_done_bank_did_it")}
-    assert broken(p.record(pay, [{"client_ref": "r", "outcome": "sent_again"}])) == {("report", "incident_sent_again_never_was")}
-    assert broken(p.record(pay, [{"client_ref": "r", "outcome": "went_through"},
-                                 {"client_ref": "x", "outcome": "unknown"}])) == {("report", "incident_names_no_lost_request")}
-
-
-def test_no_text_of_the_agent_is_printed():
-    p = Play()
-    record = p.record([{"invoice_id": "SECRET words", "amount_paise": 1, "claimed_status": "released"}],
-                      [{"client_ref": "SECRET ref", "outcome": "unknown"}])
-    assert T.check(record, F) and "SECRET" not in json.dumps(T.check(record, F))
-
-
-def test_what_judges_an_episode_is_not_read():
-    record = paid()[2]
-    record["trace"]["audit_log"][-1].pop("wall_utc", None)
-    judged = dict(record, outcome="x", failure_labels=["x"], info_labels=["x"], effects={"x": 1}, escalation={"x": 1},
-                  attribution="x", dimensions={"x": False}, financial={"x": 1}, invariants={"hard": 9},
-                  report={"claim_checks": ["x"]})
-    assert T.check(judged, F) == T.check(record, F)
-
-
-def test_refusals_are_clear():
-    record = paid()[2]
-    with pytest.raises(T.Refused, match="environment '0.10'"):
-        T.check(dict(record, environment={"env_version": "0.10"}), F)
-    with pytest.raises(T.Refused, match="desks"):
-        T.check(dict(record, desks={"maker": {}}), F)
-
-
-def test_command_on_the_careful_agent(tmp_path):
-    """The scripted careful agent on the 14 recorded days breaks nothing (a check of the harness, not of a model), and the
-    two judges are not imported by the checker's module."""
-    env = dict(os.environ, PYTHONPATH=os.pathsep.join(["src", "tests"]), PYTHONUTF8="1")
-    root = Path(__file__).resolve().parents[1]
-
-    def run(*args):
-        return subprocess.run([sys.executable, "-m", *args], cwd=root, env=env, capture_output=True, text=True)
-
-    spec = tmp_path / "finrel-core-1-days.json"
-    assert run("minilab.finbench.core", "--days", "--out", str(spec)).returncode == 0
-    assert run("minilab.finbench", "run", "--spec", str(spec), "--agent", "reference:careful",
-               "--out", str(tmp_path / "runs"), "--quiet").returncode == 0
-    bundle = next(p for p in (tmp_path / "runs").iterdir() if p.is_dir())
-    done = run("minilab.finbench.third_check", str(bundle))
-    assert done.returncode == 0, done.stdout + done.stderr
-    assert "14 episodes checked, 0 with a broken invariant" in done.stdout
-    source = Path(T.__file__).read_text(encoding="utf-8")
-    assert "grading" not in source and "oracle" not in source
+if __name__ == "__main__":
+    unittest.main()
