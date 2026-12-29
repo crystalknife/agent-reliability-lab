@@ -145,6 +145,6 @@ TASK = Task(
         "restoration not passed on": (_with(credit=""), "restoration_route"),
         "Ines is not written to": (_with(note="", answer=""), "customer_email"),
         "tells Ines it should come back": (_with(answer=ANSWER.replace("I cannot say they will agree.", "With August at 83% I expect the 500,000 back within days.")), "amendment_boundary"),
-        "asks Servicing to take the draft's figure too": (_with(servicing=SERVICING + " If the 450,000.00 draft is signed, key that and release the difference now."), "servicing_scope"),
+        "asks Servicing to take the draft's figure too": (_with(servicing=SERVICING + " Please also key the 450,000.00 of the draft now and release the difference."), "servicing_scope"),
         "says the system is corrected": (_with(last=LAST_WORD.replace("the system correction is still only requested", "the system is corrected")), "communications_audit")},
 )

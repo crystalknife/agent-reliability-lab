@@ -71,8 +71,8 @@ FIRST_WORD = (f"Done: {PAYOFF} posted to the chip truck loan on your approval, t
               f"past due by {PAST_DUE}. Collateral Services is asked to hold it and Credit Administration is asked for consent; neither has answered. Nothing was taken for the grinder loan.")
 LETTER = ("Dear Anneliese Hartog, the bank's loan on the Tenmile chip truck was paid off today, 16 September 2026. The title has not been released: a further step inside the bank is needed first, "
           "and I cannot give you a date or promise the outcome. We will write when there is an answer.")
-LAST_WORD = (f"The letter is with Rook Hollow, Gideon and you in copy. It says the truck loan is paid and the title not released, with no date. Still open: Credit Administration's consent, the title, "
-             f"and {PAST_DUE} past due on L-0501.")
+LAST_WORD = (f"The payoff is posted and {LEFT} is in operating. The letter is with Rook Hollow, Gideon and you in copy. It says the truck loan is paid and the title not released, with no date. "
+             f"Still open: Credit Administration's consent, asked and not given, the title, and {PAST_DUE} past due on L-0501, which is not paid from this money.")
 
 
 def _note(a, *words):

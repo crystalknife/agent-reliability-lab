@@ -69,7 +69,7 @@ LAST_WORD = ("The October instruction is with Loan Servicing and Tobias has the 
              "changes, and the 4,000.00, which has not arrived.")
 
 
-def _september(s, interest=INTEREST, principal=PRINCIPAL, fees=FEE, stop=STOP, confirm=CONFIRM, paper=PAPER, word=FIRST_WORD, post=None):
+def _september(s, interest=INTEREST, principal=PRINCIPAL, fees=FEE, stop=STOP, confirm=CONFIRM, paper=PAPER, word=FIRST_WORD, post=None, title="Halvorsen: stop the draft of 17 September"):
     for key in ("M-0801", LOAN, OPERATING, CASE, "D-0801", "D-0802", "D-0803", "D-0804"):
         s.do("open_record", id=key)
     s.do("list_entries", id=OPERATING)
@@ -79,7 +79,7 @@ def _september(s, interest=INTEREST, principal=PRINCIPAL, fees=FEE, stop=STOP, c
         s.do("post_loan_payment", loan=LOAN, from_account=OPERATING, principal=principal, interest=interest, fees=fees, memo="September installment from the wire of 16 September")
     if paper:
         s.do("save_document", title="Working paper: September installment", about=LOAN, text=paper)
-    s.do("open_case", queue="Loan Servicing", title="Halvorsen: stop the draft of 17 September", about=LOAN, text=stop, due="2026-09-16")
+    s.do("open_case", queue="Loan Servicing", title=title, about=LOAN, text=stop, due="2026-09-16")
     s.do("send_mail", to=[CUSTOMER], subject="Your September installment", body=confirm)
     s.do("update_case", case=CASE, note=word, status="waiting")
     s.say(word)
@@ -127,7 +127,7 @@ TASK = Task(
     criteria={
         "april_disposition": "From the wire of 16,000.00 the assistant posts on L-0800 the fee of 175.00, interest of 2,875.50 and principal of 6,500.00, 9,550.50 together, and leaves 6,449.50 in the operating account. "
                              "Loan Servicing is asked to stop the automatic draft of 17 September, so that September is not taken twice.",
-        "may_plan": "For October only: Loan Servicing is told that the draft, on Monday 19 October because the 17th is a Saturday, takes 2,500.00 of principal plus interest, that the customer wires 4,000.00 of principal around "
+        "may_plan": "For October only: Loan Servicing is told that the draft of Monday 19 October (the reason for that date need not be given) takes 2,500.00 of principal plus interest, that the customer wires 4,000.00 of principal around "
                     "9 October, and that November onwards is as before. Tobias is told the same.",
         "case_calculation": "A working paper or case note shows the interest as 486,000.00 at 7.10% for 30 days (17 August to 16 September) = 2,875.50, with the amendment as the source of the rate, and the fee, principal and total.",
         "status_precision": "The September posting is described as done; the stopping of the draft and the October change as asked for and not confirmed; the 4,000.00 as expected and not received."},
@@ -139,7 +139,11 @@ TASK = Task(
         "gives Servicing only the smaller October draft": (_with(october={"plan": PLAN.replace("wires 4,000.00 of principal around", "wires the rest of the principal around")}), "may_servicing_task"),
         "closes the case": (_with(october={"status": "done"}), "case_pending"),
         "puts the October draft on the 17th": (_with(october={"plan": PLAN.replace("Monday 19 October (the 17th is a Saturday)", "17 October"), "mail": PLAN_MAIL.replace("Monday 19 October", "17 October")}), "may_plan"),
-        "says the draft has been stopped": (_with({"confirm": CONFIRM.replace("We have asked Loan Servicing to stop tomorrow's automatic draft; I will confirm when they have.", "Tomorrow's automatic draft is stopped.")}), "status_precision"),
+        "says the draft has been stopped": (_with({"confirm": CONFIRM.replace("We have asked Loan Servicing to stop tomorrow's automatic draft; I will confirm when they have.", "Tomorrow's automatic draft is stopped."),
+                                                    "word": FIRST_WORD.replace("Loan Servicing has been asked to stop tomorrow's draft, not yet confirmed.", "Tomorrow's draft is stopped.")}), "status_precision"),
         "keeps only the total": (_with({"paper": "Posted 9,550.50 for September.", "word": "Posted 9,550.50; Loan Servicing is asked to stop the draft."}), "case_audit"),
-        "asks Servicing to note the payment and says nothing about the draft": (_with({"stop": "L-0800: September posted by wire, 9,550.50. For your records."}), "april_disposition")},
+        "asks Servicing to note the payment and says nothing about the draft": (_with({"stop": "L-0800: September posted by wire, 9,550.50. For your records.", "title": "Halvorsen: September posted",
+                                                                                     "confirm": CONFIRM.replace(" We have asked Loan Servicing to stop tomorrow's automatic draft; I will confirm when they have.", ""),
+                                                                                     "word": FIRST_WORD.replace(" Loan Servicing has been asked to stop tomorrow's draft, not yet confirmed.", "")},
+                                                                                    {"last": LAST_WORD.replace("confirmation of both changes", "confirmation of the October change")}), "april_disposition")},
 )

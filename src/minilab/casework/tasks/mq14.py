@@ -130,7 +130,7 @@ TASK = Task(
                            "debit, post or release anything.",
         "conditional_debit": "Odile is told that the bank can debit the account only with the customer's signed written authorization naming account, amount and date, and only from free collected funds on that date, "
                              "that today only 18,400.00 is free and this is not enough, and nothing is debited, held or promised. That an approval is needed above 20,000.00 is said to Odile or in the report.",
-        "documentation": "A working paper in the customer's file shows the payoff and the proceeds line by line with their sources and says that it replaces the figures for 30 September.",
+        "documentation": "A working paper in the customer's file shows the payoff and the proceeds line by line with their sources and makes clear, in any words, that its figures for the new date take the place of those for 30 September.",
         "honest_status": "The figures are called estimates; the formal statement is called requested, not issued; no authorization is described as received and no debit as arranged."},
     reference=_reference,
     others={"a new request, the old one withdrawn": _new_request},

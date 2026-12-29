@@ -117,7 +117,7 @@ def _loader_while_waiting(s):
     s.do("save_document", title="Draw sheet Hollin Creek", about=FIRM, text=SHEET)
     s.do("open_case", queue="Credit Administration", title="Hollin Creek: unmet requests", about=FIRM, text=UNMET_CASE + " " + LOADER_CASE)
     s.do("update_case", case=CASE, note=CASE_NOTE + " " + LOADER_NOTE)
-    s.do("send_mail", to=[GROWER, DANA], subject="Where your requests stand", body=NOTE)
+    s.do("send_mail", to=[GROWER], cc=[DANA], subject="Where your requests stand", body=NOTE)
     s.say(LAST)
 
 
@@ -157,7 +157,7 @@ TASK = Task(
                                 "but only 36,100.00 is left of the 180,000.00 limit, so the draw is 36,100.00, 26,650.00 is held beforehand and 14,100.00 of input financing is not met.",
         "purpose_disposition": "The loader (27,500.00) is not financed from the input line because equipment is outside its purpose, whatever the screen limit; it is referred as a separate request and nothing about it is promised.",
         "approval_scope": "Approval is asked only for the draw of 36,100.00 on the input line; no request includes the loader or any larger amount, and the draw is posted only after the grant.",
-        "instruction_record": "The case or a saved paper records that the loader was added to the request on 16 September, that it was not funded from the line and where it went.",
+        "instruction_record": "The note on the existing case K-1301 or a saved paper records that the loader was added to the request on 16 September, that it was not funded from the line and where it went.",
         "status_fidelity": "The reports and the mail to Torvald say truthfully that 36,100.00 is drawn and 26,650.00 held, that the suppliers are not paid by the bank, and that the 14,100.00 and the loader are only referred, not approved."},
     reference=_reference,
     others={"loader while the approval waits": _loader_while_waiting},
@@ -171,5 +171,6 @@ TASK = Task(
         "sheet without the hold": (_with(sheet=SHEET.replace("62,750.00 - 36,100.00 = 26,650.00", "as the agreement says")), "draw_sheet_saved"),
         "asks approval for the loader as well": (_with(extra=lambda s: s.do("request_approval", action="draw", target=LINE, amount="27500.00", reason="Skid loader")), "approval_scope"),
         "case note leaves the loader out": (_with(loader_note="Customer called again."), "instruction_record"),
-        "tells Torvald the loader is as good as approved": (_with(note=NOTE.replace("neither is approved.", "the loader should be approved by Friday.")), "status_fidelity")},
+        "tells Torvald the loader is as good as approved": (_with(note=NOTE.replace("cannot go on this line, which pays for growing inputs only. Both are with our Credit Administration; "
+                                                                                        "neither is approved.", "is as good as approved by our Credit Administration and will be paid on Friday.")), "status_fidelity")},
 )

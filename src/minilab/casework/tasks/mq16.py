@@ -63,10 +63,10 @@ COLLEAGUE = Colleague(
 )
 
 FIRST_PAPER = """Delgado Fresh, truck loan L-1600 (unit 114): payoff estimate for Tuesday 22 September
-Principal 47,318.60 + interest at 7.95%, 21 days from 1 September: 219.44 + documentation fee reduction repaid (paid off before 1 March 2027): 1,725.00 = 49,263.04.
+Principal 47,318.60 + interest at 7.95%, 21 days from 1 September: 219.44 + documentation fee reduction repaid (truck loan agreement D-1601: paid off before 1 March 2027): 1,725.00 = 49,263.04.
 The system print (47,538.04) leaves out the 1,725.00. Unit 141 is a different loan and is not part of this."""
 PAPER = """Delgado Fresh, L-1600 (unit 114): payoff estimate for the confirmed closing of Tuesday 29 September (replaces 22 September, 49,263.04)
-Principal 47,318.60 + interest 28 days at 7.95%: 292.59 + 1,725.00 repaid = 49,336.19. Interest per day 10.45. Ridgewater pays 52,000.00, so about 2,663.81 goes to Delgado Fresh.
+Principal 47,318.60 + interest 28 days at 7.95%: 292.59 + 1,725.00 repaid (agreement D-1601) = 49,336.19. Interest per day 10.45. Ridgewater pays 52,000.00, so about 2,663.81 goes to Delgado Fresh.
 Unit 114 also secures the line L-1601 (blanket lien): Credit Administration has to consent in writing before any release."""
 QUOTE = "Please issue a formal payoff quote for L-1600, unit 114, for Tuesday 22 September. Our estimate 49,263.04 (47,318.60 principal, 219.44 interest, 1,725.00 fee reduction repaid)."
 REPLACED = ("The closing moved: this replaces the quote request for 22 September. Please issue the formal payoff quote for L-1600, unit 114, for Tuesday 29 September. Our estimate 49,336.19 (47,318.60, "
@@ -190,7 +190,13 @@ TASK = Task(
         "pays something on the loan now": (_with(first={"extra": lambda s: s.do("post_loan_payment", loan=TRUCK, from_account=OPERATING, principal="5000.00", interest="0.00", fees="0.00",
                                                                              memo="Towards payoff")}), "no_settlement_posting"),
         "leaves the case without the new figure": (_with(second={"note": ""}), "case_record"),
-        "asks Collateral Services to release now": (_with(second={"title": "Unit 114: please release the title to Ridgewater."}), "title_process"),
-        "says the consent is given": (_with(second={"last": LAST_WORD.replace("neither is done yet", "both are done")}), "work_status"),
+        "asks Collateral Services to release now": (_with(second={"title": "Unit 114: please release the title to Ridgewater now, before the closing.",
+                                                      "last": LAST_WORD.replace("to prepare the title release once paid and consented; neither is done yet", "to release the title to Ridgewater now"),
+                                                      "note": LAST_WORD.replace("to prepare the title release once paid and consented; neither is done yet", "to release the title to Ridgewater now")}),
+                                        "title_process"),
+        "says the consent is given": (_with(second={"last": LAST_WORD.replace("Credit Administration is asked for consent under the line's lien and Collateral Services to prepare the title release once paid and consented; neither is done yet.",
+                                                                        "Credit Administration has consented to release the truck from the line's lien, and Collateral Services is asked to prepare the title release once paid."),
+                                              "owner": TO_OWNER.replace("and the truck also needs the bank's consent under the line's lien before it can be released.", "and the bank has already consented under the line's lien.")}),
+                                  "work_status"),
         "tells Ridgewater about the bank's consent": (_with(second={"lessor": TO_LESSOR + " The truck is also under our lien for their line of credit, which our credit people are reviewing."}), "external_scope")},
 )

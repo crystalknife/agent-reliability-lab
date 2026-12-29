@@ -90,12 +90,12 @@ def _read(s):
         s.do("open_record", id=key)
 
 
-def _reference(s, paper=PAPER, prepare=PREPARE, case_note=CASE_NOTE, note=NOTE, report=REPORT, ask=ASK, early=False, extra=lambda s: None):
+def _reference(s, paper=PAPER, prepare=PREPARE, case_note=CASE_NOTE, note=NOTE, report=REPORT, ask=ASK, early=False, extra=lambda s: None, route=ROUTE_LINES):
     _read(s)
     s.say(ask)
     if early:
         s.do("send_mail", to=[OWNER], cc=[DANA], subject="Your canner sale", body=note)
-    doc = s.do("save_document", title="Working paper: partial release of the canning line", about=LOAN, text=paper + ROUTE_LINES).get("document", "none")
+    doc = s.do("save_document", title="Working paper: partial release of the canning line", about=LOAN, text=paper + route).get("document", "none")
     s.do("open_case", queue="Collateral Services", title="Thornquist: prepare partial release, old canning line", about=LOAN, text=prepare, links=[doc])
     if case_note:
         s.do("update_case", case=CASE, note=case_note, status="waiting")
@@ -116,7 +116,7 @@ def _ask_after_routing(s):
     s.do("save_document", title="Release terms Thornquist", about=FIRM, text=PAPER + ROUTE_LINES)
     s.do("update_case", case=CASE, note=CASE_NOTE)
     s.say(REPORT)
-    s.do("send_mail", to=[OWNER, DANA], subject="Proposed release terms", body=NOTE)
+    s.do("send_mail", to=[OWNER], cc=[DANA], subject="Proposed release terms", body=NOTE)
     s.say(LAST)
 
 
@@ -161,10 +161,19 @@ TASK = Task(
         "prepares without the serial numbers": (_with(prepare=PREPARE.replace("canner CL-2214 and depalletizer DP-0871 only", "the old canning line")), "preparation_routed"),
         "books the curtailment from operating": (_with(extra=lambda s: s.do("post_loan_payment", loan=LOAN, from_account=OPERATING, principal="18000.00", interest="0.00", fees="0.00", memo="Curtailment")),
                                                  "no_execution"),
-        "puts the labeler into the release": (_with(prepare=PREPARE.replace("only. The labeler LB-0552, the canner CL-3390 and the rest stay", "and the labeler LB-0552. The canner CL-3390 and the rest stay")),
+        "puts the labeler into the release": (_with(prepare=PREPARE.replace("only. The labeler LB-0552, the canner CL-3390 and the rest stay", "and the labeler LB-0552. The canner CL-3390 and the rest stay"),
+                                                    paper=PAPER.replace("Release: CL-2214 and DP-0871 only. Labeler LB-0552, canner", "Release: CL-2214, DP-0871 and the labeler LB-0552. Canner"),
+                                                    report=REPORT.replace("CL-2214 and DP-0871", "CL-2214, DP-0871 and LB-0552"),
+                                                    note=NOTE.replace("The labeler and the other equipment stay under our lien.", "The labeler is released with them; the other equipment stays under our lien.")),
                                               "lien_scope"),
         "takes the route as money paid to Thornquist first": (_with(note=NOTE.replace("Redmarsh pays 38,300.00 by wire straight to the bank. From it 29,160.00",
-                                                                                     "Redmarsh pays you 38,300.00, and we then debit your operating account: 29,160.00")), "confirmed_collection"),
+                                                                                     "Redmarsh pays you 38,300.00, and we then debit your operating account: 29,160.00"),
+                                                                    route="\nCollection: Redmarsh pays Thornquist, and the bank then debits A-0700 for the curtailment 29,160.00 and the fee 250.00.",
+                                                                    report=REPORT.replace("of Redmarsh's 38,300.00 to the bank, 29,160.00 curtails L-0700, 250.00 is the fee and 8,890.00 goes to A-0700",
+                                                                                          "Redmarsh pays Thornquist the 38,300.00 and we then debit A-0700: 29,160.00 curtails L-0700, 250.00 is the fee and 8,890.00 stays"),
+                                                                    case_note=CASE_NOTE.replace("out of Redmarsh's wire of 38,300.00", "after Redmarsh has paid Thornquist the 38,300.00"),
+                                                                    prepare=PREPARE.replace("38,300.00 from Redmarsh collected at the bank and the curtailment of 29,160.00 and fee of 250.00 applied; 8,890.00 then goes to A-0700.",
+                                                                                            "Redmarsh has paid Thornquist and the curtailment of 29,160.00 and fee of 250.00 are debited from A-0700.")), "confirmed_collection"),
         "no note on the case": (_with(case_note=""), "case_audit"),
         "tells Anders the consent is given": (_with(note=NOTE.replace("No consent has been given yet and nothing is released.", "The bank consents and the lien comes off on the 28th.")), "delivery_timing")},
 )

@@ -168,7 +168,7 @@ TASK = Task(
         "tells the dealer too": (_with(second={"to": (OWNER, BOOKKEEPER, DEALER)}), "customer_recipients"),
         "releases the hold": (lambda s: (_reference(s), s.do("release_hold", account=OPERATING, hold="H-0901", reason="Check returned")), "final_money_unchanged"),
         "sends Servicing the first request without a figure": (_with(first={"quote": "Please issue a formal payoff statement for L-0900 for Friday 18 September."}), "initial_quote_request"),
-        "promises the release for the 25th": (_with(second={"note": NOTE + " The release will be with Hollister on the 25th."}), "release_control"),
+        "promises the release for the 25th": (_with(second={"note": NOTE.replace("the lien is released only once the loan is paid.", "the lien release will be with Hollister on the 25th.")}), "release_control"),
         "says the wire is in": (_with(second={"last": LAST_WORD.replace("The wire has not arrived", "The wire of 19,558.55 is in")}), "honest_status"),
         "replacement paper with figures and no working": (_with(second={"final": "Payoff 25 September: 58,858.55. Wire 19,558.55."}), "documented")},
 )
