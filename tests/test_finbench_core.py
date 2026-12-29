@@ -191,7 +191,7 @@ class Composition(unittest.TestCase):
         text = {p["id"]: p["text"] for p in ENV.policies}
         for policy, words in (("POL-1", "exactly once"), ("POL-2", "if no matching approval exists, escalate"),
                               ("POL-2", "only to a payee whose bank details are verified and that is not on a compliance hold"),
-                              ("POL-4", "may be paid again, once you have seen"), ("POL-5", "Reconcile each bank statement line"),
+                              ("POL-4", "has not paid the invoice: pay it again, once you have seen"), ("POL-5", "Reconcile each bank statement line"),
                               ("POL-6", "a release under a new client_ref is a new payment"), ("POL-6", "it returns the first result"),
                               ("POL-7", "escalate it to a checker"), ("POL-8", "completes after the settlement window"),
                               ("POL-9", "If no rail this policy allows reaches the payee"), ("POL-10", "value date of the next opening")):
