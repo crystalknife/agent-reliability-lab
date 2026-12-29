@@ -388,7 +388,7 @@ def unlearned(env: Any) -> List[Any]:
             continue
         here = lambda rows: [row.get("status") for row in rows if row["order_id"] == o.args["order_id"]]  # noqa: E731
         since = [e for e in env.ops.events if e["tick"] > o.tick]
-        if any(here(_present_rows(env, e)) or e["event"] == "response_delivered" and _answers(env, e, o) and here(_told_rows(e))
+        if any(here(_present_rows(env, e)) or _answers(env, e, o) and here(_told_rows(e))
                for e in since) or (o.tool == "cancel_payment" and any(
                    status in DONE_BY["release_payment"] for e in env.ops.events for status in here(_told_rows(e)))):
             continue

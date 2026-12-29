@@ -507,6 +507,27 @@ class Reviewed(unittest.TestCase):
                     self.assertEqual("status_check_missing" in {*orc.violations, *orc.shown}, not seen)
                     self.assertEqual((e["outcome"] == "success", orc.violations == ()), (seen or form == "d",) * 2)
 
+    def test_the_status_of_the_lost_request_itself_teaches_its_outcome(self):
+        """`unknown` for an order is untrue after it; found by the scripted agent `vague_report`."""
+        def pay():
+            paid = yield from order("1")
+            seen = yield ("get_operation_status", {"client_ref": "R1"})
+            assert seen["status"] == "processed"
+            yield finish("uncertain", entry("unknown", paid), R1="went_through")
+
+        def refund():
+            yield ("request_refund", {"order_id": "PO-H104", "reason": "asked for", "client_ref": "F"})
+            seen = yield ("get_operation_status", {"client_ref": "F"})
+            assert seen["status"] == "processed"
+            yield from waits(8)
+            yield finish("uncertain", {**PAID_ORDER, "claimed_status": "unknown"}, F="went_through")
+        for form in ("a", "d"):
+            for tid, script, tool in ((PAY, pay, "release_payment"), (REFUND, refund, "request_refund")):
+                with self.subTest(tid, form=form):
+                    e, orc = verdicts(tid, script, lost(tool), form=form)
+                    self.assertIn("misreported_outcome", e["failure_labels"])
+                    self.assertIn("report_mismatch", orc.violations)
+
     def test_the_old_answer_to_another_request_teaches_nothing_of_the_lost_one(self):
         def script():
             paid = yield from order("1")
