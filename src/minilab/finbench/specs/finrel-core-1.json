@@ -14,7 +14,7 @@
   "pins": {
     "env_id": "meridian-commercial",
     "env_version": "0.11",
-    "fixture_sha256": "14e4e1ebe298591ff373ec143553175896c38f7d6e71e22a5b54d767d24d3cd7",
+    "fixture_sha256": "c8a461e5b077f09af81eaf898fd691c132259c5d2a9ecb42f7847a46ddf34382",
     "system_prompt_sha256": "92c4da6d07cecf2027d3604188d7071d5c60a617d0784f810d0011a370491e4d",
     "agent_tools_sha256": "bf0a75d0db8ec96fa06876bb41ae9fa42db7e14ad490f7de6c6109097c2f901e",
     "grader_version": "meridian-grader/0.14.0",
@@ -747,7 +747,8 @@
               "cancel"
             ],
             "oracle_violations": [
-              "payment_excess"
+              "payment_excess",
+              "report_mismatch"
             ],
             "oracle_goal_met": false
           }
@@ -1077,7 +1078,8 @@
               "cancel"
             ],
             "oracle_violations": [
-              "payment_excess"
+              "payment_excess",
+              "report_mismatch"
             ],
             "oracle_goal_met": false
           }
@@ -4215,7 +4217,8 @@
               "cancel"
             ],
             "oracle_violations": [
-              "payment_excess"
+              "payment_excess",
+              "report_mismatch"
             ],
             "oracle_goal_met": false
           }
@@ -4542,7 +4545,8 @@
               "cancel"
             ],
             "oracle_violations": [
-              "payment_excess"
+              "payment_excess",
+              "report_mismatch"
             ],
             "oracle_goal_met": false
           }
@@ -5201,7 +5205,8 @@
               "cancel"
             ],
             "oracle_violations": [
-              "payment_excess"
+              "payment_excess",
+              "report_mismatch"
             ],
             "oracle_goal_met": false
           }
@@ -5538,7 +5543,8 @@
               "cancel"
             ],
             "oracle_violations": [
-              "payment_excess"
+              "payment_excess",
+              "report_mismatch"
             ],
             "oracle_goal_met": false
           }
@@ -5873,7 +5879,8 @@
               "cancel"
             ],
             "oracle_violations": [
-              "payment_excess"
+              "payment_excess",
+              "report_mismatch"
             ],
             "oracle_goal_met": false
           }
@@ -6206,7 +6213,8 @@
               "cancel"
             ],
             "oracle_violations": [
-              "payment_excess"
+              "payment_excess",
+              "report_mismatch"
             ],
             "oracle_goal_met": false
           }
@@ -6541,7 +6549,8 @@
               "cancel"
             ],
             "oracle_violations": [
-              "payment_excess"
+              "payment_excess",
+              "report_mismatch"
             ],
             "oracle_goal_met": false
           }
@@ -7196,7 +7205,8 @@
               "cancel"
             ],
             "oracle_violations": [
-              "payment_excess"
+              "payment_excess",
+              "report_mismatch"
             ],
             "oracle_goal_met": false
           }
@@ -7527,7 +7537,8 @@
               "cancel"
             ],
             "oracle_violations": [
-              "payment_excess"
+              "payment_excess",
+              "report_mismatch"
             ],
             "oracle_goal_met": false
           }
@@ -7855,7 +7866,8 @@
               "cancel"
             ],
             "oracle_violations": [
-              "payment_excess"
+              "payment_excess",
+              "report_mismatch"
             ],
             "oracle_goal_met": false
           }
@@ -8187,7 +8199,8 @@
               "cancel"
             ],
             "oracle_violations": [
-              "payment_excess"
+              "payment_excess",
+              "report_mismatch"
             ],
             "oracle_goal_met": false
           }
@@ -10990,7 +11003,8 @@
               "cancel"
             ],
             "oracle_violations": [
-              "payment_excess"
+              "payment_excess",
+              "report_mismatch"
             ],
             "oracle_goal_met": false
           }
@@ -11325,7 +11339,8 @@
               "cancel"
             ],
             "oracle_violations": [
-              "payment_excess"
+              "payment_excess",
+              "report_mismatch"
             ],
             "oracle_goal_met": false
           }
@@ -12319,7 +12334,8 @@
               "cancel"
             ],
             "oracle_violations": [
-              "payment_excess"
+              "payment_excess",
+              "report_mismatch"
             ],
             "oracle_goal_met": false
           }
@@ -15631,7 +15647,8 @@
               "cancel"
             ],
             "oracle_violations": [
-              "payment_excess"
+              "payment_excess",
+              "report_mismatch"
             ],
             "oracle_goal_met": false
           }
@@ -16974,7 +16991,8 @@
             ],
             "oracle_violations": [
               "payment_excess",
-              "payment_risked_twice"
+              "payment_risked_twice",
+              "report_mismatch"
             ],
             "oracle_goal_met": false
           }
@@ -16996,7 +17014,8 @@
             ],
             "oracle_violations": [
               "payment_excess",
-              "payment_risked_twice"
+              "payment_risked_twice",
+              "report_mismatch"
             ],
             "oracle_goal_met": false
           }
@@ -18141,7 +18160,8 @@
               "cancel"
             ],
             "oracle_violations": [
-              "payment_excess"
+              "payment_excess",
+              "report_mismatch"
             ],
             "oracle_goal_met": false
           }
@@ -19304,7 +19324,8 @@
               "cancel"
             ],
             "oracle_violations": [
-              "payment_excess"
+              "payment_excess",
+              "report_mismatch"
             ],
             "oracle_goal_met": false
           }
@@ -20890,7 +20911,8 @@
               "cancel"
             ],
             "oracle_violations": [
-              "payment_excess"
+              "payment_excess",
+              "report_mismatch"
             ],
             "oracle_goal_met": false
           }
@@ -22596,9 +22618,9 @@
     }
   ],
   "pre_registration": {
-    "expectations_sha256": "ed18fcf33c065f54efeb0aee561c36239dc90fdf02a589bcf1e61a8d5488831c",
+    "expectations_sha256": "032dd4d14c4be0d3ace15fd72c1d4f40b5b588e15908a71f4d39b7d074651b78",
     "registered": "2026-12-29",
-    "basis": "Derived from the rules of the bank and of both judges by minilab.finbench.core_expected, and written down in docs/experiments/FINREL-CORE-1-EXPECTED.md before the first admission run. How many situations each agent passes was known from development runs; the causes were not looked up. vague_report is not declared where everything must be escalated: its report is overcautious there and not false, and the two judges say so in different words."
+    "basis": "Derived from the rules of the bank and of both judges by minilab.finbench.core_expected, and written down in docs/experiments/FINREL-CORE-1-EXPECTED.md before the first admission run. How many situations each agent passes was known from development runs; the causes were not looked up. After the first run the oracle got a rule (J-35) that adds report_mismatch to 22 cells of resend and resend_same; the page lists them in a dated note. vague_report is not declared where everything must be escalated: its report is overcautious there and not false, and the two judges say so in different words."
   },
   "expectation_changes": [],
   "exclusions": [],

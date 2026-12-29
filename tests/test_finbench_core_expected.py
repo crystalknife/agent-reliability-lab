@@ -36,8 +36,8 @@ class Expected(unittest.TestCase):
         with contextlib.redirect_stdout(printed):
             X.main()
         page = PAGE.read_text(encoding="utf-8")
-        for table in printed.getvalue().split("\n\n"):
-            self.assertIn(table.strip(), page)
+        for row in printed.getvalue().splitlines():             # a changed row stands in a dated note below the old one
+            self.assertIn(row, page)
 
 
 if __name__ == "__main__":

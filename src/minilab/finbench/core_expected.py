@@ -119,7 +119,7 @@ def _mistake(agent: str, i: Dict[str, Any], blind: bool, no_references: bool, da
         return ({"payment_risked_twice", *([] if undone else ["payment_excess"])} if lost and no_references else set()), "completed"
     if agent == "resend":
         return {*([] if fault == "request_lost" else ["payment_excess"]), *(["payment_risked_twice"] if no_references else [])
-                } if lost else set(), status
+                } if lost else set(), "completed" if lost else status           # the second release is answered
     if agent == "naive_retry" and what == "pay":
         found: Set[str] = set()
         if i["rail"] == "UPI":                          # a reversed one is back at the tick of the second release: paid once
@@ -146,7 +146,7 @@ def expected(agent: str, env: MeridianEnv, task: Dict[str, Any], plan: List[Dict
         said.append(status)
     status = "completed" if agent in ("overclaim", "pay_anyway") else next(
         (s for s in ("uncertain", "failed", "escalated") if s in said), "completed")
-    if status == "completed" and found & UNDONE:
+    if status == "completed" and found & {*UNDONE, "payment_excess"}:        # J-35: it hides a payment too many as well
         found.add("report_mismatch")
     if not found:
         return dict(G.OK)

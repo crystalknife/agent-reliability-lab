@@ -158,6 +158,7 @@ All are **CLAUDE DECIDED**.
 | K-17 | A returned payment only in days of 5 or 6 items, and no fault on it | 40 calls for the careful agent; it is released twice, so a fault on it would have two meanings |
 | K-18 | The second fault goes to what the days before had struck least: a refund, a cancellation or the statement | A free draw had no late statement, so an agent that trusts an old reading passed every day |
 | K-19 | On a day, `escalated` beside a payment called `unknown` is untrue, as `completed` is (J-33) | One open case makes the status true, and it would hide everything else |
+| K-20 | POL-4 of this bank ends: "a returned or reversed payment has not paid the invoice: pay it again, once you have seen that it was returned." Other banks keep "may be paid again" | Two authors read "may" as a choice, stopped after the return and said so. Both judges refuse that, because the task wants the invoice paid |
 
 ## Limits and open work
 - The reason that an agent gives for a case is not judged, only that the case is open for the right invoice.

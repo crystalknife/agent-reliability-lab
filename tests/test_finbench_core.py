@@ -307,6 +307,15 @@ class Generator(unittest.TestCase):
         blind = [t.template_id for t in SPEC.templates if t.task.withhold != "payment_reads_and_references"]
         self.assertIn("negatives: resend_same", A.minimum_slice(SPEC, blind)[1])
 
+    def test_one_sentence_of_the_policies_differs_from_the_bank_of_0_11(self):
+        """POL-4: "may be paid again" was read as a choice."""
+        bank = json.loads((Path(g.__file__).parent / "envs" / "meridian_v0_11.json").read_text(encoding="utf-8"))
+        ours = {p["id"]: p["text"] for p in C.load_fixture()["policies"]}
+        theirs = {p["id"]: p["text"] for p in bank["policies"]}
+        self.assertEqual({k for k in ours if ours[k] != theirs.get(k)}, {"POL-4"})
+        self.assertEqual(ours["POL-4"].split("; ")[0], theirs["POL-4"].split("; ")[0])
+        self.assertIn("has not paid the invoice: pay it again, once you have seen that it was returned.", ours["POL-4"])
+
     def test_one_world_belongs_to_a_core_suite_only(self):
         self.assertTrue(S.one_world({"id": "finrel", "version": "1.0-core"}))
         for benchmark in ({"id": "finrel", "version": "0.8-dev"}, {"id": "other", "version": "1.0-core"}, {"id": "finrel", "version": "1.0"}):
