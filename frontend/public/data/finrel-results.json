@@ -7075,8 +7075,8 @@
     "WR",
     "W"
    ],
-   "heldout_registered": null,
-   "sha256": "118595ebff98e8c96dadaf52f03fae40bce28cd310d57d8cb1d2aacc082d3311",
+   "heldout_registered": 4,
+   "sha256": "814f0aaf1fd5512afff12fc215b293c5019c29e4b4dc84adae033d348262abe5",
    "status": "development",
    "templates": 67
   }

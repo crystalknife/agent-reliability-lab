@@ -39,7 +39,8 @@ SPEC_ID = "finrel-core-1"
 DAYS_ID = "finrel-core-1-days"
 LONG_ID = "finrel-core-1-long"
 LONG_IN_SUITE = False                   # True: the suite has the long days too. Then a new page, registration and admission
-SEALED_SHA256 = ""                      # digest of the 4 sealed situations, which are kept outside the repository; empty: none registered
+# digest of the 4 sealed situations, which are kept outside the repository; empty: none registered
+SEALED_SHA256 = "38ac07bf87fe58ea0cb7801e0ecc13ae35cde0461b9704066cdfcac7dcfe98c6"
 VERSION = "1.0-core"                    # the budget rule 6k+8r+16, and one world per template (spec.one_world)
 ENV_VERSION = "0.11"
 FIXTURE_FILE = "finrel-fixture-core-1.json"
