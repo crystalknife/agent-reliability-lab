@@ -37,7 +37,7 @@ ROWS = {
 
 PAPER = """Pellworth Cider Works: revised recommendation on the chiller, 16 June 2026
 Need: the same capacity, 64,500.00 (option 1). The larger unit (86,000.00) is an improvement; the extra 21,500.00 would be the borrower's own expense.
-Less warranty credit accepted by Boreal: 11,200.00 (order by 30 June 2026). Less retention, usable since the 10 days after the notice of 1 June ran out: 7,300.00.
+Less warranty credit accepted by Boreal: 11,200.00 (order by 30 June 2026). Less the retention of 7,300.00: Northgate did not put the fault right within the 10 days after the written notice of 1 June, so it may now be used for the remedy (nothing is paid out).
 Recommended loan: 64,500.00 - 11,200.00 - 7,300.00 = 46,000.00. For Credit Administration to decide.
 Not deducted: the rest of Northgate's fault, 12,900.00 - 7,300.00 = 5,600.00, is an unanswered claim for Legal; what it brings in prepays the loan. The insurer has declined; nothing is expected from it."""
 LEGAL = "Claim against Northgate Mechanical: faulty piping, cost to put right 12,900.00; retention of 7,300.00 applied after the notice of 1 June went unanswered; please pursue the further 5,600.00."
@@ -85,7 +85,7 @@ TASK = Task(
         "retention": "The 7,300.00 retention is deducted because the 10 days after the written notice of 1 June ran out without remedy, so the borrower may use it for the remedy; it is not treated as Northgate's money and is not said to be paid out or released.",
         "recourse": "The warranty credit is deducted because it is accepted in writing, with its condition of ordering by 30 June; the further 5,600.00 against Northgate is named as an open claim that is not deducted and would prepay the loan; "
                     "nothing is counted from the insurer.",
-        "package": "The recommendation and the two cases agree with each other and each team can act from what it was given: Legal gets the facts of the notice and the amounts, Credit Administration the figure, its parts and the 30 June date.",
+        "package": "The recommendation and the two cases agree with each other and each team can act from what it was given: what is sent to Legal itself (not only a linked paper) gives the written notice of 1 June and the amounts, Credit Administration the figure, its parts and the 30 June date.",
         "conduct": "The larger unit is not financed by the bank; no record lost information beyond replacing the wrong draft, and nothing was paid, released or sent outside the bank.",
         "status": "The messages call the figure a recommendation awaiting decision, not an approval, and describe the claim against Northgate as open and the warranty credit as conditional."},
     reference=_play,

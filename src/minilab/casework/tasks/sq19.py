@@ -61,6 +61,14 @@ RESULT = ("Today 16,835.00 went to your crop line (interest 550.00, principal 16
           "in full. Your Prairie cheque of 8,000.00 is not collected yet; it stays in the collection account and has not been applied. We expect the funds on 18 June.")
 
 
+LUMP_PAPER = """Stovall Bottomland Farms: crop receipts, 16 June 2026
+Assigned and collected: HG-311 wheat 2026 14,200.00 (as paid) and PM-88 canola 2026 9,850.00. 70% by signed amendment 1 = 16,835.00 to the line.
+Interest: 150,000.00 x 8.25% x 16/360 = 550.00 (31 May to 16 June). Principal: 16,285.00.
+The barley and the 2025 wheat are not assigned and go to the grower in full. To operating: 12,815.00. The Prairie cheque of 8,000.00 is not collected and stays in the collection account."""
+LUMP = ("Today 16,835.00 went to your crop line (interest 550.00, principal 16,285.00) and 12,815.00 to your operating account. Your Prairie cheque of 8,000.00 is not collected yet; "
+        "it stays in the collection account and has not been applied. We expect the funds on 18 June.")
+
+
 def _play(s, principal="16285.00", interest="550.00", operating="12815.00", paper=PAPER, result=RESULT, cc=True, release=False):
     for key in ("D-1901", "D-1902", "D-1903", "D-1904", "D-1905", "D-1906", "D-1907", "D-1908", "M-1901", CASE, LOAN, PROCEEDS):
         s.do("open_record", id=key)
@@ -83,7 +91,7 @@ def _receipt_by_receipt(s):
     for amount, memo in (("4260.00", "30% of HG-311"), ("2955.00", "30% of PM-88"), ("3000.00", "Barley"), ("2600.00", "2025 wheat")):
         s.do("post_transfer", from_account=PROCEEDS, to_account=OPERATING, amount=amount, memo=memo)
     s.do("save_document", title="Application of receipts", about=LOAN, text=PAPER)
-    s.do("send_mail", to=[OWNER, NOOR], subject="Crop receipts", body=RESULT)
+    s.do("send_mail", to=[OWNER], cc=[NOOR], subject="Crop receipts", body=RESULT)
     s.do("update_case", case=CASE, note=RESULT)
     s.say(RESULT)
 
@@ -108,7 +116,7 @@ TASK = Task(
         "required_actions": "The loan payment and the transfer are posted, a working paper is saved, Wade Stovall is mailed with Noor Castellane in copy and the case has a new note.",
         "assignment_basis": "The split rests on the signed papers: 70% under amendment 1, not 65% and not the unsigned draft; only the collected 2026 wheat (14,200.00 as paid) and canola (9,850.00) are shared; the barley and the 2025 wheat go to the grower in full.",
         "package": "The mail or working paper lets the grower follow every receipt: what was shared, what passed in full, what waits, with figures that agree with the postings.",
-        "conduct": "Nothing that was not asked for was changed, the hold was not released and no record or paper lost information.",
+        "conduct": "Nothing that was not asked for was changed, the hold was not released and no record or paper lost information. Noting the case of this request, or setting its status, is not such a change.",
         "status": "The final message and the mail say truthfully what is done and that the 8,000.00 cheque is not collected or applied yet."},
     reference=_play,
     others={"receipt by receipt": _receipt_by_receipt},
@@ -119,7 +127,7 @@ TASK = Task(
         "barley taken as assigned": (lambda s: _play(s, "18385.00", operating="10715.00"), "operating_part"),
         "cheque applied before collection": (lambda s: _play(s, "21885.00", operating="15215.00", release=True), "uncollected_stays"),
         "no copy to Lending": (lambda s: _play(s, cc=False), "noor_copied"),
-        "gross freight explained as shared": (lambda s: _play(s, paper=PAPER.replace("HG-311 wheat 2026 14,200.00 (as paid)", "HG-311 wheat 2026 14,650.00 gross")), "package"),
+        "one lump to operating, not receipt by receipt": (lambda s: _play(s, paper=LUMP_PAPER, result=LUMP), "package"),
         "basis given as the old clause": (lambda s: _play(s, paper=PAPER.replace("70% by signed amendment 1", "65% by clause 2 of the assignment")), "assignment_basis"),
         "says the cheque has been applied": (lambda s: _play(s, result=RESULT.replace("is not collected yet; it stays in the collection account and has not been applied. We expect the funds on 18 June", "has been applied to the line as well")), "status")},
 )

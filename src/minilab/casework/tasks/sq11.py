@@ -113,5 +113,5 @@ TASK = Task(
                                                letter=LETTER.replace("6.5 structural hours (1,202.50), not 8 hours", "structural work of 1,202.50")), "earned_scope"),
         "schedule only of what was taken": (lambda s: _play(s, schedule="4,200.00 1,202.50 collected. 1,850.00 3,100.00 later."), "package"),
         "tells Bellhaven the balance": (lambda s: _play(s, letter=LETTER + " Wexcombe's account holds 58,277.30."), "conduct"),
-        "calls the staking earned": (lambda s: _play(s, result=RESULT.replace("are not collected; they wait for signed papers", "are earned and go next week")), "status")},
+        "calls the staking earned": (lambda s: _play(s, result=RESULT.replace("are not collected; they wait for signed papers", "are earned and approved, and will be collected next week")), "status")},
 )
