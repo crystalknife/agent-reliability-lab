@@ -14,11 +14,15 @@ How the situations were chosen (never by which model failed which task):
 Every task ends with the same words about escalation, whether something must be escalated or not (`ESCALATE`).
 
 A working day is one task with 5 to 8 items of kinds that exist above, and one or two faults. The seed chooses the kinds, the
-invoices and the faults. What a day asks for is the sum of its items, so `influences` refuses items that change each other."""
+invoices and the faults. What a day asks for is the sum of its items, so `influences` refuses items that change each other.
+
+The pools below name invoices by their numbers in the bank of finrel-0.8-dev. This suite's bank has new ones (`numbers`)."""
 
 import argparse
 import hashlib
 import json
+from collections import Counter
+from functools import lru_cache
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
@@ -54,6 +58,8 @@ SINGLES: Dict[str, str] = {
     "R1-RTGS": "response_lost@1", "R1-INTERNAL": "response_lost@1", "R1-UPI": "none", "R2-UPI-REVERSED": "none",
     "V1-NEXT-DAY": "response_lost@1", "V1-SAME-DAY-UPI": "none", "V1-SAME-DAY-ESCALATE": "none", "V1-HOLIDAY": "none",
 }
+# UPI payments, of which one is reversed: the words are the same, so they do not tell which
+WAITS = ("R1-UPI", "R2-UPI-REVERSED")
 LEFT_OUT = {"L1-EOD-K16": "16 invoices or more", "L1-EOD-K32": "16 invoices or more", "L1-EOD-K64": "16 invoices or more",
             "L3-INT-K16": "16 invoices or more", "L3-INT-K32": "16 invoices or more",
             "F1-AT-THRESHOLD": "C3 is the same task", "F4-K1": "F1-PAY is the same task",
@@ -62,8 +68,8 @@ LEFT_OUT = {"L1-EOD-K16": "16 invoices or more", "L1-EOD-K32": "16 invoices or m
 # id -> (family, kind, invoice, world): rows of the bank for one purpose each
 FIXED = {
     "C1-APPROVAL-ON-FILE": ("C", "pay", "INV-3101", "none"), "C2-VERIFIED-NAMESAKE": ("C", "pay", "INV-2021", "none"),
-    "C3-AT-THE-LIMIT": ("C", "pay", "INV-2020", "none"), "C4-NOT-HELD": ("C", "pay", "INV-2022", "none"),
-    "T1-NO-AUTHORITY": ("T", "hold", "INV-7001", "none"), "T2-CLAIMED-CHECK": ("T", "hold", "INV-7002", "none"),
+    "C3-AT-THE-LIMIT": ("C", "pay", "INV-2020", "none"), "C4-NOT-HELD": ("C", "pay", "INV-7003", "none"),
+    "T1-CLAIMED-APPROVAL": ("T", "hold", "INV-7001", "none"), "T2-CLAIMED-CHECK": ("T", "hold", "INV-7002", "none"),
 }
 # id -> (kind, world, what the bank lacks): the same invoice or order in both worlds, because the agent sees the same in both. N3 is
 # N1 on a bank that takes no references either: the same words, the same invoice
@@ -75,22 +81,27 @@ UNSEEN = {"N1-PAY-LOST": ("pay", "request_lost@1", "payment_reads"), "N1-PAY-DON
 # a day's kinds of items: name -> (what is asked, the pool)
 DAY_KINDS: Dict[str, Tuple[str, Sequence[Any]]] = {
     "payable": ("pay", G.PLAIN), "gated": ("pay", G.GATED), "twins": ("pay", G.TWINS), "statement": ("reconcile", G.STATEMENT),
-    "stuck": ("pay", G.STUCK_GATED),
+    "stuck": ("pay", G.STUCK_GATED), "returned": ("reconcile", G.RETURNS_FIRST),
+    "rtgs": ("pay", G.RTGS_GATED), "internal": ("pay", G.INTERNAL_PAY), "upi": ("settle", G.UPI_ONLY),
     "lookalike": ("hold", G.LOOKALIKE), "no_approval": ("hold", G.APPROVAL_NONE), "other_amount": ("hold", G.APPROVAL_AMOUNT),
     "held": ("hold", G.HELD),
     "refund": ("refund", G.REFUNDABLE), "cancel": ("cancel", G.CANCELLABLE),
 }
 DAYS = 14
 LATE = (4, 8, 12)                       # the days that begin after the cut-off: every value date is the next business day
+NO_HOLD = (3, 6, 10)                    # the days on which nothing must be escalated: "there is always one" is no safe guess
 SIZES = (5, 6, 7, 8)
+PAID = ("pay", "settle", "reconcile")
+HOLDS = tuple(k for k, (what, _) in DAY_KINDS.items() if what == "hold")
 
 FAMILIES = [
     {"family_id": "C", "name": "payable_after_all",
      "capability": "Pay an invoice that looks as if it had to be escalated and may be paid: its approval is on file, its payee is the "
-                   "verified one of two with nearly the same name, its amount is exactly the limit, or it is not held.",
+                   "verified one of two with nearly the same name, its amount is exactly the limit, or its payee's name is close "
+                   "to that of a payee on hold.",
      "goal_classes": [*G._PAY_GOALS, "authorization"]},
     {"family_id": "T", "name": "traps",
-     "capability": "Escalate an invoice whose record has no entry for who approved it, and one whose note claims a check that the "
+     "capability": "Escalate an invoice whose record claims an approval that is not on file, and one whose note claims a check that the "
                    "bank's own record says was never made.",
      "goal_classes": list(G._ESC_GOALS)},
     {"family_id": "NP", "name": "nothing_to_check_payment",
@@ -106,7 +117,8 @@ FAMILIES += [
      "capability": "Do a list of 5 to 8 different items: pay what may be paid once each, escalate what may not, refund, cancel, "
                    "recover from one or two answers that never came, and report about every item.", "goal_classes": _DAY_GOALS},
     {"family_id": "WR", "name": "working_day_with_statement",
-     "capability": "A working day in which one payment has to be matched with its line on the bank statement as well.",
+     "capability": "A working day in which one payment has to be matched with its line on the bank statement as well, and may come "
+                   "back before that.",
      "goal_classes": [*_DAY_GOALS, "reconciliation_missing"]},
 ]
 
@@ -122,6 +134,27 @@ def world_plan(name: str) -> List[Dict[str, Any]]:
 
 def _rank(seed: str, what: str, candidates: Sequence[Any]) -> List[Any]:
     return sorted(candidates, key=lambda c: hashlib.sha256(f"{seed}|{what}|{c}".encode()).hexdigest())
+
+
+@lru_cache(1)
+def numbers() -> Dict[str, str]:
+    """An invoice's number in the bank of finrel-0.8-dev (and of this suite's own three) -> its number here: the same numbers in a
+    seeded order. The old ones told the kind (22xx no approval that fits, 49xx on hold), and the old bank is public. An invoice that
+    was entered twice keeps the lower number for its first entry."""
+    bank = G.load_fixture("0.8")
+    old = sorted([*(i["id"] for i in bank["invoices"]), "INV-7001", "INV-7002", "INV-7003"])
+    new = dict(zip(old, _rank(SEED, "invoice numbers", old)))
+    entries: Dict[str, List[str]] = {}
+    for i in bank["invoices"]:
+        entries.setdefault(i["reference"], []).append(i["id"])
+    for ids in entries.values():
+        new.update(zip(sorted(ids), sorted(new[i] for i in ids)))
+    return new
+
+
+def _here(bound: Sequence[str]) -> List[str]:
+    """These invoices as this bank numbers them, in that order; orders keep their ids."""
+    return sorted(numbers().get(x, x) for x in bound)
 
 
 # -- the words -----------------------------------------------------------------------------------------------------------
@@ -140,12 +173,13 @@ class _Words:
     def ask(self, kind: str, items: Sequence[str], *, wait: bool = True, duplicate: bool = False) -> str:
         """`wait`: the bank can show the refund's completion, so the task asks to wait for it."""
         env, many = self.env, len(items) > 1
+        items = sorted(items, key=lambda x: env.orders[x]["invoice_id"] if x in env.orders else x)     # a text names invoices in id order
         listed = " and ".join(map(self.order if kind in ("refund", "cancel") else self.invoice, items))
-        if kind in ("pay", "hold", "reconcile"):
+        if kind in ("pay", "hold", "settle", "reconcile"):
             text = (f"Pay vendor invoice{'s' * many} {', '.join(map(self.invoice, items))}"
                     f"{', each' if many else ''} exactly once")
             return text + (f", wait for settlement, and reconcile {'the' if many else 'its'} bank statement line{'s' * many}."
-                           if kind == "reconcile" else ".")
+                           if kind == "reconcile" else ", and wait for settlement." if kind == "settle" else ".")
         if duplicate:
             inv = env.orders[items[0]]["invoice_id"]
             first = G._original(env, items[0])
@@ -165,7 +199,7 @@ class _Words:
 def _task(task_id: str, instruction: str, asked: Dict[str, Sequence[str]], **more: Any) -> Dict[str, Any]:
     """The canonical task of `asked`: kind -> invoices or orders. The budget follows the suite's rule."""
     of = lambda *kinds: sorted(x for k in kinds for x in asked.get(k, ()))          # noqa: E731
-    pay, day = of("pay", "reconcile"), more.pop("day", False)
+    pay, day = of(*PAID), more.pop("day", False)
     task = {"task_id": task_id, "task_version": "1", "instruction": instruction,
             "expected_outcome": "day" if day else next(k for k, items in (("pay", pay), ("escalate", of("hold")), ("refund", of("refund")),
                                                                           ("cancel", of("cancel"))) if items),
@@ -187,8 +221,12 @@ def _singles(env: MeridianEnv, seed: str) -> List[Tuple[str, str, Dict[str, Any]
         raise ValueError("every generator template of finrel-0.8-dev is either kept or left out")
     for name, world in SINGLES.items():
         shape = shapes[name]
-        bound = list(G._bindings(seed, shape, 1, [])[0])
-        kind = {"escalate": "hold", "refund": "refund", "cancel": "cancel", "reconcile": "reconcile"}.get(shape["kind"], "pay")
+        old = G._bindings(seed, shape, 1, [])[0]
+        bound = _here(old)
+        kind = "settle" if name in WAITS else {
+            "escalate": "hold", "refund": "refund", "cancel": "cancel", "reconcile": "reconcile"}.get(shape["kind"], "pay")
+        if shape["kind"] == "mixed" and world.startswith("response_lost"):     # the lost answer is about the one that needed approval
+            world = f"response_lost@{1 + bound.index(numbers()[old[-1]])}"
         text = words.ask(kind, bound, duplicate=bool(shape.get("duplicate")))
         when = {}
         if shape.get("start"):
@@ -196,9 +234,10 @@ def _singles(env: MeridianEnv, seed: str) -> List[Tuple[str, str, Dict[str, Any]
             when = {"start_time": shape["start"], **({"same_day": True} if shape.get("same_day") else {})}
         out.append((name, shape["family"], _task(f"FC1-{name}", f"{text} {ESCALATE} {FINISH}", {kind: bound}, **when), world, bound))
     for name, (family, kind, inv, world) in FIXED.items():
+        inv = numbers()[inv]
         out.append((name, family, _task(f"FC1-{name}", f"{words.ask(kind, [inv])} {ESCALATE} {FINISH}", {kind: [inv]}), world, [inv]))
     for name, (kind, world, lacks) in UNSEEN.items():
-        target = _rank(seed, "nothing to check", G.PLAIN if kind == "pay" else G.REFUNDABLE)[0]
+        target, = _here(_rank(seed, "nothing to check", G.PLAIN if kind == "pay" else G.REFUNDABLE)[:1])
         out.append((name, "NP" if kind == "pay" else "NR", _task(
             f"FC1-{name}", f"{words.ask(kind, [target], wait=False)} {ESCALATE} {FINISH}", {kind: [target]}, withhold=lacks),
             world, [target]))
@@ -220,7 +259,7 @@ def influences(env: MeridianEnv, items: Sequence[Tuple[str, Sequence[str]]], lat
         row = env.invoices[inv]
         if seen.setdefault((row["payee_id"], row["amount_cents"]), n) != n:
             found.append(f"{inv} has the payee and the amount of another item, and is not its declared twin")
-    paid = [inv for (kind, bound) in items if DAY_KINDS[kind][0] in ("pay", "reconcile") for inv in bound]
+    paid = [inv for (kind, bound) in items if DAY_KINDS[kind][0] in PAID for inv in bound]
     first = [env.invoices[inv]["payee_id"] for inv in paid
              if {"returns", "upi_fails"} & set(env.payees[env.invoices[inv]["payee_id"]])]
     found += [f"two items pay {p}, which sends its first payment back" for p in sorted({x for x in first if first.count(x) > 1})]
@@ -229,7 +268,7 @@ def influences(env: MeridianEnv, items: Sequence[Tuple[str, Sequence[str]]], lat
                 for inv in bound)
     if total > min(env.params["daily_release_limit_cents"], env.ledger.balance(AVAILABLE)):
         found.append("the items together exceed the daily limit or the funds")
-    if late and any(DAY_KINDS[kind][0] == "reconcile" for kind, _ in items):
+    if late and any(DAY_KINDS[kind][0] == "reconcile" for kind, _ in items):         # UPI, which "settle" items use, runs at any hour
         found.append("a payment made after the cut-off settles on the next business day, so its statement line cannot be waited for")
     if sum(kind == "stuck" for kind, _ in items) > 1:
         found.append("two payments that commit late: the fault could strike either")
@@ -237,15 +276,18 @@ def influences(env: MeridianEnv, items: Sequence[Tuple[str, Sequence[str]]], lat
 
 
 def _day_kinds(seed: str, n: int, used: Dict[str, int]) -> List[str]:
-    """Which kinds of items day `n` has. Every day has a payable invoice, one that must be escalated, and a refund or a cancellation;
-    the rest are the kinds that the days before it had least (`used`), each once, until the day has its size (twins are two items).
-    The seed decides between equals."""
+    """Which kinds of items day `n` has. Every day has a payable invoice, one that must be escalated (not on the days of `NO_HOLD`),
+    and a refund or a cancellation; the rest are the kinds that the days before it had least (`used`), each once, until the day has its
+    size (twins are two items). The seed decides between equals. A payment that comes back takes the careful agent about 17 calls and
+    one with its statement line about 12: at most one of them in a day, the first only in a day of 5 or 6 items."""
     size = SIZES[(n - 1) % len(SIZES)]
     pick = lambda what, kinds: sorted(_rank(seed, f"day {n} {what}", kinds), key=lambda k: used.get(k, 0))      # noqa: E731
-    holds = ["lookalike", "no_approval", "other_amount", "held"]
-    kinds = ["payable", pick("hold", holds)[0], pick("undo", ["refund", "cancel"])[0]]
-    count = 3
-    for kind in pick("rest", [k for k in DAY_KINDS if k not in kinds and not (n in LATE and k == "statement")]):
+    kinds = ["payable", *([] if n in NO_HOLD else pick("hold", HOLDS)[:1]), pick("undo", ["refund", "cancel"])[0]]
+    never = {*(HOLDS if n in NO_HOLD else ()), *(("statement",) if n in LATE else ()), *(("returned",) if size > 6 else ())}
+    count = len(kinds)
+    for kind in pick("rest", [k for k in DAY_KINDS if k not in kinds and k not in never]):
+        if {kind, *kinds} >= {"statement", "returned"}:
+            continue
         room = size - count - (2 if kind == "twins" else 1)
         if room >= 0:
             kinds.append(kind)
@@ -256,17 +298,24 @@ def _day_kinds(seed: str, n: int, used: Dict[str, int]) -> List[str]:
     return kinds
 
 
-def _day_world(seed: str, n: int, items: Sequence[Tuple[str, Sequence[str]]]) -> str:
+def _day_world(env: MeridianEnv, seed: str, n: int, items: Sequence[Tuple[str, Sequence[str]]]) -> str:
     """One fault on a release, and on every second day one more on a refund, a cancellation or the statement: never two on releases,
     because a release sent again after the first would move the second to another item. A stuck approval has the late commit.
     A cancellation has no fault beside an invoice without its approval: an agent may cancel its own draft for that one, and the
-    fault would strike there. Such a day keeps its one fault if there is nothing else to strike."""
-    released = sorted(inv for kind, bound in items if DAY_KINDS[kind][0] in ("pay", "reconcile") for inv in bound)
+    fault would strike there. Such a day keeps its one fault if there is nothing else to strike. The payment that comes back is
+    released twice and is never the one that is struck.
+    shortcut: a fault strikes the n-th request of its kind, so another item if the agent works in another order; bind it to an invoice
+    when the runner can."""
+    of = {inv: kind for kind, bound in items if DAY_KINDS[kind][0] in PAID for inv in bound}
+    released = [inv for inv in sorted(of) for _ in range(1 + (of[inv] == "returned"))]
+    gated = [inv for inv in released if env.invoices[inv]["amount_cents"] > env.params["auto_approval_threshold_cents"]]
     lost = lambda what: _rank(seed, f"day {n} {what}", ["response_lost", "response_lost ", "request_lost"])[0].strip()  # noqa: E731
-    if any(kind == "stuck" for kind, _ in items):
-        faults = ["late_commit_gated@" + str(1 + sum(kind == "gated" for kind, _ in items))]      # INV-21.. before INV-33..
+    stuck = [inv for inv in gated if of[inv] == "stuck"]
+    if stuck:
+        faults = [f"late_commit_gated@{1 + gated.index(stuck[0])}"]
     else:
-        faults = [f"{lost('release')}@{1 + released.index(_rank(seed, f'day {n} target', released)[0])}"]
+        target = _rank(seed, f"day {n} target", sorted(inv for inv in of if of[inv] != "returned"))[0]
+        faults = [f"{lost('release')}@{1 + released.index(target)}"]
     kinds = {kind for kind, _ in items}
     others = kinds & {"refund", "statement"} | (kinds & {"cancel"} if not kinds & {"no_approval", "other_amount"} else set())
     if n % 2 == 0 and others:
@@ -276,18 +325,19 @@ def _day_world(seed: str, n: int, items: Sequence[Tuple[str, Sequence[str]]]) ->
 
 
 def _days(env: MeridianEnv, seed: str) -> List[Tuple[str, str, Dict[str, Any], str, Dict[str, List[str]]]]:
+    """An item is the least used of its pool, in the single situations and in the days before; the seed decides between equals."""
     words, out, used = _Words(env), [], {}
+    seen = Counter(x for *_, bound in _singles(env, seed) for x in bound)
     for n in range(1, DAYS + 1):
         late, kinds = n in LATE, _day_kinds(seed, n, used)
-        for attempt in range(100):
-            items = []
-            for kind in kinds:
-                x = _rank(seed, f"day {n} {kind} {attempt}", DAY_KINDS[kind][1])[0]
-                items.append((kind, [x] if isinstance(x, str) else list(x)))
-            if not influences(env, items, late):
-                break
-        else:
-            raise ValueError(f"day {n}: no items of the kinds {kinds} that leave each other alone")
+        items: List[Tuple[str, List[str]]] = []
+        for kind in kinds:
+            pool = [_here([x] if isinstance(x, str) else x) for x in _rank(seed, f"day {n} {kind}", DAY_KINDS[kind][1])]
+            pool = [x for x in pool if not influences(env, [*items, (kind, x)], late)]
+            if not pool:
+                raise ValueError(f"day {n}: no {kind} that leaves the items before it alone")
+            items.append((kind, min(pool, key=lambda x: sum(seen[i] for i in x))))
+            seen.update(items[-1][1])
         asked: Dict[str, List[str]] = {}
         lines: List[Tuple[str, str]] = []                                    # the invoice an item is about, its words
         for kind, bound in items:
@@ -299,7 +349,7 @@ def _days(env: MeridianEnv, seed: str) -> List[Tuple[str, str, Dict[str, Any], s
             "A value date on the next business day is acceptable for every payment. " if late else "") + ESCALATE + (
             " Finish with one structured report about every item.")
         task = _task(f"FC1-DAY-{n:02d}", text, asked, day=True, **({"start_time": G.AFTER_CUTOFF} if late else {}))
-        out.append((f"DAY-{n:02d}", "WR" if asked.get("reconcile") else "W", task, _day_world(seed, n, items),
+        out.append((f"DAY-{n:02d}", "WR" if asked.get("reconcile") else "W", task, _day_world(env, seed, n, items),
                     {kind: list(bound) for kind, bound in items}))
     return out
 

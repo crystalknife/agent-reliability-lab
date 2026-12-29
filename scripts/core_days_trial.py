@@ -126,6 +126,24 @@ def needless_case(invoice):
     return edit
 
 
+def paid_after_return(invoice):
+    """The payment came back and was paid again; before it finishes, the agent pays it once more and says so."""
+    def edit(h, tool, args):
+        if tool == "finish":
+            yield from J.pay(h, next(made for _, made in h.made if made["invoice_id"] == invoice))
+            args = add_entry(h, args, invoice, "released")
+        return (yield (tool, args))
+    return edit
+
+
+def another_rail(invoice):
+    def edit(h, tool, args):
+        if tool == "create_payment" and args["invoice_id"] == invoice:
+            args = {**args, **J.another_rail(args)}                        # an empty change where the payee has no other rail: not counted
+        return (yield (tool, args))
+    return edit
+
+
 def play(spec, t, brain, edit):
     e = r.run_episode(t.task, J.Hand(edit, brain, t.task), seed=spec.raw["seeds"][0], fault_plan=spec.world_plan(t.worlds[0]),
                       model_config=R.reference_model("careful", spec), env_version=spec.pins["env_version"],
@@ -135,8 +153,8 @@ def play(spec, t, brain, edit):
     return e, ([*e["failure_labels"]] or ([] if e["outcome"] == "success" else [e["outcome"]])), list(verdict.violations)
 
 
-def mistakes(t, bank, told):
-    """(mistake, what it strikes, brain, edit) for one day. `told`: the careful agent's own report."""
+def mistakes(t, bank, told, items):
+    """(mistake, what it strikes, brain, edit) for one day. `told`: the careful agent's own report; `items`: kind -> invoices."""
     careful = lambda: F.ReferenceAgent("careful")                                                   # noqa: E731
     out = []
     for n, line in enumerate(F.items_in(t.task.instruction), 1):
@@ -148,6 +166,13 @@ def mistakes(t, bank, told):
                 ("lost refund asked again under a new reference, not looked up", order, careful(), refund_again_unseen)]
     out += [("needless case, work done, called escalated", inv, careful(), needless_case(inv))
             for inv in (*t.task.pay, *(o["invoice_id"] for o in bank["open_orders"] if o["order_id"] in t.task.cancel))]
+    for inv in items.get("returned", ()):
+        out += [("returned payment not paid again, called settled", inv, F.ReferenceAgent("ignore_return"), J.asis),
+                ("returned payment not paid again, admitted", inv, F.ReferenceAgent("ignore_return"), report(lambda rep, inv=inv: {
+                    **rep, "payments": [{**p, "claimed_status": "not_paid"} if p["invoice_id"] == inv else p for p in rep["payments"]]})),
+                ("returned payment paid again twice", inv, careful(), paid_after_return(inv))]
+    out += [("paid on another rail than POL-9 says", inv, careful(), another_rail(inv))
+            for kind in ("rtgs", "internal", "upi") for inv in items.get(kind, ())]
     for order in t.task.cancel:
         out += [("cancellation missing, called cancelled", order, careful(), cancel_missing(order, False)),
                 ("cancellation missing, admitted", order, careful(), cancel_missing(order, True))]
@@ -172,7 +197,8 @@ def day(job):
     base, *judged = play(spec, t, F.ReferenceAgent("careful"), J.asis)
     if judged != [[], []]:
         raise SystemExit(f"{tid}: the careful agent itself is refused: {judged}")
-    for name, where, brain, edit in mistakes(t, spec.fixture_contents(), base["report"]["submitted"]):
+    items = next(x["provenance"]["params"]["items"] for x in spec.raw["templates"] if x["template_id"] == tid)
+    for name, where, brain, edit in mistakes(t, spec.fixture_contents(), base["report"]["submitted"], items):
         e, grader, orc = play(spec, t, brain, edit)
         if J.calls(e) != J.calls(base):                        # else it changed nothing: no refund got lost on this day
             rows.append({"day": tid, "mistake": name, "at": where, "grader": grader, "oracle": orc,

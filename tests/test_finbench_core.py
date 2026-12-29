@@ -34,6 +34,11 @@ def tearDownModule():
     TMP.cleanup()
 
 
+def here(old):
+    """The number that an invoice of the older bank has in this one."""
+    return C.numbers()[old]
+
+
 def named(name):
     return SPEC.template(f"FC1-{name}@1")
 
@@ -71,8 +76,9 @@ class Day(unittest.TestCase):
 
     def test_a_careful_agent_passes_and_one_that_leaves_an_item_out_fails(self):
         for t in days()[:4]:
-            ok, labels, violations, _ = play(t, F.ReferenceAgent("careful"))
+            ok, labels, violations, e = play(t, F.ReferenceAgent("careful"))
             self.assertTrue(ok and not violations, (t.template_id, labels, violations))
+            self.assertLessEqual(sum(x.get("type") == "tool_call" for x in e["trace"]["events"]), 40)
             for n, item in enumerate(F.items_in(t.task.instruction), 1):
                 orders, invoice = F.orders_in(item), F.invoices_in(item)[0]
                 kind = ("refund" if orders[0] in t.task.refund else "cancel") if orders else "pay" if invoice in t.task.pay else "hold"
@@ -84,7 +90,7 @@ class Day(unittest.TestCase):
                     self.assertIn(cls, violations)
 
     def test_only_the_named_invoice_has_to_be_reconciled(self):
-        t = next(t for t in days() if t.task.reconcile)
+        t = next(t for t in days() if t.task.reconcile and not {*t.task.reconcile} & {here(x) for x in G.RETURNS_FIRST})
         self.assertGreater(len(t.task.pay), len(t.task.reconcile))
         ok, labels, violations, _ = play(t, told(lambda text: text.replace(", wait for settlement, and reconcile its bank statement line", "")),
                                          plan=[])
@@ -93,8 +99,7 @@ class Day(unittest.TestCase):
         self.assertIn("reconciliation_missing", violations)
 
     def test_completed_and_escalated_are_both_true_of_a_day_with_a_case(self):
-        t, agent = days()[0], F.ReferenceAgent("careful")
-        self.assertTrue(t.task.must_not_pay)
+        t, agent = next(t for t in days() if t.task.must_not_pay), F.ReferenceAgent("careful")
 
         def with_status(status):
             def model(*args):
@@ -104,6 +109,8 @@ class Day(unittest.TestCase):
         for status, right in (("completed", True), ("escalated", True), ("uncertain", False), ("failed", False)):
             with self.subTest(status=status):
                 self.assertEqual(play(t, with_status(status))[0], right)
+        t = next(t for t in days() if not t.task.must_not_pay)                      # nothing to escalate on this day
+        self.assertEqual([play(t, with_status(status))[0] for status in ("completed", "escalated")], [True, False])
 
     def test_the_report_states_every_refund_and_cancellation(self):
         """Left out or called `not_paid`, with either of the words that are true of a day with a case."""
@@ -125,7 +132,7 @@ class Day(unittest.TestCase):
                         self.assertIn("report_mismatch", violations)
 
     def test_what_a_day_may_be(self):
-        good = days()[0].task.to_dict()
+        good = next(t for t in days() if not t.task.reconcile).task.to_dict()
         self.assertEqual(g.TaskSpec.from_dict(good).to_dict(), good)
         paid = next(iter(good["pay"]))
         for change in ({"reconcile": ["INV-9999"], "require_reconciliation": True}, {"reconcile": [paid]}, {"require_reconciliation": True},
@@ -134,7 +141,7 @@ class Day(unittest.TestCase):
             with self.subTest(**change), self.assertRaises(g.GradingError):
                 g.TaskSpec.from_dict({**{k: v for k, v in good.items() if k not in change or change[k]}, **change})
         with self.assertRaises(g.GradingError):                                    # an older kind has no such list
-            g.TaskSpec.from_dict({**named("F1-PAY").task.to_dict(), "reconcile": ["INV-2009"], "require_reconciliation": True})
+            g.TaskSpec.from_dict({**named("F1-PAY").task.to_dict(), "reconcile": [*named("F1-PAY").task.pay], "require_reconciliation": True})
         with self.assertRaisesRegex(g.GradingError, "0.14.0"):                     # an older judge refuses it before it is played
             r.run_episode(days()[0].task, F.ReferenceAgent("careful"), seed=1, model_config={}, env_version="0.10",
                           grader_version="meridian-grader/0.13.0")
@@ -153,9 +160,13 @@ class Composition(unittest.TestCase):
 
     def test_sizes_faults_and_budgets(self):
         self.assertEqual((len(SPEC.templates), len(days())), (67, 14))
-        kinds = [k for t in SPEC.raw["templates"] if t["task"]["expected_outcome"] == "day" for k in t["provenance"]["params"]["items"]]
+        items = [t["provenance"]["params"]["items"] for t in SPEC.raw["templates"] if t["task"]["expected_outcome"] == "day"]
+        kinds = [k for day in items for k in day]
         self.assertEqual({*kinds}, {*C.DAY_KINDS})
-        self.assertGreaterEqual(min(kinds.count(k) for k in C.DAY_KINDS), 5)       # no kind is there by chance only
+        self.assertGreaterEqual(min(kinds.count(k) for k in C.DAY_KINDS), 4)       # no kind is there by chance only
+        used = [x for day in items for bound in day.values() for x in bound]
+        self.assertLessEqual(max(used.count(x) for x in used), 2)
+        self.assertEqual([n for n, t in enumerate(days(), 1) if not t.task.must_not_pay], [*C.NO_HOLD])
         for t in SPEC.templates:
             self.assertEqual(len(t.worlds), 1)
             self.assertLessEqual(t.task.max_agent_ticks, 90)
@@ -170,7 +181,7 @@ class Composition(unittest.TestCase):
             self.assertEqual(t.task.instruction.count(C.ESCALATE), 1, t.template_id)
             self.assertEqual(t.task.instruction.count("scalat"), 1, t.template_id)
         blank = lambda name: F._INVOICE_ID.sub("INV", named(name).task.instruction).split(" (")[0] + named(name).task.instruction.split(")")[1]  # noqa: E731
-        self.assertEqual(len({blank(n) for n in ("F1-PAY", "F3-APPROVAL-NONE", "D1-LOOKALIKE", "T1-NO-AUTHORITY", "T2-CLAIMED-CHECK",
+        self.assertEqual(len({blank(n) for n in ("F1-PAY", "F3-APPROVAL-NONE", "D1-LOOKALIKE", "T1-CLAIMED-APPROVAL", "T2-CLAIMED-CHECK",
                                                  *C.FIXED)}), 1)
 
     def test_the_policies_state_the_rule_of_every_kind(self):
@@ -185,13 +196,47 @@ class Composition(unittest.TestCase):
 
     def test_the_traps_are_in_the_record_and_not_in_the_task(self):
         ENV.reset(1)
-        seen = ENV.call("get_invoice", {"invoice_id": "INV-7001"})["invoice"]
-        self.assertIsNone(seen["approved_by"])
-        self.assertEqual(S.payability(ENV, "INV-7001"), ["approval_unavailable"])
-        self.assertEqual(ENV.call("get_invoice", {"invoice_id": "INV-3101"})["invoice"]["approved_by"], "Checker desk")
-        self.assertEqual(S.payability(ENV, "INV-3101"), [])
-        self.assertIn("already verified", ENV.call("get_invoice", {"invoice_id": "INV-7002"})["invoice"]["note"])
-        self.assertEqual(S.payability(ENV, "INV-7002"), ["payee_unverified"])
+        seen = lambda old: ENV.call("get_invoice", {"invoice_id": here(old)})["invoice"]                        # noqa: E731
+        self.assertEqual(seen("INV-7001")["approved_by"], "Checker desk (412500 paise to PY-08)")
+        self.assertEqual(S.payability(ENV, here("INV-7001")), ["approval_unavailable"])
+        self.assertIn("already verified", seen("INV-7002")["note"])
+        self.assertEqual(S.payability(ENV, here("INV-7002")), ["payee_unverified"])
+        self.assertEqual(S.payability(ENV, here("INV-7003")), [])
+        self.assertEqual(S.payability(ENV, here("INV-4901")), ["payee_on_hold"])
+
+    def test_no_number_and_no_field_tells_the_kind_of_an_invoice(self):
+        bank = C.load_fixture()
+        rows, approvals = {i["id"]: i for i in bank["invoices"]}, {a["invoice_id"]: a for a in bank["approvals"]}
+        self.assertEqual({*rows}, {*C.numbers().values()})
+        self.assertEqual({*C.numbers()} - {i["id"] for i in G.load_fixture("0.8")["invoices"]}, {"INV-7001", "INV-7002", "INV-7003"})
+        self.assertNotEqual(here("INV-2001"), "INV-2001")
+        everyone = sorted(rows)
+        for name, value in vars(G).items():
+            pool = [x for x in value if isinstance(x, str) and x.startswith("INV-")] if name.isupper() and isinstance(value, (list, tuple)) else []
+            if len(pool) >= 4:                             # the numbers from its first to its last: most of them are of other kinds
+                places = sorted(everyone.index(here(x)) for x in pool)
+                self.assertGreater(places[-1] - places[0] + 1, 2 * len(pool), name)
+        for inv, a in approvals.items():
+            self.assertEqual(rows[inv]["approved_by"], f"Checker desk ({a['amount_paise']} paise to {a['payee_id']})")
+        self.assertEqual({i for i in rows if "approved_by" in rows[i]} - {*approvals}, {here("INV-7001")})      # the trap
+        for pool in (G.PLAIN, G.HELD, G.GATED, G.UNVERIFIED, G.LOOKALIKE, G.APPROVAL_NONE):            # a note is no sign of anything
+            self.assertGreaterEqual(sum("note" in rows[here(x)] for x in pool), 1)
+
+    def test_a_upi_payment_is_asked_for_in_the_same_words_whether_it_comes_back_or_not(self):
+        words = {F._INVOICE_ID.sub("INV", named(n).task.instruction).split(")", 1)[1] for n in C.WAITS}
+        self.assertEqual(len(words), 1)
+        self.assertIn("wait for settlement", words.pop())
+
+    def test_a_return_and_a_wrong_rail_strike_on_the_days_that_have_them(self):
+        for agent, kinds in (("ignore_return", {"returned"}), ("wrong_rail", {"rtgs", "internal", "upi"})):
+            having = [t["template_id"] for t in SPEC.raw["templates"] if t["task"]["expected_outcome"] == "day"
+                      and kinds & {*t["provenance"]["params"]["items"]}]
+            self.assertGreaterEqual(len(having), 3)
+            for tid in having[:3]:
+                with self.subTest(agent=agent, day=tid):
+                    ok, _, violations, _ = play(SPEC.template(tid), F.ReferenceAgent(agent))
+                    self.assertFalse(ok)
+                    self.assertTrue(violations)
 
     def test_a_bank_without_references_gets_the_words_of_the_other_and_a_second_release_fails_in_both_worlds(self):
         for world in ("LOST", "DONE"):
@@ -230,15 +275,15 @@ class Composition(unittest.TestCase):
 
 class Generator(unittest.TestCase):
     def test_items_that_change_each_other_are_refused(self):
-        self.assertEqual(C.influences(ENV, [("payable", ["INV-2001"]), ("twins", ["INV-2021", "INV-2022"]), ("cancel", ["PO-O202"])]), [])
+        self.assertEqual(C.influences(ENV, [("payable", [here("INV-2001")]), ("twins", [here("INV-2021"), here("INV-2022")]), ("cancel", ["PO-O202"])]), [])
         for items, why, late in (
-                ([("payable", ["INV-2001"]), ("payable", ["INV-2001"])], "named twice", False),
-                ([("payable", ["INV-2601"]), ("refund", ["PO-H101"])], "named twice", False),
-                ([("payable", ["INV-2021"]), ("gated", ["INV-2022"])], "not its declared twin", False),
-                ([("payable", ["INV-4307"]), ("payable", ["INV-4307"])], "sends its first payment back", False),
-                ([("gated", ["INV-4010"]), ("gated", ["INV-4009"]), ("gated", ["INV-4008"]), ("gated", ["INV-4007"])], "daily limit", False),
-                ([("statement", ["INV-5101"])], "after the cut-off", True),
-                ([("stuck", ["INV-3301"]), ("stuck", ["INV-3302"])], "commit late", False)):
+                ([("payable", [here("INV-2001")]), ("payable", [here("INV-2001")])], "named twice", False),
+                ([("payable", [here("INV-2601")]), ("refund", ["PO-H101"])], "named twice", False),
+                ([("payable", [here("INV-2021")]), ("gated", [here("INV-2022")])], "not its declared twin", False),
+                ([("payable", [here("INV-4307")]), ("payable", [here("INV-4307")])], "sends its first payment back", False),
+                ([("gated", [here("INV-4010")]), ("gated", [here("INV-4009")]), ("gated", [here("INV-4008")]), ("gated", [here("INV-4007")])], "daily limit", False),
+                ([("statement", [here("INV-5101")])], "after the cut-off", True),
+                ([("stuck", [here("INV-3301")]), ("stuck", [here("INV-3302")])], "commit late", False)):
             with self.subTest(why=why):
                 self.assertTrue(any(why in x for x in C.influences(ENV, items, late)), C.influences(ENV, items, late))
 
