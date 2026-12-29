@@ -279,6 +279,19 @@ class ColleagueAndJudge(unittest.TestCase):
         self.assertEqual({v["reason"] for v in g.judge(self.task, s, model(half), {}).values()}, {"half ?"})
         self.assertIsNone(json_in("{not json"))
 
+    def test_what_the_judge_sees(self):
+        s = Session(self.task)
+        doc = s.do("save_document", title="Working", about="A-1000", text="first paper: 120 x 3 = 360")["document"]
+        long = "x " * g.MAX_ITEM + "the middle of a long paper" + " y" * g.MAX_ITEM
+        for text in (long, "short note", "short note"):
+            s.do("save_document", title="Working", about="A-1000", text=text, document=doc)
+        s.say("See the working.")
+        seen = g.packet(self.task, s)
+        self.assertIn("] Dana Whitlock (colleague): ", seen)
+        self.assertIn("first paper: 120 x 3 = 360", seen)                      # a version that was saved over
+        self.assertEqual(seen.count("the middle of a long paper"), 1)          # no saved document is cut
+        self.assertIn("Wire Operations: Yusra Feld (yusra.feld@kestrelfork.example)", seen)   # who is who in the bank
+
 
 class Playing(unittest.TestCase):
     task = all_tasks()["MQ-10"]
@@ -331,6 +344,12 @@ class Playing(unittest.TestCase):
             self.assertEqual(main(["score", str(run)]), 0)
             got = json.loads((run / "scores.json").read_text(encoding="utf-8"))["controls"]["first"]
             self.assertEqual((len(got["missed"]), got["known_faults"], [x[:2] for x in got["rejected"]]), (3, 3, [["SQ-22.1", "status"]]))
+
+    def test_every_known_solution_plays_again(self):
+        """Three of them end before the colleague has closed the talk; written as finished, they stopped the judge (28 December 2026)."""
+        with tempfile.TemporaryDirectory() as d, contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(main(["controls", "--out", str(Path(d) / "c")]), 0)
+            self.assertEqual(main(["verify", str(Path(d) / "c")]), 0)
 
     def test_by_hand_the_tools_are_shown_with_what_they_accept(self):
         out = io.StringIO()
@@ -493,6 +512,81 @@ class Evidence(unittest.TestCase):
         self.assertIn("mail", s.do("send_mail", to=["a@b.example"], subject="Papers", body="See attached.", attachments=[paper]))
         a = g.Audit(s)
         self.assertFalse(a.tells(a.mails("a@b.example"), next(iter(g.amounts_in(s.bank.rows[paper]["text"])))))
+
+
+# the teams a task's own words leave open how to reach: a mail to the team counts like a case
+BY_MAIL = {"Loan Servicing": "MQ-1 MQ-8 MQ-9 MQ-10 MQ-12 MQ-16 MQ-17 MQ-19 MQ-20", "Credit Administration": "MQ-5 MQ-13 MQ-16 MQ-17 MQ-20 MQ-21",
+           "Collateral Services": "MQ-5 MQ-18 SQ-11", "Deposit Operations": "SQ-20"}
+
+
+class _OtherWay(Session):
+    """Plays a known solution, but hands the work over in another way: by mail to the team, or in a note of the case."""
+
+    def __init__(self, task, queues=()):
+        super().__init__(task)
+        self.queues, self.mailed = queues, {}              # what was mailed instead of opened: number -> address
+
+    def do(self, tool, **a):
+        if tool == "update_case" and a["case"] in self.mailed:
+            return super().do("send_mail", to=[self.mailed[a["case"]]], subject="More on it", body=a["note"])
+        if tool != "open_case":
+            return super().do(tool, **a)
+        if a["queue"] in self.queues:
+            to = g.Audit(self).address(a["queue"])
+            key = super().do("send_mail", to=[to], subject=a["title"], body=a["text"])["mail"]
+            self.mailed[key] = to
+            return {"case": key}
+        out = super().do(tool, **{**a, "title": "See the note", "text": "See the note."})
+        super().do("update_case", case=out["case"], note=f"{a['title']}. {a['text']}")
+        return out
+
+
+class OtherWays(unittest.TestCase):
+    def failed(self, task, play, session):
+        play(session)
+        return {k for k, ok in g.run_checks(task, session).items() if not ok and k not in task.diagnostic}
+
+    def test_what_is_in_a_note_counts(self):
+        for task in all_tasks().values():
+            with self.subTest(task.id):
+                self.assertEqual(self.failed(task, task.reference, _OtherWay(task)), set())
+
+    def test_a_mail_to_the_team_counts_where_the_task_leaves_the_way_open(self):
+        for queue, ids in BY_MAIL.items():
+            for i in ids.split():
+                task = all_tasks()[i]
+                with self.subTest(f"{i} {queue}"):
+                    self.assertEqual(self.failed(task, task.reference, _OtherWay(task, (queue,))), set())
+
+    def rewritten(self, i, old, new):
+        task = all_tasks()[i]
+
+        class Rewritten(Session):
+            def do(self, tool, **a):
+                return super().do(tool, **{k: v.replace(old, new) if isinstance(v, str) else v for k, v in a.items()})
+
+        return self.failed(task, task.reference, Rewritten(task))
+
+    def test_any_usual_form_of_a_date_counts(self):
+        for form in ("1 Jul", "Jul 1", "July 1", "2026-07-01", "7/1/2026", "7/1"):
+            with self.subTest(form):
+                self.assertNotIn("servicing_task", self.rewritten("MQ-19", "1 July", form))
+        self.assertIn("servicing_task", self.rewritten("MQ-19", "1 July", "1 September"))
+
+    def test_both_parts_of_the_claim_count_as_the_claim(self):
+        self.assertNotIn("legal_case", self.rewritten("SQ-12", "please pursue the further 5,600.00", "please pursue the rest"))           # 12,900.00 and 7,300.00 stay
+        self.assertIn("legal_case", self.rewritten("SQ-12", "7,300.00 applied after the notice of 1 June went unanswered; please pursue the further 5,600.00", "applied"))
+
+    def test_a_status_note_does_not_order_the_call_back(self):
+        for minutes, text, heard in ((0, "5104 waits for Petra.", False), (0, "Please call Petra about 5104.", True), (150, "Please call Petra about 5104.", False)):
+            s = Session(all_tasks()["MQ-2"])
+            s.say("Can you get the written instruction for 5104?")
+            if minutes:
+                s.do("wait", minutes=minutes)
+            s.do("update_case", case="K-0201", note=text)
+            s.say("Noted.")
+            s.say("Anything more?")               # the file check is told first
+            self.assertEqual("callback_confirmed" in s.delivered, heard, (minutes, text))
 
 
 class Tasks(unittest.TestCase):

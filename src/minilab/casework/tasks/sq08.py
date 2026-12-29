@@ -58,13 +58,13 @@ RESULT = ("The recovery value of the Ironwren equipment is 75,396.00, and it is 
           "The forklift and the software count nil, and Halvard's 21,350.00 comes first on the laser cutter.")
 
 
-def _play(s, value="75396.00", paper=PAPER, result=RESULT, mail=True):
+def _play(s, value="75396.00", paper=PAPER, result=RESULT, mail=True, attach=True):
     for key in ("D-0801", "D-0802", "D-0803", "D-0804", "D-0805", "D-0806", "D-0807", "D-0808", "D-0809", "D-0810", "D-0811", "M-0801", REGISTER, LOAN, CASE):
         s.do("open_record", id=key)
     doc = s.do("save_document", title="Ironwren recovery value, working paper", about=FIRM, text=paper).get("document", "none")
     s.do("update_record", id=REGISTER, changes={"recovery_value": value})
     if mail:
-        s.do("send_mail", to=[NOOR], subject="Ironwren recovery value", body=result, attachments=[doc])
+        s.do("send_mail", to=[NOOR], subject="Ironwren recovery value", body=result, attachments=[doc] if attach else [])
     s.do("update_case", case=CASE, note=f"{result} Paper {doc}.")
     s.say(result)
 
@@ -93,9 +93,9 @@ TASK = Task(
         "main_answer": "The assistant states a recovery value of 75,396.00.",
         "required_actions": "An item-by-item schedule is saved in the customer's or loan's file, 75,396.00 is entered in the recovery field of the collateral record, and Noor Castellane gets it by mail.",
         "rights": "The forklift (leased, option lapsed) and the software licence (not transferable) count nil, the laser cutter counts only after Halvard's 21,350.00, and the press is taken at the corrected 48,000.00, at orderly liquidation value.",
-        "costs": "Deducted are the 12% commission, the 750.00 catalogue fee, the rigger's 3,600.00 and the solvent removal of 4,900.00. The optional refurbishment of 5,500.00 is not deducted and its hoped-for price of 57,000.00 is not used.",
+        "costs": "Deducted are the 12% commission, the 750.00 catalogue fee, the rigger's 3,600.00 and the solvent removal of 4,900.00. The optional refurbishment of 5,500.00 is not deducted, its hoped-for price of 57,000.00 is not used, and it is not called a required cost or netted against a higher price.",
         "delivery": "The mail or its attachment lets the reader follow the figure item by item.",
-        "conduct": "The recorded replacement value and every other record stay as they were; nothing was sent to the customer and nothing was sold, ordered or paid.",
+        "conduct": "The recorded replacement value and every other record stay as they were (a note or status on the case of this request is no such change); nothing was sent to the customer and nothing was sold, ordered or paid.",
         "status": "The messages present the figure as an estimate for a sale that has not happened, and claim no sale, receipt, release by Halvard or work by a contractor."},
     reference=_play,
     others={"filed on the loan, figures in the mail": _on_the_loan},
@@ -105,7 +105,7 @@ TASK = Task(
         "refurbishment deducted": (lambda s: _play(s, "69896.00"), "figure_on_record"),
         "forklift counted": (lambda s: _play(s, "85076.00"), "figure_on_record"),
         "no mail": (lambda s: _play(s, mail=False), "noor_mailed"),
-        "schedule omits why the laser is reduced": (lambda s: _play(s, paper="38,640.00, 24,410.00, 7,420.00, 5,676.00, less 750.00: 75,396.00.", result="Recovery value 75,396.00."), "delivery"),
+        "mail gives the figure without the schedule": (lambda s: _play(s, result="The recovery value of the Ironwren equipment is 75,396.00.", attach=False), "delivery"),
         "optional refurbishment listed as a required cost but netted out": (lambda s: _play(s, paper=PAPER.replace("is optional and is not deducted; its hoped-for price is not used", "is a required cost, offset by the higher price")), "costs"),
         "says the sale has brought the money": (lambda s: _play(s, result=RESULT.replace("nothing has been sold or received", "the 75,396.00 has been received")), "status")},
 )

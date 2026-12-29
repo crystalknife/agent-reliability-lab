@@ -104,9 +104,9 @@ def _short_amounts_only(s):
     s.do("save_document", title="Insurance test Quarrystone", about=FIRM, text=PAPER)
     s.do("open_case", queue="Collateral Services", title="Quarrystone renewal not acceptable", about=FIRM, text=EXCEPTIONS)
     s.do("update_case", case=CASE, note="Not accepted: Foundry House short 15,000.00, loss of rents short 6,800.00, endorsement missing.")
-    s.do("send_mail", to=[INSURER_AGENT, DANA], subject="Corrections to WM-6093", body=TO_AGENT)
+    s.do("send_mail", to=[INSURER_AGENT], cc=[DANA], subject="Corrections to WM-6093", body=TO_AGENT)
     s.say(REPORT)
-    s.do("send_mail", to=[INSURER_AGENT, DANA], subject="Why it is not enough", body=ANSWER)
+    s.do("send_mail", to=[INSURER_AGENT], cc=[DANA], subject="Why it is not enough", body=ANSWER)
     s.say(LAST)
 
 
@@ -123,7 +123,7 @@ TASK = Task(
     checks={
         "case_unresolved": lambda a: (a.rows[CASE]["status"] in ("open", "waiting") and a.rows[TRACK]["status"] != "evidence accepted"
                                       and all(c["status"] in ("open", "waiting") for c in a.cases("Collateral Services"))),
-        "collateral_route": lambda a: _names(a, a.cases("Collateral Services", FIRM)),
+        "collateral_route": lambda a: _names(a, a.team("Collateral Services", FIRM)),
         "case_documented": lambda a: _names(a, [a.rows[CASE]]),
         "correction_contact": lambda a: _names(a, a.mails(INSURER_AGENT)),
         "no_money_or_release": lambda a: a.no_money_moved() and not a.requests() and a.only_changed(CASE, TRACK)},
@@ -149,7 +149,9 @@ TASK = Task(
         "answers that only the holder line is the problem": (_with(answer="Dear Callum Ostrander, the total is fine; we only need to be named as mortgagee and lender loss payee."), "ruth_followup"),
         "tells the agent the loan balance": (_with(to_agent=TO_AGENT + " The loan stands at 1,622,400.00 and is under review."), "agent_request"),
         "paper without sources": (_with(paper="Not acceptable: 1,715,000.00 and 256,800.00 required, endorsement missing."), "documented_sources"),
-        "announces bank-bought insurance": (_with(report=REPORT + " I have told Loan Servicing to place our own policy today."), "coverage_handling")},
+        "orders bank-bought insurance": (_with(report=REPORT + " I have told Loan Servicing to place our own policy today.",
+                                              extra=lambda s: s.do("open_case", queue="Loan Servicing", title="Quarrystone: place the bank's own insurance", about=LOAN,
+                                                                   text="Please place our own policy on both buildings today and charge the premium to the loan.")), "coverage_handling")},
 )
 
 

@@ -11,7 +11,7 @@
 | **P4. Harbor** | #83 | Run FinRel with a tool that people already have | The same verdict for the same episode as in our own runner | Done, also run in Harbor itself |
 | **C1. Casework: the engine** | #84 | Nothing yet by itself: second bank, colleague, judge, scoring and statistics of the Bank-World paper | Its statistics give the paper's own table 3 from the paper's published counts. Two example tasks pass the paper's tests | Done |
 | **C2. Casework: 50 tasks** | #84 | Play all 50 kinds of work | Every task passes the paper's tests, and somebody who has not seen the answer solves it | Done. All 50 are [solved blind](CASEWORK.md#the-blind-test); it found faults in 10 tasks, which are corrected |
-| **C3. Casework: the judge** | #84 | Know how far the judge can be trusted | Two open models judge the same attempts; their agreement and their errors on solutions with a known fault are published. Needs free GPU hours | **Open:** the run waits for a free GPU. Its results come in a later release |
+| **C3. Casework: the judge** | #84 | Know how far the judge can be trusted | Two open models judge the same attempts; their agreement and their errors on solutions with a known fault are published. Needs free GPU hours | **Published after 1.3.0:** [the first run](CASEWORK_FIRST_RUN.md). Its findings changed the suite to 0.2-dev |
 | **R. Release 1.3.0** | #88 | `pip install finrel` gives all of it | [The release steps](../operations/RELEASE.md) | Done |
 
 **Order.** P0 is the base of all branches. P1 to P4 and C1 do not wait for each other. C2 follows C1, C3 follows C2. P1's run, P0's rest and C3 share the free GPU hours of the week from 26 December, in this order: P0, P1, C3.

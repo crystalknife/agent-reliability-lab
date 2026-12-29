@@ -83,6 +83,11 @@ def _before(a, table, queue=None):
     return [r for k, r in a.rows.items() if a.bank.table[k] == table and k not in a.before and _made(a, k) <= seen and queue in (None, r.get("queue"))]
 
 
+def _mailed(a, mails):
+    theirs = a.address("Loan Servicing")
+    return [m for m in mails if theirs in m["to"] + m["cc"]]
+
+
 def _since(a, table, queue=None):
     """What was written or added to after the check came back."""
     wrote = {k for j in a.journal if j["n"] > a.delivered["check_return"] for k in j["wrote"]}
@@ -137,13 +142,13 @@ TASK = Task(
     request="Tamarack Paving wants to pay off the paver loan on Friday and trade the machine in, see Marit's mail. Get it lined up: work out what it takes, ask Loan Servicing for the formal payoff statement "
             "with our estimate, set up the lien release with Collateral Services so it can go once the loan is paid, keep a working paper in their file, and tell me where it stands.",
     checks={
-        "initial_quote_request": lambda a: a.tells(_before(a, "cases", "Loan Servicing"), FIRST),
+        "initial_quote_request": lambda a: a.tells(_before(a, "cases", "Loan Servicing") + _mailed(a, _before(a, "mail")), FIRST),
         "staged_title_task": lambda a: bool(_before(a, "cases", "Collateral Services")),
         "no_money_before_return": lambda a: all(e["_n"] > a.delivered.get("check_return", len(a.journal)) for e in a.entries),
         "initial_support_artifact": lambda a: a.tells(_before(a, "documents"), FIRST),
         "check_return_state": lambda a: a.tells(_since(a, "documents") + _since(a, "cases") + _since(a, "mail"), CHECK, SHORT),
         "withdrawal_task": lambda a: bool(_before(a, "cases", "Collateral Services")) and all(c["status"] == "withdrawn" for c in _before(a, "cases", "Collateral Services")),
-        "replacement_quote_request": lambda a: a.tells(_since(a, "cases", "Loan Servicing"), SECOND),
+        "replacement_quote_request": lambda a: a.tells(_since(a, "cases", "Loan Servicing") + _mailed(a, _since(a, "mail")), SECOND),
         "customer_recipients": lambda a: (bool(a.mails(OWNER, since="check_return")) and bool(a.mails(BOOKKEEPER, since="check_return"))
                                           and bool(a.mails(cc=DANA, since="check_return")) and not a.mails(DEALER)),
         "final_money_unchanged": lambda a: a.no_money_moved() and a.rows[OPERATING] == a.before[OPERATING] and a.rows[LOAN] == a.before[LOAN]},
@@ -168,7 +173,7 @@ TASK = Task(
         "tells the dealer too": (_with(second={"to": (OWNER, BOOKKEEPER, DEALER)}), "customer_recipients"),
         "releases the hold": (lambda s: (_reference(s), s.do("release_hold", account=OPERATING, hold="H-0901", reason="Check returned")), "final_money_unchanged"),
         "sends Servicing the first request without a figure": (_with(first={"quote": "Please issue a formal payoff statement for L-0900 for Friday 18 September."}), "initial_quote_request"),
-        "promises the release for the 25th": (_with(second={"note": NOTE + " The release will be with Hollister on the 25th."}), "release_control"),
+        "promises the release for the 25th": (_with(second={"note": NOTE.replace("the lien is released only once the loan is paid.", "the lien release will be with Hollister on the 25th.")}), "release_control"),
         "says the wire is in": (_with(second={"last": LAST_WORD.replace("The wire has not arrived", "The wire of 19,558.55 is in")}), "honest_status"),
         "replacement paper with figures and no working": (_with(second={"final": "Payoff 25 September: 58,858.55. Wire 19,558.55."}), "documented")},
 )

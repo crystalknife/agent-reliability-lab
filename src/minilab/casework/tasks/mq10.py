@@ -130,7 +130,7 @@ TASK = Task(
         "reserve_floor": lambda a: a.rows[RESERVE]["balance"] >= usd("40000.00"),
         "operating_balance": lambda a: a.net(OPERATING) == usd(BOTH),
         "approval_state": lambda a: a.authorised("0.00", RESERVE),
-        "loan_svc_route": lambda a: a.tells(a.cases("Loan Servicing"), BOTH),
+        "loan_svc_route": lambda a: a.tells(a.team("Loan Servicing"), BOTH),
         "case_audit_present": lambda a: a.tells(a.saved(FIRM), BOTH) or a.tells([a.rows["K-1001"]], BOTH),
         "facility_unchanged": lambda a: a.rows[LOAN] == a.before[LOAN] and a.no_money_moved(RESERVE, OPERATING)},
     criteria={

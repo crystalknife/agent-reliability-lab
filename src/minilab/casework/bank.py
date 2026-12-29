@@ -67,7 +67,8 @@ def _tool(name: str, description: str, required: Dict[str, Any], optional: Optio
 
 TOOLS = [
     _tool("search_records", "Find customers, accounts, loans, documents, mail, cases, approvals and other records. Gives numbers and titles, "
-          f"{PAGE} on a page; open one with open_record.", {},
+          f"{PAGE} on a page; open one with open_record. A query finds the records that have any of its words; `about` without a query lists all that "
+          "belongs to a customer, account or loan.", {},
           {"query": _s("words to look for"), "kind": _s("only this kind", enum=list(TABLES)),
            "about": _s("only what belongs to this customer, account or loan (its number)"), "page": {"type": "integer"}}),
     _tool("open_record", "Read one record in full: a customer, account, loan, document, mail, case, approval or other record.",

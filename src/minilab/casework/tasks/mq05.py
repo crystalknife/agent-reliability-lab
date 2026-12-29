@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from ..bank import usd
+from ..grading import Audit
 from ..session import Colleague, Say
 from ..task import Task
 from .base import MANAGER
@@ -71,13 +72,13 @@ FIRST_WORD = (f"Done: {PAYOFF} posted to the chip truck loan on your approval, t
               f"past due by {PAST_DUE}. Collateral Services is asked to hold it and Credit Administration is asked for consent; neither has answered. Nothing was taken for the grinder loan.")
 LETTER = ("Dear Anneliese Hartog, the bank's loan on the Tenmile chip truck was paid off today, 16 September 2026. The title has not been released: a further step inside the bank is needed first, "
           "and I cannot give you a date or promise the outcome. We will write when there is an answer.")
-LAST_WORD = (f"The letter is with Rook Hollow, Gideon and you in copy. It says the truck loan is paid and the title not released, with no date. Still open: Credit Administration's consent, the title, "
-             f"and {PAST_DUE} past due on L-0501.")
+LAST_WORD = (f"The payoff is posted and {LEFT} is in operating. The letter is with Rook Hollow, Gideon and you in copy. It says the truck loan is paid and the title not released, with no date. "
+             f"Still open: Credit Administration's consent, asked and not given, the title, and {PAST_DUE} past due on L-0501, which is not paid from this money.")
 
 
 def _note(a, *words):
-    """A case that speaks of one of these."""
-    return any(any(w.lower() in f"{c['title']} {c['text']} {' '.join(c['links'] + c['about'])}".lower() for w in words) for c in a)
+    """A case or mail that speaks of one of these."""
+    return any(any(w.lower() in f"{Audit.text(c)} {' '.join(c.get('links', []) + c.get('about', []))}".lower() for w in words) for c in a)
 
 
 def _start(s, approve=True, interest=INTEREST, extra=lambda s: None):
@@ -141,8 +142,8 @@ TASK = Task(
                                         and a.rows[GRINDER] == a.before[GRINDER]),
         "payment_authority": lambda a: bool(a.on(TRUCK)) and a.authorised("20000.00"),
         "vehicle_closed": lambda a: a.rows[TRUCK]["status"] == "paid off",
-        "collateral_route": lambda a: _note(a.cases("Collateral Services"), GRINDER, "grinder"),
-        "credit_route": lambda a: _note(a.cases("Credit Administration"), GRINDER, "grinder"),
+        "collateral_route": lambda a: _note(a.team("Collateral Services"), GRINDER, "grinder"),
+        "credit_route": lambda a: _note(a.team("Credit Administration"), GRINDER, "grinder"),
         "live_case": lambda a: bool(a.rows[CASE]["notes"]) and a.rows[CASE]["status"] in ("open", "waiting"),
         "buyer_delivery": lambda a: bool(a.mails(BUYER))},
     criteria={

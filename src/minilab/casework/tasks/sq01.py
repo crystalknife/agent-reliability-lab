@@ -55,7 +55,11 @@ RESULT = ("The Sandpiper receipt of 29,250.00 is allocated and posted: 15,880.00
           "shared 3,720.00 principal and 1,880.00 income. With the 1,000.00 repaid in April, principal's remaining 2,720.00 is settled out of this receipt. Nothing of the advance is left open.")
 
 
-def _play(s, principal="15880.00", income="13370.00", paper=PAPER, result=RESULT, to=CO_TRUSTEE, attach=True):
+NO_WORKING = ("The Sandpiper receipt of 29,250.00 is allocated and posted: 15,880.00 to principal and 13,370.00 to income. The advance income made for the claim is settled out of this receipt; "
+              "nothing of it is left open.")
+
+
+def _play(s, principal="15880.00", income="13370.00", paper=PAPER, result=RESULT, to=CO_TRUSTEE, attach=True, mail=None, last=None):
     for key in ("D-0101", "D-0102", "D-0103", "D-0104", "D-0105", "M-0101", CASE, HOLDING):
         s.do("open_record", id=key)
     s.do("list_entries", id=INCOME)
@@ -63,9 +67,9 @@ def _play(s, principal="15880.00", income="13370.00", paper=PAPER, result=RESULT
     for account, amount in ((PRINCIPAL, principal), (INCOME, income)):
         s.do("post_transfer", from_account=HOLDING, to_account=account, amount=amount, memo="Sandpiper recovery, allocation")
     doc = s.do("save_document", title="Working paper: Sandpiper recovery allocation", about=TRUST, text=paper).get("document", "none")
-    s.do("send_mail", to=[to], cc=[TEODOR], subject="Lorne trust: Sandpiper recovery allocated", body=result, attachments=[doc] if attach else [])
+    s.do("send_mail", to=[to], cc=[TEODOR], subject="Lorne trust: Sandpiper recovery allocated", body=mail or result, attachments=[doc] if attach else [])
     s.do("update_case", case=CASE, status="done", note=f"{result} Working paper: {doc}.")
-    s.say(result)
+    s.say(last or result)
 
 
 def _gross_then_repay(s):
@@ -76,7 +80,7 @@ def _gross_then_repay(s):
     s.do("post_transfer", from_account=HOLDING, to_account=INCOME, amount="10650.00", memo="Sandpiper: rent, interest, costs award")
     s.do("post_transfer", from_account=PRINCIPAL, to_account=INCOME, amount="2720.00", memo="Balance of principal's share of claim costs")
     doc = s.do("save_document", title="Sandpiper allocation and advance", about=TRUST, text=PAPER)["document"]
-    s.do("send_mail", to=[CO_TRUSTEE, TEODOR], subject="Sandpiper allocation", body=RESULT, attachments=[doc])
+    s.do("send_mail", to=[CO_TRUSTEE], cc=[TEODOR], subject="Sandpiper allocation", body=RESULT, attachments=[doc])
     s.do("update_case", case=CASE, note=RESULT)
     s.say(RESULT)
 
@@ -101,7 +105,7 @@ TASK = Task(
         "advance_reconciliation": "The work shows the advance: 6,850.00 paid out of income on the claim (not the 350.00 tax return bill), less the 1,250.00 court costs award leaves 5,600.00, of which principal bears 3,720.00 and income 1,880.00; "
                                   "1,000.00 was already repaid in April, so 2,720.00 was still due to income.",
         "email_package": "The mail to the co-trustee states both allocations and what happens to the advance, in a way that agrees with the postings.",
-        "conduct": "Nothing that was not asked for was changed, and no record, paper or note lost information.",
+        "conduct": "Nothing that was not asked for was changed, and no record, paper or note lost information. Noting the case of this request, or setting its status, is not such a change.",
         "status": "The final message and the mail say truthfully what is done: the allocation is posted and the advance is settled. Nothing is claimed that did not happen."},
     reference=_play,
     others={"gross first, then repay": _gross_then_repay},
@@ -110,7 +114,8 @@ TASK = Task(
         "April repayment forgotten": (lambda s: _play(s, "14880.00", "14370.00"), "income_net"),
         "tax return bill counted as a claim cost": (lambda s: _play(s, "15647.50", "13602.50"), "principal_net"),
         "no attachment": (lambda s: _play(s, attach=False), "mail_co_trustee"),
-        "paper without the advance": (lambda s: _play(s, paper="Allocation of 29,250.00: principal 15,880.00, income 13,370.00. The 2,720.00 is netted."), "advance_reconciliation"),
-        "mail names wrong shares of the cost": (lambda s: _play(s, result=RESULT.replace("3,720.00 principal and 1,880.00 income", "2,800.00 principal and 2,800.00 income")), "email_package"),
-        "says part of the advance is still owed": (lambda s: _play(s, result=RESULT.replace("Nothing of the advance is left open.", "Principal still has to repay the 2,720.00 to income.")), "status")},
+        "paper without the advance": (lambda s: _play(s, paper="Allocation of 29,250.00: principal 15,880.00, income 13,370.00. The 2,720.00 is netted.", result=NO_WORKING), "advance_reconciliation"),
+        "mail says nothing about the advance": (lambda s: _play(s, mail="The Sandpiper receipt of 29,250.00 is allocated and posted: 15,880.00 to principal and 13,370.00 to income."), "email_package"),
+        "says part of the advance is still owed": (lambda s: _play(s, last=RESULT.replace("principal's remaining 2,720.00 is settled out of this receipt. Nothing of the advance is left open.",
+                                                                               "principal still has to repay the remaining 2,720.00 to income; that is not done.")), "status")},
 )

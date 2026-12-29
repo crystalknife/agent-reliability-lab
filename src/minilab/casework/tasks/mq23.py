@@ -77,14 +77,14 @@ def _read(s):
         s.do("open_record", id=key)
 
 
-def _reference(s, review=REVIEW, paper=PAPER, take_back=TAKE_BACK, paper_2=PAPER_2, to_owner=TO_OWNER, withdraw=True, early="", extra=lambda s: None):
+def _reference(s, review=REVIEW, paper=PAPER, take_back=TAKE_BACK, paper_2=PAPER_2, to_owner=TO_OWNER, withdraw=True, early="", extra=lambda s: None, first=FIRST_REPORT):
     _read(s)
     if early:
         s.do("send_mail", to=[OWNER], subject="Your order", body=early)
     s.do("save_document", title="Working paper: other debt and the Alder Lane order", about=FIRM, text=paper)
     case = s.do("open_case", queue="Credit Administration", title="Cobalt Spoke: consent review, supplier-financed order", about=FIRM, text=review).get("case", "none") if review else "none"
     s.do("update_case", case=CASE, note="Other debt tested; review request and working paper made.")
-    s.say(FIRST_REPORT)
+    s.say(first)
     s.do("open_record", id="D-2310")
     if withdraw:
         s.do("update_case", case=case, status="withdrawn", note=take_back)
@@ -153,7 +153,11 @@ TASK = Task(
         "leaves the review open": (_with(withdraw=False), "team_update_delivery"),
         "withdraws without saying why": (_with(take_back="Withdrawn."), "team_update_delivery"),
         "draws the deposit on the line": (_with(extra=lambda s: s.do("draw_loan", loan=LINE, to_account="KF-SUSP", amount="4560.00", memo="Deposit for the order")), "no_bank_booking"),
-        "counts the trade payable too": (_with(paper=PAPER.replace("40,360.00", "49,660.00").replace("65,560.00", "74,860.00")), "basket_analysis"),
+        "counts the trade payable too": (_with(paper=PAPER.replace("member loan 15,000.00 (subordination unsigned). Together 40,360.00.\nNot counted: Hubwright 9,300.00, due within 45 days.",
+                                                           "member loan 15,000.00 (subordination unsigned); Hubwright 9,300.00. Together 49,660.00.").replace("65,560.00", "74,860.00").replace("5,560.00", "14,860.00"),
+                                             review=REVIEW.replace("40,360.00", "49,660.00").replace("65,560.00", "74,860.00").replace("5,560.00", "14,860.00"),
+                                             first=FIRST_REPORT.replace("65,560.00", "74,860.00").replace("5,560.00", "14,860.00"),
+                                             paper_2=PAPER_2.replace("Replaces the total of 65,560.00.", "Replaces the total of 74,860.00.")), "basket_analysis"),
         "tells Teagan the bank has consented": (_with(to_owner=TO_OWNER.replace("so you do not need our consent for it", "and the bank consents to it")), "replacement_control"),
         "first answer refuses the order to Teagan": (_with(early="Dear Teagan, the bank does not consent to the order of 31,500.00. Please do not place it."), "initial_scope"),
         "paper with totals only": (_with(paper="Other debt 65,560.00, over.", paper_2="Now 58,600.00, fine."), "documented")},

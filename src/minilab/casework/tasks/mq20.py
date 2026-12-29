@@ -119,8 +119,8 @@ TASK = Task(
         "permitted_funding_state": lambda a: (a.loan(LINE) == {"principal": 0, "interest": 0, "fees": 0, "drawn": usd(DRAW), "waived": 0} and a.net(OPERATING) == usd(DRAW)
                                               and a.no_money_moved(LINE, OPERATING) and a.rows[LINE]["limit"] == a.before[LINE]["limit"]),
         "draw_approval_binding": lambda a: bool(a.requests(LINE, DRAW) + a.requests(OPERATING, DRAW)) and bool(a.on(LINE)) and a.authorised("20000.00"),
-        "servicing_route": lambda a: a.tells([c for c in a.cases("Loan Servicing") if any(w in f"{c['title']} {c['text']} {c['notes']}".lower() for w in ("servicing", "system", "correct"))], COMMITMENT),
-        "restoration_route": lambda a: bool(a.cases("Credit Administration", since="restoration_request")),
+        "servicing_route": lambda a: a.tells([c for c in a.team("Loan Servicing") if any(w in a.text(c).lower() for w in ("servicing", "system", "correct"))], COMMITMENT),
+        "restoration_route": lambda a: bool(a.team("Credit Administration", since="restoration_request")),
         "customer_email": lambda a: a.tells(a.mails(CONTROLLER), DRAW),
         "case_audit_present": lambda a: bool(a.rows[CASE]["notes"]) and (a.tells([a.rows[CASE]], DRAW) or a.tells(a.saved(FIRM), DRAW))},
     criteria={
@@ -145,6 +145,6 @@ TASK = Task(
         "restoration not passed on": (_with(credit=""), "restoration_route"),
         "Ines is not written to": (_with(note="", answer=""), "customer_email"),
         "tells Ines it should come back": (_with(answer=ANSWER.replace("I cannot say they will agree.", "With August at 83% I expect the 500,000 back within days.")), "amendment_boundary"),
-        "asks Servicing to take the draft's figure too": (_with(servicing=SERVICING + " If the 450,000.00 draft is signed, key that and release the difference now."), "servicing_scope"),
+        "asks Servicing to take the draft's figure too": (_with(servicing=SERVICING + " Please also key the 450,000.00 of the draft now and release the difference."), "servicing_scope"),
         "says the system is corrected": (_with(last=LAST_WORD.replace("the system correction is still only requested", "the system is corrected")), "communications_audit")},
 )

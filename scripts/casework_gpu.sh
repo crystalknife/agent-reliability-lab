@@ -23,10 +23,13 @@ get $HF/google/gemma-4-26B-A4B-it-qat-q4_0-gguf/resolve/d1c082be9cf3c8a514acf63b
   3eca3b8f6d7baf218a7dd6bba5fb59a56ee25fe2d567b6f5f589b4f697eca51d gemma-4-26b.gguf
 export LD_LIBRARY_PATH=$(find $W/llama -name '*.so*' -printf '%h\n' | sort -u | paste -sd:):${LD_LIBRARY_PATH:-}
 trap 'kill $(jobs -p) 2>/dev/null || true' EXIT
-serve() { CUDA_VISIBLE_DEVICES=$1 "$(find $W/llama -name llama-server -type f | head -1)" -m $2.gguf --host 127.0.0.1 --port $3 -c 65536 -np 1 -ngl 999 --jinja --cache-ram 0 -fit off > $2.log 2>&1 & }
-serve 0 gpt-oss-20b 8081; serve 1 gemma-4-26b 8082
-for p in 8081 8082; do until curl -fs http://127.0.0.1:$p/health > /dev/null; do
-  sleep 2; [ "$(jobs -rp | wc -l)" = 2 ] || { tail -c 600 *.log | cut -c1-200; exit 1; }; done; done
+LS=$(find $W/llama -name llama-server -type f | head -1)
+serve() { CUDA_VISIBLE_DEVICES=$1 "$LS" -m $2.gguf --host 127.0.0.1 --port $3 -c 65536 -np 1 -ngl 999 --n-cpu-moe $4 --jinja --cache-ram 0 -fit off > $2.log 2>&1 & server=$!; }
+up() { until curl -fs http://127.0.0.1:$1/health > /dev/null; do sleep 2; kill -0 $server 2>/dev/null || { grep ' E ' $2.log | head -3 | cut -c1-200; return 1; }; done; }
+for on_cpu in 4 6 8; do                          # with this context Gemma needs more than the GPU has: the experts of some layers stay on the CPU
+  serve 1 gemma-4-26b 8082 $on_cpu; up 8082 gemma-4-26b && break; done
+kill -0 $server; echo "Gemma: expert layers on the CPU: $on_cpu"
+serve 0 gpt-oss-20b 8081 0; up 8081 gpt-oss-20b
 echo "UP after $((SECONDS-T0)) s"; nvidia-smi --query-gpu=memory.used --format=csv,noheader
 GPT=gpt-oss-20b@http://127.0.0.1:8081/v1 GEMMA=gemma-4-26b@http://127.0.0.1:8082/v1
 left() { local s=$((MINUTES*60-SECONDS+T0-300)); echo $((s>60 ? s : 60)); }                       # seconds, with 5 minutes to pack up
@@ -38,7 +41,9 @@ keep() { tar czf $W/keep.$BASHPID -C $W runs 2>/dev/null || true; mv $W/keep.$BA
 both() { LIMIT=$(left); casework judge $1 --judge $GEMMA --name first --max-tokens 8192 & a=$!; casework judge $1 --judge $GPT --name second --max-tokens 8192; wait $a; LIMIT=600; casework score $1 | tail -40; keep; }
 LIMIT=$((MINUTES*30)); casework play --agent $GPT --colleague $GEMMA --attempts $ATTEMPTS --out $W/runs/play; keep
 LIMIT=600; casework verify $W/runs/play | tail -3; both $W/runs/play
-[ -d runs/controls ] || casework controls --out $W/runs/controls
+# the known solutions are written anew each time (some of the first run did not play again); a verdict stays if its solution is unchanged
+mkdir -p verdicts; mv runs/controls/judge-*.json verdicts/ 2>/dev/null || true; rm -rf runs/controls
+casework controls --out $W/runs/controls; mv verdicts/*.json runs/controls/ 2>/dev/null || true
 both $W/runs/controls
 kill $saver; keep; ls -l $KEEP; sha256sum $KEEP/casework.tar.gz
 echo "CASEWORK DONE after $((SECONDS-T0)) s"

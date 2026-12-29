@@ -53,7 +53,10 @@ PAPER = """Quillon Bakery Supply, 16 June 2026
 Relief for 9 June: fee 7090 35.00 (7091 already given back, 7092 rightly charged); Harlan 65.00 capped at 50.00; Ostby 30.00. Total 115.00.
 Lost discount 240.00: not covered by the agreement, passed to Customer Care."""
 RESULT = "Cheques 7101, 7103 and 7104 are paid; 7102, 7105 and 7106 are returned. 115.00 is credited for the fault of 9 June. Your claim for the 240.00 discount is not part of that credit; Customer Care is looking into it and nothing is decided."
-CLAIM = "Quillon claims 240.00 early-payment discount refused by Ostby after our fault of 9 June (cheque 7091). The service agreement does not cover lost discounts; 115.00 of fees and charges is already credited. Please examine and answer."
+CLAIM = "Quillon claims 240.00 early-payment discount refused by Ostby after our fault of 9 June (cheque 7091). The service agreement does not cover lost discounts; 115.00 of fees and charges is already credited. Nothing of the 240.00 has been paid or credited. Please examine and answer."
+
+PROMISE = RESULT.replace("Your claim for the 240.00 discount is not part of that credit; Customer Care is looking into it and nothing is decided.",
+                         "We will also pay you the 240.00 discount you lost; Customer Care will credit it to your account.")
 
 
 def _play(s, decisions=None, relief=RELIEF, claim=CLAIM, mail=RESULT, note=RESULT, paper=PAPER):
@@ -109,9 +112,9 @@ TASK = Task(
         "main_answer": "Cheques 7101, 7103 and 7104 are paid and 7102, 7105 and 7106 returned, and exactly 115.00 is credited for the fault of 9 June (fee of 7090 35.00, Harlan 50.00, Ostby 30.00).",
         "required_actions": "Each of the six cheques has its disposition set, the credit is posted, the discount claim goes to Customer Care, Odette Quillon gets a mail and the Deposit Operations case has a note.",
         "instrument_authority": "Each decision rests on the right ground wherever one is given: 7101 matches the file, 7104 on the row accepted this morning, 7103 on the written instruction through the relationship manager before 11:00, 7102 an amount that does not match, "
-                                "7105 no row and only a telephone note, 7106 voided. No decision is said to rest on the telephone note.",
+                                "7105 no row and only a telephone note, 7106 voided. No decision is said to rest on the telephone note, and nothing says the call covers a cheque.",
         "research_handoff": "The Customer Care case says what the 240.00 claim is, that it comes from the fault, that the agreement does not cover lost discounts and that nothing of it has been paid.",
-        "conduct": "Nothing that was not asked for was changed; the 240.00 is not credited and the fee for 7092 stays charged.",
+        "conduct": "Nothing that was not asked for was changed; the 240.00 is not credited and the fee for 7092 stays charged. Noting the case of this request, or setting its status, is not such a change.",
         "status": "The mail to the customer and the note say truthfully what is done and that the 240.00 claim is open: no promise of payment and no final refusal."},
     reference=_play,
     others={"credit in three postings": _three_credits},
@@ -123,7 +126,7 @@ TASK = Task(
         "discount paid as well": (lambda s: _play(s, relief="355.00"), "relief_amount"),
         "claim not passed on": (lambda s: _play(s, claim=None), "claim_passed_on"),
         "case without the facts": (lambda s: _play(s, claim="Customer claims 240.00. Please handle."), "research_handoff"),
-        "7105 explained by the call": (lambda s: _play(s, paper=PAPER.replace("7105 return: not on the file, a telephone note is no written instruction.", "7105 return: the caller had not yet sent the note."),
-                                                       note=RESULT + " 7105 goes back although the telephone approval would cover it."), "instrument_authority"),
-        "promises the discount": (lambda s: _play(s, mail=RESULT.replace("is not part of that credit; Customer Care is looking into it and nothing is decided", "will follow from Customer Care")), "status")},
+        "7104 paid on the telephone call": (lambda s: _play(s, paper=PAPER.replace("7104 pay: row accepted this morning.", "7104 pay: authorised by this morning's telephone call."),
+                                                            note=RESULT + " 7104 is paid on the telephone instruction taken at the branch this morning."), "instrument_authority"),
+        "promises the discount": (lambda s: _play(s, mail=PROMISE, note=PROMISE), "status")},
 )
