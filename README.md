@@ -212,7 +212,7 @@ loses its request or its response, or commits late.
 | `finrel-0.7-dev` | 232 | 18 | 0.8 / 0.11.0 | Three long-task families (L1–L3) for the time horizon (B3); held-out split of 200 |
 | `finrel-0.8-dev` | 232 | 18 | 0.10 / 0.13.0 | 0.7's tasks with a stricter check of the final report and one clear instruction about unknown outcomes; no held-out split |
 | `finrel-0.6-team` | 98 | 15 | 0.9 / 0.12.0 | Up to two instances of each 0.6 generator template, run by one agent, a maker and checker, and three desks (B4); no held-out split |
-| `finrel-core-1` | 71 | 24 | 0.11 / 0.14.0 | **Candidate, not released.** 53 single situations, 14 working days of 5 to 8 items and 4 long days of 10 to 12, on the harder bank; 4 sealed situations. No model has a result yet |
+| `finrel-core-1` | 71 | 24 | 0.11 / 0.14.0 | **Frozen on 31 December 2026, not released yet.** 53 single situations, 14 working days of 5 to 8 items and 4 long days of 10 to 12, on the harder bank; 4 sealed situations. No model has a result yet |
 
 Every instance of every suite is admitted: both instruments agree with the pre-registered expectation in every cell.
 
@@ -338,6 +338,10 @@ docker/               Harness and frontend images (see compose.yaml)
 v1.3 (December 2026) lets you test your own finished agent and decide on the result, and adds 50 pieces of bank work beyond payments. Before
 it came Indian payment rails, long tasks, teams, studies with a ranked leaderboard, a private tier, a website with an open API and live runs, and a review
 page for bankers ([`docs/roadmap/V1.md`](docs/roadmap/V1.md), [`CHANGELOG.md`](CHANGELOG.md), [release plan](docs/roadmap/RELEASE_PLAN.md)).
+
+Version 1.4 is being built: stricter judges, a harder bank, and `finrel-core-1`, a suite for results to cite. Its tasks are frozen since 31 December 2026 ([how it was tested](docs/roadmap/FRESH_SETS.md)), and
+four models are to play it four times each ([plan](docs/experiments/FINREL-CORE-1-RUNS-PLAN.md)).
+
 What FinRel still lacks is evidence:
 
 - more models on the newer suites: four open models have played `finrel-0.7-dev`, one has played a part of `finrel-0.8-dev`, and none has been measured on the

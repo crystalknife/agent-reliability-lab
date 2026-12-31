@@ -108,6 +108,10 @@ export function FinRelPage() {
               Bank work beyond payments, <span className="font-mono">finrel-casework</span>, is not in this table: a language model judges it, so its results are kept apart, and none is published yet.{" "}
               <a href={`${REPO}/docs/operations/CASEWORK.md`} target="_blank" rel="noreferrer" className="underline">Read how it works.</a>
             </p>
+            <p className="mt-3 text-sm text-[var(--color-ink-soft)]">
+              <span className="font-mono">finrel-core-1</span> is the suite for results to cite: 71 situations on a harder bank, 18 of them whole working days. Its tasks are frozen since 31 December 2026. It comes with version 1.4.0, so the released package does not have it yet.{" "}
+              <a href={`${REPO}/docs/roadmap/CORE_1.md`} target="_blank" rel="noreferrer" className="underline">Read what stays fixed for 12 months.</a>
+            </p>
           </div>
           {results.entries.length > 0 && <Leaderboard results={results} />}
           {results.entries.length === 0 && (

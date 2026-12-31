@@ -26,6 +26,8 @@ export const GUIDES: { title: string; docs: [string, string, string][] }[] = [
   { title: "Understand the benchmark", docs: [
     ["FinRel methodology", "What is measured, how, and what the numbers do not say", "docs/methodology/FINREL.md"],
     ["Dataset card", "The suites, their splits, licence and limits", "docs/methodology/FINREL_DATASET_CARD.md"],
+    ["The core suite", "71 situations that stay fixed for 12 months, from version 1.4.0", "docs/roadmap/CORE_1.md"],
+    ["The checkers, tested", "Four sets of cases by authors who had not seen them", "docs/roadmap/FRESH_SETS.md"],
     ["The full index", "Every document of the project, by what you want to do", "docs/README.md"],
   ] },
   { title: "Work with it", docs: [
