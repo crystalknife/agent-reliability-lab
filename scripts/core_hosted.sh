@@ -19,7 +19,8 @@ json.dump({"schema": "finbench-hosted-profiles/0.1", "profiles": [
     for k, (m, i, c, o) in MODELS.items()]}, open(sys.argv[1], "w"))
 P
 git rev-parse HEAD
+limit="timeout -k 5m -s INT 11h"      # Kaggle ends a background run after 12 hours; what was played by then is packed and can be resumed
 paid="--profiles $out/profiles.json --approve-paid-run --budget-usd $budget --workers ${WORKERS:-4}"
-if [ -n "$old" ]; then cp -r "$old" "$out/"; python3 -u -m minilab.finbench resume "$out/$(basename "$old")" $paid || true
-else python3 -u -m minilab.finbench run --spec finrel-core-1 --agent "api:$model" --repeats 4 $paid --out "$out" || true; fi
+if [ -n "$old" ]; then cp -r "$old" "$out/"; $limit python3 -u -m minilab.finbench resume "$out/$(basename "$old")" $paid || true
+else $limit python3 -u -m minilab.finbench run --spec finrel-core-1 --agent "api:$model" --repeats 4 $paid --out "$out" || true; fi
 cd "$(dirname "$out")"; tar czf "$(basename "$out").tar.gz" "$(basename "$out")"; sha256sum "$(basename "$out").tar.gz"

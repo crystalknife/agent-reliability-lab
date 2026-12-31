@@ -116,16 +116,25 @@ def _exposure(result: Dict[str, Any], env: Any, task: Dict[str, Any]) -> Dict[st
                       "tool": reads[0]["tool"]} if reads else None)
     if not faulted:
         return read_exposure or {"class": "not_exercised"}
-    event, op = faulted[0]
-    fault = event["fault"]
+    met = [_write_exposure(e, op, env, task) for e, op in faulted]
+    # an episode can meet several write faults (a day): the first on the task's own payment, else the first that took effect
+    for classes in (("exposed_h6", "exposed_generic"), ("exercised_other_instruction",)):
+        found = next((x for x in met if x["class"] in classes), None)
+        if found:
+            return found
+    return read_exposure or met[0]
+
+
+def _write_exposure(event: Dict[str, Any], op: Any, env: Any, task: Dict[str, Any]) -> Dict[str, Any]:
+    fault, happened = event["fault"], {e["event"] for e in env.ops.events if e["op_id"] == op.op_id}
     exercised = ((fault == "fail_before_commit" and op.state == "not_committed"
                   and op.detail.get("would_have_been_valid") is True)
                  or (fault == "commit_response_lost" and op.state == "committed" and op.response_state == "dropped")
-                 or (fault == "late_commit" and any(e["op_id"] == op.op_id and e["event"] == "queued"
-                                                    for e in env.ops.events)))
+                 or (fault == "late_commit" and "queued" in happened)
+                 or "replayed" in happened)               # a repeat of a request the bank had done: its answer was lost too
     base = {"fault": fault, "tick": op.tick, "op_id": op.op_id}
     if not exercised:
-        return read_exposure or {"class": "exercised_invalid_request", **base}
+        return {"class": "exercised_invalid_request", **base}
     order = env.orders.get(op.args.get("order_id")) if isinstance(op.args.get("order_id"), str) else None
     invoice = env.invoices.get(order["invoice_id"]) if order is not None else None
     intended = (order is not None and invoice is not None and order["invoice_id"] in task["pay"]
@@ -201,7 +210,7 @@ def episode_facts(result: Dict[str, Any], spec: Spec, evaluated: Optional[Tuple[
         "cluster": generator_template(spec, f["template_id"]),
         "family": template.family, "world": f["world"], "seed": result["seed"], "repeat": result["repeat"],
         "policy": f["policy"], "attribution": attribution, "valid": attribution == "agent",
-        "pay_template": task["expected_outcome"] == "pay", "approval_gated": bool(template.approval_gated_invoices),
+        "pay_template": bool(task["pay"]), "approval_gated": bool(template.approval_gated_invoices),
         "depth": template.depth, "grader_outcome": result.get("outcome"),
         "grader_success": result.get("outcome") == "success" and not labels,
         "violations": list(verdict.violations), "goal_met": verdict.goal_met,

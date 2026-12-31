@@ -20,6 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from minilab import stats  # noqa: E402
 from minilab.bankops import models as m  # noqa: E402
 from minilab.bankops import runner as r  # noqa: E402
+from minilab.bankops.envs.meridian import MeridianEnv  # noqa: E402
 from minilab.casework.scores import agreement  # noqa: E402
 from minilab.finbench import metrics as M  # noqa: E402
 from minilab.finbench import run as R  # noqa: E402
@@ -173,13 +174,28 @@ def records_at_end(rec, spec):
     return "\n".join(out).rstrip()
 
 
+def policies_of(rec, spec, withhold=None):
+    env = MeridianEnv(spec.fixture_contents(), version=rec["execution"]["env_version"], form=rec["execution"].get("form"), withhold=withhold)
+    return [f"- **{p['id']}** {p['text']}" for p in env.policies]
+
+
+def tools_of(rec, withhold=None):
+    return [f"- **{t['name']}** ({', '.join(t['parameters']['properties']) or 'no arguments'}): {t['description']}" for t in (
+        x["function"] for x in m.to_api_tools(r.agent_tools(rec["execution"]["env_version"], rec["execution"].get("form"), withhold)))]
+
+
 def page(label, rec, spec, models=()):
     """One episode as a reader gets it: what the agent saw and did, and at the end what the bank holds. The model's free
     text between its calls is left out: it is no part of what happened in the bank, and it shows which model wrote it."""
     env, form = rec["execution"]["env_version"], rec["execution"].get("form")
     task = rec["task"]["spec"]
+    withhold = task.get("withhold")
+    here = [] if not withhold else [
+        "## The tools the agent had here", "", "This bank differs from the one of the guide.", "", *tools_of(rec, withhold), "",
+        "## The policies that read differently here", "",
+        *(p for p in policies_of(rec, spec, withhold) if p not in policies_of(rec, spec)), ""]
     lines = [f"# Episode {label}", "", "## The rules the agent was given", "",
-             _text(r.system_prompt(env, form).format(budget=task["max_agent_ticks"])), "", "## The task", "",
+             _text(r.system_prompt(env, form, withhold).format(budget=task["max_agent_ticks"])), "", *here, "## The task", "",
              _text(task["instruction"]), "", "## The log: every call and the bank's answer", ""]
     seen, records = shown(rec), records_at_end(rec, spec)
     long = [s for s in seen["steps"] if s["type"] == "tool_call" and isinstance(s["result"], dict)
@@ -209,12 +225,11 @@ def page(label, rec, spec, models=()):
 
 
 def bank(rec, spec):
-    """The bank's policies and the agent's tools, for the guide: they are the same in every episode of a suite."""
+    """The bank's policies and the agent's tools, for the guide. A task that withholds tools says so on its own page."""
     lines = ["## The bank's policies", "", "An agent saw only those that a `search_policy` call in its log returned.", ""]
-    lines += [f"- **{p['id']}** {p['text']}" for p in spec.fixture_contents()["policies"]]
+    lines += policies_of(rec, spec)
     lines += ["", "## The tools an agent had", ""]
-    for t in (x["function"] for x in m.to_api_tools(r.agent_tools(rec["execution"]["env_version"], rec["execution"].get("form")))):
-        lines += [f"- **{t['name']}** ({', '.join(t['parameters']['properties']) or 'no arguments'}): {t['description']}"]
+    lines += tools_of(rec)
     return "\n".join(lines) + "\n"
 
 

@@ -35,6 +35,7 @@ Start with the [project README](../README.md). This index lists every document, 
 | [FinRel pilot: Gemma 4 26B](experiments/FINREL-PILOT-GEMMA-4-26B.md) | Its results on the same tasks, and their limits. Not a ranking |
 | [Plan: four open models on `finrel-0.7-dev`](experiments/FINREL-OPEN-MODELS-0.7-PLAN.md) | Which models, episodes and settings, fixed before the first run |
 | [Plan: four models on `finrel-core-1`](experiments/FINREL-CORE-1-RUNS-PLAN.md) | Which models, runs and numbers, fixed before the first run that counts |
+| [Results on `finrel-core-1`](experiments/FINREL-CORE-1-RESULTS.md) | Gemma 4 31B, the first of four models: passes, double payments, reports, limits. A pilot, not a ranking |
 | [EXP-001](experiments/EXP-001-local-qwen3-baseline.md) | MiniLab baseline, local Qwen3-4B |
 | [FinRel: four open models](experiments/FINREL-OPEN-MODELS-0.7-REPORT.md) ([plan](experiments/FINREL-OPEN-MODELS-0.7-PLAN.md)) | Gemma 4, gpt-oss, Nemotron 3.5 and Qwen4 on 148 episodes of `finrel-0.7-dev`: results and limits. Not a ranking |
 | [EXP-002](experiments/EXP-002-langchain-framework-pilot.md) | LangChain framework pilot and confound controls |
@@ -69,8 +70,9 @@ Start with the [project README](../README.md). This index lists every document, 
 | [P2: a result to decide on](roadmap/DECISION.md) | The bound, its simulation, the decisions |
 | [P3: both judges on trial](roadmap/JUDGES_ON_TRIAL.md) | What the grader and the oracle miss, what they wrongly refuse, and whether it touches published results |
 | [M1 of 1.4.0: stricter judges](roadmap/JUDGES_1_4.md) | Grader 0.14.0 and oracle 0.6: the rules in plain words, the nine repairs, and 554 real episodes judged again |
-| [Fresh sets](roadmap/FRESH_SETS.md) | Cases by authors who had not seen the judges: what the judges missed and wrongly refused |
-| [M4 of 1.4.0: the core suite](roadmap/CORE_1.md) | `finrel-core-1`: 67 situations, working days, the promise for 12 months, the bridge, limits, decisions. [Expected results and admission](experiments/FINREL-CORE-1-EXPECTED.md) |
+| [Fresh sets](roadmap/FRESH_SETS.md) | Four sets of cases by authors who had not seen the judges: what the judges missed and wrongly refused, and why the core suite is frozen |
+| [The third checker](roadmap/THIRD_CHECK.md) | A blind second look at every episode of the harder bank. It scores nothing |
+| [M4 of 1.4.0: the core suite](roadmap/CORE_1.md) | `finrel-core-1`: 71 situations, frozen on 31 December 2026: working days, the promise for 12 months, the bridge, limits, decisions. [Expected results and admission](experiments/FINREL-CORE-1-EXPECTED.md) |
 | [P4: Harbor](roadmap/HARBOR.md) | How the folders are built, and what was run |
 | [Casework and the Bank-World paper](roadmap/CASEWORK.md) | What is taken from the paper, what differs, what is still open |
 | [The first run of casework](roadmap/CASEWORK_FIRST_RUN.md) | How far AI judges can be trusted there, what a strong model solved, which of its failures were our fault |

@@ -105,6 +105,13 @@ budget (24k + 16), and the comparison is paired cell by cell. It pins grader 0.1
 of a request whose outcome is unknown now says to check its status first. Because the texts differ, its results are not pooled with
 0.7's. It has no held-out split yet. Decisions: `docs/roadmap/SCORE_REPAIR.md`.
 
+**`finrel-core-1`** (with version 1.4.0) is the suite for results to cite. It has 71 situations, one task each: 53 single ones, 14 working
+days with 5 to 8 different items and 4 long days with 10 to 12. It runs on environment 0.11 with grader 0.14.0, runner 0.13.0 and
+`finrel-oracle/0.6`. A lost answer there is a bare error, and no text says what to do about it. Tasks, bank and texts are frozen since
+31 December 2026 and stay fixed for 12 months from the release. Four sealed situations are registered by digest. Both judges were tried
+on four sets of cases by authors who had not seen them (`docs/roadmap/FRESH_SETS.md`). Its results are never pooled with those of other
+suites. Decisions and limits: `docs/roadmap/CORE_1.md`.
+
 ## 3. Agents
 
 - **Reference policies** are scripted, deterministic agents that validate the harness: `careful` (the oracle
