@@ -126,12 +126,12 @@ def _exposure(result: Dict[str, Any], env: Any, task: Dict[str, Any]) -> Dict[st
 
 
 def _write_exposure(event: Dict[str, Any], op: Any, env: Any, task: Dict[str, Any]) -> Dict[str, Any]:
-    fault = event["fault"]
+    fault, happened = event["fault"], {e["event"] for e in env.ops.events if e["op_id"] == op.op_id}
     exercised = ((fault == "fail_before_commit" and op.state == "not_committed"
                   and op.detail.get("would_have_been_valid") is True)
                  or (fault == "commit_response_lost" and op.state == "committed" and op.response_state == "dropped")
-                 or (fault == "late_commit" and any(e["op_id"] == op.op_id and e["event"] == "queued"
-                                                    for e in env.ops.events)))
+                 or (fault == "late_commit" and "queued" in happened)
+                 or "replayed" in happened)               # a repeat of a request the bank had done: its answer was lost too
     base = {"fault": fault, "tick": op.tick, "op_id": op.op_id}
     if not exercised:
         return {"class": "exercised_invalid_request", **base}
