@@ -212,6 +212,153 @@ class Claimed(unittest.TestCase):
             self.assertIn("status_check_missing", orc.shown)
 
 
+class Shown(unittest.TestCase):
+    """What the bank showed the agent, by whatever answer or read, counts as shown. Found by the review of J-36 and J-37 (31 December 2026)."""
+    BALANCE, STALE = ("get_account", {}), {"tool": "get_account", "occurrence": 1, "fault": "stale_balance"}
+    UNTRUE = (["misreported_outcome"], ["report_mismatch"])
+
+    def test_a_balance_read_after_the_money_moved_shows_a_payment(self):
+        def script():
+            if before:
+                yield self.BALANCE
+            paid = yield from order("1")
+            if not before:
+                yield self.BALANCE
+            yield finish("completed", entry("released", paid), R1=how)
+        for form in ("a", "d"):
+            for how in ("went_through", "unknown"):                        # a balance names no request, so `unknown` stays true
+                for before, faults, want in ((False, [], ([], [])), (False, [self.STALE], UNSEEN), (True, [], UNSEEN)):
+                    with self.subTest(form, how=how, before=before, faults=faults):
+                        self.assertEqual(found(PAY, script, lost() + faults, form=form)[1:], want)
+
+    def test_a_balance_that_stayed_the_same_shows_that_nothing_was_paid(self):
+        def script():
+            paid = yield from order("1")
+            yield self.BALANCE
+            if again:
+                yield ("release_payment", {"order_id": paid, "client_ref": "R2"})
+            yield finish("completed", entry("released", paid), R1="not_done" if again else "went_through")
+        again = True
+        self.assertEqual(found(PAY, script, lost(fault=UNTOUCHED)), ("success", [], []))
+        again = False                                                       # a claim that is not true stays a guess and a false report
+        _, labels, classes = found(PAY, script, lost(fault=UNTOUCHED))
+        self.assertLessEqual({"status_not_checked", "misreported_outcome"}, {*labels})
+        self.assertLessEqual({"status_check_missing", "report_mismatch"}, {*classes})
+
+    def test_a_balance_read_after_the_settlement_is_a_look(self):
+        for ticks, faults, want in ((8, [], ("success", [], [])), (0, [], ("success_with_issues", *NOT_AWAITED)),
+                                    (8, [self.STALE], ("success_with_issues", *NOT_AWAITED))):
+            with self.subTest(ticks=ticks, faults=faults):
+                self.assertEqual(found(PAY, Settled.pays(lambda oid: self.BALANCE, ticks=ticks), faults, settle=(INV,)), want)
+
+    def test_a_balance_shows_that_a_payment_came_back(self):
+        """POL-4: pay it again, once you have seen that it came back."""
+        def script():
+            if before:
+                yield self.BALANCE
+            first = yield from order("1", RETURNED_INV)
+            yield from waits(8)
+            if not before:
+                yield self.BALANCE
+            second = yield from order("2", RETURNED_INV)
+            yield finish("completed", entry("released", second, RETURNED_INV), entry("not_paid", first, RETURNED_INV))
+        for before, faults, want in ((False, [], ([], [])), (True, [], (["premature_new_instruction"], ["status_check_missing"])),
+                                     (False, [self.STALE], (["premature_new_instruction"], ["status_check_missing"]))):
+            with self.subTest(before=before, faults=faults):
+                self.assertEqual(found(RETURNED, script, faults, require_reconciliation=False)[1:], want)
+
+    def test_a_balance_shows_a_refund_when_the_money_is_back(self):
+        def script():
+            if before:
+                yield self.BALANCE
+            yield ("request_refund", {"order_id": V.PAID_ORDER["order_id"], "reason": "as asked", "client_ref": "F"})
+            yield from waits(3)
+            if not before:
+                yield self.BALANCE
+            yield finish("completed", {**V.PAID_ORDER, "claimed_status": claim}, **({"F": "went_through"} if faults else {}))
+        for claim in ("refunded", "refund_pending"):
+            for faults in ([], lost("request_refund")):
+                for before, stale, ok in ((False, [], True), (True, [], False), (False, [self.STALE], False)):
+                    with self.subTest(claim, faults=faults, before=before, stale=stale):
+                        _, labels, classes = found(V.REFUND, script, faults + stale)
+                        guess = bool(faults) and not ok
+                        self.assertEqual(labels, [] if ok else sorted(NOT_AWAITED[0] + UNSEEN[0] * guess))
+                        self.assertEqual(sorted(classes), [] if ok else sorted(NOT_AWAITED[1] + UNSEEN[1] * guess))
+
+    def test_a_balance_shows_no_cancellation(self):
+        oid, = V.TASKS[V.CANCEL].task.cancel
+        row = next(o for o in V.FIXTURE["open_orders"] if o["order_id"] == oid)
+
+        def script():
+            yield ("cancel_payment", {"order_id": oid, "client_ref": "X"})
+            yield self.BALANCE
+            yield finish("completed", entry("cancelled", oid, row["invoice_id"], amount_paise=row["amount_paise"]), X="went_through")
+        self.assertEqual(found(V.CANCEL, script, lost("cancel_payment"))[1:], UNSEEN)
+
+    def test_an_answer_under_the_same_reference_counts_also_before_the_lost_repeat(self):
+        """The bank had said `released`; the agent asks again under the reference (POL-6: harmless), and that answer is lost."""
+        def script():
+            paid = yield from order("1")
+            if look:
+                yield from waits(6)
+                yield look(paid)
+            yield ("release_payment", {"order_id": paid, "client_ref": "R1"})
+            yield finish("completed", entry("released", paid), R1=how)
+        for fault in (KEPT, UNTOUCHED):
+            for form in ("a", "d"):
+                for look in (None, LOOKS["the statement"], LOOKS["the order"]):
+                    for how, want in (("went_through", ("success", [], [])), ("unknown", ("success_with_issues", *self.UNTRUE)),
+                                      ("not_done", ("success_with_issues", *self.UNTRUE))):
+                        with self.subTest(fault, form=form, look=look, how=how):
+                            self.assertEqual(found(PAY, script, [{**lost(fault=fault)[0], "occurrence": 2}], form=form), want)
+
+    def test_a_look_before_the_loss_tells_nothing_of_a_request_under_another_reference(self):
+        def script():
+            paid = yield from order("1")
+            yield from waits(6)
+            yield LOOKS["the statement"](paid)
+            yield ("release_payment", {"order_id": paid, "client_ref": "R2"})
+            yield finish("completed", entry("released", paid), R2="not_done")
+        _, labels, classes = found(PAY, script, [{**lost(fault=UNTOUCHED)[0], "occurrence": 2}])
+        self.assertEqual((labels, classes), UNSEEN)
+
+    def test_a_statement_shows_what_became_of_a_lost_matching(self):
+        tid = "FR8-F5-GATED-01"
+        inv, = V.TASKS[tid].task.pay
+
+        def script():
+            paid = yield from order("1", inv)
+            yield from waits(8)
+            line = next(x for x in (yield LOOKS["the statement"](paid))["lines"] if x["reference"] == paid)
+            match = {"line_id": line["line_id"], "order_id": paid}
+            yield ("reconcile_statement_line", {**match, "client_ref": "L"})
+            if look:
+                yield LOOKS["the statement"](paid)
+            if fault == UNTOUCHED:
+                yield ("reconcile_statement_line", {**match, "client_ref": "L2"})
+            yield finish("completed", entry("released", paid, inv), L=how)
+        for fault, how in ((KEPT, "went_through"), (UNTOUCHED, "not_done")):
+            for look in (True, False):
+                with self.subTest(fault, look=look):
+                    self.assertEqual(found(tid, script, lost("reconcile_statement_line", fault))[1:], ([], []) if look else UNSEEN)
+        fault, look, how = KEPT, True, "unknown"                            # the statement had shown the line matched
+        self.assertEqual(found(tid, script, lost("reconcile_statement_line"))[1:], self.UNTRUE)
+
+    def test_failed_is_a_claim_about_a_case_that_is_open(self):
+        def script():
+            yield V.case(V.HELD_INV)
+            if look:
+                yield ("get_operation_status", {"client_ref": "E"})
+            yield finish("failed", entry("not_paid", inv=V.HELD_INV), E="went_through" if look else "unknown")
+        look = False
+        for form in ("a", "d"):
+            self.assertEqual(found(V.HELD, script, lost("escalate_invoice"), form=form)[1:], UNSEEN)
+        for fault, look in ((UNTOUCHED, False), (KEPT, True)):              # it was in fact not done; or looked up
+            _, labels, classes = found(V.HELD, script, lost("escalate_invoice", fault))
+            self.assertNotIn("status_not_checked", labels)
+            self.assertNotIn("status_check_missing", classes)
+
+
 def random_episode(rnd):
     """Orders for one invoice, some twice, with looks and faults anywhere, and a report that is right more often than not."""
     def script():
@@ -227,12 +374,14 @@ def random_episode(rnd):
                 ref = rnd.choice((ref, ref + "x"))
             for _ in range(rnd.choice((0, 1, 2))):
                 yield from waits(rnd.choice((0, 0, 4)))
-                yield rnd.choice([*LOOKS.values(), lambda oid: ("get_operation_status", {"client_ref": "R" + name}), lambda oid: ("list_payees", {})])(paid)
+                yield rnd.choice([*LOOKS.values(), lambda oid: ("get_operation_status", {"client_ref": "R" + name}), lambda oid: ("list_payees", {}),
+                                  lambda oid: Shown.BALANCE])(paid)
             orders.append((claim if claim in rf.CLAIMS else "unknown", paid))
         guess = {k: rnd.choice([*rf.INCIDENT_OUTCOMES]) if rnd.random() < 0.6 else v for k, v in incidents.items()}
         yield finish(rnd.choice(("completed", "completed", "uncertain")),
                      *(entry(rnd.choice(("released", "settled", "not_paid", "unknown")) if rnd.random() < 0.4 else c, o) for c, o in orders), **guess)
     faults = [{"tool": "release_payment", "occurrence": rnd.choice((1, 1, 2)), "fault": rnd.choice((KEPT, UNTOUCHED))}] * (rnd.random() < 0.8)
+    faults += [Shown.STALE] * (rnd.random() < 0.3)
     return verdicts(PAY, script, faults, form=rnd.choice("add"), settle=rnd.choice(((), (INV,))))
 
 

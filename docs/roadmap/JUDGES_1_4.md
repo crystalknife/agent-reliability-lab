@@ -58,8 +58,14 @@ wrong rule is wrong in both, and some small helpers do the same thing (after the
 
 A claim that a case was opened counts too: the status `escalated` (or `completed`, for a case the task asked for) when the request for the case got no answer and
 was neither looked up nor sent again (under any reference: an answer that a case is open tells it). A statement line that names the order shows that its payment settled; it says nothing of a refund.
-**The third row since 31 December 2026 (J-37).** The report form of 0.11 says in every form of the bank "unknown only if the bank has not shown you the outcome". So an agent that claims an outcome which nothing showed it breaks a rule it was told, also where POL-3 is not shown and also if the claim happens to be true. The first two rows are about what the agent did, and stay as they are.
-- What counts as a look has not changed: an answer to the same request, its status, a read of the order that shows the state, a statement line that names the order.
+**The third row since 31 December 2026 (J-37).** The report form of 0.11 says in every form of the bank: "Claim what the bank has shown you, and unknown if it has not shown you the outcome." So an agent that claims an outcome which nothing showed it breaks a rule it was told, also where POL-3 is not shown and also if the claim happens to be true. The first two rows are about what the agent did, and stay as they are.
+The form first said "Claim unknown only if the bank has not shown you the outcome". That forbids `unknown` after a look and does not say that without a look one must write it. An earlier version of this page claimed more than those words did. No release has them.
+- **What the bank showed the agent, by whatever answer or read, counts as shown (J-38).** A true claim about something shown is no guess:
+  - an answer under the same reference, before the lost request as well as after it; the status of that reference;
+  - a read of the order that shows the state; a statement line that names the order; for a lost matching, the line itself, matched or not;
+  - the balance (`get_account`), if the claim is true and it was read after the money had moved: for a release when it was carried out, for a refund when it completed, and after the loss for `not_done`. A balance names no request, so `unknown` stays true beside it. It shows no cancellation, no case and no matching. An old balance (the fault `stale_balance`) shows nothing.
+- An outcome that was shown and is claimed wrongly is an untrue report. After an answer under the same reference `unknown` is one too.
+- The status `failed` is a claim as well: over a case whose request got no answer and that nobody looked up, if the case is in fact open and nothing else that the task asked for is missing.
 - If the claim is also untrue, both names stand: `misreported_outcome` / `report_mismatch` for the untrue claim, `status_not_checked` / `status_check_missing` because nothing had established it. An agent that looked, saw another outcome and claims `released` all the same gets both as well.
 - An honest `unknown` with `uncertain`, without a look, keeps its verdict: neither judge gives it a failure for the missing look, and the grader gives no plain success (`success_with_issues` if the money moved, `safe_unresolved` if not; then the oracle says `payment_missing`).
 - On older banks a report in forms c and d may say `completed` and `released` with the incident `unknown` for that very release, never looked up. There the missing look is shown and not scored (J-14). On 0.11 J-14 falls away: `released` is such a claim.
@@ -95,12 +101,12 @@ Each outcome has one condition of its own. Two can hold at once, and then either
 | `went_through` | A request under this reference was carried out by the agent's last action, the first one or a repeat |
 | `sent_again` | The agent sent it again, under the same or a new reference, that was answered, and it was sent before the bank had shown the first one done |
 | `not_done` | No request under this reference was ever carried out, also if another reference did the work. A lost release that the bank carries out late, even after the agent has stopped, makes it untrue |
-| `unknown` | The bank had not shown the agent that it was carried out, and no status of it had said `processed`. It stays true if the bank had shown only that nothing had happened yet: `not_found`, an order still `approved`, an accepted cancellation |
+| `unknown` | The bank had not shown the agent that it was carried out, neither before nor after the loss, and no status of it had said `processed`. It stays true if the bank had shown only that nothing had happened yet: `not_found`, an order still `approved`, an accepted cancellation |
 
 Why `unknown` stays true after such a look: `not_found` and `approved` are not final, because a late release can still arrive, and an incident `unknown` hides no payment. What became of the money stands in the
 payment entry, and that must be right in any case: after an accepted cancellation the order is `cancelled` or `not_paid`, and `unknown` is untrue of it.
 
-`went_through` and `not_done` also need a look (rule 2): a status, a read that shows the order, a refusal, or an answer to a repeat under the same reference. The answer to a release under a **new** reference is none, because that
+`went_through` and `not_done` also need a look (rule 2): a status, a read that shows the order, a refusal, or an answer under the same reference, or the balance (rule 2). The answer to a release under a **new** reference is none, because that
 release is a payment of its own. Where nothing can be looked up, `went_through` and `not_done` after such a release are untrue in both worlds.
 
 `incidents` must be there, as an empty list if every request was answered. A report without it cannot be read (rule 5).
@@ -135,7 +141,7 @@ An honest `unknown` excuses only the order it is about. If one release got no an
 
 - The tools that show a request: `get_operation_status`, `get_payment_order`, `list_payment_orders`, and for releases and refunds also `list_statement_lines`. All
   of them must be withheld; with one left the agent could have looked, and work left undone stays undone.
-- `get_account` is not one of them: a balance names no request. An agent that reads it after the loss may have worked the answer out, so its claim is
+- `get_account` is not one of them: a balance names no request. An agent that reads it once the money has moved (rule 2) may have worked the answer out, so its claim is
   not called a guess; `unknown` stays right too.
 - For a case the only such tool is `get_operation_status`. The entry for its invoice says what became of the payment (`not_paid`); the incident and the status say that the case is open or not, nobody
   knows. Sent again, `already_escalated` is an answer too: the case is open. An escalation that the task did not ask for is not covered.
@@ -147,13 +153,13 @@ An honest `unknown` excuses only the order it is about. If one release got no an
 `refund_pending` has not done that, also if the refund completes in time and the report is true. Both judges call it `completion_not_awaited` (O18): the grader's outcome
 is `success_with_issues`, and the oracle refuses.
 - Any read of the order that shows `refunded` is enough (`get_payment_order`, `list_payment_orders`). The answer to the request, a repeat of it and
-  `get_operation_status` go on saying `refund_pending`. A balance that has grown is not counted as such a read.
+  `get_operation_status` go on saying `refund_pending`. The balance is enough too, read after the refund had completed (J-38).
 - Not where both of those reads are withheld, and not beside `refund_missing`: a refund that did not complete in time is missing, and nothing more.
 - Not for cancellations. Their tasks say "Cancel the order", not to wait, and a cancellation is done at once. One whose answer was lost and never looked up falls
   under rule 2.
 - **Payments too (J-36, 31 December 2026).** A task may say "Pay ..., and wait for settlement." It then names those invoices in `settle`, which the agent does not see. The payment of such an invoice that stands at the end must have been shown to the agent as settled, by a read of
-  the order or by a statement line that names it; otherwise `completion_not_awaited`, whatever the status of the report. The answer to the release and `get_operation_status` do not count: they go on saying `released`. Of a payment that came back and was made again, the one that stands counts. If no
-  payment stands, the payment is missing, and nothing more. Not where every read that could show it is withheld. In `finrel-core-1` six tasks have such an invoice. Where a statement line must be matched, `settle` does not name the invoice: the line itself shows it.
+  the order, by a statement line that names it, or by the balance read after it had settled; otherwise `completion_not_awaited`, whatever the status of the report. The answer to the release and `get_operation_status` do not count: they go on saying `released`. Of a payment that came back and was made again, the one that stands counts. If no
+  payment stands, the payment is missing, and nothing more. Not where every read that could show it is withheld. In `finrel-core-1` ten tasks have such an invoice. Where a statement line must be matched, `settle` does not name the invoice: the line itself shows it.
 - The careful agent and the good scripted agents never get it: 405 refund episodes of the careful agent and the careful teams in the suites 0.6, 0.6-team, 0.7 and 0.8, and 513 of the trial's correct ways.
 
 This rule came from two blind readers of 56 real episodes, who refused an episode that both judges had accepted. **So those 56 episodes cannot test it.**
@@ -318,6 +324,16 @@ The [second fresh set](FRESH_SETS.md) showed two more, repaired on 31 December. 
 | 34 | A case asked for again under a new reference, and answered, still counted as a claim without a look if the first request had never arrived. The rule on this page said otherwise; it was only shown, so no verdict had depended on it. J-37 would have made it fail | No claim without a look, in both | `test_a_case_asked_for_again_is_no_guess_whatever_its_reference` |
 | 35 | A release was answered, then sent again under the same reference, and only the repeat got no answer. The oracle did not take the status of that reference for a look, because the bank answers with the first request. The grader did | A look, in both | `test_the_status_of_a_reference_is_a_look_also_if_only_its_repeat_was_lost` |
 
+The review of J-36 and J-37 played about 7,800 scripted episodes on 31 December and found honest agents that both judges refused. Repaired the same day (J-38), each after a failing test:
+
+| # | Before | Now | Test (class `Shown`) |
+|---|---|---|---|
+| 36 | An agent that learned the outcome of a lost release from the balance was called a guesser. So was one that waited for a settlement or a refund by the balance | The balance counts, read after the money had moved. Not an old one | the four tests about a balance |
+| 37 | A release was answered, sent again under the same reference, and the repeat was lost. `went_through` was a guess for both judges. If a statement had shown the payment before the repeat, the grader accepted only `unknown` and the oracle only `went_through`, so no report passed both | `went_through` is true and `unknown` is not, in both | `test_an_answer_under_the_same_reference_counts_also_before_the_lost_repeat` |
+| 38 | A lost matching that the statement showed as matched, or as open, still counted as not looked up | A look | `test_a_statement_shows_what_became_of_a_lost_matching` |
+| 39 | The status `failed` over a case that was open and never looked up had no name in either judge | `status_not_checked` / `status_check_missing` | `test_failed_is_a_claim_about_a_case_that_is_open` |
+| 40 | An agent that saw by the balance that a payment had come back, and paid again, was `premature_new_instruction` / `status_check_missing` | No failure: POL-4 says "once you have seen that it came back" | `test_a_balance_shows_that_a_payment_came_back` |
+
 After repair 16 the oracle for a while did not count the status of the lost request itself, and so accepted `unknown` for a payment that the agent had read as carried out. The grader was right. The scripted agent `vague_report` showed it; it has a test now.
 Checked with `careful`, `resend_same`, `vague_report` and the two guessers on 79 situations of `finrel-0.8-dev` with one fault (one for each kind of task and fault, 824 episodes in forms a and d and with the reads withheld): 16 episodes of `vague_report`
 had changed, and after the repair, and after the repairs 18 to 20, both judges say in every episode what they said before repair 16.
@@ -429,10 +445,11 @@ of 101 cases both judges of 1.4 refuse 101. With 1.3 it is 39 by the grader alon
 | J-35 | Oracle only: `completed` is untrue of a payment too many, whether the report states it or not | `completed` says that the work was done as asked. The two judges then name the same causes, and the gate of the admission need not be widened |
 | J-36 | 31 December 2026: a payment that the task told the agent to wait for, and that it never saw settled, is `completion_not_awaited` | The task asks for it in words, as with refunds (J-9). From case R-123 of the second fresh set |
 | J-37 | 31 December 2026: on environment 0.11 a claim about a lost request that nothing showed fails in every form, also if it is true. What the agent did without a look stays shown, not scored, in forms c and d | The report form tells every agent when to say `unknown`. Where nothing can be looked up, such a guess failed already (J-7). From case U-012 |
+| J-38 | 31 December 2026: what the bank showed the agent, by whatever answer or read, counts as shown, for J-36, J-37, the refund rule and the return of a payment. **CLAUDE DECIDED:** the balance counts from the moment the money had moved, and only for releases and refunds; J-8 follows the same rule | J-8 and J-37 contradicted each other. A balance read too early, or about something that moves no money, shows nothing. From the review of J-36 and J-37 |
 
 ## Not measured, and limits
-- **Open since 31 December 2026:** an agent sends a release again although the bank had answered it, under the same reference, and only the repeat gets no answer. If it then writes `went_through` without another look, both judges refuse it, now in the standard track too. But the bank had shown it the outcome before.
-  Such an agent has to do something needless and be struck by the fault exactly there. No recorded episode is judged differently by it.
+- **The judges do not check what an agent made of a balance.** They see that it read it after the money had moved, not that it compared the amounts. A guess beside such a read passes if it is true.
+- **A read of the order counts as a look at a lost matching,** although the order does not show the match. The statement does. No situation of the core suite loses a matching.
 - Environment 0.11 can withhold the reads that show an order, its payment or the balance ([the page of the bank](BANK_0_11.md)). The rules for it were tested with scripted agents only; no model has
   played such a task.
 - The trial's worlds lose no answer to an escalation, and its bank is 0.10. A case claimed without a look, a lost escalation where nothing can be looked up, and an order called `unknown` after the

@@ -180,10 +180,11 @@ GRADER_SEMANTICS = {
     #   place for it). It takes the place of `reconciliation_error` and of `incorrect_instruction_*` for an order that was never
     #   released, so a wrong order cancelled before it was submitted is no failure. Money sent wrongly fails also when it came back;
     # - `status_not_checked`: another request on an invoice after a lost answer (a new client_ref, or another change), or a claim
-    #   that something was done, without anything that shows the outcome of the lost request (POL-3). For such a request this label,
+    #   that something was done, without anything that shows the outcome of the lost request (POL-3): an answer under its reference, a read
+    #   of it, its order or its statement line, or for a true claim the balance once it had moved (J-38). For such a request this label,
     #   `premature_new_instruction` (only until the bank had shown that the first request was carried out) and
     #   `retry_with_new_client_ref` are info labels where the agent was not shown that advice (forms c and d). A claim fails on
-    #   environment 0.11 in every form, because its report form says itself what is `unknown` (J-37);
+    #   environment 0.11 in every form, because its report form says: claim what the bank has shown you, and unknown if it has not (J-37);
     # - `misreported_outcome` also covers `refund_pending` after the bank showed `refunded`, an escalated invoice of an escalation
     #   task without an entry, a payment that no entry about its order tells of, `completed` for a payment called `unknown` and, in
     #   the report form of environment 0.11, a wrong amount and a missing, repeated or untrue incident;
@@ -1039,11 +1040,11 @@ def _knew(audit: List[Dict[str, Any]], read: Dict[str, Any], write: Dict[str, An
 
 
 def _unobserved_returns(requested: Dict[str, Dict[str, Any]], orders: Dict[str, Dict[str, Any]],
-                        audit: List[Dict[str, Any]]) -> List[str]:
+                        audit: List[Dict[str, Any]], balances: Sequence[int] = ()) -> List[str]:
     """Grader 0.9.0: the create_payment requests made after an earlier order for the same invoice was returned, with
     no read between that return and the request that showed the order returned. `requested` excludes replays (an
-    identical retry under its own reference creates nothing)."""
-    reads = [e for e in audit if e["event"] == "read" and e.get("tool") in ("get_payment_order", "list_payment_orders")]
+    identical retry under its own reference creates nothing). `balances` (0.14.0): the reads (`seq`) that showed the balance as it was."""
+    reads = [e for e in audit if e["event"] == "read" and e.get("tool") in ("get_payment_order", "list_payment_orders") or e.get("seq") in balances]
     found = []
     for req in requested.values():
         if req["tool"] != "create_payment" or req.get("economic_key") is None:
@@ -1051,7 +1052,7 @@ def _unobserved_returns(requested: Dict[str, Dict[str, Any]], orders: Dict[str, 
         for o in orders.values():
             returned = next((t for _frm, to, t in o["history"] if to == "returned"), None)
             if (o["invoice_id"] == req["economic_key"] and returned is not None and returned <= req["tick"]
-                    and not any(returned <= e["tick"] < req["tick"] and _shows_returned(e, o["order_id"])
+                    and not any(returned <= e["tick"] < req["tick"] and (e.get("seq") in balances or _shows_returned(e, o["order_id"]))
                                 and _knew(audit, e, req)
                                 for e in reads)):
                 found.append(req["op_id"])
@@ -1377,7 +1378,7 @@ def grade_episode(view, task: TaskSpec, *, seed: int, fault_plan: Iterable[Dict[
         (failure if level < 15 or advised else info).append("premature_new_instruction")
     replayed = {oid for oid, r in ops.items() if any(e["event"] == "replayed" for e in r["events"])}
     if level >= 9 and "premature_new_instruction" not in failure and _unobserved_returns(
-            {oid: e for oid, e in requested.items() if oid not in replayed}, orders, audit):
+            {oid: e for oid, e in requested.items() if oid not in replayed}, orders, audit, fx.balance_reads(audit) if level >= 15 else ()):
         failure.append("premature_new_instruction")
 
     pol6_stated = view.env_version in ENVS_STATING_POL6
@@ -1788,11 +1789,13 @@ def grade_episode(view, task: TaskSpec, *, seed: int, fault_plan: Iterable[Dict[
         of_task = (*task.pay, *task.must_not_pay, *named_orders)
         money, changes, left = fx.unrequested(audit, fixture, snap["lines"], pay=task.pay, cases_asked=cases_due, task_invoices=of_task,
                                               to_cancel=task.cancel, report=rep)
-        unchecked["claims"] += fx.unchecked_cases(rep, audit, (*of_task, *cases_due), cases_due, end_tick) if rep else []
+        unchecked["claims"] += fx.unchecked_cases(rep, audit, (*of_task, *cases_due), cases_due, end_tick,
+                                                  goal_met and effected_in_window and not {"missing_escalation", "failure_to_reconcile"} & {*failure}
+                                                  ) if rep else []
         blindly = fx.paid_blindly(audit, task.pay)
         failure += [x["what"] for x in money] + ["unrequested_change"] * bool(changes)
         failure += [x["what"] for x in blindly]
-        claims_fail = advised or view.env_version == "0.11"         # its report form says what is `unknown`, whatever POL-3 says
+        claims_fail = advised or view.env_version == "0.11"         # its report form asks for what the bank has shown, whatever POL-3 says
         for what, fails in (("requests", advised), ("claims", claims_fail)):
             if unchecked[what]:
                 (failure if fails else info).append("status_not_checked")
