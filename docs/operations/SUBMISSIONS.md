@@ -24,7 +24,7 @@ The run's budget (`--budget-usd`) is still a hard limit. `--repeats 8` is allowe
 taken.
 
 At least 95% of a model's attempts must count. An attempt that a provider or the environment stopped does not count, and neither
-does a local server's timeout: give a slow model a large `--timeout`. The table shows how many counted ("92 of 96 episodes
+does a local server's timeout: give a slow model a large `--timeout` (at most 600 seconds). The table shows how many counted ("92 of 96 episodes
 valid").
 
 **Start with `finrel-0.2-dev`:** the two models of our pilots needed 24 to 80 seconds an episode on free GPUs, so a large suite takes
@@ -77,7 +77,8 @@ One archive of the bundle folder, under its own name (the run id), with `record.
 tar -czf <run id>.tar.gz --exclude=transcripts -C ~/finrel-runs <run id>
 ```
 
-The folder may hold only what the tools write: `manifest.json`, `episodes.jsonl`, `summary.json`, `verification.json`,
+**Did you run `decide` or `compare --json` into this folder?** Move their files out first: `submit` refuses a folder with other files.
+The folder may hold only these: `manifest.json`, `episodes.jsonl`, `summary.json`, `verification.json`,
 `record.json`, and for a hosted run `spend.jsonl`. The command leaves out a hosted run's `transcripts/`, which hold everything
 the model was sent and answered: we do not need them to check a run, so do not send them. `tar` also writes the name of your user account
 on the computer into the archive; it is not published.

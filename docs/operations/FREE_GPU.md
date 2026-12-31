@@ -67,7 +67,8 @@ purpose, delete the `.saved` file and the folder `/tmp/finrel/runs`.
 
 ## Another model
 Add a line to `MODELS` in cell 1: a name, the folder on Hugging Face with a fixed revision (`/resolve/<40 characters>`), the sha256 that the
-file's page shows, and the file name. It must be one GGUF file, support tool calls, and fit the GPU with a context of 32,768 tokens. The name is
+file's page shows, and the file name. It must be one GGUF file, support tool calls, and fit the GPU with a context of 32,768 tokens. The third cell stops when
+less than 10,000 MiB of the GPU are in use, so for a file smaller than about 10 GB lower the number in `assert used > 10000`. The name is
 published; do not put anything private into it.
 
 A run that an older copy of the notebook started (package 1.1.0 or 1.2.0) has to be finished with that copy: 1.3.0 refuses it.

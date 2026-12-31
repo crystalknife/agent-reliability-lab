@@ -368,6 +368,6 @@ the offline wheel build.
 - **Transcript digests.** Episodes do not yet record a SHA-256 of their transcript file.
 - **Golden Anthropic fixtures.** Anthropic parsing is tested against the fake provider, not against recorded real
   replies.
-- **Repeats.** There is no `--repeats` option for running each cell several times to measure variance.
-- **No paid request yet.** Everything above is tested offline. The first real probe will be the first check against
-  a live provider.
+- **One live provider so far.** The `openai` form has played a whole suite through Kaggle's model service, within its free
+  allowance. The OpenRouter, Anthropic, Gemini and DeepSeek connections are tested offline only: the first real probe will be
+  their first check against a live provider.
