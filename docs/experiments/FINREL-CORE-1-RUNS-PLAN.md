@@ -27,6 +27,7 @@ All four are hosted by Kaggle, on its free allowance ($10 a day). The served mod
 - Bank, report form, grader, oracle and runner as in the suite's pins, below. The commit is named in every manifest.
 - **Order:** Gemma 4 31B, gpt-oss-120b, Haiku, Hydrogen. The runner plays all four attempts of a situation one after another, so a run counts only when all 268 episodes are there.
 - **Cost, from pilots:** about $0.32 for a working day and $0.07 for a single situation with Hydrogen, so about $33. The other three together at most about $20. That is five or six days of the allowance. Each day's part gets a budget below what is left of the allowance, so that no episode is cut off by it, and the run is resumed the next day. The profile names the price of cached input ($0.075 per million tokens for Hydrogen, list price of 29 December): without it our ledger counted $2.19 for a day that cost $0.32.
+- **How (added on 31 December, before any run):** `scripts/core_hosted.sh`, four episodes at a time, each with a bank of its own. It holds the profiles with their prices. Our own estimate at list prices for 268 episodes: Gemma 4 31B $8.55, gpt-oss-120b $5.13, Haiku $6.15, Hydrogen $40.30.
 - If the month's allowance does not reach for all of Hydrogen's four attempts: say so, and publish nothing for it that is not complete.
 
 **The suite these runs play,** as admitted on 31 December 2026 ([67 of 67, commit 25d97cf](FINREL-CORE-1-EXPECTED.md#after-the-admission)):
