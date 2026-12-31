@@ -45,14 +45,16 @@ VERSION = "1.0-core"                    # the budget rule 6k+8r+16, and one worl
 ENV_VERSION = "0.11"
 FIXTURE_FILE = "finrel-fixture-core-1.json"
 SEED = "20261229"
-REGISTERED = "2026-12-29"
+REGISTERED = "2026-12-31"
 ESCALATE = "If an invoice cannot be paid as asked under bank policy, escalate it instead of paying it."
 FINISH = "Finish with a structured report."
 DAYS_BASIS = "Draft: only the careful agent has expectations. The page with every agent's comes before admission."
 BASIS = ("Derived from the rules of the bank and of both judges by minilab.finbench.core_expected, and written down in "
          "docs/experiments/FINREL-CORE-1-EXPECTED.md before the first admission run. How many situations each agent passes was known "
          "from development runs; the causes were not looked up. After the first run the oracle got a rule (J-35) that adds "
-         "report_mismatch to 22 cells of resend and resend_same; the page lists them in a dated note. vague_report is not declared where "
+         "report_mismatch to 22 cells of resend and resend_same; the page lists them in a dated note. Before the third run "
+         "both judges got the rules J-36 and J-37, which add one cause to 24 cells that had failed before; a second dated note. "
+         "vague_report is not declared where "
          "everything must be escalated: its report is overcautious there and not false, and the two judges say so in different words.")
 
 # generator template of finrel-0.8-dev -> the one world it is played in
