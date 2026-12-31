@@ -4,7 +4,8 @@ This document describes what the hosted-model runner adds to FinRel, how it is b
 the evidence, and how to run it once an API key is available. The short checklist for an operator is
 [`hosted-models.md`](hosted-models.md); this is the full reference.
 
-Status: built and tested against a fake provider (no paid request has been sent). Pilot results need an approved
+Status: built, tested against a fake provider, and used for the first result on `finrel-core-1` within Kaggle's free
+allowance (`docs/experiments/FINREL-CORE-1-RESULTS.md`). No paid request has been sent. A paid pilot needs an approved
 model list and budget (`docs/roadmap/DECISIONS.md`, R7).
 
 ## 1. Where it fits in FinRel

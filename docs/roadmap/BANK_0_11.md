@@ -1,6 +1,6 @@
 # Environment 0.11: the harder bank (M2 of 1.4.0)
 
-**Status:** built, not released. No model has played it. It has the judges of 1.4.0 and no suite yet (M4).
+**Status:** built, not released. Its judges are those of 1.4.0, its suite is [`finrel-core-1`](CORE_1.md), and the first model has [played it](../experiments/FINREL-CORE-1-RESULTS.md).
 
 **Why.** A model that releases a payment again without looking passes on the released bank, because that bank refuses the second release. In the trial of the harder forms this happened in 17 of 32 situations and money was lost
 in 15 ([HARDER_FORMS.md](HARDER_FORMS.md)). A real payment API pays twice. 0.11 makes that bank the standard, and gives teams the repaired report rules.

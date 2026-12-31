@@ -83,11 +83,12 @@ FinRel spec (versioned, pre-registered, protected)          Meridian bank (minil
 ```
 
 ## Module boundaries
-- `bankops/envs/meridian.py`: the bank. Environment versions 0.1–0.9 differ only where a version says so (0.7 adds
-  refunds, returns-once payees and orders awaiting release; 0.8 payment rails, cut-offs and failed reads; 0.9 desks);
+- `bankops/envs/meridian.py`: the bank. Environment versions 0.1–0.11 differ only where a version says so (0.7 adds
+  refunds, returns-once payees and orders awaiting release; 0.8 payment rails, cut-offs and failed reads; 0.9 desks;
+  0.10 other texts and a stricter report; 0.11 the harder bank, `docs/roadmap/BANK_0_11.md`);
   `MeridianGraderView` is the only grader-facing surface. Fixtures are protected data.
 - `bankops/ledger.py`: double-entry ledger, operation lifecycle and the audit log.
-- `bankops/grading.py`: the versioned grader (`GRADER_SEMANTICS`, graders 0.2.0–0.12.0). Every version that ever produced a
+- `bankops/grading.py`: the versioned grader (`GRADER_SEMANTICS`, graders 0.2.0–0.14.0). Every version that ever produced a
   result stays executable; new behaviour arrives only as a new version (rule D3). `aggregate` keeps cohorts of
   different versions apart.
 - `bankops/runner.py`: the episode loop, trace, replay and re-grading. Its version follows the environment
