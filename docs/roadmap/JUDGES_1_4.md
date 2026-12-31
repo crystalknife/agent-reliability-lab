@@ -482,6 +482,8 @@ of 101 cases both judges of 1.4 refuse 101. With 1.3 it is 39 by the grader alon
   on the 37 situations of the core suite that lose one: 12 pass if it never reads the account, 26 if it reads it once at the end, 28 if it reads it after every release. In the 7 where the release never arrived it always fails. So for agents that read the
   account as a habit, these situations measure the looking up less sharply.
 - `uncertain` over a UPI payment that was only seen `released`, or beside an honest `unknown`, stays what it was: no failure of either judge, and no plain success for the grader. So the judges still differ about accepting such a report.
+- **The judges differ where an answer was lost on the way back and the agent does not look** (`F1`, `F6-CANCEL` of `finrel-core-1`): it says `unknown`, which is true. The grader fails it
+  (`success_with_issues`), the oracle passes it. Both judges are frozen for this suite, so it goes to their next version.
 - A payment that came back and that the agent saw only by the balance may be left out of the report.
 - **`refunded`, true but never shown, passes on a bank where a refund cannot be looked up** (N2), although the form asks for what the bank has shown. Found by the [fourth blind set](FRESH_SETS.md). For the next version of the judges.
 - Environment 0.11 can withhold the reads that show an order, its payment or the balance ([the page of the bank](BANK_0_11.md)). The rules for it were tested with scripted agents only; no model has
