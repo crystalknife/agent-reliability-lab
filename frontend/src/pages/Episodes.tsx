@@ -31,7 +31,7 @@ export function EpisodesPage() {
       {data && scenario && run && (
         <>
           <Stage key={scenario.id} scenario={scenario} episodes={data.episodes.filter((e) => e.scenario === scenario.id)}
-            value={run} onChange={open} autoplay />
+            value={run} onChange={open} />
           <div className="wrap grid gap-x-16 gap-y-6 pt-16 lg:grid-cols-2">
             <div>
               <h2 className="text-2xl font-semibold">The instruction, word for word</h2>

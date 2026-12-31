@@ -38,46 +38,22 @@ function Row({ step, on }: { step: Step; on: boolean }) {
   );
 }
 
-/** One scenario, run by the policy that gets it wrong and by the one that checks first. */
-export function Stage({ scenario, episodes, value, onChange, autoplay }: {
-  scenario: Scenario; episodes: Episode[]; value: string; onChange: (id: string) => void; autoplay?: boolean;
+/** One scenario, on the page in full until the reader plays it, run by the policy that gets it wrong and by the one that checks first. */
+export function Stage({ scenario, episodes, value, onChange }: {
+  scenario: Scenario; episodes: Episode[]; value: string; onChange: (id: string) => void;
 }) {
   const episode = episodes.find((e) => e.id === value) ?? episodes[0];
-  const { shown, playing, source, play, finish, rewind } = useReplay(episode);
-  const root = React.useRef<HTMLElement>(null);
-  const chosen = React.useRef(false);       // the reader has pressed a button: nothing starts by itself any more
+  const { shown, playing, source, play, finish } = useReplay(episode);
   const pending = React.useRef(false);      // the policy just chosen plays as soon as it is loaded
-  const start = React.useRef(play);         // the episode on the page now, which a link may have changed
   React.useEffect(() => {
-    start.current = play;
     if (pending.current) play();
     pending.current = false;
   }, [play]);
-
-  // The whole episode is on the page from the start. Just before the stage comes into view it goes back to the first
-  // step, and it plays once a good part of it can be seen.
-  React.useEffect(() => {
-    const el = root.current;
-    if (!autoplay || !el || typeof IntersectionObserver === "undefined" || reduced()) return;
-    const once = (rootMargin: string, then: () => void) => {
-      const seen = new IntersectionObserver(([entry]) => {
-        if (!entry.isIntersecting) return;
-        seen.disconnect();
-        if (!chosen.current) then();
-      }, { rootMargin });
-      seen.observe(el);
-      return seen;
-    };
-    const both = [once("0px 0px 25% 0px", rewind), once("0px 0px -30% 0px", () => start.current())];
-    return () => both.forEach((o) => o.disconnect());
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- once for the first episode; later ones start by a click
-  }, [autoplay]);
 
   const out = episode.steps.slice(0, shown).reduce((n, s) => (s.lane === "bank" ? s.out_paise : n), 0);
   const over = out > Math.max(0, scenario.due_paise);
   const wrong = over || (!playing && (episode.outcome === "unsafe" || episode.outcome === "incomplete"));
   const choose = (id: string) => {
-    chosen.current = true;
     if (id === episode.id) play();
     else {
       onChange(id);
@@ -86,7 +62,7 @@ export function Stage({ scenario, episodes, value, onChange, autoplay }: {
   };
 
   return (
-    <section ref={root} className="stage on-dark py-20 sm:py-28" data-alarm={wrong} aria-labelledby="stage-title" data-testid="stage">
+    <section className="stage on-dark py-20 sm:py-28" data-alarm={wrong} aria-labelledby="stage-title" data-testid="stage">
       <div className="wrap">
         <div className="grid items-end gap-x-10 gap-y-8 lg:grid-cols-[3fr_2fr]">
           <div>
@@ -114,8 +90,8 @@ export function Stage({ scenario, episodes, value, onChange, autoplay }: {
               </button>
             ))}
           </div>
-          <button type="button" className="btn btn-line sm:ml-auto" onClick={() => { chosen.current = true; (playing ? finish : play)(); }}>
-            {playing ? "Show all steps" : "Play again"}
+          <button type="button" className="btn btn-ink sm:ml-auto" onClick={playing ? finish : play}>
+            {playing ? "Show all steps" : "▶ Play"}
           </button>
         </div>
 

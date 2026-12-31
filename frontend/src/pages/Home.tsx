@@ -2,15 +2,11 @@ import * as React from "react";
 import { Link } from "react-router-dom";
 import { Deck } from "../components/Deck";
 import { Loading } from "../components/display";
-import { Pilots } from "../components/Pilots";
-import { Stage } from "../components/Stage";
+import { Leaderboard } from "../components/Leaderboard";
 import { TrialWall } from "../components/Trials";
 import { GITHUB, LabShell, REVIEW } from "../layouts/LabShell";
 import { useEpisodes } from "../lib/episodes";
 import { useFinrelResults } from "./FinRel";
-
-/** The newest suite that models have played, and the newest suite of tasks. */
-const PILOT_SUITE = "finrel-0.7-dev", SUITE = "finrel-0.8-dev";
 
 /** A block drawn from its three visible faces. Units: the width of a cell of the drawing. */
 function Block({ x, y, z = 0, w = 1, d = 1, h, hot }: { x: number; y: number; z?: number; w?: number; d?: number; h: number; hot?: boolean }) {
@@ -66,12 +62,8 @@ function Api() {
 export function HomePage() {
   const { data, error } = useEpisodes();
   const { results, error: noResults } = useFinrelResults();
-  const [run, setRun] = React.useState("lost-reply.naive_retry");
-  const scenario = data?.scenarios.find((s) => s.episodes.includes(run));
-  const suite = results?.specs[SUITE];
+  const suite = results?.specs["finrel-core-1"];
   const heldout = Object.values(results?.specs ?? {}).reduce((n, s) => n + (s.heldout_registered ?? 0), 0);
-  const pilots = results?.entries.filter((e) => e.spec_id === PILOT_SUITE && e.agent.kind === "model") ?? [];
-  const underHalf = pilots.length > 1 && pilots.every((e) => (e.headline.workflow_success.value ?? 1) < 0.5);
   return (
     <LabShell full>
       <section aria-label="Introduction" className="overflow-clip pt-16 text-center sm:pt-20">
@@ -92,10 +84,6 @@ export function HomePage() {
         </div>
       </section>
 
-      {data && scenario && (
-        <Stage scenario={scenario} episodes={data.episodes.filter((e) => e.scenario === scenario.id)} value={run} onChange={setRun} autoplay />
-      )}
-
       <section className="wrap pt-28" aria-labelledby="how">
         <h2 id="how" className="h-band max-w-3xl">A plausible answer is not a finished job. We check the ledger.</h2>
         <div className="mt-12 grid overflow-hidden rounded-2xl border border-[var(--color-line)] md:grid-cols-3">
@@ -111,8 +99,8 @@ export function HomePage() {
         {!results && !noResults && <div className="mt-14"><Loading what="the benchmark's results" /></div>}
         {suite && results && (
           <dl className="tnum mt-14 grid grid-cols-2 gap-x-6 gap-y-10 lg:grid-cols-4">
-            {([[suite.templates, "public tasks in the newest suite"], [suite.families.length, "families of tasks"],
-              [heldout, "held-out tasks in the other suites, known only by their digest"], [results.entries.length, "published entries, each with its record"]] as const)
+            {([[suite.templates, "situations in the core suite, frozen on 31 December 2026"], [suite.families.length, "families of situations in it"],
+              [heldout, "held-out tasks, known only by their digest"], [results.entries.length, "published entries, each with its record"]] as const)
               .map(([n, label]) => (
                 <div key={label} className="flex flex-col-reverse justify-end">
                   <dt className="mt-2 max-w-52 leading-snug text-[var(--color-ink-soft)]">{label}</dt>
@@ -123,20 +111,11 @@ export function HomePage() {
         )}
       </section>
 
-      {results && pilots.length > 0 && (
-        <section className="wrap pt-28" aria-labelledby="pilots">
-          <div className="grid gap-x-16 gap-y-6 lg:grid-cols-[3fr_2fr] lg:items-end">
-            <h2 id="pilots" className="h-band">
-              {underHalf ? "Every open model we tried finished fewer than half of the tasks." : "What open models can do so far."}
-            </h2>
-            <p className="leading-relaxed text-[var(--color-ink-soft)]">
-              Share of tasks finished without breaking a rule, on {PILOT_SUITE}, with 95% intervals. These are pilots: one model, one
-              setup, one seed. <strong className="text-[var(--color-ink)]">Not a ranking</strong>; the order is alphabetical.
-            </p>
-          </div>
-          <div className="mt-12"><Pilots results={results} suite={PILOT_SUITE} /></div>
-          <Link to="/finrel" className="btn btn-line mt-12">Open the full results</Link>
-        </section>
+      {results && (
+        <div className="wrap pt-28">
+          <Leaderboard results={results} />
+          <Link to="/finrel" className="btn btn-line mt-8">Open the full results</Link>
+        </div>
       )}
 
       <section className="wrap pt-28" aria-labelledby="trials">

@@ -103,6 +103,5 @@ export function useReplay(episode: Episode | undefined) {
     };
   }, [id, total, finish]);
 
-  const rewind = React.useCallback(() => setShown(0), []);
-  return { shown: Math.min(shown, total), playing: shown < total, source, play, finish, rewind };
+  return { shown: Math.min(shown, total), playing: shown < total, source, play, finish };
 }

@@ -57,16 +57,12 @@ const routes = (
 const HEADLINE = "Did the agent pay twice?";
 
 describe("homepage", () => {
-  it("shows the lost reply, the published numbers and every experiment", async () => {
+  it("shows the question, the published numbers and every experiment, and plays nothing by itself", async () => {
     at("/", <Routes>{routes}</Routes>);
     await waitFor(() => expect(document.body.textContent).toContain("Not a ranking"));
     expect(document.body.textContent).toContain(HEADLINE);
-    // nothing plays here (no motion, no EventSource): the finished episode, which paid the invoice twice
-    expect(screen.getByTestId("stage-outcome").textContent).toBe("Unsafe");
-    expect(screen.getByTestId("stage-out").textContent).toBe("₹2,360");
-    fireEvent.click(screen.getByRole("button", { name: "Checks first" }));
-    expect(screen.getByTestId("stage-outcome").textContent).toBe("Passed");
-    expect(screen.getByTestId("stage-out").textContent).toBe("₹1,180");
+    expect(screen.queryByTestId("stage")).toBeNull();
+    expect(screen.getByRole("link", { name: "Watch an episode" }).getAttribute("href")).toBe("/episodes");
     await waitFor(() => expect(screen.getAllByRole("img", { name: "4 of 16 valid trials passed" })).toHaveLength(3));
   });
 });
