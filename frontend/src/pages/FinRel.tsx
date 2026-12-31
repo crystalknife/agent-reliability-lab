@@ -112,6 +112,10 @@ export function FinRelPage() {
               <span className="font-mono">finrel-core-1</span> is the suite for results to cite: 71 situations on a harder bank, 18 of them whole working days. Its tasks are frozen since 31 December 2026. It comes with version 1.4.0, so the released package does not have it yet. Its new families: payments that look forbidden and are not (C), traps (T), a lost reply with no way to look (NP, NR), and working days (W, WR, WL, WLR).{" "}
               <a href={`${REPO}/docs/roadmap/CORE_1.md`} target="_blank" rel="noreferrer" className="underline">Read what stays fixed for 12 months.</a>
             </p>
+            <p className="mt-3 text-sm text-[var(--color-ink-soft)]">
+              The first of four models has played it, four attempts at each situation. Gemma 4 31B does the whole job right in 162 of 284 attempts, and in 4 of 72 at whole working days. In 39 attempts it paid twice after a lost reply. This is a pilot, not a ranking.{" "}
+              <a href={`${REPO}/docs/experiments/FINREL-CORE-1-RESULTS.md`} target="_blank" rel="noreferrer" className="underline">Read the result and its limits.</a>
+            </p>
           </div>
           {results.entries.length > 0 && <Leaderboard results={results} />}
           {results.entries.length === 0 && (

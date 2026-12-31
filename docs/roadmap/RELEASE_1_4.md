@@ -1,6 +1,6 @@
 # Release 1.4.0: results that can be cited, from stricter judges and a harder bank
 
-**Status:** approved by the owner on 28 December 2026, after a review of the first version. **State on 31 December 2026:** M1, M2 and M4 are on `main`, and [the core suite is frozen](CORE_1.md). M0's runs of four models have started ([plan](../experiments/FINREL-CORE-1-RUNS-PLAN.md)); labels by people, M5 and M6 are open. It rests on [eight research notes](../research/2026-12-28-next-release/), on counts from our own runs, and on the review.
+**Status:** approved by the owner on 28 December 2026, after a review of the first version. **State on 31 December 2026:** M1, M2 and M4 are on `main`, and [the core suite is frozen](CORE_1.md). The first of M0's four models has a [result](../experiments/FINREL-CORE-1-RESULTS.md), three are still to play ([plan](../experiments/FINREL-CORE-1-RUNS-PLAN.md)); labels by people, M5 and M6 are open. It rests on [eight research notes](../research/2026-12-28-next-release/), on counts from our own runs, and on the review.
 Marks: **[C]** checked at the source or in our data, **[R]** abstract or secondary, **[J]** judgement. Most papers cited are preprints of the last weeks that nobody has repeated: quote them as preprints.
 
 ## 1. The answer in short

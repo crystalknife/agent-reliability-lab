@@ -27,6 +27,7 @@ export const GUIDES: { title: string; docs: [string, string, string][] }[] = [
     ["FinRel methodology", "What is measured, how, and what the numbers do not say", "docs/methodology/FINREL.md"],
     ["Dataset card", "The suites, their splits, licence and limits", "docs/methodology/FINREL_DATASET_CARD.md"],
     ["The core suite", "71 situations that stay fixed for 12 months, from version 1.4.0", "docs/roadmap/CORE_1.md"],
+    ["The core suite's first result", "Gemma 4 31B, the first of four models. A pilot, not a ranking", "docs/experiments/FINREL-CORE-1-RESULTS.md"],
     ["The checkers, tested", "Four sets of cases by authors who had not seen them", "docs/roadmap/FRESH_SETS.md"],
     ["The full index", "Every document of the project, by what you want to do", "docs/README.md"],
   ] },
