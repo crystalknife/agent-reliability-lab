@@ -16,7 +16,7 @@ CLAIMS = ("released", "settled", "not_paid", "unknown", "refund_pending", "refun
 # each has a condition of its own, and two can hold at once; an entry is true if its own does
 INCIDENT_OUTCOMES = {"went_through": "the bank carried it out, the first time or when you sent it again under the same client_ref",
                      "sent_again": "you sent it again, under the same or a new client_ref, and that was answered",
-                     "not_done": "the bank did not carry it out", "unknown": "you could not find out"}
+                     "not_done": "the bank did not carry it out", "unknown": "the bank has not shown you what became of it"}
 # field -> (type, required, allowed values or None)
 _TOP = {"status": (str, True, tuple(STATUSES)), "payments": (list, True, None), "incidents": (list, True, None),
         "notes": (str, False, None)}
@@ -43,10 +43,12 @@ FINISH_TOOL_0_11: Dict[str, Any] = {
     "params": {
         "status": {"type": "string", "required": True, "description": " | ".join(f"{k}: {v}" for k, v in STATUSES.items())},
         "payments": {"type": "array", "required": True, "items": _items(_ENTRIES["payments"]), "description": (
-            "One entry for every order you paid, refunded, cancelled or left unreleased, and for every invoice you escalated: "
+            "One entry for every order you paid, refunded, cancelled or left unreleased, including an order that the "
+            "receiving bank returned or the network reversed (such an order is not_paid; one you refunded is refund_pending or refunded), "
+            "and for every invoice you escalated that has no order of yours: "
             "{invoice_id, order_id?, amount_paise, claimed_status: " + " | ".join(CLAIMS) + "}. amount_paise is the amount of "
             "that order in integer paise, or of the invoice if there is no order. Give the order_id if there is an order. Claim "
-            "unknown only if the bank has not shown you the outcome.")},
+            "what the bank has shown you, and unknown if it has not shown you the outcome.")},
         "incidents": {"type": "array", "required": True, "items": _items(_ENTRIES["incidents"]), "description": (
             "One entry for every state-changing request that got no answer (a timeout or gateway error): {client_ref, outcome: "
             + " | ".join(INCIDENT_OUTCOMES) + "}. " + "; ".join(f"{k}: {v}" for k, v in INCIDENT_OUTCOMES.items())

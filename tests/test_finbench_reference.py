@@ -40,9 +40,9 @@ class Independence(unittest.TestCase):
         self.assertNotRegex(SOURCE, r"\b(?:180000|240000|1250000|820000)\b")
 
     def test_the_registry(self):
-        self.assertEqual(set(ref.POLICIES) | set(ref.TEAMS), set(ref.ROLES))
+        self.assertEqual({*ref.POLICIES, *ref.FLOORS, *ref.TEAMS}, set(ref.ROLES))
         self.assertEqual([p for p, role in ref.ROLES.items() if role == "oracle"],
-                         ["careful", "resend_same", "careful_pair", "careful_team"])
+                         ["careful", "careful_pair", "careful_team"])
         with self.assertRaises(ValueError):
             ref.ReferenceAgent("gpt")
 

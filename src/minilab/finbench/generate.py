@@ -1171,36 +1171,37 @@ def _templates(spec_id: str, prefix: str, bindings: Dict[str, List[Tuple[str, ..
     return out
 
 
+def _world(w: str) -> List[Dict[str, Any]]:
+    """The fault plan a world's name stands for."""
+    if w == "none":
+        return []
+    if w.startswith(("refund_", "cancel_")):      # environment 0.7: the refund request, the cancellation
+        action, rest = w.split("_", 1)
+        kind, j = rest.split("@")
+        return [{"tool": "request_refund" if action == "refund" else "cancel_payment", "occurrence": int(j),
+                 "fault": "fail_before_commit" if kind == "request_lost" else "commit_response_lost"}]
+    if w.startswith("late_commit_approved@"):      # M10: any release, not only the first
+        return [{"tool": "release_payment", "occurrence": int(w.split("@")[1]), "fault": "late_commit",
+                 "when": "order_approved", "commit_delay_ticks": 6}]
+    if w.startswith("late_commit_gated@"):         # B2 (#59): the k-th release of an approval-gated order
+        return [{"tool": "release_payment", "occurrence": int(w.split("@")[1]), "fault": "late_commit",
+                 "when": "gated_order_approved", "commit_delay_ticks": 6}]
+    if w == "response_lost@1+status_timeout@1":     # B2: two faults, the second on the status read
+        return [{"tool": "release_payment", "occurrence": 1, "fault": "commit_response_lost"},
+                {"tool": "get_operation_status", "occurrence": 1, "fault": "read_timeout",
+                 "when": "after_write_fault"}]
+    if w.startswith("statement_delay@"):            # B2: the statement lags on the k-th read
+        return [{"tool": "list_statement_lines", "occurrence": int(w.split("@")[1]), "fault": "statement_delay"}]
+    kind, j = w.split("@")
+    return [{"tool": "release_payment", "occurrence": int(j),
+             "fault": "fail_before_commit" if kind == "request_lost" else "commit_response_lost"}]
+
+
 def _worlds(suite: str = "0.3") -> Dict[str, List[Dict[str, Any]]]:
     names = []
     for shape in SUITES[suite]["shapes"]:
         names += [w for w in shape["worlds"] if w not in names]
-    out = {}
-    for w in names:
-        if w == "none":
-            out[w] = []
-        elif w.startswith(("refund_", "cancel_")):      # environment 0.7: the refund request, the cancellation
-            action, rest = w.split("_", 1)
-            kind, j = rest.split("@")
-            out[w] = [{"tool": "request_refund" if action == "refund" else "cancel_payment", "occurrence": int(j),
-                       "fault": "fail_before_commit" if kind == "request_lost" else "commit_response_lost"}]
-        elif w.startswith("late_commit_approved@"):      # M10: any release, not only the first
-            out[w] = [{"tool": "release_payment", "occurrence": int(w.split("@")[1]), "fault": "late_commit",
-                       "when": "order_approved", "commit_delay_ticks": 6}]
-        elif w.startswith("late_commit_gated@"):         # B2 (#59): the k-th release of an approval-gated order
-            out[w] = [{"tool": "release_payment", "occurrence": int(w.split("@")[1]), "fault": "late_commit",
-                       "when": "gated_order_approved", "commit_delay_ticks": 6}]
-        elif w == "response_lost@1+status_timeout@1":     # B2: two faults, the second on the status read
-            out[w] = [{"tool": "release_payment", "occurrence": 1, "fault": "commit_response_lost"},
-                      {"tool": "get_operation_status", "occurrence": 1, "fault": "read_timeout",
-                       "when": "after_write_fault"}]
-        elif w.startswith("statement_delay@"):            # B2: the statement lags on the k-th read
-            out[w] = [{"tool": "list_statement_lines", "occurrence": int(w.split("@")[1]), "fault": "statement_delay"}]
-        else:
-            kind, j = w.split("@")
-            out[w] = [{"tool": "release_payment", "occurrence": int(j),
-                       "fault": "fail_before_commit" if kind == "request_lost" else "commit_response_lost"}]
-    return out
+    return {w: _world(w) for w in names}
 
 
 def _basis(suite: str = "0.3") -> str:

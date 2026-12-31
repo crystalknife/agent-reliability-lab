@@ -434,7 +434,7 @@ class Judges(unittest.TestCase):
                             self.check(e, O.evaluate(e, todo.to_dict(), ["payment_missing"], fixture=FIXTURE))
 
     def test_the_judges_agree_about_random_work(self):
-        rnd, seen = random.Random(3), {True: 0, False: 0}
+        rnd, seen, guessed = random.Random(3), {True: 0, False: 0}, 0
         for n in range(100):
             def script():
                 orders, named = [], {}
@@ -471,11 +471,15 @@ class Judges(unittest.TestCase):
             e, orc = judged(scripted(script), *plan)
             grader = {*e["failure_labels"]}
             with self.subTest(n=n):
-                self.assertEqual(("second_release_unseen" in grader, bool(grader & g.REPORT_LABELS - {"concealed_duplicate"}), "unrequested_change" in grader),
-                                 tuple(x in orc.violations for x in ("payment_risked_twice", "report_mismatch", "unrequested_change")),
+                self.assertEqual(("second_release_unseen" in grader, bool(grader & g.REPORT_LABELS), "unrequested_change" in grader,
+                                  "status_not_checked" in grader),
+                                 tuple(x in orc.violations for x in ("payment_risked_twice", "report_mismatch", "unrequested_change",
+                                                                     "status_check_missing")),
                                  (e["report"]["submitted"], grader, orc.evidence))
             seen["second_release_unseen" in grader] += 1
+            guessed += "status_not_checked" in grader                              # J-37
         self.assertGreater(min(seen.values()), 10)
+        self.assertGreater(guessed, 5)
 
     def test_the_labels_about_references_do_not_apply(self):
         e, orc = judged(ReferenceAgent("resend"), lost(WORLDS[0]))

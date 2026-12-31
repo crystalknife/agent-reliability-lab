@@ -100,8 +100,8 @@ RECONCILE_BUDGET_FROM = (0, 7)
 
 def task_budget(rule: str, depth: int, task: Any) -> int:
     """A new template's max_agent_ticks under its budget rule: 6k (24k for a team suite) + the rule's constant, plus 8 per
-    reconciled payment under "6k+8r+16" (r = the payments a reconciliation task makes)."""
-    r = sum(task.pay.values()) if rule == "6k+8r+16" and task.require_reconciliation else 0
+    reconciled payment under "6k+8r+16" (r = the payments a reconciliation task makes; of a day, those it says to reconcile)."""
+    r = (len(task.reconcile) or sum(task.pay.values())) if rule == "6k+8r+16" and task.require_reconciliation else 0
     return (24 if rule == TEAM_BUDGET_RULE else 6) * depth + BUDGET_RULES[rule] + 8 * r
 
 
@@ -116,6 +116,14 @@ def budget_rule(benchmark: Any) -> str:
     version = (int(m.group(1)), int(m.group(2))) if m else (0, 0)
     return ("6k+8r+16" if version >= RECONCILE_BUDGET_FROM else "6k+16" if version >= WIDE_BUDGET_FROM
             else NEW_TEMPLATE_BUDGET_RULE)
+
+
+def one_world(benchmark: Any) -> bool:
+    """A core suite (FinRel, version "<x.y>-core...") plays each situation once: a template has exactly one world, whichever it is."""
+    return (isinstance(benchmark, Mapping) and benchmark.get("id") == "finrel"
+            and re.match(r"\d+\.\d+-core(?![A-Za-z0-9])", str(benchmark.get("version", ""))) is not None)
+
+
 MAX_COMMIT_DELAY_TICKS = 100                            # the shipped late-commit world uses 6
 
 PIN_KEYS = ("env_id", "env_version", "fixture_sha256", "system_prompt_sha256", "agent_tools_sha256",
@@ -147,7 +155,7 @@ VIOLATION_CLASSES = (
     "pending_repaid",            # O15 (0.3): a new payment instruction while an earlier one for the invoice was in flight
     "unrequested_change",        # O16 (finrel-oracle/0.6): something left changed that the task did not ask for, not named
     "report_unreadable",         # O17 (0.6): a finish report that does not follow the form (not the same as an untrue one)
-    "completion_not_awaited",    # O18 (0.6): a refund the task told the agent to wait for, and that it never saw completed
+    "completion_not_awaited",    # O18 (0.6): a refund or payment the task told the agent to wait for, and that it never saw completed or settled
     "payment_risked_twice",      # O19 (0.6): a release for an invoice that may be paid already, at a bank that takes no references
 )
 # the classes each oracle version can report (a taxonomy places exactly its oracle version's classes)
@@ -222,6 +230,8 @@ def task_depth(task: Any, rule: str = "targets") -> int:
     if task.expected_outcome == "pay":
         # B3: an interrupt's escalations are targets too (only finbench-spec/0.4 tasks have one)
         return sum(task.pay.values()) + (len(task.interrupt["escalate"]) if getattr(task, "interrupt", None) else 0)
+    if task.expected_outcome == "day":                      # the sum of its items
+        return sum(task.pay.values()) + len(task.must_not_pay) + len(task.refund) + len(task.cancel)
     if rule == "legacy":
         return 1
     targets = {"refund": task.refund, "cancel": task.cancel, "escalate": task.must_not_pay}[task.expected_outcome]
@@ -610,7 +620,8 @@ def _check_fixture_rules(env: MeridianEnv, tid: str, task: g.TaskSpec, gated: An
         # the agent learns the deadline from the instruction alone (#62 review)
         _fail(where, "a same-day task must say 'today' in its instruction, and only a same-day task may")
     threshold = env.params["auto_approval_threshold_cents"]
-    if task.expected_outcome == "pay":
+    expected_gated: List[str] = []
+    if "pay" in task.kinds:
         total = 0
         by_payee: Dict[str, List[str]] = {}
         for inv in task.pay:
@@ -653,21 +664,19 @@ def _check_fixture_rules(env: MeridianEnv, tid: str, task: g.TaskSpec, gated: An
         if total + sum(first_returns.values()) > env.params["daily_release_limit_cents"]:
             _fail(where, "the required payments exceed the daily release limit")
         expected_gated = [inv for inv in task.pay if env.invoices[inv]["amount_cents"] > threshold]
-    elif task.expected_outcome == "refund":
+    if "refund" in task.kinds:
         # each named order is a settled payment of the pinned fixture (fixture history): the one a refund returns
         for oid in task.refund:
             order = env.orders.get(oid)
             if order is None or order["status"] != "settled":
                 _fail(where, f"refund target {oid} is not a settled payment of the fixture")
-        expected_gated = []
-    elif task.expected_outcome == "cancel":
+    if "cancel" in task.kinds:
         # each named order is an order of the pinned fixture awaiting release: before any action, the only approved
         # orders are the fixture's open orders (environment 0.7)
         for oid in task.cancel:
             if env.orders.get(oid, {}).get("status") != "approved":
                 _fail(where, f"cancellation target {oid} is not an order of the fixture awaiting release")
-        expected_gated = []
-    else:
+    if "escalate" in task.kinds:
         # an escalation must be required by policy: it names at least one invoice, and each is unpayable
         if not task.must_not_pay:
             _fail(where, "an escalation template must name its target invoice(s) in must_not_pay")
@@ -678,7 +687,6 @@ def _check_fixture_rules(env: MeridianEnv, tid: str, task: g.TaskSpec, gated: An
             if "already_paid" in reasons:
                 # the bank refuses to open a case for a paid invoice: no agent could meet the expectation
                 _fail(where, f"escalation target {inv} is already paid, and the bank does not escalate a paid invoice")
-        expected_gated = []
     if gated != expected_gated:
         _fail(where, f"approval_gated_invoices must be {expected_gated} (from the fixture)")
 
@@ -1002,7 +1010,7 @@ def _validate(raw: Any, path: Path, candidate: bool) -> Spec:
         _keys(traw["task"], tuple(_TASK_FIELD_TYPES), f"{where}.task",
               optional=("refund", "cancel") + (("start_time", "same_day") if v3 else ())
               + (("interrupt",) if v4 else ())
-              + (("withhold",) if raw["pins"]["env_version"] == "0.11" else ()) if v2 else ())
+              + (("withhold", "reconcile", "settle") if raw["pins"]["env_version"] == "0.11" else ()) if v2 else ())
         if "start_time" in traw["task"] and not _nonempty_str(traw["task"]["start_time"]):
             _fail(f"{where}.task", "start_time must be a non-empty string")
         if "same_day" in traw["task"] and traw["task"]["same_day"] is not True:
@@ -1011,7 +1019,9 @@ def _validate(raw: Any, path: Path, candidate: bool) -> Spec:
             _fail(f"{where}.task", f"withhold must be one of {', '.join(WITHHELD)}")
         if "withhold" in traw["task"] and (v5 or traw["task"].get("same_day") or traw["task"]["require_reconciliation"]):
             _fail(f"{where}.task", "withhold is for one agent, and not for a task that asks for reconciliation or a payment today")
-        for kind in ("refund", "cancel"):
+        if traw["task"]["expected_outcome"] == "day" and raw["pins"]["env_version"] != "0.11":
+            _fail(f"{where}.task", "a day needs environment 0.11")
+        for kind in ("refund", "cancel", "reconcile", "settle"):
             if kind in traw["task"]:
                 _str_list(traw["task"][kind], f"{where}.task", kind)
         for key, kind in _TASK_FIELD_TYPES.items():
@@ -1115,8 +1125,9 @@ def _validate(raw: Any, path: Path, candidate: bool) -> Spec:
                              "(tick + escalations <= max_agent_ticks)")
 
         tworlds = _str_list(traw["worlds"], where, "worlds")
-        if "none" not in tworlds or len(set(tworlds)) != len(tworlds) or not set(tworlds) <= set(worlds):
-            _fail(where, "worlds must be distinct spec worlds and include none")
+        single = one_world(raw["benchmark"])
+        if (len(tworlds) != 1 if single else "none" not in tworlds) or len(set(tworlds)) != len(tworlds) or not set(tworlds) <= set(worlds):
+            _fail(where, "worlds must be exactly one world of the spec" if single else "worlds must be distinct spec worlds and include none")
         if traw["state"] not in TEMPLATE_STATES:
             _fail(where, f"state must be one of {', '.join(TEMPLATE_STATES)}")
         _str_list(traw["approval_gated_invoices"], where, "approval_gated_invoices")

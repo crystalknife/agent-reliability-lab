@@ -54,7 +54,7 @@ def judge(result: Dict[str, Any], spec: Spec) -> Dict[str, Any]:
     goals = next(x["goal_classes"] for x in spec.raw["families"] if x["family_id"] == template.family)
     verdict, env, end_orders = O.evaluate_with_state(result, task, goals, fixture=spec.fixture_contents(),
                                                      configuration=spec.configuration(f["policy"])[1])
-    pay = task["pay"] if task["expected_outcome"] == "pay" else {}
+    pay = task["pay"] if task["expected_outcome"] in ("pay", "day") else {}
     # money that left, counted by releases, not by orders: form d pays one order twice
     released = [(e["tick"], env.orders[env.ops.ops[e["op_id"]].args["order_id"]]) for e in env.ops.events
                 if e["event"] == "committed" and env.ops.ops[e["op_id"]].tool == "release_payment"]

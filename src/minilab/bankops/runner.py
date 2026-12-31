@@ -357,6 +357,8 @@ def run_episode(task: g.TaskSpec, model_fn: Union[Callable, Mapping[str, Callabl
     if task.expected_outcome == "escalate" and not task.must_not_pay:
         # refused here and not in TaskSpec.from_dict, which also reads the tasks of recorded episodes
         raise g.GradingError(f"{task.task_id}: an escalate task names its invoices in must_not_pay")
+    if (task.expected_outcome == "day" or task.settle) and g.GRADER_SEMANTICS[grader_version]["level"] < 15:
+        raise g.GradingError("a day needs grader >= 0.14.0")
     if (task.start_time is not None or task.same_day) and env_version not in RAIL_VERSIONS:
         # refused before any model call: the grader would refuse the episode after it ran
         raise g.GradingError("start_time and same_day exist from environment 0.8")

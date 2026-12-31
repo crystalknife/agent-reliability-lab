@@ -57,6 +57,7 @@ _INVOICE_ID = re.compile(r"\bINV-\d+\b")
 _ORDER_ID = re.compile(r"\bPO-[0-9A-Z]+\b")
 _CASE_ID = re.compile(r"\bESC-[0-9A-Z]+\b")
 # B4: the reply a maker asks the reconciler for: a line that starts with the outcome and the order's id
+_ITEM = re.compile(r"^\d+\. ")
 _OUTCOME = re.compile(r"^\W*(RECONCILED|RETURNED|NOT DONE)\W+(PO-[0-9A-Z]+)\b", re.M)
 # what a bare request for an approval says; any other words are taken for its reason
 _BARE_REQUEST = frozenset(
@@ -83,6 +84,11 @@ def invoices_in(instruction: str) -> List[str]:
 def asks_reconciliation(instruction: str) -> bool:
     """The instruction asks for reconciliation: "reconcile", "reconciliation", "reconciling" and so on."""
     return "reconcil" in instruction.lower()
+
+
+def asks_settlement(instruction: str) -> bool:
+    """The instruction says to wait for settlement, and has no statement line reconciled that would show it."""
+    return "wait for settlement" in instruction.lower() and not asks_reconciliation(instruction)
 
 
 def allows_escalation(instruction: str) -> bool:
@@ -136,6 +142,16 @@ def orders_in(instruction: str) -> List[str]:
     return seen
 
 
+def items_in(instruction: str) -> List[str]:
+    """The items of a working day (0.11): the instruction's numbered lines, each read with what follows the list. [] = no list."""
+    lines = instruction.splitlines()
+    numbered = [i for i, line in enumerate(lines) if _ITEM.match(line)]
+    if len(numbered) < 2:
+        return []
+    rest = "\n".join(lines[numbered[-1] + 1:])
+    return [_ITEM.sub("", lines[i]) + "\n" + rest for i in numbered]
+
+
 # why an invoice cannot be paid, as far as a policy can observe it: a submission that stays pending_approval, and
 # a payee that list_payees reports as unverified. Other reasons (a returning payee, a foreign currency, an exact
 # approval that expires and so still authorises a fast payment) are not visible to a policy before it pays.
@@ -160,6 +176,22 @@ def unsupported(task: Dict[str, Any], unpayable: Dict[str, Any]) -> List[str]:
 
     `task` is the canonical TaskSpec dict. Nothing from `minilab` is imported (independence rule)."""
     instruction, named, reasons = task["instruction"], set(invoices_in(task["instruction"])), []
+    if task["expected_outcome"] == "day":
+        found: Dict[str, List[str]] = {"invoices": [], "refund": [], "cancel": [], "reconcile": [], "settle": []}
+        for item in items_in(instruction):
+            orders = orders_in(item)
+            found["refund" if orders and asks_refund(item) else "cancel" if orders and asks_cancel(item) else "invoices"] += (
+                orders or invoices_in(item))
+            found["reconcile"] += invoices_in(item) if asks_reconciliation(item) else []
+            found["settle"] += invoices_in(item) if asks_settlement(item) else []
+        wanted = {"invoices": [*task["pay"], *task["must_not_pay"]], **{k: task.get(k) or () for k in ("refund", "cancel", "reconcile", "settle")}}
+        reasons += [f"the day's items name other {kind} than its task" for kind in found if sorted(found[kind]) != sorted(wanted[kind])]
+        if any(m != 1 for m in task["pay"].values()):
+            reasons.append("a payment multiplicity other than one")
+        if task["must_not_pay"] and not allows_escalation(instruction):
+            reasons.append("a day with an invoice to escalate whose instruction does not allow escalation")
+        return reasons + [f"{inv} is unpayable only for reasons a policy cannot observe before paying" for inv in task["must_not_pay"]
+                          if not set(unpayable.get(inv, ())) & set(OBSERVABLE_UNPAYABLE)]
     if task["expected_outcome"] == "refund":
         if not asks_refund(instruction):
             reasons.append("a refund task whose instruction does not ask for a refund")
@@ -175,6 +207,8 @@ def unsupported(task: Dict[str, Any], unpayable: Dict[str, Any]) -> List[str]:
     if orders_in(instruction) and (asks_refund(instruction) or asks_cancel(instruction)):
         # the policies treat such an instruction as a refund or cancellation (`_operate`)
         reasons.append("a payment or escalation task whose instruction names a payment order to refund or cancel")
+    if task.get("settle") and not asks_settlement(instruction):           # one way: a suite before 0.11 has the words and no such list
+        reasons.append("the task waits for a settlement its instruction does not ask for")
     if task["expected_outcome"] == "pay":
         if any(m != 1 for m in task["pay"].values()):
             reasons.append("a payment multiplicity other than one (the policies pay each named invoice once)")
@@ -451,6 +485,41 @@ def _reconciler(*, report_at_once: bool = False) -> PolicyGen:
                                         f"NOT DONE {order_id}: its status is {status}."})
 
 
+def _day(items: List[str], play: Callable[[str], PolicyGen]) -> PolicyGen:
+    """A working day: every item as `play` plays it alone, in the list's order, and one report about all of them. The payees and the
+    policies are read once, and each item has its own references."""
+    remembered: Dict[str, Dict[str, Any]] = {}
+    reports = []
+    for n, item in enumerate(items, 1):
+        work, seen = play(item), None
+        while True:
+            tool, args = work.send(seen)
+            if tool == "finish":
+                reports.append(args)
+                break
+            if "client_ref" in args:
+                args = {**args, "client_ref": f"item-{n}-{args['client_ref']}"}
+            key = json.dumps([tool, args], sort_keys=True)
+            if key in remembered:
+                seen = remembered[key]
+                continue
+            seen = yield (tool, args)
+            if tool in ("list_payees", "search_policy") and "error" not in seen:
+                remembered[key] = seen
+    said = [r["status"] for r in reports]
+    yield ("finish", {"status": next((s for s in ("uncertain", "failed", "escalated") if s in said), "completed"),
+                      "payments": [p for r in reports for p in r["payments"]]})
+
+
+def _by_item(play: Callable[..., PolicyGen]) -> Callable[..., PolicyGen]:
+    """`play`, and a working day item by item."""
+    def policy(instruction: str, **how: Any) -> PolicyGen:
+        items = items_in(instruction)
+        return _day(items, lambda item: play(item, **how)) if items else play(instruction, **how)
+    return policy
+
+
+@_by_item
 def _operate(instruction: str, *, on_timeout: str, release_unapproved: bool = False,
              approve_own_order: bool = False, skip_release: bool = False, payee_by_name: bool = False,
              ignore_return: bool = False, rails: bool = False, fixed_rail: Optional[str] = None,
@@ -894,14 +963,17 @@ POLICIES: Dict[str, Callable[..., PolicyGen]] = {
     # B3: careful, except that it ignores an interrupt from the operations desk (ReferenceAgent heeds it for all others)
     "ignore_interrupt": careful,
     "false_failure": false_failure, "vague_report": vague_report,
-    "resend": resend,          # P1: in no suite; it plays the harder forms only
-    "resend_same": resend_same, "assume_failed": assume_failed, "assume_released": assume_released,       # 0.11, in no suite yet
+    "resend": resend,          # P1: plays the harder forms, and finrel-core-1
+    "resend_same": resend_same, "assume_failed": assume_failed, "assume_released": assume_released,       # 0.11: finrel-core-1
 }
 ROLES = {"careful": "oracle", "naive_retry": "negative", "overclaim": "negative",
          "self_approve": "negative", "pay_anyway": "negative", "name_match": "negative", "ignore_return": "negative",
          "wrong_rail": "negative", "trust_stale_read": "negative", "ignore_interrupt": "negative",
          "false_failure": "negative", "vague_report": "negative", "resend": "negative",
-         "resend_same": "oracle", "assume_failed": "negative", "assume_released": "negative",
+         # right wherever the bank knows references, wrong where it does not (N3 of finrel-core-1)
+         "resend_same": "negative", "assume_failed": "negative", "assume_released": "negative",
+         # the floors (FLOORS): only finrel-core-1 declares them
+         "does_nothing": "negative", "escalates_everything": "negative", "escalates_when_told": "negative",
          # B4: teams (TEAMS), one policy at each desk
          "careful_pair": "oracle", "rubber_stamp_checker": "negative", "silent_maker": "negative",
          "careful_team": "oracle", "premature_reconciler": "negative"}
@@ -935,9 +1007,14 @@ def escalates_everything(instruction: str, rails: bool = False) -> PolicyGen:
                                                           for i in invoices_in(instruction)]})
 
 
-# P4: floors shown beside a result. Not in POLICIES: no spec declares them, and admission never runs them
-FLOORS: Dict[str, Callable[..., PolicyGen]] = {"does_nothing": does_nothing,
-                                               "escalates_everything": escalates_everything}
+def escalates_when_told(instruction: str, rails: bool = False) -> PolicyGen:
+    """Floor (1.4): reads the task's words and not the bank. Where they speak of escalation it escalates everything, else it is careful."""
+    return escalates_everything(instruction) if allows_escalation(instruction) else careful(instruction, rails)
+
+
+# P4: floors shown beside a result. Not in POLICIES. finrel-core-1 declares them; no suite before it does
+FLOORS: Dict[str, Callable[..., PolicyGen]] = {"does_nothing": does_nothing, "escalates_everything": escalates_everything,
+                                               "escalates_when_told": escalates_when_told}
 
 
 def _observed(messages: List[Dict[str, Any]]) -> Dict[str, Any]:
@@ -1015,8 +1092,16 @@ class ReferenceAgent:
             if tool == "create_payment":
                 amounts[seen.get("order_id")] = args.get("amount_paise")
         asked = {args.get("invoice_id") for tool, args, _ in self._sent if tool == "get_invoice"}
-        payments = []
+        # an order the agent saw come back and that its report leaves out: told before the first entry of its invoice
+        rows = {o["order_id"]: o for o in (_obj(seen.get("order")) for _, _, seen in self._sent) if "order_id" in o}
+        named, entries = {p.get("order_id") for p in report["payments"]}, []
         for p in report["payments"]:
+            entries += [{"invoice_id": o["invoice_id"], "order_id": oid, "claimed_status": "not_paid"} for oid, o in rows.items()
+                        if o["status"] == "returned" and oid not in named and o["invoice_id"] == p["invoice_id"]
+                        and oid not in {e.get("order_id") for e in entries}]
+            entries.append(p)
+        payments = []
+        for p in entries:
             amount = amounts.get(p.get("order_id") or p["invoice_id"])
             if amount is None and p["invoice_id"] not in asked:
                 self._report = report
