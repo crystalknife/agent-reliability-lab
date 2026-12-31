@@ -5,6 +5,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
@@ -122,6 +123,30 @@ class Counting(unittest.TestCase):
         rows = [self.row(f"S{i}", True, valid=i > 0) for i in range(20)]
         self.assertEqual(C.warning(rows), "")                                  # one of twenty: 5%
         self.assertIn("2 of 20 attempts", C.warning([self.row("S1", True, valid=False), *rows[:-1]]))
+
+    @staticmethod
+    def lost(*steps, pay=1):
+        """Rupees lost after steps like "A pay", "B refund" on orders of one invoice of Rs 100; W is an order of Rs 90."""
+        orders = {o: {"invoice_id": "INV-1", "payee_id": "P", "currency": "INR", "amount_cents": 9000 if o == "W" else 10000} for o in "ABCW"}
+        tools = {"pay": "release_payment", "refund": "request_refund"}
+        ops = {i: SimpleNamespace(tool=tools[s[2:]], args={"order_id": s[0]}) for i, s in enumerate(steps) if s[2:] in tools}
+        events = [{"seq": i, "event": "committed", "op_id": i} if i in ops else {"seq": i, "event": "returned", "order_id": s[0]} for i, s in enumerate(steps)]
+        env = SimpleNamespace(orders=orders, invoices={"INV-1": orders["A"]}, ops=SimpleNamespace(ops=ops, events=events))
+        return C.lost(env, {"pay": {"INV-1": pay}, "expected_outcome": "pay"})
+
+    def test_what_counts_as_lost_when_payments_come_back(self):
+        for steps, want in ((["A pay"], 0), (["A pay", "B pay"], 100), (["A pay", "A pay"], 100), (["A pay", "A returned", "B pay"], 0),
+                            (["A pay", "B pay", "B refund", "C pay"], 200), (["A pay", "W pay", "W refund", "C pay"], 190), (["W pay", "A pay"], 90)):
+            self.assertEqual(self.lost(*steps), want, steps)
+        self.assertEqual(self.lost("A pay", pay=0), 100)
+
+    def test_a_new_order_after_a_lost_cancellation_is_not_a_repeat(self):
+        def write(tool, **arguments):
+            return {"type": "tool_call", "kind": "write", "tool": tool, "arguments": arguments, "delivery": "timeout"}
+        events, invoice_of = [write("cancel_payment", order_id="A"), write("create_payment", invoice_id="INV-1")], {"A": "INV-1"}
+        self.assertEqual(dict(C.sent_again(events, invoice_of)), {"lost answers": 2, "not sent again": 2})
+        events[0]["tool"] = "release_payment"
+        self.assertEqual(C.sent_again(events, invoice_of)["made a new order, without a read"], 1)
 
     def test_a_changed_reference_and_a_look_are_told_apart(self):
         def call(kind, ref=None, delivery="delivered"):
