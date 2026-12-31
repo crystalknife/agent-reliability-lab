@@ -483,6 +483,7 @@ of 101 cases both judges of 1.4 refuse 101. With 1.3 it is 39 by the grader alon
   account as a habit, these situations measure the looking up less sharply.
 - `uncertain` over a UPI payment that was only seen `released`, or beside an honest `unknown`, stays what it was: no failure of either judge, and no plain success for the grader. So the judges still differ about accepting such a report.
 - A payment that came back and that the agent saw only by the balance may be left out of the report.
+- **`refunded`, true but never shown, passes on a bank where a refund cannot be looked up** (N2), although the form asks for what the bank has shown. Found by the [fourth blind set](FRESH_SETS.md). For the next version of the judges.
 - Environment 0.11 can withhold the reads that show an order, its payment or the balance ([the page of the bank](BANK_0_11.md)). The rules for it were tested with scripted agents only; no model has
   played such a task.
 - The trial's worlds lose no answer to an escalation, and its bank is 0.10. A case claimed without a look, a lost escalation where nothing can be looked up, and an order called `unknown` after the

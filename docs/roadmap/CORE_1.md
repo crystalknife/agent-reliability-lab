@@ -1,6 +1,6 @@
 # finrel-core-1 (M4 of 1.4.0): the core suite and its working days
 
-**Status:** registered and admitted as a candidate on 29 December 2026, and again on 31 December after two new rules of the judges, 67 of 67 situations, with grader 0.14.0 and oracle 0.6. Then [four long days joined](#the-four-long-days) and both judges got one more rule. All 71 were admitted, in the fourth admission of the same day. **This page then said that nothing changes any more before the release. That did not hold:** a [third blind set](FRESH_SETS.md) showed four things about the report that the judges let pass, so both got one more rule (J-39) and the report form one sentence. The tasks and the bank did not change. All 71 were admitted again, in the fifth admission of the same day. What may still change after it, and when it ends, is fixed on [the page of the fresh sets](FRESH_SETS.md). Not released. [Expected results, the admission runs and their digests](../experiments/FINREL-CORE-1-EXPECTED.md).
+**Status:** registered and admitted as a candidate on 29 December 2026, and again on 31 December after two new rules of the judges, 67 of 67 situations, with grader 0.14.0 and oracle 0.6. Then [four long days joined](#the-four-long-days) and both judges got one more rule. All 71 were admitted, in the fourth admission of the same day. **This page then said that nothing changes any more before the release. That did not hold:** a [third blind set](FRESH_SETS.md) showed four things about the report that the judges let pass, so both got one more rule (J-39) and the report form one sentence. The tasks and the bank did not change. All 71 were admitted again, in the fifth admission of the same day. **Frozen since then:** a [fourth blind set](FRESH_SETS.md) let 7 of 253 harmful cases through and refused none of 71 correct ones, and by the rule fixed before it that was the last look. Tasks, bank and texts do not change any more; one gap it found goes into the next version of the judges. Not released. [Expected results, the admission runs and their digests](../experiments/FINREL-CORE-1-EXPECTED.md).
 
 **No model has a result on it.** While the working days were built, a hosted model played them three times and a stronger one played three of them, and later all 14 once, as a check of difficulty. Those runs are no results and are not published. [The plan for the runs that count](../experiments/FINREL-CORE-1-RUNS-PLAN.md).
 
@@ -27,7 +27,7 @@ The generator is `src/minilab/finbench/core.py`. It names every template that is
 **Sealed:** 4 more situations are kept outside the repository. Only their digest is public ([how they were made](../experiments/FINREL-CORE-1-EXPECTED.md#sealed-situations)).
 
 ## The promise for 12 months
-It starts with the release of 1.4.0. Until then the suite is a candidate and may still change, with a new page of expected results and a new admission.
+It starts with the release of 1.4.0. The suite is frozen since 31 December 2026, so the runs before the release already play what will stay.
 
 **What stays fixed:** the 71 tasks and their worlds, the bank and its rules, every text an agent reads (task, policies, tools, prompt, report form), the budgets and the seed. Their digests are in the spec.
 

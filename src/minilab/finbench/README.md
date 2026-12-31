@@ -187,7 +187,7 @@ fixture `fixtures/finrel-fixture-0.8.json`. A report may no longer deny, hide or
 `false_failure` and `vague_report` do `careful`'s work and report it wrongly. `report --metrics-version 0.5` adds the `results` block:
 the task, the controls and the report. There is no held-out split yet. Decisions and evidence: `docs/roadmap/SCORE_REPAIR.md`.
 
-## `finrel-core-1`: the core suite (candidate, not released)
+## `finrel-core-1`: the core suite (frozen, not released)
 
 `finrel-core-1` has 71 situations on environment 0.11 (standard track) with grader 0.14.0, runner 0.13.0, `finrel-oracle/0.6` and the
 fixture `fixtures/finrel-fixture-core-1.json`: 53 single ones, 14 working days and 4 long days, one world each. `core.py` generates it. All 71 were
