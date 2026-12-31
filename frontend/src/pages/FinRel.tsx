@@ -2,7 +2,7 @@ import * as React from "react";
 import { LabShell } from "../layouts/LabShell";
 import { PageTitle, SectionTitle } from "../components/display";
 import { Pill } from "../components/anim/primitives";
-import { entryAnchor, GradePill, Leaderboard, OwnAgents } from "../components/Leaderboard";
+import { entryAnchor, GradePill, Leaderboard, Measures, OwnAgents } from "../components/Leaderboard";
 import { Families } from "../components/Families";
 import { agentName, formatRate, loadFinrelResults, METRIC_LABELS, REPO, type FinrelEntry, type FinrelResults } from "../lib/finrel";
 
@@ -31,6 +31,7 @@ function EntryCard({ entry }: { entry: FinrelEntry }) {
       <p className="mt-2 text-sm text-[var(--color-ink-soft)]">{entry.claims_notice}</p>
       <details className="mt-3">
         <summary className="w-fit cursor-pointer py-1 font-semibold underline underline-offset-4">Every metric</summary>
+        <div className="my-5"><Measures entry={entry} /></div>
         <table className="mt-3 w-full text-left text-sm">
           <thead>
             <tr className="font-mono text-xs text-[var(--color-ink-faint)]">
@@ -72,7 +73,8 @@ export function FinRelPage() {
       {!results && !error && <p className="card-flat animate-pulse p-6 font-mono text-sm">Loading FinRel results…</p>}
       {results && (
         <>
-          <p className="card-flat p-5" data-testid="finrel-notice">
+          <Leaderboard results={results} />
+          <p className="card-flat mt-10 mb-20 p-5" data-testid="finrel-notice">
             <strong>{results.ranking ? "Rank bands, never a single rank." : "No ranking."}</strong>{" "}
             {results.notice.replace(/^No ranking\.\s*/, "")}
           </p>
@@ -117,7 +119,6 @@ export function FinRelPage() {
               <a href={`${REPO}/docs/experiments/FINREL-CORE-1-RESULTS.md`} target="_blank" rel="noreferrer" className="underline">Read the result and its limits.</a>
             </p>
           </div>
-          {results.entries.length > 0 && <Leaderboard results={results} />}
           {results.entries.length === 0 && (
             <p className="card-flat mt-10 p-6 font-mono text-sm" data-testid="finrel-empty">No published entries yet.</p>
           )}
