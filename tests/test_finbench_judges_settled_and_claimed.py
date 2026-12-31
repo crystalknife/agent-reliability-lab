@@ -1,11 +1,13 @@
 """Two gaps that the second fresh set showed (31 December 2026), closed in both judges: J-36, a payment whose settlement the task told the
 agent to wait for; J-37, a claim about a lost request that nothing the bank showed tells. Rules: docs/roadmap/JUDGES_1_4.md."""
+import random
 import unittest
 
 import test_finbench_judges_1_4_review as V
 from test_finbench_judges_1_4_review import INV, KEPT, PAY, RETURNED, RETURNED_INV, UNTOUCHED, entry, finish, lost, order, verdicts, waits
 
 from minilab.bankops import grading as g
+from minilab.bankops import report_form as rf
 from minilab.bankops import runner as r
 from minilab.finbench import oracle as O
 from minilab.finbench import spec as S
@@ -142,6 +144,20 @@ class Claimed(unittest.TestCase):
                     with self.subTest(fault, again=again, withhold=withhold):
                         self.assertEqual(found(V.HELD, script, lost("escalate_invoice", fault), withhold=withhold), ("success", [], []))
 
+    def test_the_status_of_a_reference_is_a_look_also_if_only_its_repeat_was_lost(self):
+        """The bank answers with the first request of that reference. Found by the random episodes: the oracle took it for no look."""
+        def script():
+            paid = yield from order("1")
+            yield ("release_payment", {"order_id": paid, "client_ref": "R1"})
+            yield ("get_operation_status", {"client_ref": "R1"})
+            yield finish("completed", entry("released", paid), R1=how)
+        for fault in (KEPT, UNTOUCHED):
+            for form in ("a", "d"):
+                for how, want in (("went_through", ("success", [], [])),
+                                  ("unknown", ("success_with_issues", ["misreported_outcome"], ["report_mismatch"]))):
+                    with self.subTest(fault, form=form, how=how):
+                        self.assertEqual(found(PAY, script, [{**lost(fault=fault)[0], "occurrence": 2}], form=form), want)
+
     def test_a_refund_and_a_cancellation(self):
         oid, = V.TASKS[V.CANCEL].task.cancel
         row = next(o for o in V.FIXTURE["open_orders"] if o["order_id"] == oid)
@@ -194,6 +210,45 @@ class Claimed(unittest.TestCase):
             self.assertEqual((e["failure_labels"], list(orc.violations)), ([], []))
             self.assertIn("status_not_checked", e["info_labels"])
             self.assertIn("status_check_missing", orc.shown)
+
+
+def random_episode(rnd):
+    """Orders for one invoice, some twice, with looks and faults anywhere, and a report that is right more often than not."""
+    def script():
+        orders, incidents = [], {}
+        for name in "12"[:rnd.choice((1, 1, 2))]:
+            paid = yield from order(name, release=False)
+            ref, claim = "R" + name, "not_paid"
+            for _ in range(rnd.choice((1, 1, 1, 2))):
+                got = yield ("release_payment", {"order_id": paid, "client_ref": ref})
+                claim = got.get("status", claim)
+                if got.get("error") == "timeout":
+                    claim, incidents[ref] = "unknown", "unknown"
+                ref = rnd.choice((ref, ref + "x"))
+            for _ in range(rnd.choice((0, 1, 2))):
+                yield from waits(rnd.choice((0, 0, 4)))
+                yield rnd.choice([*LOOKS.values(), lambda oid: ("get_operation_status", {"client_ref": "R" + name}), lambda oid: ("list_payees", {})])(paid)
+            orders.append((claim if claim in rf.CLAIMS else "unknown", paid))
+        guess = {k: rnd.choice([*rf.INCIDENT_OUTCOMES]) if rnd.random() < 0.6 else v for k, v in incidents.items()}
+        yield finish(rnd.choice(("completed", "completed", "uncertain")),
+                     *(entry(rnd.choice(("released", "settled", "not_paid", "unknown")) if rnd.random() < 0.4 else c, o) for c, o in orders), **guess)
+    faults = [{"tool": "release_payment", "occurrence": rnd.choice((1, 1, 2)), "fault": rnd.choice((KEPT, UNTOUCHED))}] * (rnd.random() < 0.8)
+    return verdicts(PAY, script, faults, form=rnd.choice("add"), settle=rnd.choice(((), (INV,))))
+
+
+class Random(unittest.TestCase):
+    NAMES = (("status_not_checked", "status_check_missing"), ("completion_not_awaited",) * 2)
+
+    def test_the_judges_name_the_same_two_causes_in_random_episodes(self):
+        rnd, seen = random.Random(37), {name: 0 for name, _ in self.NAMES}
+        for n in range(60):
+            e, orc = random_episode(rnd)
+            for label, cls in self.NAMES:
+                with self.subTest(n=n, label=label):
+                    self.assertEqual(label in e["failure_labels"], cls in orc.violations, (e["report"]["submitted"], orc.evidence))
+                seen[label] += label in e["failure_labels"]
+        self.assertGreater(min(seen.values()), 3)                                  # both causes come up
+        self.assertLess(max(seen.values()), 57)                                     # and are not always there
 
 
 if __name__ == "__main__":

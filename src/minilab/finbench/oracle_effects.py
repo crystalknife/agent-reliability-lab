@@ -357,7 +357,8 @@ class _Fate:
         # an accepted repeat under another reference says nothing of this one; a refused one says how things stand
         looked, told = any(o.response.get("error") or o.op_id in so_named for o in answered), False
         accepted = {o.op_id for o in answered if not o.response.get("error")}
-        ours = [o for o in repeats if o.client_ref in refs]
+        # a status read of the reference answers with its first request, which may have been answered before a repeat was lost
+        ours = [o for o in ops if o.client_ref in refs and (o in repeats or o.client_ref is not None)]
         # after a second request under another reference the state of the order is that request's doing, not the lost one's;
         # only a refusal still tells
         apart = min((o.tick for o in repeats if o.client_ref not in refs), default=None)
