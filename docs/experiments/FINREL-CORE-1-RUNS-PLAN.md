@@ -34,10 +34,10 @@ All four are hosted by Kaggle, on its free allowance ($10 a day). The served mod
 
 | What | Version or SHA-256 |
 |---|---|
-| Spec `finrel-core-1` | `bf29d8a3c8154ffb9aef6888219c9b7b7396ff151636fdcc06769ec3ec75caf8` |
+| Spec `finrel-core-1` | `c874df29034101b807a5d513ec933961b0eff86690082f4182b1b4549a15ee79` |
 | Bank | `3a66415f3c7c1013bbe418313182c281cef549db55a36bd29a8aebb19ff0fbf5` |
 | Prompt | `92c4da6d07cecf2027d3604188d7071d5c60a617d0784f810d0011a370491e4d` |
-| Tools with the report form | `d3ac6fc823ce20a204321af1b5698917b212153cb8f66bb960a7072e4b7c2c82` |
+| Tools with the report form | `8a0205ecb87b71d48e8465b14131d24f2ebd847a319a87b924886a8d107a1a1e` |
 | Expected results | `52ccb51cdd5080af695015035af8ac31ed159e8216c028d45f425d8d55744ce4` |
 | Environment, runner | 0.11 (standard track), `meridian-runner/0.13.0` |
 | Judges | `meridian-grader/0.14.0`, `finrel-oracle/0.6` |

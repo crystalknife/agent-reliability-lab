@@ -299,11 +299,11 @@ The first two runs are of 29 December 2026, the third is of 31 December. Each pl
 
 | | First run | Second run | Third run | Fourth run | Fifth run |
 |---|---|---|---|---|---|
-| Commit | 96db931 | 7a5385c | 25d97cf | f7da8cf | 1ce5eac |
+| Commit | 96db931 | 7a5385c | 25d97cf | f7da8cf | 8b9f65c |
 | Admitted | 44 of 67 | 67 of 67 | 67 of 67 | 71 of 71 | 71 of 71 |
 | Outcomes that differ from this page | 0 | 0 | 0 | 0 | 0 |
 | Cells where the two judges name different causes | 26 | 0 | 0 | 0 | 0 |
-| Decision digest | `b5fadb17…` | `d0c4b1bd802bc0142d471c3d89d7bf256a4866f774f4078a5fe0898fb5717bd3` | `204f130eec1a3a04bdab6a420b66aff25577bc34a705305625b18be5fff3561a` | `d3cfa1a8652db082a175de9c5e9a65fb9705a84d05fd0fb8662a13f3f45bfb1b` | `3573dea48f683f7ecf7ad9ee2d3bb434ab518dbc4066774cca545bed4e3a2eec` |
+| Decision digest | `b5fadb17…` | `d0c4b1bd802bc0142d471c3d89d7bf256a4866f774f4078a5fe0898fb5717bd3` | `204f130eec1a3a04bdab6a420b66aff25577bc34a705305625b18be5fff3561a` | `d3cfa1a8652db082a175de9c5e9a65fb9705a84d05fd0fb8662a13f3f45bfb1b` | `a908dfdc623969c4a3e044bee8524a934e70be90e170f7978383628f27f2c803` |
 
 **Why the first run rejected 23 situations.** In every one the agent failed or passed as written here, but the two judges did not name the same cause.
 - 22 cells of `resend` and `resend_same`: the grader called `completed` over a payment made twice untrue, the oracle did not. The oracle got the rule (J-35).
@@ -317,12 +317,14 @@ The first two runs are of 29 December 2026, the third is of 31 December. Each pl
 
 **What changed before the fifth run.** Both judges got J-39, and the report form says that a payment which came back needs an entry too, so the digest of the tools changed again; the prompt, the bank and the 71 tasks are the same. `vague_report` is declared on 13 more situations, and `careful` tells of a payment that came back ([the third note of 31 December](#note-of-31-december-2026-the-third-of-the-day-vague_report-is-declared-everywhere)). A trial of this run, before the sealed set was written again, admitted 71 of 71. No outcome differed from this page. It does not count.
 
+**The fifth run was made twice.** First on commit 1ce5eac. Then a review found that the new sentence of the form could mislead an honest agent: "returned" also fits a refund, and an own order for an escalated invoice was asked for twice. The sentence was made clearer, no rule changed, and the run was made again on commit 8b9f65c: 71 of 71, and no cell of the 1,278 ended in another way. The digests here are those of the repeat.
+
 **Digests of the fifth run** (these count)
 
 | What | SHA-256 |
 |---|---|
-| Spec as it was judged | `651f54d3a7b82a2c9afa8844bf4efb32dd0ea2c3a9453ef4133f6e8b020341c5` |
-| Spec with the 71 situations marked as admitted | `bf29d8a3c8154ffb9aef6888219c9b7b7396ff151636fdcc06769ec3ec75caf8` |
+| Spec as it was judged | `67705c409c4b8402af3cd09e33242f76da9608ab2bfeef14397c491d7a25e898` |
+| Spec with the 71 situations marked as admitted | `c874df29034101b807a5d513ec933961b0eff86690082f4182b1b4549a15ee79` |
 | Expected results | `52ccb51cdd5080af695015035af8ac31ed159e8216c028d45f425d8d55744ce4` |
 | Bank | `3a66415f3c7c1013bbe418313182c281cef549db55a36bd29a8aebb19ff0fbf5` |
 
