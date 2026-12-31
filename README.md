@@ -212,7 +212,7 @@ loses its request or its response, or commits late.
 | `finrel-0.7-dev` | 232 | 18 | 0.8 / 0.11.0 | Three long-task families (L1–L3) for the time horizon (B3); held-out split of 200 |
 | `finrel-0.8-dev` | 232 | 18 | 0.10 / 0.13.0 | 0.7's tasks with a stricter check of the final report and one clear instruction about unknown outcomes; no held-out split |
 | `finrel-0.6-team` | 98 | 15 | 0.9 / 0.12.0 | Up to two instances of each 0.6 generator template, run by one agent, a maker and checker, and three desks (B4); no held-out split |
-| `finrel-core-1` | 67 | 22 | 0.11 / 0.14.0 | **Candidate, not released.** 53 single situations and 14 working days of 5 to 8 items, on the harder bank; 4 sealed situations. No model has a result yet |
+| `finrel-core-1` | 71 | 24 | 0.11 / 0.14.0 | **Candidate, not released.** 53 single situations, 14 working days of 5 to 8 items and 4 long days of 10 to 12, on the harder bank; 4 sealed situations. No model has a result yet |
 
 Every instance of every suite is admitted: both instruments agree with the pre-registered expectation in every cell.
 

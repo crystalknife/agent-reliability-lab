@@ -247,6 +247,10 @@ On the bank without references, 800 random episodes of the same kind (seeds 1000
 After J-36 and J-37, 1,200 more on the bank of 0.11 (seeds 5000 to 6199, 31 December 2026): one invoice paid once or twice, releases lost, looks of every kind, half of the tasks asking to wait. 211 have a missing look, 358 a settlement not waited for. The judges differ about one of these names in one
 episode, in the guided track: a new order after repair 35's kind of look, which the oracle's older rule about actions still does not count. Both refuse that episode for other reasons. They differ about accepting 58: 57 over the word `uncertain`, one over a second order made after a look, for which only the grader has a rule (`premature_new_instruction`). A test plays 60.
 
+After J-38, the same 1,200 seeds, now with reads of the balance, some of them old: 227 have a missing look, 336 a settlement not waited for. The judges differ about neither name in any episode. They differ about accepting 60: 59 over the word `uncertain`, one over the second order.
+The reviewer's scripts were played again on 31 December, after J-38. Of the honest episodes, those with one way to look per episode, those of a worker that reads only the texts and those that read the balance pass, except where the report wrote `unknown` although a later read had shown the outcome, or the script ran out of its budget.
+Still refused: a claim after a list that was filtered by a status and came back empty (four episodes). An empty list names no order. No guess passes both judges.
+
 ## The independent review
 On 28 December 2026 an independent reviewer looked for episodes that both judges judge wrongly. All were played again here, and each has a test that failed before the repair
 (`tests/test_finbench_judges_1_4_review.py`).
@@ -455,7 +459,7 @@ of 101 cases both judges of 1.4 refuse 101. With 1.3 it is 39 by the grader alon
 - The trial's worlds lose no answer to an escalation, and its bank is 0.10. A case claimed without a look, a lost escalation where nothing can be looked up, and an order called `unknown` after the
   bank had shown it again are covered by the tests, not by the trial.
 - The figures of "Real episodes" and "Random reports" were measured before the repairs 15 to 20 and before rule 8. Of the random check, 800 episodes (seeds 30000 to 30399 and 30500 to 30899) were judged again before and after the repairs 18 to 20: the judges differ in the same 10 names of a failure, none about an incident. The rest was not measured again. The trial and the check of the bank without references were.
-- No model has played the bank without references, no suite has a task with it, and the trial plants no mistake in rule 8: its episodes run on the bank with references.
-- One strong model played the 14 working days on the report form as it was before the repairs 18 to 20. No model has played the form as it is now, and no result of that run stands here.
+- No model has played the bank without references, only two situations of `finrel-core-1` (N3) have it, and the trial plants no mistake in rule 8: its episodes run on the bank with references.
+- One strong model played the 14 working days on the report form as it was before the repairs 18 to 20. Another strong model played them on 31 December on the form before J-38 changed two of its sentences. No model has played the form as it is now, and no result of those runs stands here.
 - The rules for a bank with nothing to check cover releases, refunds, cancellations and the escalations a task asked for, not a lost submission or statement match, nor an
   escalation the task did not ask for.
