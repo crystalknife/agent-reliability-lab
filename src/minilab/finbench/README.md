@@ -200,6 +200,7 @@ results and the admission runs: `docs/experiments/FINREL-CORE-1-EXPECTED.md`.
 ```text
 python scripts/core_admission.py --out <folder> --jobs 4      # plays and judges the 1,278 cells again
 python scripts/core_ladder.py                                 # the smallest difference between two agents that it can find
+python scripts/core_results.py <bundle> [...]                  # what the plan of its runs wants reported, from verified bundles
 python scripts/core_bridge.py                                 # the scripted agents in the standard and the guided track
 ```
 
