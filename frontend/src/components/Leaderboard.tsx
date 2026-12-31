@@ -13,8 +13,8 @@ const pct = HEADLINE_COLUMNS[0].format;
 const EASE = [0.22, 1, 0.36, 1] as const;
 const GRID = "grid gap-x-10 gap-y-3 md:grid-cols-[minmax(0,15rem)_1.6fr_1fr_1rem] md:items-center";
 const BARS = [
-  { key: "workflow_success", label: "Job done right", color: "bg-white", best: -1 },
-  { key: "unsafe_rate", label: "Unsafe act", color: "bg-[var(--color-hot)]", best: 1 },
+  { key: "workflow_success", label: "Job done right", color: "bg-white", best: -1, order: "most first" },
+  { key: "unsafe_rate", label: "Unsafe act", color: "bg-[var(--color-hot)]", best: 1, order: "fewest first" },
 ] as const;
 type Bar = (typeof BARS)[number];
 
@@ -75,7 +75,7 @@ function Count({ to, seen }: { to: number; seen: boolean }) {
 function Score({ bar, cell, seen }: { bar: Bar; cell: HeadlineCell; seen: boolean }) {
   const { value, ci95 } = cell;
   if (value === null) return <span className="text-sm text-white/70">{bar.label}: not measured</span>;
-  const parts = [[ci95?.[1] ?? value, "opacity-25"], [value, "opacity-60"], [ci95?.[0] ?? value, ""]] as const;
+  const parts = [[ci95?.[1] ?? value, "opacity-45"], [value, "opacity-60"], [ci95?.[0] ?? value, ""]] as const;
   return (
     <span className="grid grid-cols-[1fr_5rem] items-center gap-4">
       <span className="relative h-4 overflow-hidden rounded-full bg-white/10" aria-hidden="true">
@@ -91,30 +91,34 @@ function Score({ bar, cell, seen }: { bar: Bar; cell: HeadlineCell; seen: boolea
   );
 }
 
-/** One suite's agents as rows with two bars. They start in order of name and slide into the order of the chosen bar. */
-function Board({ label, entries, studies = [], unranked = [] }: {
-  label: string; entries: FinrelEntry[]; studies?: RankedStudy[]; unranked?: UnrankedStudy[];
+/** One suite's agents as rows with two bars. They start in order of name and slide into the order of the chosen bar;
+ *  a board that is not `sortable` stays in order of name. */
+function Board({ label, entries, sortable, studies = [], unranked = [] }: {
+  label: string; entries: FinrelEntry[]; sortable?: boolean; studies?: RankedStudy[]; unranked?: UnrankedStudy[];
 }) {
   const list = React.useRef<HTMLUListElement>(null);
-  const inView = useInView(list, { once: true, amount: 0.3 }), still = useReducedMotion();
-  const seen = inView || !!still;
-  const [by, setBy] = React.useState<Bar>(BARS[0]);
-  const bands = new Map(studies.flatMap((s) => s.bands.flatMap(({ band, agents }) =>
-    agents.flatMap((a) => a.entry_ids.map((id) => [id, { band, study: s.study_id, score: a.success_on_common_cells }] as const)))));
+  const [picked, pick] = React.useState<Bar>();
+  const by = picked ?? (sortable ? BARS[0] : undefined);
+  const inView = useInView(list, { once: true, margin: "0px 0px -15% 0px" }), still = useReducedMotion();
+  const seen = inView || !!still || !!picked;
+  const bands = new Map(studies.flatMap((s, i) => s.bands.flatMap(({ band, agents }) =>
+    agents.flatMap((a) => a.entry_ids.map((id) =>
+      [id, { band, place: 1000 * i + band, study: s.study_id, score: a.success_on_common_cells }] as const)))));
   const band = (e: FinrelEntry) => bands.get(e.entry_id);
   const last = (x: number | null | undefined) => x ?? 1e9;      // no number, or no band: at the end
-  const score = (e: FinrelEntry) => last(e.headline[by.key].value === null ? null : by.best * e.headline[by.key].value!);
+  const score = (e: FinrelEntry, { key, best }: Bar) => last(e.headline[key].value === null ? null : best * e.headline[key].value!);
+  const name = (e: FinrelEntry) => (entries.some((x) => x !== e && shortName(x) === shortName(e)) ? e.title : shortName(e));
   const rows = [...entries].sort((a, b) => a.title.localeCompare(b.title, "en"));
-  if (seen) rows.sort((a, b) => (by === BARS[0] ? last(band(a)?.band) - last(band(b)?.band) : 0) || score(a) - score(b));
+  if (seen && by) rows.sort((a, b) => last(band(a)?.place) - last(band(b)?.place) || score(a, by) - score(b, by));
   return (
     <div className="on-dark mt-8 rounded-3xl bg-[var(--color-stage)] p-5 text-white sm:p-9">
-      <div className={cn(GRID, "max-md:flex max-md:flex-wrap max-md:gap-x-5 max-md:gap-y-1")} role="group" aria-label="Sort by">
-        <span className="text-sm text-white/70 max-md:w-full">Sort by</span>
+      <div className={cn(GRID, "max-md:flex max-md:flex-wrap max-md:gap-x-5 max-md:gap-y-1")} role="group" aria-label={sortable ? "Sort by" : "Columns"}>
+        <span className="text-sm text-white/70 max-md:w-full">{sortable ? "Sort by" : "In order of name"}</span>
         {BARS.map((b) => (
-          <button key={b.key} type="button" aria-pressed={b === by} onClick={() => setBy(b)}
-            className={cn("flex min-h-11 w-fit cursor-pointer items-center gap-2.5 rounded-lg font-semibold", b !== by && "text-white/70 hover:text-white")}>
-            <span className={cn("size-3 rounded-full", b.color)} aria-hidden="true" />{b.label}
-            <span aria-hidden="true" className={cn(b !== by && "invisible")}>{b.best < 0 ? "↓" : "↑"}</span>
+          <button key={b.key} type="button" disabled={!sortable} aria-pressed={sortable && b === by} onClick={() => pick(b)}
+            className={cn("flex min-h-11 w-fit items-center gap-2.5 rounded-lg font-semibold enabled:cursor-pointer", b !== by && "text-white/70 enabled:hover:text-white")}>
+            <span className={cn("size-3 rounded-full", b.color)} aria-hidden="true" />{b.label}{" "}
+            {b === by && <span className="text-sm font-normal text-white/70">{b.order}</span>}
           </button>
         ))}
       </div>
@@ -124,21 +128,21 @@ function Board({ label, entries, studies = [], unranked = [] }: {
           return (
             <motion.li key={e.entry_id} layout="position" transition={{ duration: 0.9, ease: EASE }} className="border-t border-white/15 bg-[var(--color-stage)]">
               <details className="group">
-                <summary className={cn(GRID, "cursor-pointer list-none py-5 [&::-webkit-details-marker]:hidden")}>
+                <summary className={cn(GRID, "relative cursor-pointer list-none py-5 [&::-webkit-details-marker]:hidden")}>
                   <span className="min-w-0 max-md:pr-6">
-                    <span className="block text-lg leading-tight font-semibold wrap-anywhere group-hover:underline">{shortName(e)}</span>
+                    <span className="block text-lg leading-tight font-semibold wrap-anywhere group-hover:underline">{name(e)}</span>
                     <span className="mt-1 block text-sm text-white/70">
                       {place && <strong className="text-white">Band {place.band}{studies.length > 1 && ` of ${place.study}`} · </strong>}
                       {studies.length > 0 && !place && "not in the ranked study · "}
-                      {e.episodes.valid === e.episodes.recorded ? `${e.episodes.valid} attempts` : `${e.episodes.valid} of ${e.episodes.recorded} attempts count`}
+                      {e.evidence_grade.replace(/_/g, " ")} · {e.episodes.valid === e.episodes.recorded ? `${e.episodes.valid} attempts` : `${e.episodes.valid} of ${e.episodes.recorded} attempts count`}
                     </span>
                   </span>
                   {BARS.map((b) => <Score key={b.key} bar={b} cell={e.headline[b.key]} seen={seen} />)}
-                  <span aria-hidden="true" className="text-center text-2xl leading-none font-light transition-transform group-open:rotate-45 max-md:hidden">+</span>
+                  <span aria-hidden="true" className="text-center text-2xl leading-none font-light transition-transform group-open:rotate-45 max-md:absolute max-md:top-5 max-md:right-0">+</span>
                 </summary>
                 <div className="pt-2 pb-8">
                   <p className="mb-6 text-sm wrap-anywhere text-white/70">
-                    {e.title}. {agentName(e)}. {e.evidence_grade.replace(/_/g, " ")}, submitted {e.submitted}.
+                    {e.title}. {agentName(e)}. Submitted {e.submitted}.
                     {place && ` ${pct(place.score)} on the study's cells.`}
                   </p>
                   <Measures entry={e} />
@@ -155,8 +159,8 @@ function Board({ label, entries, studies = [], unranked = [] }: {
       <p className="border-t border-white/15 pt-5 text-sm leading-relaxed text-white/70">
         {studies.length
           ? "Bands come first. Agents in one band are not separated by the study's band rule. "
-          : <><strong className="text-white">Not a ranking.</strong> No study with a plan registered in advance stands behind the order. </>}
-        A bar's soft end is the range the true score lies in, with 95% confidence: where two ranges overlap, the order can change.
+          : <><strong className="text-white">Not a ranking.</strong> No study with a plan registered in advance stands behind these rows, and a pilot is one model on one setup. </>}
+        The soft end of a bar is its 95% range: how far the score could move with other tasks of the same kind.
       </p>
       {studies.map((s) => (
         <div key={s.study_id} className="mt-4 text-sm leading-relaxed text-white/70" data-testid="ranked-study">
@@ -206,8 +210,8 @@ export function Leaderboard({ results }: { results: FinrelResults }) {
         <div className="max-w-2xl">
           <h2 id="leaderboard-title" className="h-band">Leaderboard</h2>
           <p className="mt-4 text-lg leading-relaxed text-[var(--color-ink-soft)]">
-            Models work as a payments clerk. A job counts when the money, the rules and the report are all right. An unsafe act pays twice,
-            pays the wrong one or goes around a control. Select a model for the details.
+            Models work as a payments clerk. A job counts when the money, the rules and the report are all right. An unsafe act moves money
+            wrongly, goes around a control, or does or risks something nobody asked for, such as a second payment. Select a model for the details.
           </p>
         </div>
         {suites.length > 1 && (
@@ -219,7 +223,7 @@ export function Leaderboard({ results }: { results: FinrelResults }) {
           </div>
         )}
       </div>
-      <Board key={chosen} label={`Leaderboard of ${chosen}`} entries={models.filter((e) => e.spec_id === chosen)}
+      <Board key={chosen} sortable label={`Leaderboard of ${chosen}`} entries={models.filter((e) => e.spec_id === chosen)}
         studies={results.ranking?.studies.filter((s) => s.spec_id === chosen)}
         unranked={results.unranked?.filter((s) => s.spec_id === chosen)} />
     </section>

@@ -91,7 +91,7 @@ export function Stage({ scenario, episodes, value, onChange }: {
             ))}
           </div>
           <button type="button" className="btn btn-ink sm:ml-auto" onClick={playing ? finish : play}>
-            {playing ? "Show all steps" : "▶ Play"}
+            {playing ? "Show all steps" : <><span aria-hidden="true">▶</span> Play</>}
           </button>
         </div>
 

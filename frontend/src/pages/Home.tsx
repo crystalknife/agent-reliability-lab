@@ -95,7 +95,7 @@ export function HomePage() {
             </div>
           ))}
         </div>
-        {noResults && <p className="mt-14 text-[var(--color-signal)]">Could not load the benchmark's results, so its figures and the model pilots are missing here: {noResults}</p>}
+        {noResults && <p className="mt-14 text-[var(--color-signal)]">Could not load the benchmark's results, so its figures and the leaderboard are missing here: {noResults}</p>}
         {!results && !noResults && <div className="mt-14"><Loading what="the benchmark's results" /></div>}
         {suite && results && (
           <dl className="tnum mt-14 grid grid-cols-2 gap-x-6 gap-y-10 lg:grid-cols-4">

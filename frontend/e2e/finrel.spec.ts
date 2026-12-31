@@ -80,8 +80,10 @@ test("no ranking: one board, its two orders, the details of a row and the way to
 
 test("with motion, the rows slide into order, the bars fill and the numbers end at the published ones", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.setViewportSize({ width: 1366, height: 300 });
   await open(page, false);
   const b = board(page, "finrel-0.6-dev");
+  await expect(b.locator(NAME)).toHaveText(["TEST DATA alpha", "TEST DATA bravo", "TEST DATA mike", "TEST DATA zulu"]);   // out of view
   await b.scrollIntoViewIfNeeded();
   await expect(b.locator(NAME)).toHaveText(["TEST DATA zulu", "TEST DATA mike", "TEST DATA bravo", "TEST DATA alpha"]);
   await expect(b.locator("summary").first()).toContainText("93%");

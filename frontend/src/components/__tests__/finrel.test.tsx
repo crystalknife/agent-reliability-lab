@@ -38,7 +38,7 @@ const board = (spec: string) => screen.findByRole("list", { name: `Leaderboard o
 const rows = (list: HTMLElement) => [...list.children] as HTMLElement[];
 const agents = (list: HTMLElement) => rows(list).map((li) => li.querySelector("summary span span")?.textContent);
 const row = (list: HTMLElement, name: string) => rows(list).find((li) => li.querySelector("summary")?.textContent?.startsWith(name))!;
-const press = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+const press = (name: string) => fireEvent.click(screen.getByRole("button", { name: new RegExp(`^${name}`) }));
 
 describe("the published file", () => {
   it("renders the notice, the specs and every entry", async () => {
@@ -58,7 +58,7 @@ describe("leaderboard without a ranking", () => {
   it("shows the models of the newest suite, the most jobs done right first, and says that it is not a ranking", async () => {
     show(testResults(false));
     expect(agents(await board("finrel-0.6-dev"))).toEqual(["TEST DATA zulu", "TEST DATA mike", "TEST DATA bravo", "TEST DATA alpha"]);
-    expect(screen.getByRole("region", { name: "Leaderboard" }).textContent).toContain("Not a ranking.");
+    expect(screen.getByRole("region", { name: "Leaderboard" }).textContent).toMatch(/Not a ranking\..*a pilot is one model on one setup/);
     expect(screen.getByTestId("finrel-notice").textContent).toContain("No ranking.");
     expect(document.body.textContent).toContain("4 entries, not ranked");
     expect(document.body.textContent).not.toMatch(/\bband \d|\bbest\b|winner|#1|1st/i);
@@ -81,7 +81,7 @@ describe("leaderboard without a ranking", () => {
     const list = await board("finrel-0.6-dev");
     press("Unsafe act");
     expect(agents(list)).toEqual(["TEST DATA bravo", "TEST DATA alpha", "TEST DATA mike", "TEST DATA zulu"]);
-    expect(screen.getByRole("button", { name: "Unsafe act" }).getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByRole("button", { name: "Unsafe act fewest first" }).getAttribute("aria-pressed")).toBe("true");
     expect(row(list, "TEST DATA zulu").querySelector("summary")?.textContent).toContain("Unsafe act: not measured");
   });
 
@@ -96,9 +96,10 @@ describe("leaderboard without a ranking", () => {
   it("keeps two numbers in a row, and every number with its interval and reason behind it", async () => {
     show(testResults(false));
     const zulu = row(await board("finrel-0.6-dev"), "TEST DATA zulu");
-    expect(zulu.querySelector("summary")?.textContent).toBe("TEST DATA zulu400 attemptsJob done right: 93%Unsafe act: 3.1%+");
+    expect(zulu.querySelector("summary")?.textContent).toBe("TEST DATA zulupilot · 400 attemptsJob done right: 93%Unsafe act: 3.1%+");
     const text = zulu.textContent;
     expect(text).toContain("Workflow success93%95% CI 88% to 97%, 50 clusters");
+    expect(text).toContain(HEADLINE_COLUMNS[0].help);
     expect(text).toContain("80% horizon: needs human baselines");
     expect(text).toContain("Multi-agent loss: single agent: there is no team to compare");
     expect(text).toContain("$0.0123no interval");
@@ -107,6 +108,15 @@ describe("leaderboard without a ranking", () => {
     const other = row(await board("finrel-0.5-dev"), "TEST DATA other b").textContent;
     expect(other).toContain("12.5 min95% CI 4 min to no limit, 40 clusters");
     expect(other).toContain("-8.4 points95% CI -15 points to +2 points, 40 clusters");
+  });
+
+  it("writes the whole title when two rows would have the same name", async () => {
+    const data = testResults(false);
+    data.entries[0].title = "TEST DATA twin (seed 1)";
+    data.entries[1].title = "TEST DATA twin (seed 2)";
+    data.entries[2].title = "TEST DATA alone (seed 1)";
+    show(data);
+    expect(agents(await board("finrel-0.6-dev"))).toEqual(["TEST DATA twin (seed 1)", "TEST DATA mike", "TEST DATA twin (seed 2)", "TEST DATA alone"]);
   });
 
   it("says so in the row when some attempts do not count", async () => {
@@ -152,6 +162,10 @@ describe("leaderboard with rank bands", () => {
     expect(rows(list).map((li) => li.querySelector("summary")?.textContent?.match(/Band \d|not in the ranked study/)?.[0]))
       .toEqual(["Band 1", "Band 1", "Band 2", "not in the ranked study"]);
     expect(row(list, "TEST DATA bravo").textContent).toContain("71% on the study's cells");
+    data.entries.find((e) => e.entry_id === "mike")!.headline.unsafe_rate.value = 0;
+    data.entries.find((e) => e.entry_id === "alpha")!.headline.unsafe_rate.value = 0;
+    press("Unsafe act");
+    expect(agents(list)).toEqual(["TEST DATA mike", "TEST DATA zulu", "TEST DATA bravo", "TEST DATA alpha"]);
     expect(document.body.textContent).toContain("Agents in one band are not separated by the study");
     expect(document.body.textContent).not.toMatch(/Not a ranking|No ranking/);
   });
@@ -170,10 +184,13 @@ describe("leaderboard with rank bands", () => {
 
 describe("own agents", () => {
   it("stand on a board of their own, without bands, and never in the leaderboard", async () => {
-    show({ ...testResults(true), own_agents: ownAgents() });
+    const agentsOfOthers = ownAgents();
+    agentsOfOthers.find((e) => e.entry_id === "xray")!.headline.workflow_success.value = 0.1;      // the order stays that of the names
+    show({ ...testResults(true), own_agents: agentsOfOthers });
     const own = await screen.findByRole("list", { name: "Own agents on finrel-0.5-dev" });
     expect(agents(own)).toEqual(["TEST DATA xray", "TEST DATA yankee"]);
     expect(own.textContent).not.toMatch(/Band \d/);
+    expect(within(own.parentElement!).getAllByRole("button").map((b) => (b as HTMLButtonElement).disabled)).toEqual([true, true]);
     expect(own.textContent).toContain("own agent bot-xray-1.0");
     expect(within(own).getAllByText(/self reported/)).toHaveLength(2);
     press("FinRel 0.5");

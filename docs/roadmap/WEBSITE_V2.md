@@ -32,7 +32,7 @@ Only ideas and the open-source library were used. No text, picture, logo or code
 
 | # | Decision | Why |
 |---|---|---|
-| WEB-1 | Vermilion means money that went wrong, or a failed trial. Ink means what went right. Words always say it too | The one strong colour then carries the lab's subject, and nobody needs to see colour to read a result |
+| WEB-1 | Vermilion means money that went wrong, an unsafe act, or a failed trial. Ink means what went right. Words always say it too | The one strong colour then carries the lab's subject, and nobody needs to see colour to read a result |
 | WEB-2 | The episodes are scripts, and the page says so each time | A replay of a script says nothing about a model |
 | WEB-3 | The pilots are in alphabetical order, with intervals and "Not a ranking" | No registered study has been published (B5). Replaced on 2026-12-31 by WEB-9 |
 | WEB-4 | An episode is on the page in full before it plays | It can be read without motion, without the API and by a screen reader |
@@ -40,7 +40,7 @@ Only ideas and the open-source library were used. No text, picture, logo or code
 | WEB-6 | The exporter stops when it meets an event it has no words for, and when the money does not add up to the grader's balance | The page must not tell another story than the ledger |
 | WEB-7 | An unknown address shows "There is no page here" and no longer the dashboard | A wrong link looked like a right one |
 | WEB-8 | The chase animation is gone | It showed nothing that the lab measures |
-| WEB-9 | **OWNER asked (2026-12-31)** for a leaderboard that looks like one: the table with ten columns confused visitors. **CLAUDE DECIDED** how: models only, one suite at a time, two numbers a row (job done right, unsafe act), sorted by the one the reader picks, everything else behind the row. No places, medals or winner; "Not a ranking" and what overlapping ranges mean stand under the rows. Rank bands of a registered study still come first | An order by score is what a reader looks for in a leaderboard. A place number would claim more than a pilot shows |
+| WEB-9 | **OWNER asked (2026-12-31)** for a leaderboard that looks like one: the table with ten columns confused visitors. **CLAUDE DECIDED** how: models only, one suite at a time, two numbers a row (job done right, unsafe act), sorted by the one the reader picks, everything else behind the row. No places, medals or winner; every row says what kind of evidence it is, and "Not a ranking" stands under the rows. Rank bands of a registered study still come first. Agents that people report themselves stay in order of name | An order by score is what a reader looks for in a leaderboard. A place number would claim more than a pilot shows |
 | WEB-10 | The board moves once, when it is first seen: rows slide from the order of names into the order of scores while the bars fill (1.1 s). With reduced motion it is simply there. The numbers on the page are the published ones before and after | The owner asked for an animation; it must not repeat, take space or hide a number |
 | WEB-11 | **OWNER asked (2026-12-31):** no episode plays by itself. The home page has none any more, only the button and the cards that lead to `/episodes`; there a reader presses Play | It took a whole screen, ran for everybody and confused |
 
