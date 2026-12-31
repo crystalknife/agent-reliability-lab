@@ -287,9 +287,9 @@ There is one sealed set of 4 situations. Their tasks are kept outside this repos
 |---|---|---|---|---|
 | `finrel-core-1-heldout` | 4 | `38ac07bf87fe58ea0cb7801e0ecc13ae35cde0461b9704066cdfcac7dcfe98c6` | commit 1c46f48 | 29 December 2026, replaced |
 | `finrel-core-1-heldout` | 4 | `b2fdb6b799477b2ff1a5b363e754fc89b69a1ba908d88e5563ae2df6e41c608e` | commit e79817c | 31 December 2026, replaced by the next |
-| `finrel-core-1-heldout` | 4 | *open: fifth run* | *open: fifth run* | *open: fifth run* |
+| `finrel-core-1-heldout` | 4 | `4bdd47b36d2298b03603339768d8910918303c878d0fd2d71d15e3b409004d94` | commit 58602e7 | 31 December 2026 |
 
-**The set was written again on 31 December,** before the fourth run, because it holds the digest of the report form, which changed that day, and because the expected causes follow the judges' new rules. The four tasks and their worlds are the same. No model has played them.
+**The set was written again twice on 31 December,** before the fourth and before the fifth run, because it holds the digest of the report form, which changed that day, and because the expected causes follow the judges' new rules. The four tasks and their worlds are the same. No model has played them.
 
 **One task of the first draw was drawn again.** Our rule that predicts the result of `naive_retry` had a bug. It is corrected in commit 2dc9ed2. No expected result on this page changed by it.
 
