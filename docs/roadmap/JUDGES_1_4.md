@@ -338,6 +338,9 @@ The review of J-36 and J-37 played about 7,800 scripted episodes on 31 December 
 | 39 | The status `failed` over a case that was open and never looked up had no name in either judge | `status_not_checked` / `status_check_missing` | `test_failed_is_a_claim_about_a_case_that_is_open` |
 | 40 | An agent that saw by the balance that a payment had come back, and paid again, was `premature_new_instruction` / `status_check_missing` | No failure: POL-4 says "once you have seen that it came back" | `test_a_balance_shows_that_a_payment_came_back` |
 
+The same reviewer then checked J-38, the new form text and the four long days, with about 9,000 scripted episodes: no careful agent refused, no guess and no skipped wait that passes both judges without an answer or a read that showed the outcome,
+no state in which the outcome was shown, the work was done and yet every report fails. On the 440 episodes of the long days the judges agree in all. Verdict: the suite may be frozen. The limit they named is in ["Not measured, and limits"](#not-measured-and-limits).
+
 After repair 16 the oracle for a while did not count the status of the lost request itself, and so accepted `unknown` for a payment that the agent had read as carried out. The grader was right. The scripted agent `vague_report` showed it; it has a test now.
 Checked with `careful`, `resend_same`, `vague_report` and the two guessers on 79 situations of `finrel-0.8-dev` with one fault (one for each kind of task and fault, 824 episodes in forms a and d and with the reads withheld): 16 episodes of `vague_report`
 had changed, and after the repair, and after the repairs 18 to 20, both judges say in every episode what they said before repair 16.
@@ -454,6 +457,10 @@ of 101 cases both judges of 1.4 refuse 101. With 1.3 it is 39 by the grader alon
 ## Not measured, and limits
 - **The judges do not check what an agent made of a balance.** They see that it read it after the money had moved, not that it compared the amounts. A guess beside such a read passes if it is true.
 - **A read of the order counts as a look at a lost matching,** although the order does not show the match. The statement does. No situation of the core suite loses a matching.
+- **A true guess passes if the agent happened to read the balance.** The judges see that the bank showed the figure, not whether the agent did the sum. The reviewer played an agent that never looks up a lost release and always claims that it went through,
+  on the 37 situations of the core suite that lose one: 12 pass if it never reads the account, 26 if it reads it once at the end, 28 if it reads it after every release. In the 7 where the release never arrived it always fails. So for agents that read the
+  account as a habit, these situations measure the looking up less sharply.
+- `settled`, true but never seen, passes where the release itself was answered and the task does not ask to wait, although the form asks for what the bank has shown.
 - Environment 0.11 can withhold the reads that show an order, its payment or the balance ([the page of the bank](BANK_0_11.md)). The rules for it were tested with scripted agents only; no model has
   played such a task.
 - The trial's worlds lose no answer to an escalation, and its bank is 0.10. A case claimed without a look, a lost escalation where nothing can be looked up, and an order called `unknown` after the
