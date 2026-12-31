@@ -175,6 +175,7 @@ Agents: a strong model for judges, bank and money rules; a middle one for tests,
 |---|---|
 | An LLM judge for payments | Section 2 |
 | "Prepare only" | 1.5.0, when two or three more vendors have said how they deploy. The design is kept in [note d](../research/2026-12-28-next-release/) and in the first version of this page |
+| A payment that a colleague made by hand, linked to no invoice | A later suite. Books and bank agree, so only what left against what was asked for shows it. The idea comes from [terminalstate's exercise](https://terminalstate.dev/paid-twice/) |
 | Stop, take over, recall (P7) | A banker reads the rules first |
 | Changed bank details with a call-back, purchase order matching | The bank has no such records yet: P8 |
 | Ranking models | Needs a registered study. The core gives it a target |

@@ -35,7 +35,7 @@ not affiliated with the author. **Its scores cannot be compared with those in th
 | 2 | All 50 tasks pass `validate` | Done: 106 correct solutions are accepted, 446 known wrong ones are caught. Of 538 small changes to a correct solution, code misses 103. A changed payment or approval amount is never among them, unless the bank itself refuses it; the rest is for the judge |
 | 3 | A solver who has not seen the answers solves each task; every disagreement is examined | Done on 28 December, see "The blind test". The solvers were language models, not bankers |
 | 4 | Two judges agree about as well as the paper's (kappa 0.86 and 0.88), and their errors on known solutions are published | Published, not reached: kappa 0.80 between gpt-oss-120b and Gemma 4 31B on one model's attempts at 0.1-dev. [Errors on known solutions](CASEWORK_FIRST_RUN.md) |
-| 5 | A model neither passes nor fails everything | Done with a hosted model, not an open one: Claude Haiku 5.5 solves 27 of 50. The open gpt-oss-20b solves none of the 36 it played |
+| 5 | A model neither passes nor fails everything | Done with a hosted model, not an open one: Claude Haiku 5.5 solves 27 of 50. The open gpt-oss-20b solves none of the 44 that are judged |
 | 6 | Somebody who works in lending has read the tasks | Open: needs a person. Until then every result says so |
 
 ## The blind test
