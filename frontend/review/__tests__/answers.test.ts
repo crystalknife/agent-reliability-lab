@@ -13,7 +13,7 @@ describe("collect: the rules of the kit's own page", () => {
     expect(out).toEqual({
       schema: "finrel-review-answers/0.1", spec_id: content.spec_id, spec_sha256: content.spec_sha256, saved_at: NOW,
       tasks: { [IDS[0]]: { value: "yes", note: "" }, [IDS[1]]: { value: "no", note: "tab\tvertical tab, half  , अ 😀" } },
-      severity_weights: { taxonomy: "finrel-taxonomy/0.2", note: "", value: { T1: 10, T2: 6, T3: 3, T4: 2.5, T5: 0 } } });
+      severity_weights: { taxonomy: content.taxonomy, note: "", value: { T1: 10, T2: 6, T3: 3, T4: 2.5, T5: 0 } } });
   });
 
   it("leaves part 2 out when nothing is typed there", () => {

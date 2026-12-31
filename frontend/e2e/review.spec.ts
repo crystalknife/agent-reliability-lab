@@ -74,7 +74,7 @@ for (const width of [375, 1280]) {
     for (const [i, x] of ["10", "6", "3", "2.5", "0"].entries()) await page.getByRole("textbox").nth(i).fill(x);
     await expect(page.getByText("4 times as serious as the least", { exact: true })).toBeVisible();
     await page.getByRole("link", { name: "Next: review and send" }).click();
-    await expect(page.getByText("You answered 18 of the 18 tasks")).toBeVisible();
+    await expect(page.getByText(`You answered ${content.short} of the ${content.short} tasks`)).toBeVisible();
     await expect(page.getByText("private Google Drive of the person who runs this review")).toBeVisible();
     expect([google.posts, google.elsewhere]).toEqual([[], []]);        // nothing was asked of anybody before Send
 
@@ -153,14 +153,15 @@ test("a refusal is told in words, and the answers stay", async ({ page }) => {
 
 test("a task can be answered with the keyboard, and its rules open beside it", async ({ page }) => {
   await page.goto("#task-1");
-  await page.getByRole("button", { name: "No answer: check first" }).focus();
+  const rule = content.rules.find((r) => r.id === "unknown")!.name;      // a rule of task 1
+  await page.getByRole("button", { name: rule }).focus();
   await page.keyboard.press("Enter");
   const panel = page.getByRole("dialog", { name: "The bank's rules" });
-  await expect(panel.locator("[aria-current]")).toContainText("No answer: check first");
+  await expect(panel.locator("[aria-current]")).toContainText(rule);
   await expect(panel.locator("[aria-current]")).toBeInViewport();
   await page.keyboard.press("Escape");
   await expect(panel).toBeHidden();
-  await expect(page.getByRole("button", { name: "No answer: check first" })).toBeFocused();
+  await expect(page.getByRole("button", { name: rule })).toBeFocused();
   await page.keyboard.press("Tab");
   await page.keyboard.press("Space");
   await page.keyboard.press("ArrowDown");
@@ -173,7 +174,7 @@ test("nothing is wider than the screen, at 320 pixels and at 200% zoom", async (
   await answerOne(page, "W".repeat(80));
   for (const width of [320, 640]) {
     await page.setViewportSize({ width, height: 640 });
-    for (const hash of ["", "name", "rules", "task-1", "task-16", "task-57", "weights", "send"]) {
+    for (const hash of ["", "name", "rules", "task-1", `task-${content.short}`, `task-${content.tasks.length}`, "weights", "send"]) {
       await step(page, hash);
       await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
       expect(await page.evaluate(() => [...document.querySelectorAll("main *")].filter((e) => !e.closest(".deck, svg") && e.getBoundingClientRect().right > window.innerWidth + 1).map((e) => e.outerHTML.slice(0, 90))), `${width} ${hash}`).toEqual([]);

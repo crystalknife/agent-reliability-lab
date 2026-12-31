@@ -87,7 +87,7 @@ export function TaskPage({ n, review, openRule }: { n: number; review: Review; o
         <div className="p-6 sm:p-10">
           <h1 tabIndex={-1} className="h-band">{label(n)}</h1>
           <h2 className="mt-8 text-base font-semibold tracking-normal text-white/70">The request</h2>
-          <p className="mt-2 max-w-2xl text-xl leading-relaxed">{t.request}</p>
+          <p className="mt-2 max-w-2xl text-xl leading-relaxed whitespace-pre-line">{t.request}</p>
         </div>
       </div>
 
