@@ -501,7 +501,8 @@ class Form(unittest.TestCase):
     def test_the_form_says_so_in_both_kinds(self):
         for tool in (rf.FINISH_TOOL_0_11, rf.FINISH_TOOL_NO_REFERENCES):
             text = tool["params"]["payments"]["description"]
-            self.assertIn("money came back", text.split(". ")[0])
+            self.assertIn("that the receiving bank returned or the network reversed (such an order is not_paid;", text)   # the words of POL-4
+            self.assertIn("every invoice you escalated that has no order of yours", text)                                   # else one order is asked for twice
             self.assertIn("not_paid", text.split(". ")[0])
 
 
