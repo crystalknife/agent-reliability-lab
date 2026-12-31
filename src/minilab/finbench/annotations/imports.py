@@ -30,7 +30,7 @@ from ..spec import (SPEC_DIR, Spec, _no_constant, _object_without_duplicates, ca
 from .store import RecordError, add_judgment, current_judgment, identity_problems, transaction, utc_now
 
 ANSWERS_SCHEMA = "finrel-review-answers/0.1"
-MAX_ANSWERS = 2 ** 20                    # bytes; 57 tasks with a full note each, in any script, are about half of it
+MAX_ANSWERS = 2 ** 20                    # bytes; 71 tasks with a full note each, in any script, are about half of it
 
 # What the agent saw and wrote, by type of event. Only these fields are stored for the annotator: a fault that was
 # injected, or anything else the agent could not see, is left out here and so can never reach the page.
