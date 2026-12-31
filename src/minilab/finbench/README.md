@@ -191,7 +191,7 @@ the task, the controls and the report. There is no held-out split yet. Decisions
 
 `finrel-core-1` has 71 situations on environment 0.11 (standard track) with grader 0.14.0, runner 0.13.0, `finrel-oracle/0.6` and the
 fixture `fixtures/finrel-fixture-core-1.json`: 53 single ones, 14 working days and 4 long days, one world each. `core.py` generates it. All 71 were
-admitted on 31 December 2026; after one more rule of the judges the same day (J-39) they are admitted again before the release. Four sealed situations are registered by digest in `heldout`.
+admitted on 31 December 2026, for the last time after rule J-39 of the judges. Four sealed situations are registered by digest in `heldout`.
 
 **Fixed for 12 months from the release of 1.4.0:** tasks, bank and texts. If a judge turns out to be wrong, it gets a new version, all stored
 runs are judged again, and both numbers are shown. What is not promised, the limits and every decision: `docs/roadmap/CORE_1.md`. Expected

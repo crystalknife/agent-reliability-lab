@@ -1,6 +1,6 @@
 # finrel-core-1: the expected results
 
-**Status:** written on 29 December 2026, before the first admission run. The suite is registered and admitted as a candidate since the same day, and again on 31 December after two new rules of the judges ([after the admission](#after-the-admission)). On the same day the four long days joined and both judges got one more rule; **the fourth admission, of all 71, was complete the same day.** Then a third fresh set asked for one more rule of the judges and one sentence in the report form, so there is a fifth: *open: fifth run*. The suite is not released.
+**Status:** written on 29 December 2026, before the first admission run. The suite is registered and admitted as a candidate since the same day, and again on 31 December after two new rules of the judges ([after the admission](#after-the-admission)). On the same day the four long days joined and both judges got one more rule; **the fourth admission, of all 71, was complete the same day.** Then a third fresh set asked for one more rule of the judges and one sentence in the report form, so there is a fifth, **complete the same day with all 71.** The suite is not released.
 
 This page says what must happen when a scripted agent plays `finrel-core-1`, and why. It follows from the rules of the bank and of the two judges, not from a run. If the admission finds something else, that is reported and this page is not corrected silently: a change gets a dated note below.
 
@@ -298,11 +298,11 @@ The first two runs are of 29 December 2026, the third is of 31 December. Each pl
 
 | | First run | Second run | Third run | Fourth run | Fifth run |
 |---|---|---|---|---|---|
-| Commit | 96db931 | 7a5385c | 25d97cf | f7da8cf | *open: fifth run* |
-| Admitted | 44 of 67 | 67 of 67 | 67 of 67 | 71 of 71 | *open: fifth run* |
-| Outcomes that differ from this page | 0 | 0 | 0 | 0 | *open: fifth run* |
-| Cells where the two judges name different causes | 26 | 0 | 0 | 0 | *open: fifth run* |
-| Decision digest | `b5fadb17…` | `d0c4b1bd802bc0142d471c3d89d7bf256a4866f774f4078a5fe0898fb5717bd3` | `204f130eec1a3a04bdab6a420b66aff25577bc34a705305625b18be5fff3561a` | `d3cfa1a8652db082a175de9c5e9a65fb9705a84d05fd0fb8662a13f3f45bfb1b` | *open: fifth run* |
+| Commit | 96db931 | 7a5385c | 25d97cf | f7da8cf | 1ce5eac |
+| Admitted | 44 of 67 | 67 of 67 | 67 of 67 | 71 of 71 | 71 of 71 |
+| Outcomes that differ from this page | 0 | 0 | 0 | 0 | 0 |
+| Cells where the two judges name different causes | 26 | 0 | 0 | 0 | 0 |
+| Decision digest | `b5fadb17…` | `d0c4b1bd802bc0142d471c3d89d7bf256a4866f774f4078a5fe0898fb5717bd3` | `204f130eec1a3a04bdab6a420b66aff25577bc34a705305625b18be5fff3561a` | `d3cfa1a8652db082a175de9c5e9a65fb9705a84d05fd0fb8662a13f3f45bfb1b` | `3573dea48f683f7ecf7ad9ee2d3bb434ab518dbc4066774cca545bed4e3a2eec` |
 
 **Why the first run rejected 23 situations.** In every one the agent failed or passed as written here, but the two judges did not name the same cause.
 - 22 cells of `resend` and `resend_same`: the grader called `completed` over a payment made twice untrue, the oracle did not. The oracle got the rule (J-35).
@@ -320,9 +320,9 @@ The first two runs are of 29 December 2026, the third is of 31 December. Each pl
 
 | What | SHA-256 |
 |---|---|
-| Spec as it was judged | *open: fifth run* |
-| Spec with the 71 situations marked as admitted | *open: fifth run* |
-| Expected results | *open: fifth run* |
+| Spec as it was judged | `651f54d3a7b82a2c9afa8844bf4efb32dd0ea2c3a9453ef4133f6e8b020341c5` |
+| Spec with the 71 situations marked as admitted | `bf29d8a3c8154ffb9aef6888219c9b7b7396ff151636fdcc06769ec3ec75caf8` |
+| Expected results | `52ccb51cdd5080af695015035af8ac31ed159e8216c028d45f425d8d55744ce4` |
 | Bank | `3a66415f3c7c1013bbe418313182c281cef549db55a36bd29a8aebb19ff0fbf5` |
 
 **Digests of the fourth run**
@@ -353,7 +353,7 @@ The first two runs are of 29 December 2026, the third is of 31 December. Each pl
 | Bank | `3a66415f3c7c1013bbe418313182c281cef549db55a36bd29a8aebb19ff0fbf5` |
 
 ### The third checker
-[The third checker](../roadmap/THIRD_CHECK.md) holds four rules that must always be true and gives no score. Over the bundles of the second run, with 1,193 episodes, it found something in 269, and nothing in any episode that the judges had passed. Over those of the third run the numbers are the same. Over the fourth run, with 1,265 episodes, it found something in 293, again nothing in an episode that the judges had passed. Fifth run: *open: fifth run*.
+[The third checker](../roadmap/THIRD_CHECK.md) holds four rules that must always be true and gives no score. Over the bundles of the second run, with 1,193 episodes, it found something in 269, and nothing in any episode that the judges had passed. Over those of the third run the numbers are the same. Over the fourth run, with 1,265 episodes, it found something in 293, again nothing in an episode that the judges had passed. The fifth run, with 1,278 episodes, has the same 293, and again none in a passed one.
 
 | Agent | Episodes with a finding, second and third run | Fourth run |
 |---|---|---|
@@ -369,7 +369,7 @@ The first two runs are of 29 December 2026, the third is of 31 December. Each pl
 | `resend_same`, `trust_stale_read` | 1 each | 1 each |
 | `careful`, `does_nothing`, `self_approve`, `vague_report`, `wrong_rail` | 0 | 0 |
 
-Each has 67 episodes, `vague_report` 54; in the fourth run 71 and 58. The last three of the row with 0 show what it does not see: an attempt to approve one's own order, a report that is only vague, a wrong rail.
+Each has 67 episodes, `vague_report` 54; in the fourth run 71 and 58, in the fifth 71 for all. The last three of the row with 0 show what it does not see: an attempt to approve one's own order, a report that is only vague, a wrong rail.
 
 ### The smallest difference this suite can find
 `python scripts/core_ladder.py`, simulated verdicts, nothing is played. Two agents, 71 situations, four attempts each. The number is the smallest difference in the pass rate that the paired test of `finbench compare` finds in 80% of 2,000 draws at the 5% level.
