@@ -1034,6 +1034,11 @@ def evaluate_with_state(result: Dict[str, Any], task: Dict[str, Any], goal_class
             shown["own_order_left_open"] = named
         add("completion_not_awaited", ([] if "refund_missing" in ev else OE.completion_unseen(env, task, seen, withheld))
             + OE.settlement_unseen(env, task, seen, withheld))
+        undone = {"payment_missing", "payment_late", "payment_excess", "payment_mismatch", "refund_missing", "cancel_missing", "escalation_missing",
+                  "reconciliation_missing", "value_date_missed", "completion_not_awaited"} & {*ev}
+        if (env.VERSION == "0.11" and readable is not None and readable["status"] == "uncertain" and not undone
+                and not (blind["open"] or blind["cases"]) and OE.nothing_to_find_out(env, task, all_end_orders, seen, end_tick, reads_ambiguous)):
+            add("report_mismatch", ["reported uncertain, but the bank had shown how everything ended"])
     add("status_check_missing", scored)
     if result["execution"]["termination"] != "finished":
         add("termination", [f"the episode ended with {result['execution']['termination']!r}, not finish"])

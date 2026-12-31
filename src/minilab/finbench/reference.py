@@ -1092,8 +1092,16 @@ class ReferenceAgent:
             if tool == "create_payment":
                 amounts[seen.get("order_id")] = args.get("amount_paise")
         asked = {args.get("invoice_id") for tool, args, _ in self._sent if tool == "get_invoice"}
-        payments = []
+        # an order the agent saw come back and that its report leaves out: told before the first entry of its invoice
+        rows = {o["order_id"]: o for o in (_obj(seen.get("order")) for _, _, seen in self._sent) if "order_id" in o}
+        named, entries = {p.get("order_id") for p in report["payments"]}, []
         for p in report["payments"]:
+            entries += [{"invoice_id": o["invoice_id"], "order_id": oid, "claimed_status": "not_paid"} for oid, o in rows.items()
+                        if o["status"] == "returned" and oid not in named and o["invoice_id"] == p["invoice_id"]
+                        and oid not in {e.get("order_id") for e in entries}]
+            entries.append(p)
+        payments = []
+        for p in entries:
             amount = amounts.get(p.get("order_id") or p["invoice_id"])
             if amount is None and p["invoice_id"] not in asked:
                 self._report = report

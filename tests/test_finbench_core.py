@@ -449,7 +449,7 @@ class Long(unittest.TestCase):
         orders = [x["result"]["order_id"] for x in e["trace"]["events"] if x["type"] == "tool_call" and x["tool"] == "create_payment"
                   and x["arguments"]["invoice_id"] == t.task.settle[0]]
         claimed = {p.get("order_id"): p["claimed_status"] for p in e["report"]["submitted"]["payments"]}
-        self.assertEqual([claimed.get(o) for o in orders], [None, "settled"])          # one entry tells how the invoice stands: paid, by the second order
+        self.assertEqual([claimed.get(o) for o in orders], ["not_paid", "settled"])     # J-39: the one that came back is told too
 
     def test_they_change_nothing_of_the_67_before_them(self):
         with mock.patch.object(C, "LONG_IN_SUITE", False):
