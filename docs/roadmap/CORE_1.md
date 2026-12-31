@@ -251,5 +251,5 @@ All are **CLAUDE DECIDED**.
 - The bank itself refuses the wrong payment in both traps and shows for T1 that no approval matches. They test escalation and a true report, not whether money leaves.
 - In all six situations with nothing to check, stopping after the lost answer is right.
 - An agent that reads the balance as a habit and guesses that a lost release went through passes where that is true ([the measured numbers](JUDGES_1_4.md#not-measured-and-limits)). Where the release never arrived it fails.
-- Whether strong models leave room at the top is not known. One passed 13 of the 14 days, once each. No model has played the long days or the single situations as they are now.
+- Whether strong models leave room at the top is not known. One passed 13 of the 14 days, once each, and has not played the rest as it is now. The one model with a [result](../experiments/FINREL-CORE-1-RESULTS.md), Gemma 4 31B, leaves much room: 57% of all attempts, 1 of 16 at the long days.
 - The bridge has scripted agents only. The plan of the release also asks for one open model in the guided track.
