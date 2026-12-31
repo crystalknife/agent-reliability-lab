@@ -11,6 +11,8 @@ import unittest
 from collections import Counter
 from pathlib import Path
 
+from minilab.bankops import runner as r
+from minilab.finbench import reference
 from minilab.finbench import run as R
 from minilab.finbench import spec as S
 from minilab.finbench.annotations.store import RecordError
@@ -191,6 +193,35 @@ class Readers(unittest.TestCase):
         sheet = self.out / "readers" / "sheet-A.csv"
         with self.assertRaises(RecordError):
             L.compare(sheet, sheet, self.out / "key.json")
+
+
+class Withheld(unittest.TestCase):
+    """finrel-core-1 has tasks whose agent gets fewer tools and other rules than the rest of the suite."""
+    @classmethod
+    def setUpClass(cls):
+        spec = S.load_spec("finrel-core-1")
+        cls.pages, cls.guides = {}, set()
+        for t in (x for x in spec.templates if x.template_id in ("FC1-F1-PAY@1", "FC1-N1-PAY-DONE@1", "FC1-N3-PAY-LOST@1")):
+            rec = r.run_episode(t.task, reference.ReferenceAgent("careful"), seed=1, fault_plan=spec.world_plan(t.worlds[0]),
+                                model_config=R.reference_model("careful", spec), env_version="0.11", fixture=spec.fixture_contents(),
+                                benchmark_version=spec.benchmark_version, grader_version=spec.pins["grader_version"])
+            cls.pages[t.task.withhold] = L.page("E1", rec, spec)
+            cls.guides.add(L.bank(rec, spec))
+
+    def test_a_page_shows_the_rules_and_the_tools_of_its_own_episode(self):
+        self.assertEqual(set(self.pages), {None, "payment_reads", "payment_reads_and_references"})
+        for withhold, text in self.pages.items():
+            self.assertIn(r.system_prompt("0.11", None, withhold).split("{budget}")[0].strip(), text)
+            self.assertEqual("## The tools the agent had here" in text, withhold is not None)
+        self.assertNotIn("**get_payment_order**", self.pages["payment_reads"])
+        self.assertIn("**release_payment** (order_id):", self.pages["payment_reads_and_references"])
+        self.assertIn("**POL-6** Requests: Meridian takes no reference", self.pages["payment_reads_and_references"])
+        self.assertIn("**POL-10**", self.pages["payment_reads"])
+        self.assertNotIn("**POL-1** ", self.pages["payment_reads"])
+
+    def test_one_guide_serves_them_all(self):
+        self.assertEqual(len(self.guides), 1)
+        self.assertIn("**get_payment_order**", next(iter(self.guides)))
 
 
 if __name__ == "__main__":
