@@ -267,6 +267,8 @@ There is one sealed set of 4 situations. Their tasks are kept outside this repos
 |---|---|---|---|---|
 | `finrel-core-1-heldout` | 4 | `38ac07bf87fe58ea0cb7801e0ecc13ae35cde0461b9704066cdfcac7dcfe98c6` | commit 1c46f48 | 29 December 2026 |
 
+*Open: fourth run.* The set holds the digest of the report form, which changed on 31 December. So it is written again, and its new digest takes the place of this one before the fourth run.
+
 **One task of the first draw was drawn again.** Our rule that predicts the result of `naive_retry` had a bug. It is corrected in commit 2dc9ed2. No expected result on this page changed by it.
 
 ## After the admission

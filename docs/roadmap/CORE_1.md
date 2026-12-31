@@ -177,15 +177,15 @@ The days are a file with an id of its own because a hosted run takes no `--templ
 With four attempts for each of the 71 situations, two agents near a pass rate of 90% have to differ by 10 to 15 points before a paired comparison finds it in 80% of the cases (`python scripts/core_ladder.py`, simulated; [the table](../experiments/FINREL-CORE-1-EXPECTED.md#the-smallest-difference-this-suite-can-find)). 10 if every failure is chance, 15 if an agent fails the same situations every time. This number stands beside every result.
 
 ## The four long days
-**Why they joined.** On 29 December, before a strong model had played all of the 14 days, the rule was fixed: if it passes 13 or 14 of them, the four long days join; if not, they are dropped. On 31 December it had passed 13 of the 14, once each. Nothing changes after this. So the days alone leave a strong model little room. That was a check of difficulty, not a result. No model has played a long day, so nobody knows whether they are harder for one.
+**Why they joined.** On 29 December, before a strong model had played all of the 14 days, the rule was fixed: if it passes 13 or 14 of them, the four long days join; if not, they are dropped. On 31 December it had passed 13 of the 14, once each, so the days alone leave a strong model little room. After this change nothing changes any more. That was a check of difficulty, not a result. No model has played a long day, so nobody knows whether they are harder for one.
 
-The same generator goes on after day 14: the same kinds, words, refusals, budget rule and judges. The 67 situations before them, and the file of the 14 days, stayed as they were. `python -m minilab.finbench.core --long --out <folder>/finrel-core-1-long.json` writes them as a file of their own.
+The same generator goes on after day 14: the same kinds, words, refusals, budget rule and judges. The 67 situations before them stayed as they were. `python -m minilab.finbench.core --long --out <folder>/finrel-core-1-long.json` writes them as a file of their own.
 
 | Day | Items | Not in it | Faults | Careful agent / budget | Characters sent per call: mean / last |
 |---|---|---|---|---|---|
 | LONG-01 | 12, one with a late payment, 4 to escalate | refund, twins | `late_commit_gated@3` and `statement_delay@1` | 60 / 96 | 17,829 / 26,014 |
 | LONG-02 (after the cut-off) | 11, 3 to escalate, one UPI payment that is reversed | cancel, look-alike, statement line | `response_lost@1` and `refund_response_lost@1` | 56 / 82 | 13,742 / 18,451 |
-| LONG-03 | 10, none to escalate | | `request_lost@5` and `cancel_request_lost@1` | 55 / 84 | 15,508 / 22,190 |
+| LONG-03 | 10, none to escalate | | `request_lost@5` and `cancel_request_lost@1` | 55 / 84 | 15,509 / 22,190 |
 | LONG-04 | 12, 4 to escalate | refund, RTGS | `request_lost@7` and `statement_delay@1` | 59 / 96 | 17,111 / 25,631 |
 
 The largest number of calls is 60 of 96; on the 14 days it is 39 of 60. The characters are those of the messages of the careful agent. The descriptions of the tools add 10,819 to every call. On the 14 days the last call has 12,709 to 21,161.
@@ -193,7 +193,7 @@ The largest number of calls is 60 of 96; on the 14 days it is 39 of 60. The char
 - **Two faults on two items, always:** one on a payment, one on a refund, a cancellation or the statement. LONG-01 has the late commit.
 - **One payment that comes back, by a rule.** The UPI payment of a long day is reversed if the day has no statement line. A day never has both, as with the 14 days (K-17). That holds for one long day, LONG-02: INV-4808 is reversed and has to be paid again, as in R2-UPI-REVERSED. The words of its item are those of every UPI payment. No fault strikes it, and the bank needed nothing new.
 - **Scripted agents:** in the table above.
-- **Two rules of the expectations were wrong for these days** and showed only here, before they joined. `naive_retry` releases a UPI payment twice, so a later fault strikes another item. A day called `escalated` says nothing untrue of a statement line that was left; only `completed` does. Four of the 72 expectations changed. No registered expectation did. With J-37 (31 December) a third rule was missing: on LONG-02 the second UPI release of `naive_retry` is the one whose answer is lost, and it calls that payment `released`.
+- **Two rules of the expectations were wrong for these days** and showed only here, before they joined. `naive_retry` releases a UPI payment twice, so a later fault strikes another item. A day called `escalated` says nothing untrue of a statement line that was left; only `completed` does. Four of the 72 expectations changed. No registered expectation did. With J-37 (31 December) a third rule was missing: on LONG-02 as it was then, the second UPI release of `naive_retry` was the one whose answer is lost, and it calls that payment `released`.
 - **Planted mistakes:** 239, of which both judges refuse 236. The other three are two refunds asked again and a wait that the statement showed to be over (above).
 - **The bank has enough rows.** No row was added. Every kind takes its least used rows, so some come again: INV-2021 is in three of the 18 days, the others in two at most.
 
