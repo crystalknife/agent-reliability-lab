@@ -76,7 +76,7 @@ export function StartPage({ review }: { review: Review }) {
         <ol className="mt-12 grid overflow-hidden rounded-2xl border border-[var(--color-line)] md:grid-cols-3">
           {([[PARTS[1].length, "tasks", "One of each main kind. For each one: is this what a real operator would do?", `About ${MINUTES[0]} minutes, with the bank's rules`],
             [5, "numbers", "How serious is each kind of mistake for a bank?", `About ${MINUTES[1]} minutes`],
-            [PARTS[3].length, "more tasks", "Only if you have time. They are variations of the first ones.", `Optional, about ${MINUTES[2]} minutes`]] as const).map(([n, what, text, time], i) => (
+            [PARTS[3].length, "more tasks", "Only if you have time. More cases of the same kinds, some with a new twist.", `Optional, about ${MINUTES[2]} minutes`]] as const).map(([n, what, text, time], i) => (
             <li key={what} className="flex flex-col border-[var(--color-line)] p-7 max-md:border-b max-md:last:border-b-0 md:border-r md:last:border-r-0">
               <h3 className="font-medium tracking-tight">
                 <span className="block text-base font-semibold tracking-normal text-[var(--color-ink-faint)]">Part {i + 1}</span>
