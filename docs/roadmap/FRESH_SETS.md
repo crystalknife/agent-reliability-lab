@@ -94,6 +94,8 @@ It was judged once, by the grader and the oracle of commit `b98f1b1`, after the 
 
 **Is it fair to be stricter?** Counted in the 55 readable reports of two hosted models on the working days before the change: 126 claims of `settled`, all of them seen; no order listed twice; no `uncertain` over a success. On the 5 days with a payment that comes back, played once by each, one model told of it every time and the other never, and that one passed all 5. So the form has to say it first.
 
+**Repaired the same day (J-39, [JUDGES_1_4.md](JUDGES_1_4.md)).** Judged again after it, the ten cases marked above are refused by both judges, for the same cause. C-067 is refused as before. R-063 was not judged again. That is a check of the repair, not a new measurement: the cases were read to make it.
+
 **How this ends, fixed before the repair and before the fourth set exists:**
 - One repair of the four points marked above, then a fourth set by a new author, judged once, with the same two goals.
 - Then the suite is frozen whatever that set shows, unless a case in which money moves wrongly, or a claim that the bank contradicts, passes both judges. Such a case is repaired first.

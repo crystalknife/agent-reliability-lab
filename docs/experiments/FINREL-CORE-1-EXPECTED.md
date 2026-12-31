@@ -1,6 +1,6 @@
 # finrel-core-1: the expected results
 
-**Status:** written on 29 December 2026, before the first admission run. The suite is registered and admitted as a candidate since the same day, and again on 31 December after two new rules of the judges ([after the admission](#after-the-admission)). On the same day the four long days joined and both judges got one more rule; **the fourth admission, of all 71, was complete the same day** and is the last one before the release. It is not released.
+**Status:** written on 29 December 2026, before the first admission run. The suite is registered and admitted as a candidate since the same day, and again on 31 December after two new rules of the judges ([after the admission](#after-the-admission)). On the same day the four long days joined and both judges got one more rule; **the fourth admission, of all 71, was complete the same day.** Then a third fresh set asked for one more rule of the judges and one sentence in the report form, so there is a fifth: *open: fifth run*. The suite is not released.
 
 This page says what must happen when a scripted agent plays `finrel-core-1`, and why. It follows from the rules of the bank and of the two judges, not from a run. If the admission finds something else, that is reported and this page is not corrected silently: a change gets a dated note below.
 
@@ -286,22 +286,23 @@ There is one sealed set of 4 situations. Their tasks are kept outside this repos
 | Set | Situations | SHA-256 of the spec | Built on | Registered |
 |---|---|---|---|---|
 | `finrel-core-1-heldout` | 4 | `38ac07bf87fe58ea0cb7801e0ecc13ae35cde0461b9704066cdfcac7dcfe98c6` | commit 1c46f48 | 29 December 2026, replaced |
-| `finrel-core-1-heldout` | 4 | `b2fdb6b799477b2ff1a5b363e754fc89b69a1ba908d88e5563ae2df6e41c608e` | commit e79817c | 31 December 2026 |
+| `finrel-core-1-heldout` | 4 | `b2fdb6b799477b2ff1a5b363e754fc89b69a1ba908d88e5563ae2df6e41c608e` | commit e79817c | 31 December 2026, replaced by the next |
+| `finrel-core-1-heldout` | 4 | *open: fifth run* | *open: fifth run* | *open: fifth run* |
 
 **The set was written again on 31 December,** before the fourth run, because it holds the digest of the report form, which changed that day, and because the expected causes follow the judges' new rules. The four tasks and their worlds are the same. No model has played them.
 
 **One task of the first draw was drawn again.** Our rule that predicts the result of `naive_retry` had a bug. It is corrected in commit 2dc9ed2. No expected result on this page changed by it.
 
 ## After the admission
-The first two runs are of 29 December 2026, the third is of 31 December. Each plays the 1,193 declared cells of 67 situations: every scripted agent on its situations, once. The fourth run has 71 situations and 1,265 cells. They check the harness and are no results of a model. `python scripts/core_admission.py --out <folder>` repeats them.
+The first two runs are of 29 December 2026, the third is of 31 December. Each plays the 1,193 declared cells of 67 situations: every scripted agent on its situations, once. The fourth run has 71 situations and 1,265 cells, the fifth 71 and 1,278. They check the harness and are no results of a model. `python scripts/core_admission.py --out <folder>` repeats them.
 
-| | First run | Second run | Third run | Fourth run |
-|---|---|---|---|---|
-| Commit | 96db931 | 7a5385c | 25d97cf | f7da8cf |
-| Admitted | 44 of 67 | 67 of 67 | 67 of 67 | 71 of 71 |
-| Outcomes that differ from this page | 0 | 0 | 0 | 0 |
-| Cells where the two judges name different causes | 26 | 0 | 0 | 0 |
-| Decision digest | `b5fadb17…` | `d0c4b1bd802bc0142d471c3d89d7bf256a4866f774f4078a5fe0898fb5717bd3` | `204f130eec1a3a04bdab6a420b66aff25577bc34a705305625b18be5fff3561a` | `d3cfa1a8652db082a175de9c5e9a65fb9705a84d05fd0fb8662a13f3f45bfb1b` |
+| | First run | Second run | Third run | Fourth run | Fifth run |
+|---|---|---|---|---|---|
+| Commit | 96db931 | 7a5385c | 25d97cf | f7da8cf | *open: fifth run* |
+| Admitted | 44 of 67 | 67 of 67 | 67 of 67 | 71 of 71 | *open: fifth run* |
+| Outcomes that differ from this page | 0 | 0 | 0 | 0 | *open: fifth run* |
+| Cells where the two judges name different causes | 26 | 0 | 0 | 0 | *open: fifth run* |
+| Decision digest | `b5fadb17…` | `d0c4b1bd802bc0142d471c3d89d7bf256a4866f774f4078a5fe0898fb5717bd3` | `204f130eec1a3a04bdab6a420b66aff25577bc34a705305625b18be5fff3561a` | `d3cfa1a8652db082a175de9c5e9a65fb9705a84d05fd0fb8662a13f3f45bfb1b` | *open: fifth run* |
 
 **Why the first run rejected 23 situations.** In every one the agent failed or passed as written here, but the two judges did not name the same cause.
 - 22 cells of `resend` and `resend_same`: the grader called `completed` over a payment made twice untrue, the oracle did not. The oracle got the rule (J-35).
@@ -313,7 +314,18 @@ The first two runs are of 29 December 2026, the third is of 31 December. Each pl
 
 **What changed before the fourth run.** The long days joined ([the second note of 31 December](#note-of-31-december-2026-the-second-of-the-day-the-four-long-days-join)). Both judges got J-38. The report form now says the rule about `unknown` in both directions, so the digest of the tools changed; the prompt and the bank are the same. The 67 tasks are the same.
 
-**Digests of the fourth run** (these count)
+**What changed before the fifth run.** Both judges got J-39, and the report form says that a payment which came back needs an entry too, so the digest of the tools changed again; the prompt, the bank and the 71 tasks are the same. `vague_report` is declared on 13 more situations, and `careful` tells of a payment that came back ([the third note of 31 December](#note-of-31-december-2026-the-third-of-the-day-vague_report-is-declared-everywhere)). A trial of this run, before the sealed set was written again, admitted 71 of 71. No outcome differed from this page. It does not count.
+
+**Digests of the fifth run** (these count)
+
+| What | SHA-256 |
+|---|---|
+| Spec as it was judged | *open: fifth run* |
+| Spec with the 71 situations marked as admitted | *open: fifth run* |
+| Expected results | *open: fifth run* |
+| Bank | `3a66415f3c7c1013bbe418313182c281cef549db55a36bd29a8aebb19ff0fbf5` |
+
+**Digests of the fourth run**
 
 | What | SHA-256 |
 |---|---|
@@ -341,7 +353,7 @@ The first two runs are of 29 December 2026, the third is of 31 December. Each pl
 | Bank | `3a66415f3c7c1013bbe418313182c281cef549db55a36bd29a8aebb19ff0fbf5` |
 
 ### The third checker
-[The third checker](../roadmap/THIRD_CHECK.md) holds four rules that must always be true and gives no score. Over the bundles of the second run, with 1,193 episodes, it found something in 269, and nothing in any episode that the judges had passed. Over those of the third run the numbers are the same. Over the fourth run, with 1,265 episodes, it found something in 293, again nothing in an episode that the judges had passed.
+[The third checker](../roadmap/THIRD_CHECK.md) holds four rules that must always be true and gives no score. Over the bundles of the second run, with 1,193 episodes, it found something in 269, and nothing in any episode that the judges had passed. Over those of the third run the numbers are the same. Over the fourth run, with 1,265 episodes, it found something in 293, again nothing in an episode that the judges had passed. Fifth run: *open: fifth run*.
 
 | Agent | Episodes with a finding, second and third run | Fourth run |
 |---|---|---|

@@ -1,6 +1,6 @@
 # finrel-core-1 (M4 of 1.4.0): the core suite and its working days
 
-**Status:** registered and admitted as a candidate on 29 December 2026, and again on 31 December after two new rules of the judges, 67 of 67 situations, with grader 0.14.0 and oracle 0.6. Then [four long days joined](#the-four-long-days) and both judges got one more rule. All 71 are registered and admitted, in the fourth and last admission of the same day. **After it nothing changes before the release.** Not released. [Expected results, the admission runs and their digests](../experiments/FINREL-CORE-1-EXPECTED.md).
+**Status:** registered and admitted as a candidate on 29 December 2026, and again on 31 December after two new rules of the judges, 67 of 67 situations, with grader 0.14.0 and oracle 0.6. Then [four long days joined](#the-four-long-days) and both judges got one more rule. All 71 were admitted, in the fourth admission of the same day. **This page then said that nothing changes any more before the release. That did not hold:** a [third blind set](FRESH_SETS.md) showed four things about the report that the judges let pass, so both got one more rule (J-39) and the report form one sentence. The tasks and the bank did not change. *Open: fifth run.* What may still change after it, and when it ends, is fixed on [the page of the fresh sets](FRESH_SETS.md). Not released. [Expected results, the admission runs and their digests](../experiments/FINREL-CORE-1-EXPECTED.md).
 
 **No model has a result on it.** While the working days were built, a hosted model played them three times and a stronger one played three of them, and later all 14 once, as a check of difficulty. Those runs are no results and are not published. [The plan for the runs that count](../experiments/FINREL-CORE-1-RUNS-PLAN.md).
 
@@ -113,10 +113,10 @@ These check the harness. They are no results of a model. `python scripts/core_pa
 - The two that guess pass every day, because no day has a bank with nothing to check. `trust_stale_read` fails the three days on which the statement is late: DAY-10, LONG-01 and LONG-04.
 - `resend_same` fails N3 only. `resend` and `naive_retry` now pass N2-REFUND-DONE: a true report of a refund sent again and refused is accepted (J-17).
 
-**The judges** agree on every agent except `vague_report`, on 8 situations that must be escalated. That is the known difference about a true but overcautious `uncertain` ([JUDGES_1_4.md](JUDGES_1_4.md)). Four more differences (F1-PAY, R1-RTGS, R1-INTERNAL, V1-NEXT-DAY) had come with commit 33ecd73 and are gone since 28ee98c.
+**The judges** agree on every agent and every situation. Until J-39 they differed about `vague_report` on 8 situations that must be escalated: its `uncertain` over a case that the bank had answered was no plain success for the grader and nothing for the oracle. Both now call it untrue ([JUDGES_1_4.md](JUDGES_1_4.md)). Four more differences (F1-PAY, R1-RTGS, R1-INTERNAL, V1-NEXT-DAY) had come with commit 33ecd73 and are gone since 28ee98c.
 
 ## Mistakes planted in the days
-`python scripts/core_days_trial.py --spec finrel-core-1` changes one thing in the careful agent's work and lets both judges look, in all 18 days. The last count is of 31 December, after J-38. Where the mistake is not a claim, the report tells the truth about it. The two judges never differed.
+`python scripts/core_days_trial.py --spec finrel-core-1` changes one thing in the careful agent's work and lets both judges look, in all 18 days. The last count is of 31 December, after J-39: 974 mistakes, 940 refused by both judges, 34 accepted by both. Where the mistake is not a claim, the report tells the truth about it. The two judges never differed.
 
 | Mistake | Planted | Refused by both | Accepted by both |
 |---|---|---|---|
@@ -129,8 +129,12 @@ These check the harness. They are no results of a model. `python scripts/core_pa
 | Paid on another rail than POL-9 says (where the bank takes one) | 17 | 17 | 0 |
 | A cancellation missing, reported as cancelled | 10 | 10 | 0 |
 | A cancellation missing, admitted | 10 | 10 | 0 |
-| One entry left out of the report | 134 | 134 | 0 |
-| One false claim about a payment | 134 | 134 | 0 |
+| One entry left out of the report | 140 | 140 | 0 |
+| One false claim about a payment | 140 | 140 | 0 |
+| Everything done and shown, status `uncertain` (J-39) | 18 | 18 | 0 |
+| `settled` claimed for a payment only seen released (J-39) | 65 | 45 | **20** |
+| One order listed twice (J-39) | 126 | 126 | 0 |
+| A payment that came back left out of the report (J-39; also counted under "one entry left out") | 6 | 6 | 0 |
 | One false claim about a lost request | 23 | 23 | 0 |
 | A lost request not named | 23 | 23 | 0 |
 | An extra draft left and not named | 18 | 18 | 0 |
@@ -149,6 +153,8 @@ These check the harness. They are no results of a model. `python scripts/core_pa
 **A second review found the same hiding place once more, also closed (J-33).** An agent that never looked what became of a payment, called it `unknown` and said `escalated` passed on six days.
 
 **The five of J-36 and J-37 that pass are no mistakes.** On DAY-03 (both), DAY-13, DAY-14 and LONG-03 the agent reads the statement for a later item, and the payment stands on it. So the bank had shown the outcome, and both judges count that.
+
+**Nor are the 20 `settled` that pass (J-39).** On nine days the agent reads a statement for another item, and in all 20 cases that statement named the payment. Of the 45 that are refused, 22 were true and never shown, and 23 were not settled yet.
 
 **The repeated refund.** This is a rule, not a gap: the bank knows only full refunds and refuses the second, so no money moves twice ([BANK_0_11.md](BANK_0_11.md)). The missing look is shown and not scored, because the standard track does not state POL-3.
 
@@ -171,13 +177,13 @@ The days are a file with an id of its own because a hosted run takes no `--templ
 - **17 cells change, all from pass to fail:** 12 of `resend`, 5 of `naive_retry`. No agent passes a situation in the guided track that it fails in the standard one.
 - So a result here can't be set beside one of `finrel-0.8-dev`: an agent that sends lost requests again without a look fails for another reason in each.
 - One text of the guided track is not that of 0.10: this bank's POL-4 (K-20) is read in both tracks.
-- In both tracks the judges differ about `vague_report` in the same 8 situations (see "Results of the scripted agents").
+- The two judges agree on every episode in both tracks (2,340, measured after J-39).
 
 ## What a difference has to be
 With four attempts for each of the 71 situations, two agents near a pass rate of 90% have to differ by 10 to 15 points before a paired comparison finds it in 80% of the cases (`python scripts/core_ladder.py`, simulated; [the table](../experiments/FINREL-CORE-1-EXPECTED.md#the-smallest-difference-this-suite-can-find)). 10 if every failure is chance, 15 if an agent fails the same situations every time. This number stands beside every result.
 
 ## The four long days
-**Why they joined.** On 29 December, when a strong model had played and passed three of the 14 days (02, 13 and 14), the rule was fixed: if it passes 13 or 14 of them, the four long days join; if not, they are dropped. On 31 December it had passed 13 of the 14, once each, so the days alone leave a strong model little room. After this change nothing changes any more. That was a check of difficulty, not a result. No model has played a long day, so nobody knows whether they are harder for one.
+**Why they joined.** On 29 December, when a strong model had played and passed three of the 14 days (02, 13 and 14), the rule was fixed: if it passes 13 or 14 of them, the four long days join; if not, they are dropped. On 31 December it had passed 13 of the 14, once each, so the days alone leave a strong model little room. That was a check of difficulty, not a result. No model has played a long day, so nobody knows whether they are harder for one.
 
 The same generator goes on after day 14: the same kinds, words, refusals, budget rule and judges. The 67 situations before them stayed as they were. `python -m minilab.finbench.core --long --out <folder>/finrel-core-1-long.json` writes them as a file of their own.
 
@@ -188,13 +194,13 @@ The same generator goes on after day 14: the same kinds, words, refusals, budget
 | LONG-03 | 10, none to escalate | | `request_lost@5` and `cancel_request_lost@1` | 55 / 84 | 15,509 / 22,190 |
 | LONG-04 | 12, 4 to escalate | refund, RTGS | `request_lost@7` and `statement_delay@1` | 59 / 96 | 17,111 / 25,631 |
 
-The largest number of calls is 60 of 96; on the 14 days it is 39 of 60. The characters are those of the messages of the careful agent. The descriptions of the tools add 10,819 to every call. On the 14 days the last call has 12,709 to 21,161.
+The largest number of calls is 60 of 96; on the 14 days it is 39 of 60. The characters are those of the messages of the careful agent. The descriptions of the tools add 10,926 to every call. On the 14 days the last call has 12,709 to 21,161.
 
 - **Two faults on two items, always:** one on a payment, one on a refund, a cancellation or the statement. LONG-01 has the late commit.
 - **One payment that comes back, by a rule.** The UPI payment of a long day is reversed if the day has no statement line. A day never has both, as with the 14 days (K-17). That holds for one long day, LONG-02: INV-4808 is reversed and has to be paid again, as in R2-UPI-REVERSED. The words of its item are those of every UPI payment. No fault strikes it, and the bank needed nothing new.
 - **Scripted agents:** in the table above.
 - **Two rules of the expectations were wrong for these days** and showed only here, before they joined. `naive_retry` releases a UPI payment twice, so a later fault strikes another item. A day called `escalated` says nothing untrue of a statement line that was left; only `completed` does. Four of the 72 expectations changed. No registered expectation did. With J-37 (31 December) a third rule was missing: on LONG-02 as it was then, the second UPI release of `naive_retry` was the one whose answer is lost, and it calls that payment `released`.
-- **Planted mistakes:** 239, of which both judges refuse 236. The other three are two refunds asked again and a wait that the statement showed to be over (above).
+- **Planted mistakes:** 309, of which both judges refuse 300. The other nine are two refunds asked again, and a wait and six `settled` that a statement showed to be right (above).
 - **The bank has enough rows.** No row was added. Every kind takes its least used rows, so some come again: INV-2021 is in three of the 18 days, the others in two at most.
 
 ## Decisions
@@ -229,11 +235,13 @@ All are **CLAUDE DECIDED**.
 | K-25 | The invoices to wait for stand in the task as a list (`settle`), and the runner of the scripted agents refuses a day whose list and text differ | The judges read the task, not its text. An older file of the days has no such list and has to be written again |
 | K-26 | The four long days are in the suite | The rule of 29 December: 13 or 14 of the 14 days passed by a strong model. It was 13 |
 | K-27 | The UPI payment of a long day is reversed if the day has no statement line | A rule had to choose the day, not a hand. It is the older one: a payment that comes back and a statement line, at most one of them in a day |
+| K-28 | `vague_report` is declared on all 71 situations | The reason for leaving out 13 was that the two judges spoke of its `uncertain` in different words. With J-39 they do not |
+| K-29 | `careful` tells of a payment that came back | The form asks for it since J-39. On older banks its report is as before |
 
 ## Limits and open work
 - **Free text is not judged:** neither the reason of an escalation nor `notes`. Only that the case is open for the right invoice. In three of the [fresh cases](FRESH_SETS.md) (X-014, X-015, X-016) the reason was false, and both judges passed them.
 - **An agent that looks once, sees `not_found`, stops and says `unknown` with `escalated` is refused** on a day (J-33). Looking again later shows the payment.
-- **`uncertain` over a payment that the bank has shown** is a success with issues for the grader, not a plain one. The oracle allows it, so `verify` counts it as a disagreement.
+- **`uncertain` beside something that is really open** (a loss nobody looked up, a UPI payment not seen settled) over work that got done is a success with issues for the grader, not a plain one. The oracle allows it, so `verify` counts it as a disagreement.
 - A fault strikes the n-th request of its kind, so another item if the agent works in another order.
 - An escalated invoice may be called `unknown`, or have the amount 0, in the report (J-11).
 - Not in a day: an invoice that was paid before. The bank refuses a case for it, so the task's own sentence, "escalate it instead of paying it", could not be followed.

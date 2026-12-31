@@ -110,7 +110,7 @@ One reading differs: this checker lets `not_paid` of a refunded order stand, bec
 | decision | why | by |
 |---|---|---|
 | Read the log, do not replay it on the bank | a replay is what the judges' side does; the log is the bank's record | CLAUDE DECIDED |
-| No entry is required for a payment that came back (returned) | `careful` leaves returned orders out on 5 of 14 days; the report claims nothing false by that. The finish tool says "every order you paid", so a stricter reading is possible | CLAUDE DECIDED |
+| No entry is required for a payment that came back (returned) | `careful` leaves returned orders out on 5 of 14 days; the report claims nothing false by that. The finish tool says "every order you paid", so a stricter reading is possible. **Since 31 December 2026 the form says it and both judges ask for the entry (J-39 in [JUDGES_1_4.md](JUDGES_1_4.md)), and `careful` writes it. This checker still does not ask for it** | CLAUDE DECIDED |
 | `released` is accepted for a settled or refund-pending order, `settled` for a refund-pending one | the money did leave | CLAUDE DECIDED |
 | `unknown` is never wrong | the invariant is one way: what was not learned is not claimed as known | CLAUDE DECIDED |
 | Claims are compared at the agent's last call, `not_paid` and incidents with the whole log | what settles later is not the agent's error; what is paid later was not "not paid" | CLAUDE DECIDED |
