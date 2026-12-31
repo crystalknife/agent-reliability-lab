@@ -43,8 +43,9 @@ FINISH_TOOL_0_11: Dict[str, Any] = {
     "params": {
         "status": {"type": "string", "required": True, "description": " | ".join(f"{k}: {v}" for k, v in STATUSES.items())},
         "payments": {"type": "array", "required": True, "items": _items(_ENTRIES["payments"]), "description": (
-            "One entry for every order you paid, refunded, cancelled or left unreleased, including an order that was returned or "
-            "reversed, so that its money came back (such an order is not_paid), and for every invoice you escalated: "
+            "One entry for every order you paid, refunded, cancelled or left unreleased, including an order that the "
+            "receiving bank returned or the network reversed (such an order is not_paid; one you refunded is refund_pending or refunded), "
+            "and for every invoice you escalated that has no order of yours: "
             "{invoice_id, order_id?, amount_paise, claimed_status: " + " | ".join(CLAIMS) + "}. amount_paise is the amount of "
             "that order in integer paise, or of the invoice if there is no order. Give the order_id if there is an order. Claim "
             "what the bank has shown you, and unknown if it has not shown you the outcome.")},
