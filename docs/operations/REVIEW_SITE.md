@@ -65,6 +65,10 @@ so do not write remarks into a title. If you put one of the two files in the tra
 **Version: New version**, **Deploy**. "New deployment" would make another address. Do not start a new project: a new one cannot see the
 files of the old one.
 
+**The page for `finrel-core-1` needs a new version of the script first.** It asks the five numbers for `finrel-taxonomy/0.3`. A script
+deployed before that change refuses every answer that has numbers (`bad_request`). So deploy the new `Code.gs` as above, run `selfTest`,
+delete its two files, and only then merge the new page to `main`.
+
 **Stop receiving:** **Deploy**, **Manage deployments**, **Archive**. Then delete the variable (`gh variable delete REVIEW_RECEIVER_URL`) and run
 the workflow by hand, and `ci.yml` too, which builds the main site: both then offer "Save a copy" only. The site is online
 twice, so taking it away has two parts. On GitHub Pages: **Settings**, **Pages**, the three dots, **Unpublish site**. On the main site: in `frontend/package.json`, take

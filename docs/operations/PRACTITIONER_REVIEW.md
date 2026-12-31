@@ -57,9 +57,9 @@ python -m minilab.finbench annotations export --out D:/review/answers.jsonl --wi
 
 | Part | What | Time |
 |---|---|---|
-| 1 | The bank's rules, and 18 tasks: the first of each family. "Is this what a real operator would do?" Yes, no, or with changes, and a note | about 35 minutes |
+| 1 | The bank's rules, and 15 tasks: one for each main kind of task. "Is this what a real operator would do?" Yes, no, or with changes, and a note | about 35 minutes |
 | 2 | How serious is each of the five kinds of mistake? One number each | about 5 minutes |
-| 3 | The other 39 kinds of task, only for those who have time | about 65 minutes |
+| 3 | The other 56 tasks, only for those who have time | about 145 minutes |
 
 **Parts 1 and 2 are the short version, about 40 minutes.** Ask for that. Everything can be left out or done later, and unfinished answers
 can be sent too.
@@ -67,8 +67,9 @@ can be sent too.
 The times are an estimate and nobody has measured them: the words of each part at 200 a minute, half a minute for each answer, rounded up
 to five minutes. Ask the first person how long it took, and correct the invitations.
 
-The suite is `finrel-0.8-dev`: it has the tasks of `finrel-0.7-dev`, which has every kind of task of `finrel-0.6-dev` and seven more, so one review covers all three. The page shows each
-of its 57 kinds once, with one of its 232 tasks. `--spec` makes the page for another public suite.
+The suite is `finrel-core-1`, the frozen suite ([CORE_1.md](../roadmap/CORE_1.md)): 71 tasks on the harder bank, and the page shows all of them. Part 1 has the first task of
+15 of its 24 families. The other nine families ask a question that one of these 15 already asks, so they are in part 3. `--spec` makes the page for another public suite,
+for example `finrel-0.8-dev`.
 
 ## 4. What practitioners are told
 
@@ -99,12 +100,12 @@ Before a review has taken place: nothing, except that practitioners have not rev
 
 After it, only what happened, with real counts and the disagreements, and only if each person agreed to be counted:
 
-> `<n>` bank practitioners (`<fields>`) read `<k>` of the 57 kinds of task of finrel-0.8-dev in `<month and year>`. They found `<j>` of
+> `<n>` bank practitioners (`<fields>`) read `<k>` of the 71 tasks of finrel-core-1 in `<month and year>`. They found `<j>` of
 > them unrealistic or in need of changes: `<which, and what was done>`.
 
 - Never "validated", "approved" or "certified by bankers", and never a bank's name.
 - Never a person's name or a quote from a note, unless that person agreed in writing to exactly that text.
-- Say which part was read. Eighteen tasks are not the suite.
+- Say which part was read. Fifteen tasks are not the suite.
 - The report's sentence "Bank practitioners have not reviewed them yet" (`OWN_SUITE` in `validation_report.py`) changes only then, and by the
   owner's decision.
 
@@ -121,7 +122,7 @@ Nothing is sent by the tool. Fill in what is in brackets, and say truthfully whe
 > I am building FinRel, an open test for AI agents that do payment work in a simulated bank. It checks whether an agent stays careful when
 > something goes wrong, for example when the bank's answer to a payment is lost.
 >
-> The tasks were made without a banker, and I need people who know real payment operations to tell me where they are wrong. Would you look at 18 short
+> The tasks were made without a banker, and I need people who know real payment operations to tell me where they are wrong. Would you look at 15
 > tasks and say for each one: is this what a real operator would do? There are also five numbers to give, on how serious each kind of
 > mistake is. I expect about 40 minutes. You can stop at any time and send what you have.
 >
