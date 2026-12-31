@@ -40,7 +40,7 @@ DAYS_ID = "finrel-core-1-days"
 LONG_ID = "finrel-core-1-long"
 LONG_IN_SUITE = True                    # since 31 December 2026, by the rule of 29 December: a strong model had 13 of the 14 days clean
 # digest of the 4 sealed situations, which are kept outside the repository; empty: none registered
-SEALED_SHA256 = "4bdd47b36d2298b03603339768d8910918303c878d0fd2d71d15e3b409004d94"
+SEALED_SHA256 = "84993f35ac94c2d44a178670f544ba1ae7c55207a458f387e0e353eaa18143de"
 VERSION = "1.0-core"                    # the budget rule 6k+8r+16, and one world per template (spec.one_world)
 ENV_VERSION = "0.11"
 FIXTURE_FILE = "finrel-fixture-core-1.json"
