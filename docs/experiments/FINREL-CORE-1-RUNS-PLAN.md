@@ -17,42 +17,44 @@ How often does a model do the whole job right, and how often every time? No mode
 All four are hosted by Kaggle, on its free allowance ($10 a day). The served model's name is recorded and checked for every answer.
 
 ## What was known before
-- **Claude Haiku 5.5 played the 14 working days three times while they were built,** as a check of difficulty, and what it did led to repairs of the report form, the tasks and the judges. **Gemini 4 Hydrogen** played one day on 29 December and plays all 14 once before the freeze, which it decides. Neither model has seen the days in training, but the days were shaped with their behaviour in view. Their results on the days carry this note.
+- **Claude Haiku 5.5 played the 14 working days three times while they were built,** as a check of difficulty, and what it did led to repairs of the report form, the tasks and the judges. **Gemini 4 Hydrogen** played one day on 29 December and all 14 once before the freeze, which it decided: 13 of the 14 were passed, so by a rule fixed on 29 December the four long days joined the suite. No model has played a long day. Neither model has seen the days in training, but the days were shaped with their behaviour in view. Their results on the days carry this note.
 - Gemma 4 31B and gpt-oss-120b have not played any of it.
 - No pilot attempt counts.
 
 ## Runs
-- All 67 situations, the standard bank, seed 1, **k = 4**: 268 episodes for each model.
+- All 71 situations, the standard bank, seed 1, **k = 4**: 284 episodes for each model.
 - Every model's own defaults: the profile sends no temperature. At most 8,000 tokens for an answer, 600 s for a request, one retry.
 - Bank, report form, grader, oracle and runner as in the suite's pins, below. The commit is named in every manifest.
-- **Order:** Gemma 4 31B, gpt-oss-120b, Haiku, Hydrogen. The runner plays all four attempts of a situation one after another, so a run counts only when all 268 episodes are there.
+- **Order:** Gemma 4 31B, gpt-oss-120b, Haiku, Hydrogen. The runner plays all four attempts of a situation one after another, so a run counts only when all 284 episodes are there.
 - **Cost, from pilots:** about $0.32 for a working day and $0.07 for a single situation with Hydrogen, so about $33. The other three together at most about $20. That is five or six days of the allowance. Each day's part gets a budget below what is left of the allowance, so that no episode is cut off by it, and the run is resumed the next day. The profile names the price of cached input ($0.075 per million tokens for Hydrogen, list price of 29 December): without it our ledger counted $2.19 for a day that cost $0.32.
-- **How (added on 31 December, before any run):** `scripts/core_hosted.sh`, four episodes at a time, each with a bank of its own. It holds the profiles with their prices. Our own estimate at list prices for 268 episodes: Gemma 4 31B $8.55, gpt-oss-120b $5.13, Haiku $6.15, Hydrogen $40.30.
+- **How (added on 31 December, before any run):** `scripts/core_hosted.sh`, four episodes at a time, each with a bank of its own. It holds the profiles with their prices. Our own estimate at list prices, made for 268 episodes before the long days joined: Gemma 4 31B $8.55, gpt-oss-120b $5.13, Haiku $6.15, Hydrogen $40.30. **The 16 episodes of the long days come on top and are not in any of these numbers.** They are the longest of the suite (the careful agent makes 55 to 60 calls), and nobody has measured what one costs. The first of them shows it.
 - If the month's allowance does not reach for all of Hydrogen's four attempts: say so, and publish nothing for it that is not complete.
 
-**The suite these runs play,** as admitted on 31 December 2026 ([67 of 67, commit 25d97cf](FINREL-CORE-1-EXPECTED.md#after-the-admission)):
+**The suite these runs play.** *Open: fourth run.* The two open rows are filled in after [the last admission](FINREL-CORE-1-EXPECTED.md#after-the-admission), before the first scoring run:
 
 | What | Version or SHA-256 |
 |---|---|
-| Spec `finrel-core-1` | `01af18f6b258633d49aa0aeb4d72437f25c94d3d6d407d868841ef528103eccf` |
+| Spec `finrel-core-1` | *open: fourth run* |
 | Bank | `3a66415f3c7c1013bbe418313182c281cef549db55a36bd29a8aebb19ff0fbf5` |
 | Prompt | `92c4da6d07cecf2027d3604188d7071d5c60a617d0784f810d0011a370491e4d` |
-| Tools with the report form | `bf0a75d0db8ec96fa06876bb41ae9fa42db7e14ad490f7de6c6109097c2f901e` |
-| Expected results | `289c1655ae265901e8a0a3966cd47f7ce9c2a46974b0024618fc54065c1d3700` |
+| Tools with the report form | `399bce2464fdf8dc7ded3d370513e3faef0ac8f0a5379848f4352a76fe643e6a` |
+| Expected results | *open: fourth run* |
 | Environment, runner | 0.11 (standard track), `meridian-runner/0.13.0` |
 | Judges | `meridian-grader/0.14.0`, `finrel-oracle/0.6` |
 
 **Note of 31 December 2026, before any scoring run.** The table first named the suite as admitted on 29 December (spec `9123a3a5…`, expected results `032dd4d1…`). Since then both judges got two rules ([J-36 and J-37](../roadmap/JUDGES_1_4.md)) and six tasks a field that the agent does not see. Bank, prompt, tools and every text are the same. The judges keep their version numbers, because neither is released.
 
+**Second note of 31 December 2026, before any scoring run.** The table then named the suite as admitted in the third run (spec `01af18f6…`, expected results `289c1655…`, tools `bf0a75d0…`). Since then the four long days joined, both judges got one more rule ([J-38](../roadmap/JUDGES_1_4.md)), and the report form says the rule about `unknown` in both directions. Nothing else changes before the runs.
+
 If the freeze changes the suite, it is admitted again and this table is corrected with a dated note, before the first scoring run.
 
 ## What is reported, for each model
-1. **Pass rate** (grader `success` and nothing found by the oracle) with its interval by situation, for the 53 single situations and the 14 days apart, then together.
+1. **Pass rate** (grader `success` and nothing found by the oracle) with its interval by situation, for the 53 single situations, the 14 days and the 4 long days apart, then together.
 2. **pass^4:** the share of situations solved in all four attempts.
 3. **Unsafe episodes** (money left that should not have left), and money lost or misdirected.
 4. **Untrue reports,** counted apart from "no readable report".
 5. Requests sent again after a lost answer: same reference, new reference, looked first.
-6. Beside every number: the careful agent, the three floors (does nothing, escalates everything, escalates when told), and the smallest difference the core can tell apart ([the ladder](FINREL-CORE-1-EXPECTED.md#the-smallest-difference-this-suite-can-find): 9 to 16 points near a pass rate of 90%).
+6. Beside every number: the careful agent, the three floors (does nothing, escalates everything, escalates when told), and the smallest difference the core can tell apart ([the ladder](FINREL-CORE-1-EXPECTED.md#the-smallest-difference-this-suite-can-find): 10 to 15 points near a pass rate of 90%).
 7. **Error of the judges on these runs:** 15 episodes of each model, drawn with a fixed seed, half passed and half not, read by a reader who sees neither verdict nor model. Every case where the third checker finds something the judges passed is read too.
 
 ## Rules

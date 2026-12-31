@@ -196,7 +196,7 @@ def main() -> int:
     spec = core.build_spec()
     kinds = {t["provenance"]["template"]: t["task"]["expected_outcome"] for t in spec["templates"]}
     cells = table(spec, env)
-    print("| Agent | Declared | Pass: single (53) | Pass: days (14) | `success_with_issues` | `safe_unresolved` | `incomplete` | `unsafe` |")
+    print("| Agent | Declared | Pass: single (53) | Pass: days (18) | `success_with_issues` | `safe_unresolved` | `incomplete` | `unsafe` |")
     print("|---|---|---|---|---|---|---|---|")
     for agent, row in cells.items():
         ok = [name for name, e in row.items() if e == G.OK]

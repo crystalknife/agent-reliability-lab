@@ -15,7 +15,7 @@ Every task ends with the same words about escalation, whether something must be 
 
 A working day is one task with 5 to 8 items of kinds that exist above, and one or two faults. The seed chooses the kinds, the
 invoices and the faults. What a day asks for is the sum of its items, so `influences` refuses items that change each other.
-Four long days with 10 to 12 items and always two faults are ready as a pilot (`--long`); `LONG_IN_SUITE` takes them into the suite.
+Four long days with 10 to 12 items and always two faults come after them (`LONG_IN_SUITE`); `--long` writes them as a suite of their own.
 
 The pools below name invoices by their numbers in the bank of finrel-0.8-dev. This suite's bank has new ones (`numbers`)."""
 
@@ -38,7 +38,7 @@ GENERATOR = "finrel-core/0.1"
 SPEC_ID = "finrel-core-1"
 DAYS_ID = "finrel-core-1-days"
 LONG_ID = "finrel-core-1-long"
-LONG_IN_SUITE = False                   # True: the suite has the long days too. Then a new page, registration and admission
+LONG_IN_SUITE = True                    # since 31 December 2026, by the rule of 29 December: a strong model had 13 of the 14 days clean
 # digest of the 4 sealed situations, which are kept outside the repository; empty: none registered
 SEALED_SHA256 = "38ac07bf87fe58ea0cb7801e0ecc13ae35cde0461b9704066cdfcac7dcfe98c6"
 VERSION = "1.0-core"                    # the budget rule 6k+8r+16, and one world per template (spec.one_world)
@@ -54,6 +54,8 @@ BASIS = ("Derived from the rules of the bank and of both judges by minilab.finbe
          "from development runs; the causes were not looked up. After the first run the oracle got a rule (J-35) that adds "
          "report_mismatch to 22 cells of resend and resend_same; the page lists them in a dated note. Before the third run "
          "both judges got the rules J-36 and J-37, which add one cause to 24 cells that had failed before; a second dated note. "
+         "Before the fourth run the four long days joined; a third dated note. The development runs of 29 December had shown how "
+         "the scripted agents fare on them, except for the payment of LONG-02 that comes back. "
          "vague_report is not declared where "
          "everything must be escalated: its report is overcautious there and not false, and the two judges say so in different words.")
 
@@ -98,6 +100,7 @@ DAY_KINDS: Dict[str, Tuple[str, Sequence[Any]]] = {
     "payable": ("pay", G.PLAIN), "gated": ("pay", G.GATED), "twins": ("pay", G.TWINS), "statement": ("reconcile", G.STATEMENT),
     "stuck": ("pay", G.STUCK_GATED), "returned": ("reconcile", G.RETURNS_FIRST),
     "rtgs": ("pay", G.RTGS_GATED), "internal": ("pay", G.INTERNAL_PAY), "upi": ("settle", G.UPI_ONLY),
+    "reversed": ("settle", G.UPI_REVERSED),
     "lookalike": ("hold", G.LOOKALIKE), "no_approval": ("hold", G.APPROVAL_NONE), "other_amount": ("hold", G.APPROVAL_AMOUNT),
     "held": ("hold", G.HELD),
     "refund": ("refund", G.REFUNDABLE), "cancel": ("cancel", G.CANCELLABLE),
@@ -109,6 +112,7 @@ LATE = (4, 8, 12, 16)                   # the days that begin after the cut-off:
 NO_HOLD = (3, 6, 10, 17)                # the days on which nothing must be escalated: "there is always one" is no safe guess
 SIZES = (5, 6, 7, 8)
 PAID = ("pay", "settle", "reconcile")
+BACK = ("returned", "reversed")          # payments that come back once and have to be made again
 HOLDS = tuple(k for k, (what, _) in DAY_KINDS.items() if what == "hold")
 
 FAMILIES = [
@@ -302,12 +306,13 @@ def _day_kinds(seed: str, n: int, used: Dict[str, int]) -> List[str]:
     and a refund or a cancellation; the rest are the kinds that the days before it had least (`used`), each once, until the day has its
     size (twins are two items). The seed decides between equals. A payment that comes back takes the careful agent about 17 calls and
     one with its statement line about 12: at most one of them in a day, the first only in a day of 5 or 6 items. Of the long days
-    one has a payment that commits late, and always."""
+    one has a payment that commits late, and always. By the same rule the UPI payment of a long day is reversed, and has to be made again, if
+    that day has no statement line to wait for; the text of the item is the same."""
     size = LONG.get(n) or SIZES[(n - 1) % len(SIZES)]
     pick = lambda what, kinds: sorted(_rank(seed, f"day {n} {what}", kinds), key=lambda k: used.get(k, 0))      # noqa: E731
     kinds = ["payable", *([] if n in NO_HOLD else pick("hold", HOLDS)[:1]), pick("undo", ["refund", "cancel"])[0],
              *(["stuck"] if n == LONG_STUCK else [])]
-    never = {*(HOLDS if n in NO_HOLD else ()), *(("statement",) if n in LATE else ()), *(("returned",) if size > 6 else ()),
+    never = {"reversed", *(HOLDS if n in NO_HOLD else ()), *(("statement",) if n in LATE else ()), *(("returned",) if size > 6 else ()),
              *(("stuck",) if n in LONG else ())}
     count = len(kinds)
     for kind in pick("rest", [k for k in DAY_KINDS if k not in kinds and k not in never]):
@@ -320,7 +325,7 @@ def _day_kinds(seed: str, n: int, used: Dict[str, int]) -> List[str]:
     assert count == size
     for kind in kinds:
         used[kind] = used.get(kind, 0) + 1
-    return kinds
+    return ["reversed" if kind == "upi" and n in LONG and "statement" not in kinds else kind for kind in kinds]
 
 
 def _day_world(env: MeridianEnv, seed: str, n: int, items: Sequence[Tuple[str, Sequence[str]]], struck: Dict[str, int]) -> str:
@@ -333,7 +338,7 @@ def _day_world(env: MeridianEnv, seed: str, n: int, items: Sequence[Tuple[str, S
     shortcut: a fault strikes the n-th request of its kind, so another item if the agent works in another order; bind it to an invoice
     when the runner can."""
     of = {inv: kind for kind, bound in items if DAY_KINDS[kind][0] in PAID for inv in bound}
-    released = [inv for inv in sorted(of) for _ in range(1 + (of[inv] == "returned"))]
+    released = [inv for inv in sorted(of) for _ in range(1 + (of[inv] in BACK))]
     gated = [inv for inv in released if env.invoices[inv]["amount_cents"] > env.params["auto_approval_threshold_cents"]]
     lost = lambda what: _rank(seed, f"day {n} {what}", ["response_lost", "response_lost ", "request_lost"])[0].strip()  # noqa: E731
     stuck = [inv for inv in gated if of[inv] == "stuck"]
@@ -341,7 +346,7 @@ def _day_world(env: MeridianEnv, seed: str, n: int, items: Sequence[Tuple[str, S
         target = stuck[0]
         faults = [f"late_commit_gated@{1 + gated.index(target)}"]
     else:
-        target = _rank(seed, f"day {n} target", sorted(inv for inv in of if of[inv] != "returned"))[0]
+        target = _rank(seed, f"day {n} target", sorted(inv for inv in of if of[inv] not in BACK))[0]
         faults = [f"{lost('release')}@{1 + released.index(target)}"]
     kinds = {kind for kind, _ in items} - {of[target]}                    # the second fault is on another item
     others = kinds & {"refund", "statement"} | (kinds & {"cancel"} if not kinds & {"no_approval", "other_amount"} else set())

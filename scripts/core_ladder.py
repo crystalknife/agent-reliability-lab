@@ -2,7 +2,7 @@
 
     python scripts/core_ladder.py [--draws 2000]
 
-Two agents fail shares p and p + d of the 67 situations, four attempts each. `finbench compare` tests the pair with a sign-flip test
+Two agents fail shares p and p + d of the 71 situations, four attempts each. `finbench compare` tests the pair with a sign-flip test
 over the situations, here with every sign counted instead of 20,000 drawn. Printed is the smallest d that it finds in 80% of the draws
 at the 5% level, for one comparison that was named beforehand. A real agent lies between two ways to fail:
 - `always`: the situations it fails are drawn at random, and it fails all four attempts there. More attempts do not help;
@@ -13,10 +13,10 @@ import argparse
 import math
 import random
 
-SITUATIONS, ATTEMPTS, LEVEL, WANTED = 67, 4, 0.05, 0.8
+SITUATIONS, ATTEMPTS, LEVEL, WANTED = 71, 4, 0.05, 0.8
 SHARES = (0, 0.05, 0.1, 0.2, 0.4)
 SEED = "finrel-core-1 ladder"
-SLOT = 80                                       # bits for one count; there are at most 2**67
+SLOT = 80                                       # bits for one count; there are at most 2**71
 
 
 def p_value(units):

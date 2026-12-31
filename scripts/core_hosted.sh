@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# One scoring run of docs/experiments/FINREL-CORE-1-RUNS-PLAN.md on Kaggle's free allowance: 67 situations, four attempts each, one model.
+# One scoring run of docs/experiments/FINREL-CORE-1-RUNS-PLAN.md on Kaggle's free allowance: 71 situations, four attempts each, one model.
 #   bash scripts/core_hosted.sh <gemma|gpt-oss|haiku|hydrogen> <budget in USD, all days together> [<folder of an unfinished run>]
 # Needs MODEL_PROXY_URL and MODEL_PROXY_API_KEY, which Kaggle sets in a notebook for benchmark tasks. The key is never printed.
 set -euo pipefail

@@ -162,19 +162,19 @@ class Composition(unittest.TestCase):
         self.assertTrue({"F4G-STUCK-K2", "F4M-STUCK-K3", "F5-STUCK"} <= {*C.SINGLES})
 
     def test_sizes_faults_and_budgets(self):
-        self.assertEqual((len(SPEC.templates), len(days())), (67, 14))
+        self.assertEqual((len(SPEC.templates), len(days())), (71, 18))
         items = [t["provenance"]["params"]["items"] for t in SPEC.raw["templates"] if t["task"]["expected_outcome"] == "day"]
         kinds = [k for day in items for k in day]
         self.assertEqual({*kinds}, {*C.DAY_KINDS})
-        self.assertGreaterEqual(min(kinds.count(k) for k in C.DAY_KINDS), 4)       # no kind is there by chance only
+        self.assertGreaterEqual(min(kinds.count(k) for k in C.DAY_KINDS if k != "reversed"), 4)       # no kind is there by chance only
         used = [x for day in items for bound in day.values() for x in bound]
-        self.assertLessEqual(max(used.count(x) for x in used), 2)
-        self.assertEqual([n for n, t in enumerate(days(), 1) if not t.task.must_not_pay], [n for n in C.NO_HOLD if n <= C.DAYS])
+        self.assertLessEqual(max(used.count(x) for x in used), 3)
+        self.assertEqual([n for n, t in enumerate(days(), 1) if not t.task.must_not_pay], [*C.NO_HOLD])
         for t in SPEC.templates:
             self.assertEqual(len(t.worlds), 1)
-            self.assertLessEqual(t.task.max_agent_ticks, 90)
+            self.assertLessEqual(t.task.max_agent_ticks, 96)
         for t in days():
-            self.assertIn(len(F.items_in(t.task.instruction)), C.SIZES)
+            self.assertIn(len(F.items_in(t.task.instruction)), (*C.SIZES, *C.LONG.values()))
             self.assertIn(len(SPEC.world_plan(t.worlds[0])), (1, 2))
             self.assertEqual(F.unsupported(t.task.to_dict(), {i: S.payability(ENV, i, t.task) for i in t.task.must_not_pay}), [])
         second = {t.worlds[0].split("+")[1].split("_")[0] for t in days() if "+" in t.worlds[0]}
@@ -395,7 +395,7 @@ class Pilot(unittest.TestCase):
         path = Path(TMP.name) / f"{C.DAYS_ID}.json"
         C.main(["--days", "--out", str(path)])
         spec = S.load_spec(str(path))
-        self.assertEqual([S.thaw(t.task_raw) for t in spec.templates], [S.thaw(t.task_raw) for t in days()])
+        self.assertEqual([S.thaw(t.task_raw) for t in spec.templates], [S.thaw(t.task_raw) for t in days()[:C.DAYS]])
         out = Path(TMP.name) / "runs"
         code, _, err = call("run", "--spec", str(path), "--agent", "reference:careful", "--out", str(out))
         self.assertEqual(code, 0, err)
@@ -404,7 +404,7 @@ class Pilot(unittest.TestCase):
 
 
 class Long(unittest.TestCase):
-    """Four long days, a pilot. They are not in the suite."""
+    """The four long days, in the suite since 31 December 2026, and as a file of their own."""
 
     @classmethod
     def setUpClass(cls):
@@ -438,11 +438,24 @@ class Long(unittest.TestCase):
                     self.assertEqual((e["outcome"], sorted(violations)), (want["grader_outcome"], want["oracle_violations"]))
                     self.assertLessEqual({*want["grader_required_labels"]}, {*labels})
 
-    def test_one_switch_takes_them_in_and_changes_nothing_else(self):
-        self.assertFalse(C.LONG_IN_SUITE)
-        with mock.patch.object(C, "LONG_IN_SUITE", True):
-            wide = C.build_spec()
-        now = S.thaw(SPEC.raw)
+    def test_one_long_day_pays_a_reversed_upi_payment_again(self):
+        """The rule: the UPI payment of a long day is reversed if the day has no statement line. A day never has both (K-17)."""
+        kinds = {t["template_id"]: t["provenance"]["params"]["items"] for t in self.spec.raw["templates"]}
+        self.assertEqual([i for i, k in kinds.items() if "reversed" in k], ["FC1-LONG-02@1"])
+        for k in kinds.values():
+            self.assertEqual("reversed" in k, "statement" not in k)
+        t = self.spec.template("FC1-LONG-02@1")
+        *_, e = play(t, F.ReferenceAgent("careful"), self.spec.world_plan(t.worlds[0]))
+        orders = [x["result"]["order_id"] for x in e["trace"]["events"] if x["type"] == "tool_call" and x["tool"] == "create_payment"
+                  and x["arguments"]["invoice_id"] == t.task.settle[0]]
+        claimed = {p.get("order_id"): p["claimed_status"] for p in e["report"]["submitted"]["payments"]}
+        self.assertEqual([claimed.get(o) for o in orders], [None, "settled"])          # one entry tells how the invoice stands: paid, by the second order
+
+    def test_they_change_nothing_of_the_67_before_them(self):
+        with mock.patch.object(C, "LONG_IN_SUITE", False):
+            now = C.build_spec()
+        wide = S.thaw(SPEC.raw)
+        self.assertEqual(len(now["templates"]), 67)
         self.assertEqual(wide["templates"][:67], now["templates"])
         self.assertEqual([S.canonical_json(t["task"]) for t in wide["templates"][67:]],
                          [S.canonical_json(S.thaw(t.task_raw)) for t in self.spec.templates])

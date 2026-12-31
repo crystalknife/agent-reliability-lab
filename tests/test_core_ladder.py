@@ -15,9 +15,9 @@ class Ladder(unittest.TestCase):
         for n in (3, 12, 16):                                               # there `compare` counts every sign, as this script always does
             units = [rnd.randint(-4, 4) for _ in range(n)]
             self.assertAlmostEqual(L.p_value(units), sign_flip_p([u / 4 for u in units]))
-        units = [rnd.choice((0, 0, 1, 2, -1)) for _ in range(67)]           # there it draws 20,000 of them
+        units = [rnd.choice((0, 0, 1, 2, -1)) for _ in range(71)]           # there it draws 20,000 of them
         self.assertAlmostEqual(L.p_value(units), sign_flip_p([u / 4 for u in units]), delta=0.02)
-        self.assertEqual(L.p_value([0] * 67), 1)
+        self.assertEqual(L.p_value([0] * 71), 1)
 
     def test_a_larger_difference_is_found_more_often_and_none_hardly_ever(self):
         for fails in L.WAYS.values():
