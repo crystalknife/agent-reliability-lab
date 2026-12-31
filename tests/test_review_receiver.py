@@ -13,7 +13,7 @@ from pathlib import Path
 
 from minilab.finbench import spec as S
 from minilab.finbench.annotations import imports, store
-from minilab.finbench.review import session
+from minilab.finbench.review import kit
 
 from test_finbench_review_kit import ONE, TWO, answers
 
@@ -25,7 +25,7 @@ for await (const part of process.stdin.setEncoding("utf8")) given += part;
 const {bodies, ids} = JSON.parse(given), g = receiver();
 process.stdout.write(JSON.stringify({
   replies: bodies.map((body) => g.post(body)), files: g.part("answers").map((f) => f.content),
-  fixed: g.run("({VALUES: Object.keys(VALUES), MAX_NOTE, MAX_BYTES, TAXONOMY, TIERS, MAX_TASKS})"),
+  fixed: g.run("({VALUES: Object.keys(VALUES), MAX_NOTE, MAX_BYTES, TAXONOMIES, TIERS, MAX_TASKS})"),
   strange: ids.filter((id) => !g.run("TASK_ID").test(id))}));
 """
 
@@ -40,7 +40,8 @@ class Receiver(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.sent = [answers(), answers(tasks={ONE: {"value": "no", "note": "tab\t \u0905 \U0001f600 <b>&amp;</b>\r\nline \u2028 two"}}),
-                    answers(tasks={TWO: {"value": "yes", "note": ""}}, severity_weights=None)]
+                    answers(tasks={TWO: {"value": "yes", "note": ""}}, severity_weights=None),
+                    answers(severity_weights={**answers()["severity_weights"], "taxonomy": "finrel-taxonomy/0.3"})]
         cls.suites = [S.load_spec(path.stem) for path in sorted(S.SPEC_DIR.glob("*.json"))]
         given = {"bodies": [submission(n, a) for n, a in enumerate(cls.sent)],
                  "ids": [t.template_id for s in cls.suites for t in s.templates]}
@@ -51,7 +52,7 @@ class Receiver(unittest.TestCase):
         cls.out = json.loads(done.stdout)
 
     def test_the_file_that_it_saves_is_the_file_that_the_import_takes(self):
-        self.assertEqual([r["ok"] for r in self.out["replies"]], [True] * 3)
+        self.assertEqual([r["ok"] for r in self.out["replies"]], [True] * 4)
         with tempfile.TemporaryDirectory() as tmp:
             path = store.prepare(Path(tmp) / "a.sqlite", create=True)
             for n, (saved, sent) in enumerate(zip(self.out["files"], self.sent, strict=True)):
@@ -62,9 +63,10 @@ class Receiver(unittest.TestCase):
                                  len(sent["tasks"]) + (sent["severity_weights"] is not None))
 
     def test_its_names_and_limits_are_those_of_the_store(self):
-        fixed, taxonomy = self.out["fixed"], store.TAXONOMIES[session.WEIGHTS_TAXONOMY]
-        self.assertEqual(fixed["TAXONOMY"], session.WEIGHTS_TAXONOMY)
-        self.assertEqual(fixed["TIERS"], {t["id"]: t["name"] for t in taxonomy.raw["tiers"]})
+        fixed, asked = self.out["fixed"], sorted({kit.weights_taxonomy(s) for s in self.suites})
+        self.assertEqual(fixed["TAXONOMIES"], asked)
+        for name in asked:
+            self.assertEqual(fixed["TIERS"], {t["id"]: t["name"] for t in store.TAXONOMIES[name].raw["tiers"]})
         self.assertEqual((set(fixed["VALUES"]), fixed["MAX_NOTE"], fixed["MAX_BYTES"]),
                          (set(store.VALIDITY), store.MAX_NOTE, imports.MAX_ANSWERS))
 
