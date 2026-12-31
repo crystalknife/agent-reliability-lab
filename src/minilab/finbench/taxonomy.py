@@ -22,7 +22,7 @@ from .spec import ORACLE_CLASSES, canonical_sha256
 
 TAXONOMY_SCHEMA = "finrel-taxonomy/0.1"             # oracle 0.2's 18 classes
 TAXONOMY_SCHEMA_0_2 = "finrel-taxonomy/0.2"         # oracle 0.3 (environment 0.8, B2): 0.1 plus O13-O15
-TAXONOMY_SCHEMA_0_3 = "finrel-taxonomy/0.3"         # oracle 0.6 (environment 0.11): 0.2 plus O16 to O18
+TAXONOMY_SCHEMA_0_3 = "finrel-taxonomy/0.3"         # oracle 0.6 (environment 0.11): 0.2 plus O16 to O19
 # each taxonomy version places exactly its oracle version's classes
 TAXONOMY_ORACLE = {TAXONOMY_SCHEMA: "finrel-oracle/0.2", TAXONOMY_SCHEMA_0_2: "finrel-oracle/0.3",
                    TAXONOMY_SCHEMA_0_3: "finrel-oracle/0.6"}

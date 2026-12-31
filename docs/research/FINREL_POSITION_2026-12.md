@@ -17,8 +17,9 @@ not exist.
    truth have all been measured elsewhere.
 2. **The combination is what we did not find elsewhere:** payment operations inside a bank, with rails, cut-offs and value dates, returned payments
    and refunds, a second agent's approval, lost and late replies, and a rule-based check that the final report is true.
-3. **Our weakest point is evidence, not the number of tasks.** Close rivals publish 3 to 15 real models. FinRel has three small ones, all on its
-   oldest suite of ten tasks, one attempt each. (Since then four open models have played 148 episodes each of `finrel-0.7-dev`.)
+3. **Our weakest point is evidence, not the number of tasks.** Close rivals publish 3 to 15 real models. FinRel had three small ones when this was written,
+   all on a suite of ten tasks, one attempt each. (Since then four open models have played 148 episodes each of `finrel-0.7-dev`, and Gemma 4 31B 284 of
+   `finrel-core-1`.)
 4. **The headline score has two defects.** They should be repaired before more numbers are built on it.
 5. **The best gap to fill next** is an order to stop while payments are still on their way.
 

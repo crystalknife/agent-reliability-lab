@@ -7,7 +7,7 @@ BankOps evaluates banking-agent **recovery reliability under operational uncerta
 
 It is graded deterministically from the recorded ledger, operation lifecycle and authorisation records, never from the agent's own report.
 
-**Status: pilot.** Four tasks, one synthetic bank. Nothing here supports benchmark-validity or frontier-model reliability claims. Design, contracts and limits: `docs/roadmap/BANKOPS_DAY2_READINESS.md` §5; pilot plan: `docs/roadmap/BANKOPS_REAL_MODEL_PILOT_PROTOCOL.md`.
+**Status:** one synthetic bank. The suites in this folder are small pilots of three or four tasks; the larger suites that run on this bank are in `finbench/specs`. Nothing here supports benchmark-validity or frontier-model reliability claims. Design, contracts and limits: `docs/roadmap/BANKOPS_DAY2_READINESS.md` §5; pilot plan: `docs/roadmap/BANKOPS_REAL_MODEL_PILOT_PROTOCOL.md`.
 
 ## Layout
 | Path | Purpose |
@@ -167,4 +167,4 @@ the status check after a lost answer. Its rules are in `effects.py`, the form in
 and grades environments 0.8 to 0.10 on request. `grade_episode(form=...)` tells it which form of the bank the episode was played on: in forms c and d the rules that rest on
 POL-3 are info labels. `tools_withheld=(...)` names the tools the agent did not have. Rules and decisions: `docs/roadmap/JUDGES_1_4.md`.
 
-**One real-model run so far:** environment 0.6 with grader 0.8.0 and runner 0.7.0 ran a local model, the FinRel Stage 0 pilot (`docs/experiments/FINREL-STAGE0-REPORT.md`). Apart from that run, environments 0.5 and 0.7 and graders 0.7.0 and 0.9.0 are **not yet validated with a real model**: they have been exercised only with scripted agents (plus, for 0.5/0.7.0, a randomised fuzz in review). No hosted model has been run on any of them.
+**Runs with real models** (on 31 December 2026): environment 0.6 (`finrel-0.2-dev`, first the Stage 0 pilot, `docs/experiments/FINREL-STAGE0-REPORT.md`), environment 0.8 (`finrel-0.7-dev`), environment 0.10 (the harder forms, `docs/roadmap/HARDER_FORMS.md`) and environment 0.11 (`finrel-core-1`, `docs/experiments/FINREL-CORE-1-RESULTS.md`). All are pilots. Environments 0.5, 0.7 and 0.9 (teams) are **not yet validated with a real model**: only scripted agents have played them.
