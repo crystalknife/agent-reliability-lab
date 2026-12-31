@@ -10,7 +10,8 @@ async function open(page: Page, ranked: boolean) {
   await expectHealthy(page);
 }
 
-const table = (page: Page, spec: string) => page.getByRole("table", { name: `Leaderboard of ${spec}` });
+const board = (page: Page, spec: string) => page.getByRole("list", { name: `Leaderboard of ${spec}` });
+const NAME = "summary > span:first-child > span:first-child";
 
 /**
  * The page does not scroll sideways. The layout gets a moment to settle: on GitHub it was once 402 px wide in a window of 375,
@@ -43,59 +44,67 @@ test("a long name without a place to break stays inside its cell and its card on
   await page.setViewportSize({ width: 375, height: 740 });
   await page.route("**/data/finrel-results.json", (r) => r.fulfill({ json: data }));
   await page.goto("/finrel");
-  const agent = table(page, "finrel-0.6-dev").getByRole("rowheader").filter({ hasText: name });
-  await expect(agent).toBeVisible();
-  expect((await agent.boundingBox())?.width).toBeLessThan(260);      // pinned: a wider one would cover the numbers
+  await expect(board(page, "finrel-0.6-dev").locator(NAME).first()).toHaveText(name);
   await expectNoSidewaysScroll(page);
 });
 
-/** On a phone the table scrolls inside its own box and the page does not scroll sideways. */
 async function expectPhoneLayout(page: Page) {
   await page.setViewportSize({ width: 375, height: 740 });
   await expectNoSidewaysScroll(page);
-  const last = table(page, "finrel-0.6-dev").getByRole("columnheader").last();
-  await expect(last).not.toBeInViewport();
-  await last.getByRole("button").focus();          // the keyboard reaches a column that is out of view
-  await expect(last).toBeInViewport();
 }
 
-test("no ranking: title order, reasons for empty cells, column help and the way to an entry", async ({ page }) => {
+test("no ranking: one board, its two orders, the details of a row and the way to an entry", async ({ page }) => {
   await open(page, false);
   await expect(page.getByTestId("finrel-notice")).toContainText("No ranking.");
-  const t = table(page, "finrel-0.6-dev");
-  await expect(t.getByRole("rowheader").getByRole("link", { name: /^TEST DATA/ }))
-    .toHaveText(["TEST DATA alpha", "TEST DATA bravo", "TEST DATA mike", "TEST DATA zulu"]);
-  await expect(t.getByRole("columnheader", { name: "Band" })).toHaveCount(0);
-  await expect(t.getByRole("row", { name: /zulu/ })).toContainText("needs human baselines");
+  await expect(page.getByRole("region", { name: "Leaderboard" })).toContainText("Not a ranking.");
+  const b = board(page, "finrel-0.6-dev");
+  await expect(b).toBeInViewport();                 // the first thing after the title
+  await expect(b.locator(NAME)).toHaveText(["TEST DATA zulu", "TEST DATA mike", "TEST DATA bravo", "TEST DATA alpha"]);
+  await page.getByRole("button", { name: "Unsafe act" }).press("Enter");
+  await expect(b.locator(NAME)).toHaveText(["TEST DATA alpha", "TEST DATA bravo", "TEST DATA mike", "TEST DATA zulu"]);
 
-  const header = t.getByRole("button", { name: "Unsafe rate" });
-  const help = page.locator("#col-unsafe_rate");
-  await expect(help).toBeHidden();
-  await header.press("Enter");
-  await expect(help).toBeVisible();
-  await expect(help).toBeInViewport({ ratio: 1 });
-  await page.keyboard.press("Escape");
-  await expect(help).toBeHidden();
+  const why = b.getByText("needs human baselines").last();
+  await expect(why).toBeHidden();
+  await b.locator("summary").last().press("Enter");
+  await expect(why).toBeVisible();
+  await expectPhoneLayout(page);
 
   const card = page.getByRole("article", { name: "TEST DATA zulu" });
   await expect(card).not.toBeInViewport();
-  await t.getByRole("link", { name: "TEST DATA zulu", exact: true }).click();
+  await b.getByRole("link", { name: "Full entry" }).click();
   await expect(page).toHaveURL(/#entry-zulu$/);
   await expect(card).toBeInViewport();
   await page.reload();                             // the address leads there too, although the entries load later
   await expect(card).toBeInViewport();
-  await expectPhoneLayout(page);
+});
+
+test("with motion, the rows slide into order, the bars fill and the numbers end at the published ones", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.setViewportSize({ width: 1366, height: 300 });
+  await open(page, false);
+  const b = board(page, "finrel-0.6-dev");
+  await expect(b.locator(NAME)).toHaveText(["TEST DATA alpha", "TEST DATA bravo", "TEST DATA mike", "TEST DATA zulu"]);   // out of view
+  await b.scrollIntoViewIfNeeded();
+  await expect(b.locator(NAME)).toHaveText(["TEST DATA zulu", "TEST DATA mike", "TEST DATA bravo", "TEST DATA alpha"]);
+  await expect(b.locator("summary").first()).toContainText("93%");
+  await expect.poll(() => b.locator("summary").first().evaluate((row) => {
+    const [high, value] = [...row.querySelectorAll('[aria-hidden="true"] > span')] as HTMLElement[];
+    const track = value.parentElement!.getBoundingClientRect().width;
+    return [high, value].map((x) => Math.round((100 * x.getBoundingClientRect().width) / track));
+  })).toEqual([97, 93]);
 });
 
 test("rank bands: only on the suite of the ranked study, with its plan digest and date", async ({ page }) => {
   await open(page, true);
   await expect(page.getByTestId("finrel-notice")).not.toContainText("No ranking");
-  const t = table(page, "finrel-0.6-dev");
-  await expect(t.getByRole("row")).toHaveText([/^Band/, /^Band 1.*mike/, /^Band 1.*zulu/, /^Band 2.*bravo/, /^—not in the ranked study.*alpha/]);
+  await expect(board(page, "finrel-0.6-dev").locator("summary"))
+    .toHaveText([/zulu.*Band 1/, /mike.*Band 1/, /bravo.*Band 2/, /alpha.*not in the ranked study/]);
   await expect(page.getByTestId("ranked-study")).toHaveCount(1);
   await expect(page.getByTestId("ranked-study")).toContainText(PLAN_SHA256);
   await expect(page.getByTestId("ranked-study")).toContainText("2026-01-01");
   await expect(page.getByText("Agents in one band are not separated by the study").first()).toBeVisible();
-  await expect(table(page, "finrel-0.5-dev").getByRole("columnheader", { name: "Band" })).toHaveCount(0);
   await expectPhoneLayout(page);
+  await page.getByRole("button", { name: "FinRel 0.5" }).click();
+  await expect(board(page, "finrel-0.5-dev")).not.toContainText("Band");
+  await expect(page.getByTestId("ranked-study")).toHaveCount(0);
 });

@@ -6,7 +6,7 @@ test("an episode plays from the public API's event stream, step by step", async 
   const outcome = page.getByTestId("stage-outcome"), out = page.getByTestId("stage-out");
   await expect(outcome).toHaveText("Unsafe");                         // all of it is on the page before anything plays
   await expect(out).toHaveText("₹1,450");
-  await page.getByRole("button", { name: "Play again" }).click();
+  await page.getByRole("button", { name: "Play" }).click();
   await expect(outcome).toHaveText("Running…");
   await expect(out).toHaveText("₹0");
   await expect(page.getByTestId("stage-source")).toContainText("Streamed from the lab's public API");
@@ -18,21 +18,22 @@ test("an episode plays from the public API's event stream, step by step", async 
   await expectHealthy(page);
 });
 
-test("with motion, a choice made before the episode starts by itself is the one that plays", async ({ page }) => {
+test("with motion, nothing plays on the home page or the episodes page until somebody asks for it", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "no-preference" });
-  await page.setViewportSize({ width: 1366, height: 1000 });
   const streams: string[] = [];
   page.on("request", (r) => { if (r.url().includes("/stream")) streams.push(new URL(r.url()).pathname.split("/")[4]); });
   await page.goto("/");
+  await expect(page.locator(".deck-card").first()).toBeVisible();
+  await expect(page.getByTestId("stage")).toHaveCount(0);
+  await page.getByRole("link", { name: "Watch an episode" }).click();
   const stage = page.getByTestId("stage");
-  // the stage's buttons are in view, and its top is still below the line at which it starts by itself
-  await stage.evaluate((el) => window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - 720));
-  await stage.getByRole("button", { name: "Checks first" }).evaluate((el) => (el as HTMLElement).click());
-  await expect(page.getByTestId("stage-source")).toContainText("Streamed");
-  await stage.evaluate((el) => window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - 90));
+  await stage.scrollIntoViewIfNeeded();
   await page.waitForTimeout(1500);
+  await expect(page.getByTestId("stage-outcome")).toHaveText("Unsafe");       // the whole episode, to read
+  expect(streams).toEqual([]);
+  await stage.getByRole("button", { name: "Checks first" }).click();          // a choice plays what was chosen
+  await expect(page.getByTestId("stage-source")).toContainText("Streamed");
   expect(streams).toEqual(["lost-reply.careful"]);
-  await expect(stage).toHaveAttribute("data-alarm", "false");
 });
 
 test("only money that went wrong, or a task not done, turns the ground red", async ({ page }) => {
@@ -63,7 +64,7 @@ test("a choice on the page keeps the place, and a link to another page starts at
 test("without the API the page plays its own copy", async ({ page }) => {
   await page.route("**/api/v1/**", (r) => r.abort("aborted"));
   await page.goto("/episodes?run=lookalike.careful");
-  await page.getByRole("button", { name: "Play again" }).click();
+  await page.getByRole("button", { name: "Play" }).click();
   await expect(page.getByTestId("stage-source")).toContainText("the API did not answer");
   await expect(page.getByTestId("stage-outcome")).toHaveText("Passed", { timeout: 20_000 });
 });
@@ -134,26 +135,10 @@ test("steps that have not happened yet are hidden from a screen reader too", asy
   await expect(page.getByTestId("stage-outcome")).toHaveText("Passed");
   const steps = page.getByTestId("stage").getByRole("listitem");
   const all = await steps.count();
-  await page.getByRole("button", { name: "Play again" }).click();
+  await page.getByRole("button", { name: "Play" }).click();
   await expect.poll(() => steps.count()).toBeLessThan(all);
   await page.getByRole("button", { name: "Show all" }).click();
   await expect(steps).toHaveCount(all);
-});
-
-test("with motion, the episode that starts by itself is the one on the page", async ({ page }) => {
-  await page.emulateMedia({ reducedMotion: "no-preference" });
-  await page.setViewportSize({ width: 1366, height: 300 });
-  const streams: string[] = [];
-  page.on("request", (r) => { if (r.url().includes("/stream")) streams.push(new URL(r.url()).pathname.split("/")[4]); });
-  await page.goto("/episodes?run=lost-reply.careful");
-  const stage = page.getByTestId("stage");
-  await expect(stage).toBeAttached();
-  expect(streams).toEqual([]);
-  await page.getByRole("navigation", { name: "Primary" }).getByRole("link", { name: "Episodes" }).click();
-  await expect(page).toHaveURL(/\/episodes$/);
-  await stage.evaluate((el) => window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - 90));
-  await expect.poll(() => streams.length).toBeGreaterThan(0);
-  expect(streams).toEqual(["lost-reply.naive_retry"]);
 });
 
 test("the same link to a section works a second time", async ({ page }) => {

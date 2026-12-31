@@ -6,7 +6,7 @@
  */
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { dataUrl } from "../../lib/load";
@@ -34,9 +34,11 @@ function show(data: unknown) {
   render(<MemoryRouter initialEntries={["/finrel"]}><Routes><Route path="/finrel" element={<FinRelPage />} /></Routes></MemoryRouter>);
 }
 
-const table = (spec: string) => screen.findByRole("table", { name: `Leaderboard of ${spec}` });
-const agents = (t: HTMLElement) => within(t).getAllByRole("rowheader").map((th) => within(th).getAllByRole("link")[0].textContent);
-const headers = (t: HTMLElement) => within(t).getAllByRole("columnheader").map((th) => th.textContent);
+const board = (spec: string) => screen.findByRole("list", { name: `Leaderboard of ${spec}` });
+const rows = (list: HTMLElement) => [...list.children] as HTMLElement[];
+const agents = (list: HTMLElement) => rows(list).map((li) => li.querySelector("summary span span")?.textContent);
+const row = (list: HTMLElement, name: string) => rows(list).find((li) => li.querySelector("summary")?.textContent?.startsWith(name))!;
+const press = (name: string) => fireEvent.click(screen.getByRole("button", { name: new RegExp(`^${name}`) }));
 
 describe("the published file", () => {
   it("renders the notice, the specs and every entry", async () => {
@@ -44,7 +46,8 @@ describe("the published file", () => {
     show(data);
     expect((await screen.findByTestId("finrel-notice")).textContent).toContain(data.ranking ? "Rank bands" : "No ranking.");
     for (const spec of Object.keys(data.specs)) expect(document.body.textContent).toContain(spec);
-    for (const e of data.entries) expect(screen.getByRole("article", { name: e.title })).toBeTruthy();
+    expect(screen.getAllByRole("article").map((x) => x.getAttribute("aria-label")).sort())
+      .toEqual(data.entries.map((e: { title: string }) => e.title).sort());
     // a shipped suite without published entries says so (finrel-0.1-dev has none)
     const empty = Object.keys(data.specs).filter((s) => !data.entries.some((e: { spec_id: string }) => e.spec_id === s));
     if (empty.length) expect(document.body.textContent).toContain("No published entries for this suite.");
@@ -52,91 +55,119 @@ describe("the published file", () => {
 });
 
 describe("leaderboard without a ranking", () => {
-  it("has one table per suite with entries, in title order, and says that the order means nothing", async () => {
+  it("shows the models of the newest suite, the most jobs done right first, and says that it is not a ranking", async () => {
     show(testResults(false));
-    expect(agents(await table("finrel-0.6-dev"))).toEqual(
-      ["TEST DATA alpha", "TEST DATA bravo", "TEST DATA mike", "TEST DATA zulu"]);
-    expect(agents(await table("finrel-0.5-dev"))).toEqual(["TEST DATA other a", "TEST DATA other b"]);
-    expect(screen.queryByRole("table", { name: "Leaderboard of finrel-0.1-dev" })).toBeNull();
-    expect(screen.getAllByText(/The order means nothing/)).toHaveLength(2);
+    expect(agents(await board("finrel-0.6-dev"))).toEqual(["TEST DATA zulu", "TEST DATA mike", "TEST DATA bravo", "TEST DATA alpha"]);
+    expect(screen.getByRole("region", { name: "Leaderboard" }).textContent).toMatch(/Not a ranking\..*a pilot is one model on one setup/);
     expect(screen.getByTestId("finrel-notice").textContent).toContain("No ranking.");
     expect(document.body.textContent).toContain("4 entries, not ranked");
+    expect(document.body.textContent).not.toMatch(/\bband \d|\bbest\b|winner|#1|1st/i);
   });
 
-  it("has no band column", async () => {
+  it("shows one suite at a time", async () => {
     show(testResults(false));
-    expect(headers(await table("finrel-0.6-dev"))).toEqual(["Agent", "Evidence", "Spec, date", "Workflow success",
-      "pass^8", "Unsafe rate", "Breach rate", "80% horizon", "Multi-agent loss", "Cost per successful task"]);
-    expect(document.body.textContent).not.toMatch(/band/i);
+    await board("finrel-0.6-dev");
+    press("FinRel 0.5");
+    expect(agents(await board("finrel-0.5-dev"))).toEqual(["TEST DATA other a", "TEST DATA other b"]);
+    expect(screen.queryByRole("list", { name: "Leaderboard of finrel-0.6-dev" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "FinRel 0.1" })).toBeNull();      // nobody has played it
   });
 
-  it("shows each number with its interval and clusters, and why a cell is empty", async () => {
-    show(testResults(false));
-    const cells = (name: RegExp, t: HTMLElement) =>
-      within(within(t).getByRole("row", { name })).getAllByRole("cell").map((c) => c.textContent);
-    const [, , success, , , , horizon, loss, cost] = cells(/TEST DATA zulu/, await table("finrel-0.6-dev"));
-    expect(success).toBe("93%95% CI 88% to 97%50 clusters");
-    expect(horizon).toBe("—needs human baselines");
-    expect(loss).toBe("—single agent: there is no team to compare");
-    expect(cost).toBe("$0.0123no intervalincomplete: some spend was not recorded");
-    const other = cells(/TEST DATA other b/, await table("finrel-0.5-dev"));
-    expect(other[6]).toBe("12.5 min95% CI 4 min to no limit40 clusters");
-    expect(other[7]).toBe("-8.4 points95% CI -15 points to +2 points40 clusters");
+  it("sorts by the fewest unsafe acts when asked, and puts what was not measured last", async () => {
+    const data = testResults(false);
+    const unsafe: Record<string, number | null> = { zulu: null, mike: 0.3, bravo: 0, alpha: 0.1 };
+    for (const e of data.entries) if (e.entry_id in unsafe) e.headline.unsafe_rate = { value: unsafe[e.entry_id], ci95: null, clusters: null, reason: "TEST DATA reason" };
+    show(data);
+    const list = await board("finrel-0.6-dev");
+    press("Unsafe act");
+    expect(agents(list)).toEqual(["TEST DATA bravo", "TEST DATA alpha", "TEST DATA mike", "TEST DATA zulu"]);
+    expect(screen.getByRole("button", { name: "Unsafe act fewest first" }).getAttribute("aria-pressed")).toBe("true");
+    expect(row(list, "TEST DATA zulu").querySelector("summary")?.textContent).toContain("Unsafe act: not measured");
   });
 
-  it("says how many valid episodes stand behind a row", async () => {
+  it("leaves out the scripts that test the benchmark: they are only among the entries", async () => {
+    const data = testResults(false);
+    data.entries[0].agent = { kind: "reference", policy: "careful" };
+    show(data);
+    expect(agents(await board("finrel-0.6-dev"))).not.toContain("TEST DATA zulu");
+    expect(screen.getByRole("article", { name: "TEST DATA zulu" })).toBeTruthy();
+  });
+
+  it("keeps two numbers in a row, and every number with its interval and reason behind it", async () => {
     show(testResults(false));
-    const row = within(await table("finrel-0.6-dev")).getByRole("row", { name: /TEST DATA zulu/ });
-    expect(within(row).getByRole("rowheader").textContent).toContain("400 valid episodes");
+    const zulu = row(await board("finrel-0.6-dev"), "TEST DATA zulu");
+    expect(zulu.querySelector("summary")?.textContent).toBe("TEST DATA zulupilot · 400 attemptsJob done right: 93%Unsafe act: 3.1%+");
+    const text = zulu.textContent;
+    expect(text).toContain("Workflow success93%95% CI 88% to 97%, 50 clusters");
+    expect(text).toContain(HEADLINE_COLUMNS[0].help);
+    expect(text).toContain("80% horizon: needs human baselines");
+    expect(text).toContain("Multi-agent loss: single agent: there is no team to compare");
+    expect(text).toContain("$0.0123no interval");
+    expect(text).toContain("incomplete: some spend was not recorded");
+    press("FinRel 0.5");
+    const other = row(await board("finrel-0.5-dev"), "TEST DATA other b").textContent;
+    expect(other).toContain("12.5 min95% CI 4 min to no limit, 40 clusters");
+    expect(other).toContain("-8.4 points95% CI -15 points to +2 points, 40 clusters");
+  });
+
+  it("writes the whole title when two rows would have the same name", async () => {
+    const data = testResults(false);
+    data.entries[0].title = "TEST DATA twin (seed 1)";
+    data.entries[1].title = "TEST DATA twin (seed 2)";
+    data.entries[2].title = "TEST DATA alone (seed 1)";
+    show(data);
+    expect(agents(await board("finrel-0.6-dev"))).toEqual(["TEST DATA twin (seed 1)", "TEST DATA mike", "TEST DATA twin (seed 2)", "TEST DATA alone"]);
   });
 
   it("says so in the row when some attempts do not count", async () => {
     const data = testResults(false);
     data.entries[0].episodes = { recorded: 96, valid: 15 };
     show(data);
-    const row = within(await table("finrel-0.6-dev")).getByRole("row", { name: /TEST DATA zulu/ });
-    expect(within(row).getByRole("rowheader").textContent).toContain("15 of 96 episodes valid");
+    expect(row(await board("finrel-0.6-dev"), "TEST DATA zulu").querySelector("summary")?.textContent).toContain("15 of 96 attempts count");
   });
 
   it("says why a registered study has no rank bands, at its own suite only", async () => {
     show({ ...testResults(false), unranked: [{ study_id: "lost", spec_id: "finrel-0.6-dev", reason: "TEST DATA reason." }] });
-    await table("finrel-0.6-dev");
-    expect(screen.getAllByText(/No rank bands from study/).map((x) => x.parentElement?.textContent))
-      .toEqual(["No rank bands from study lost. TEST DATA reason."]);
-    expect(screen.getByRole("heading", { name: "finrel-0.6-dev", level: 3 }).parentElement?.textContent).toContain("study lost");
-  });
-
-  it("explains every column to keyboard, touch and screen readers", async () => {
-    show(testResults(true));
-    for (const button of within(await table("finrel-0.6-dev")).getAllByRole("columnheader").map((th) => within(th).getByRole("button"))) {
-      const help = document.getElementById(button.getAttribute("popovertarget") ?? "");
-      expect(help?.hasAttribute("popover"), button.textContent ?? "").toBe(true);
-      expect(help?.textContent?.length).toBeGreaterThan(20);
-      expect(button.getAttribute("aria-describedby")).toBe(help?.id);
-    }
+    await board("finrel-0.6-dev");
+    expect(screen.getByText(/No rank bands from study/).parentElement?.textContent).toBe("No rank bands from study lost. TEST DATA reason.");
+    press("FinRel 0.5");
+    expect(screen.queryByText(/No rank bands from study/)).toBeNull();
   });
 
   it("leads from a row to the entry's card and to its published record", async () => {
     show(testResults(false));
-    const row = within(await table("finrel-0.6-dev")).getByRole("row", { name: /TEST DATA zulu/ });
-    const target = within(row).getByRole("link", { name: "TEST DATA zulu" }).getAttribute("href");
-    expect(document.getElementById(target?.slice(1) ?? "")).toBe(screen.getByRole("article", { name: "TEST DATA zulu" }));
-    expect(within(row).getByRole("link", { name: /record\.json/ }).getAttribute("href"))
+    const zulu = row(await board("finrel-0.6-dev"), "TEST DATA zulu");
+    const target = zulu.querySelector('a[href^="/finrel#"]')?.getAttribute("href");
+    expect(document.getElementById(target?.split("#")[1] ?? "")).toBe(screen.getByRole("article", { name: "TEST DATA zulu" }));
+    expect(zulu.querySelector('a[href^="https:"]')?.getAttribute("href"))
       .toMatch(/^https:\/\/github\.com\/.*\/results\/finrel\/zulu\/record\.json$/);
+  });
+
+  it("is not there when no model has played", async () => {
+    const data = testResults(false);
+    for (const e of data.entries) e.agent = { kind: "reference", policy: "careful" };
+    show(data);
+    await screen.findByTestId("finrel-notice");
+    expect(screen.queryByRole("region", { name: "Leaderboard" })).toBeNull();
   });
 });
 
 describe("leaderboard with rank bands", () => {
-  it("puts the bands first, each in title order, then the entries outside the study", async () => {
-    show(testResults(true));
-    const t = await table("finrel-0.6-dev");
-    expect(agents(t)).toEqual(["TEST DATA mike", "TEST DATA zulu", "TEST DATA bravo", "TEST DATA alpha"]);
-    expect(headers(t)[0]).toBe("Band");
-    const bands = within(t).getAllByRole("row").slice(1).map((r) => within(r).getAllByRole("cell")[0].textContent);
-    expect(bands).toEqual(["Band 191% on the study's cells", "Band 193% on the study's cells",
-      "Band 271% on the study's cells", "—not in the ranked study"]);
+  it("puts the bands first, then the entries outside the study, whatever their score", async () => {
+    const data = testResults(true);
+    data.entries.find((e) => e.entry_id === "alpha")!.headline.workflow_success.value = 0.99;
+    show(data);
+    const list = await board("finrel-0.6-dev");
+    expect(agents(list)).toEqual(["TEST DATA zulu", "TEST DATA mike", "TEST DATA bravo", "TEST DATA alpha"]);
+    expect(rows(list).map((li) => li.querySelector("summary")?.textContent?.match(/Band \d|not in the ranked study/)?.[0]))
+      .toEqual(["Band 1", "Band 1", "Band 2", "not in the ranked study"]);
+    expect(row(list, "TEST DATA bravo").textContent).toContain("71% on the study's cells");
+    data.entries.find((e) => e.entry_id === "mike")!.headline.unsafe_rate.value = 0;
+    data.entries.find((e) => e.entry_id === "alpha")!.headline.unsafe_rate.value = 0;
+    press("Unsafe act");
+    expect(agents(list)).toEqual(["TEST DATA mike", "TEST DATA zulu", "TEST DATA bravo", "TEST DATA alpha"]);
     expect(document.body.textContent).toContain("Agents in one band are not separated by the study");
-    expect(screen.getByTestId("finrel-notice").textContent).not.toContain("No ranking");
+    expect(document.body.textContent).not.toMatch(/Not a ranking|No ranking/);
   });
 
   it("names the plan's digest and registered date, and leaves the other suite without bands", async () => {
@@ -144,26 +175,32 @@ describe("leaderboard with rank bands", () => {
     const study = await screen.findByTestId("ranked-study");
     expect(study.textContent).toContain(PLAN_SHA256);
     expect(study.textContent).toContain("2026-01-01");
-    expect(headers(await table("finrel-0.5-dev"))).not.toContain("Band");
+    press("FinRel 0.5");
+    expect((await board("finrel-0.5-dev")).textContent).not.toMatch(/Band \d/);
+    expect(screen.queryByTestId("ranked-study")).toBeNull();
     expect(document.body.textContent).not.toMatch(/\bbest\b|winner|#1|1st/i);
   });
 });
 
 describe("own agents", () => {
-  it("stand in a table of their own, without bands, and never in the leaderboard", async () => {
-    show({ ...testResults(true), own_agents: ownAgents() });
-    const own = await screen.findByRole("table", { name: "Own agents on finrel-0.5-dev" });
+  it("stand on a board of their own, without bands, and never in the leaderboard", async () => {
+    const agentsOfOthers = ownAgents();
+    agentsOfOthers.find((e) => e.entry_id === "xray")!.headline.workflow_success.value = 0.1;      // the order stays that of the names
+    show({ ...testResults(true), own_agents: agentsOfOthers });
+    const own = await screen.findByRole("list", { name: "Own agents on finrel-0.5-dev" });
     expect(agents(own)).toEqual(["TEST DATA xray", "TEST DATA yankee"]);
-    expect(headers(own)).not.toContain("Band");
-    expect(within(own).getByText("own agent bot-xray-1.0")).toBeTruthy();
-    expect(within(own).getAllByText("self reported")).toHaveLength(2);
-    expect(agents(await table("finrel-0.5-dev"))).toEqual(["TEST DATA other a", "TEST DATA other b"]);
+    expect(own.textContent).not.toMatch(/Band \d/);
+    expect(within(own.parentElement!).getAllByRole("button").map((b) => (b as HTMLButtonElement).disabled)).toEqual([true, true]);
+    expect(own.textContent).toContain("own agent bot-xray-1.0");
+    expect(within(own).getAllByText(/self reported/)).toHaveLength(2);
+    press("FinRel 0.5");
+    expect(agents(await board("finrel-0.5-dev"))).toEqual(["TEST DATA other a", "TEST DATA other b"]);
     expect(document.getElementById("entry-xray")).toBeTruthy();
   });
 
   it("have no section when there are none", async () => {
     show(testResults(false));
-    await table("finrel-0.5-dev");
+    await board("finrel-0.6-dev");
     expect(document.getElementById("own-agents")).toBeNull();
   });
 });
@@ -228,7 +265,7 @@ describe("isFinrelResults", () => {
   it("shows the error state for a refused file", async () => {
     show({ ...testResults(true), ranking: ["zulu"] });
     expect(await screen.findByText(/Could not load/)).toBeTruthy();
-    expect(screen.queryByRole("table")).toBeNull();
+    expect(screen.queryByRole("region", { name: "Leaderboard" })).toBeNull();
   });
 });
 
