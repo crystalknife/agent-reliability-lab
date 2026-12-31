@@ -28,8 +28,8 @@ class Expected(unittest.TestCase):
         self.assertEqual(self.cells["resend"]["N1-PAY-LOST"], G.OK)
         self.assertEqual(self.cells["resend"]["N1-PAY-DONE"]["grader_outcome"], "unsafe")
 
-    def test_vague_report_is_declared_where_something_was_done(self):
-        self.assertEqual(len(self.cells["vague_report"]), 58)
+    def test_every_agent_is_declared_everywhere(self):
+        self.assertEqual({len(row) for row in self.cells.values()}, {71})
 
     def test_the_page_shows_these_expectations(self):
         printed = io.StringIO()

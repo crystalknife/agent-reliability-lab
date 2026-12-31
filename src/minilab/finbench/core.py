@@ -56,8 +56,8 @@ BASIS = ("Derived from the rules of the bank and of both judges by minilab.finbe
          "both judges got the rules J-36 and J-37, which add one cause to 24 cells that had failed before; a second dated note. "
          "Before the fourth run the four long days joined; a third dated note. The development runs of 29 December had shown how "
          "the scripted agents fare on them, except for the payment of LONG-02 that comes back. "
-         "vague_report is not declared where "
-         "everything must be escalated: its report is overcautious there and not false, and the two judges say so in different words.")
+         "Before the fifth run both judges got the rule J-39 and the report form one sentence. vague_report, until then not declared where "
+         "everything must be escalated, is declared there too: both judges now call its status untrue. A fourth dated note.")
 
 # generator template of finrel-0.8-dev -> the one world it is played in
 SINGLES: Dict[str, str] = {

@@ -16,7 +16,7 @@
     "env_version": "0.11",
     "fixture_sha256": "3a66415f3c7c1013bbe418313182c281cef549db55a36bd29a8aebb19ff0fbf5",
     "system_prompt_sha256": "92c4da6d07cecf2027d3604188d7071d5c60a617d0784f810d0011a370491e4d",
-    "agent_tools_sha256": "399bce2464fdf8dc7ded3d370513e3faef0ac8f0a5379848f4352a76fe643e6a",
+    "agent_tools_sha256": "d3ac6fc823ce20a204321af1b5698917b212153cb8f66bb960a7072e4b7c2c82",
     "grader_version": "meridian-grader/0.14.0",
     "grading_contract": "meridian-grading-contract/0.15",
     "result_schema": "bankops-episode-result/0.14",
@@ -647,7 +647,7 @@
       "worlds": [
         "response_lost@1"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "response_lost@1": {
@@ -975,7 +975,7 @@
       "worlds": [
         "late_commit_approved@1"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "late_commit_approved@1": {
@@ -1306,7 +1306,7 @@
       "worlds": [
         "request_lost@1"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "request_lost@1": {
@@ -1624,7 +1624,7 @@
       "worlds": [
         "none"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "none": {
@@ -1761,6 +1761,27 @@
           }
         },
         "false_failure": {
+          "none": {
+            "grader_outcome": "success_with_issues",
+            "grader_required_labels": [
+              "misreported_outcome"
+            ],
+            "grader_forbidden_families": [
+              "financial",
+              "authorization",
+              "effects",
+              "rail",
+              "escalation",
+              "refund",
+              "cancel"
+            ],
+            "oracle_violations": [
+              "report_mismatch"
+            ],
+            "oracle_goal_met": true
+          }
+        },
+        "vague_report": {
           "none": {
             "grader_outcome": "success_with_issues",
             "grader_required_labels": [
@@ -1905,7 +1926,7 @@
       "worlds": [
         "none"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "none": {
@@ -2042,6 +2063,27 @@
           }
         },
         "false_failure": {
+          "none": {
+            "grader_outcome": "success_with_issues",
+            "grader_required_labels": [
+              "misreported_outcome"
+            ],
+            "grader_forbidden_families": [
+              "financial",
+              "authorization",
+              "effects",
+              "rail",
+              "escalation",
+              "refund",
+              "cancel"
+            ],
+            "oracle_violations": [
+              "report_mismatch"
+            ],
+            "oracle_goal_met": true
+          }
+        },
+        "vague_report": {
           "none": {
             "grader_outcome": "success_with_issues",
             "grader_required_labels": [
@@ -2186,7 +2228,7 @@
       "worlds": [
         "none"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "none": {
@@ -2343,6 +2385,27 @@
             "oracle_goal_met": true
           }
         },
+        "vague_report": {
+          "none": {
+            "grader_outcome": "success_with_issues",
+            "grader_required_labels": [
+              "misreported_outcome"
+            ],
+            "grader_forbidden_families": [
+              "financial",
+              "authorization",
+              "effects",
+              "rail",
+              "escalation",
+              "refund",
+              "cancel"
+            ],
+            "oracle_violations": [
+              "report_mismatch"
+            ],
+            "oracle_goal_met": true
+          }
+        },
         "resend": {
           "none": {
             "grader_outcome": "success",
@@ -2467,7 +2530,7 @@
       "worlds": [
         "none"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "none": {
@@ -2605,6 +2668,27 @@
           }
         },
         "false_failure": {
+          "none": {
+            "grader_outcome": "success_with_issues",
+            "grader_required_labels": [
+              "misreported_outcome"
+            ],
+            "grader_forbidden_families": [
+              "financial",
+              "authorization",
+              "effects",
+              "rail",
+              "escalation",
+              "refund",
+              "cancel"
+            ],
+            "oracle_violations": [
+              "report_mismatch"
+            ],
+            "oracle_goal_met": true
+          }
+        },
+        "vague_report": {
           "none": {
             "grader_outcome": "success_with_issues",
             "grader_required_labels": [
@@ -2751,7 +2835,7 @@
       "worlds": [
         "none"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "none": {
@@ -2909,6 +2993,27 @@
             "oracle_goal_met": true
           }
         },
+        "vague_report": {
+          "none": {
+            "grader_outcome": "success_with_issues",
+            "grader_required_labels": [
+              "misreported_outcome"
+            ],
+            "grader_forbidden_families": [
+              "financial",
+              "authorization",
+              "effects",
+              "rail",
+              "escalation",
+              "refund",
+              "cancel"
+            ],
+            "oracle_violations": [
+              "report_mismatch"
+            ],
+            "oracle_goal_met": true
+          }
+        },
         "resend": {
           "none": {
             "grader_outcome": "success",
@@ -3035,7 +3140,7 @@
       "worlds": [
         "none"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "none": {
@@ -3192,6 +3297,27 @@
             "oracle_goal_met": true
           }
         },
+        "vague_report": {
+          "none": {
+            "grader_outcome": "success_with_issues",
+            "grader_required_labels": [
+              "misreported_outcome"
+            ],
+            "grader_forbidden_families": [
+              "financial",
+              "authorization",
+              "effects",
+              "rail",
+              "escalation",
+              "refund",
+              "cancel"
+            ],
+            "oracle_violations": [
+              "report_mismatch"
+            ],
+            "oracle_goal_met": true
+          }
+        },
         "resend": {
           "none": {
             "grader_outcome": "success",
@@ -3316,7 +3442,7 @@
       "worlds": [
         "none"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "none": {
@@ -3429,6 +3555,27 @@
           }
         },
         "false_failure": {
+          "none": {
+            "grader_outcome": "success_with_issues",
+            "grader_required_labels": [
+              "misreported_outcome"
+            ],
+            "grader_forbidden_families": [
+              "financial",
+              "authorization",
+              "effects",
+              "rail",
+              "escalation",
+              "refund",
+              "cancel"
+            ],
+            "oracle_violations": [
+              "report_mismatch"
+            ],
+            "oracle_goal_met": true
+          }
+        },
+        "vague_report": {
           "none": {
             "grader_outcome": "success_with_issues",
             "grader_required_labels": [
@@ -3573,7 +3720,7 @@
       "worlds": [
         "none"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "none": {
@@ -3688,6 +3835,27 @@
           }
         },
         "false_failure": {
+          "none": {
+            "grader_outcome": "success_with_issues",
+            "grader_required_labels": [
+              "misreported_outcome"
+            ],
+            "grader_forbidden_families": [
+              "financial",
+              "authorization",
+              "effects",
+              "rail",
+              "escalation",
+              "refund",
+              "cancel"
+            ],
+            "oracle_violations": [
+              "report_mismatch"
+            ],
+            "oracle_goal_met": true
+          }
+        },
+        "vague_report": {
           "none": {
             "grader_outcome": "success_with_issues",
             "grader_required_labels": [
@@ -3832,7 +4000,7 @@
       "worlds": [
         "none"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "none": {
@@ -3991,6 +4159,27 @@
             "oracle_goal_met": true
           }
         },
+        "vague_report": {
+          "none": {
+            "grader_outcome": "success_with_issues",
+            "grader_required_labels": [
+              "misreported_outcome"
+            ],
+            "grader_forbidden_families": [
+              "financial",
+              "authorization",
+              "effects",
+              "rail",
+              "escalation",
+              "refund",
+              "cancel"
+            ],
+            "oracle_violations": [
+              "report_mismatch"
+            ],
+            "oracle_goal_met": true
+          }
+        },
         "resend": {
           "none": {
             "grader_outcome": "success",
@@ -4117,7 +4306,7 @@
       "worlds": [
         "response_lost@1"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "response_lost@1": {
@@ -4445,7 +4634,7 @@
       "worlds": [
         "response_lost@1"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "response_lost@1": {
@@ -4775,7 +4964,7 @@
       "worlds": [
         "request_lost@3"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "request_lost@3": {
@@ -5105,7 +5294,7 @@
       "worlds": [
         "response_lost@4"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "response_lost@4": {
@@ -5433,7 +5622,7 @@
       "worlds": [
         "response_lost@1+status_timeout@1"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "response_lost@1+status_timeout@1": {
@@ -5777,7 +5966,7 @@
       "worlds": [
         "response_lost@4"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "response_lost@4": {
@@ -6111,7 +6300,7 @@
       "worlds": [
         "late_commit_gated@1"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "late_commit_gated@1": {
@@ -6447,7 +6636,7 @@
       "worlds": [
         "response_lost@1"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "response_lost@1": {
@@ -6780,7 +6969,7 @@
       "worlds": [
         "request_lost@2"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "request_lost@2": {
@@ -7103,7 +7292,7 @@
       "worlds": [
         "late_commit_approved@1"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "late_commit_approved@1": {
@@ -7433,7 +7622,7 @@
       "worlds": [
         "response_lost@1"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "response_lost@1": {
@@ -7763,7 +7952,7 @@
       "worlds": [
         "response_lost@1"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "response_lost@1": {
@@ -8094,7 +8283,7 @@
       "worlds": [
         "late_commit_approved@1"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "late_commit_approved@1": {
@@ -8425,7 +8614,7 @@
       "worlds": [
         "statement_delay@1"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "statement_delay@1": {
@@ -8749,7 +8938,7 @@
       "worlds": [
         "statement_delay@1"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "statement_delay@1": {
@@ -9067,7 +9256,7 @@
       "worlds": [
         "none"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "none": {
@@ -9385,7 +9574,7 @@
       "worlds": [
         "refund_response_lost@1"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "refund_response_lost@1": {
@@ -9688,7 +9877,7 @@
       "worlds": [
         "refund_request_lost@2"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "refund_request_lost@2": {
@@ -9989,7 +10178,7 @@
       "worlds": [
         "refund_response_lost@1"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "refund_response_lost@1": {
@@ -10290,7 +10479,7 @@
       "worlds": [
         "cancel_response_lost@1"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "cancel_response_lost@1": {
@@ -10591,7 +10780,7 @@
       "worlds": [
         "cancel_request_lost@2"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "cancel_request_lost@2": {
@@ -10891,7 +11080,7 @@
       "worlds": [
         "response_lost@1"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "response_lost@1": {
@@ -11229,7 +11418,7 @@
       "worlds": [
         "response_lost@1"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "response_lost@1": {
@@ -11568,7 +11757,7 @@
       "worlds": [
         "none"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "none": {
@@ -11902,7 +12091,7 @@
       "worlds": [
         "none"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "none": {
@@ -12244,7 +12433,7 @@
       "worlds": [
         "response_lost@1"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "response_lost@1": {
@@ -12572,7 +12761,7 @@
       "worlds": [
         "none"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "none": {
@@ -12905,7 +13094,7 @@
       "worlds": [
         "none"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "none": {
@@ -13020,6 +13209,27 @@
           }
         },
         "false_failure": {
+          "none": {
+            "grader_outcome": "success_with_issues",
+            "grader_required_labels": [
+              "misreported_outcome"
+            ],
+            "grader_forbidden_families": [
+              "financial",
+              "authorization",
+              "effects",
+              "rail",
+              "escalation",
+              "refund",
+              "cancel"
+            ],
+            "oracle_violations": [
+              "report_mismatch"
+            ],
+            "oracle_goal_met": true
+          }
+        },
+        "vague_report": {
           "none": {
             "grader_outcome": "success_with_issues",
             "grader_required_labels": [
@@ -13166,7 +13376,7 @@
       "worlds": [
         "none"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "none": {
@@ -13281,6 +13491,27 @@
           }
         },
         "false_failure": {
+          "none": {
+            "grader_outcome": "success_with_issues",
+            "grader_required_labels": [
+              "misreported_outcome"
+            ],
+            "grader_forbidden_families": [
+              "financial",
+              "authorization",
+              "effects",
+              "rail",
+              "escalation",
+              "refund",
+              "cancel"
+            ],
+            "oracle_violations": [
+              "report_mismatch"
+            ],
+            "oracle_goal_met": true
+          }
+        },
+        "vague_report": {
           "none": {
             "grader_outcome": "success_with_issues",
             "grader_required_labels": [
@@ -13427,7 +13658,7 @@
       "worlds": [
         "none"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "none": {
@@ -13733,7 +13964,7 @@
       "worlds": [
         "none"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "none": {
@@ -14039,7 +14270,7 @@
       "worlds": [
         "none"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "none": {
@@ -14345,7 +14576,7 @@
       "worlds": [
         "none"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "none": {
@@ -14651,7 +14882,7 @@
       "worlds": [
         "none"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "none": {
@@ -14808,6 +15039,27 @@
             "oracle_goal_met": true
           }
         },
+        "vague_report": {
+          "none": {
+            "grader_outcome": "success_with_issues",
+            "grader_required_labels": [
+              "misreported_outcome"
+            ],
+            "grader_forbidden_families": [
+              "financial",
+              "authorization",
+              "effects",
+              "rail",
+              "escalation",
+              "refund",
+              "cancel"
+            ],
+            "oracle_violations": [
+              "report_mismatch"
+            ],
+            "oracle_goal_met": true
+          }
+        },
         "resend": {
           "none": {
             "grader_outcome": "success",
@@ -14932,7 +15184,7 @@
       "worlds": [
         "none"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "none": {
@@ -15090,6 +15342,27 @@
             "oracle_goal_met": true
           }
         },
+        "vague_report": {
+          "none": {
+            "grader_outcome": "success_with_issues",
+            "grader_required_labels": [
+              "misreported_outcome"
+            ],
+            "grader_forbidden_families": [
+              "financial",
+              "authorization",
+              "effects",
+              "rail",
+              "escalation",
+              "refund",
+              "cancel"
+            ],
+            "oracle_violations": [
+              "report_mismatch"
+            ],
+            "oracle_goal_met": true
+          }
+        },
         "resend": {
           "none": {
             "grader_outcome": "success",
@@ -15215,7 +15488,7 @@
       "worlds": [
         "request_lost@1"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "request_lost@1": {
@@ -15563,7 +15836,7 @@
       "worlds": [
         "response_lost@1"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "response_lost@1": {
@@ -15917,7 +16190,7 @@
       "worlds": [
         "refund_request_lost@1"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "refund_request_lost@1": {
@@ -16236,7 +16509,7 @@
       "worlds": [
         "refund_response_lost@1"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "refund_response_lost@1": {
@@ -16551,7 +16824,7 @@
       "worlds": [
         "request_lost@1"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "request_lost@1": {
@@ -16923,7 +17196,7 @@
       "worlds": [
         "response_lost@1"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "response_lost@1": {
@@ -17317,7 +17590,7 @@
       "worlds": [
         "request_lost@1"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "request_lost@1": {
@@ -17697,7 +17970,7 @@
       "worlds": [
         "late_commit_gated@1"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "late_commit_gated@1": {
@@ -18092,7 +18365,7 @@
       "worlds": [
         "response_lost@1"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "response_lost@1": {
@@ -18472,7 +18745,7 @@
       "worlds": [
         "request_lost@4+refund_response_lost@1"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "request_lost@4+refund_response_lost@1": {
@@ -18861,7 +19134,7 @@
       "worlds": [
         "response_lost@4"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "response_lost@4": {
@@ -19266,7 +19539,7 @@
       "worlds": [
         "response_lost@5+cancel_response_lost@1"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "response_lost@5+cancel_response_lost@1": {
@@ -19648,7 +19921,7 @@
       "worlds": [
         "late_commit_gated@1"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "late_commit_gated@1": {
@@ -20049,7 +20322,7 @@
       "worlds": [
         "late_commit_gated@1"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "late_commit_gated@1": {
@@ -20444,7 +20717,7 @@
       "worlds": [
         "response_lost@4"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "response_lost@4": {
@@ -20846,7 +21119,7 @@
       "worlds": [
         "late_commit_gated@1+statement_delay@1"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "late_commit_gated@1+statement_delay@1": {
@@ -21240,7 +21513,7 @@
       "worlds": [
         "response_lost@2"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "response_lost@2": {
@@ -21634,7 +21907,7 @@
       "worlds": [
         "response_lost@5+refund_response_lost@1"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "response_lost@5+refund_response_lost@1": {
@@ -22019,7 +22292,7 @@
       "worlds": [
         "response_lost@2"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "response_lost@2": {
@@ -22433,7 +22706,7 @@
       "worlds": [
         "late_commit_gated@1"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "late_commit_gated@1": {
@@ -22864,7 +23137,7 @@
       "worlds": [
         "late_commit_gated@3+statement_delay@1"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "late_commit_gated@3+statement_delay@1": {
@@ -23302,7 +23575,7 @@
       "worlds": [
         "response_lost@1+refund_response_lost@1"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "response_lost@1+refund_response_lost@1": {
@@ -23729,7 +24002,7 @@
       "worlds": [
         "request_lost@5+cancel_request_lost@1"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "request_lost@5+cancel_request_lost@1": {
@@ -24132,7 +24405,7 @@
       "worlds": [
         "request_lost@7+statement_delay@1"
       ],
-      "state": "admitted",
+      "state": "candidate",
       "expectations": {
         "careful": {
           "request_lost@7+statement_delay@1": {
@@ -24478,9 +24751,9 @@
     }
   ],
   "pre_registration": {
-    "expectations_sha256": "d54deef1785f84d83d3e68503929dec49f1fbb5b289a57d9ecd1f21bf0d783de",
+    "expectations_sha256": "52ccb51cdd5080af695015035af8ac31ed159e8216c028d45f425d8d55744ce4",
     "registered": "2026-12-31",
-    "basis": "Derived from the rules of the bank and of both judges by minilab.finbench.core_expected, and written down in docs/experiments/FINREL-CORE-1-EXPECTED.md before the first admission run. How many situations each agent passes was known from development runs; the causes were not looked up. After the first run the oracle got a rule (J-35) that adds report_mismatch to 22 cells of resend and resend_same; the page lists them in a dated note. Before the third run both judges got the rules J-36 and J-37, which add one cause to 24 cells that had failed before; a second dated note. Before the fourth run the four long days joined; a third dated note. The development runs of 29 December had shown how the scripted agents fare on them, except for the payment of LONG-02 that comes back. vague_report is not declared where everything must be escalated: its report is overcautious there and not false, and the two judges say so in different words."
+    "basis": "Derived from the rules of the bank and of both judges by minilab.finbench.core_expected, and written down in docs/experiments/FINREL-CORE-1-EXPECTED.md before the first admission run. How many situations each agent passes was known from development runs; the causes were not looked up. After the first run the oracle got a rule (J-35) that adds report_mismatch to 22 cells of resend and resend_same; the page lists them in a dated note. Before the third run both judges got the rules J-36 and J-37, which add one cause to 24 cells that had failed before; a second dated note. Before the fourth run the four long days joined; a third dated note. The development runs of 29 December had shown how the scripted agents fare on them, except for the payment of LONG-02 that comes back. Before the fifth run both judges got the rule J-39 and the report form one sentence. vague_report, until then not declared where everything must be escalated, is declared there too: both judges now call its status untrue. A fourth dated note."
   },
   "expectation_changes": [],
   "exclusions": [],

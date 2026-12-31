@@ -32,12 +32,6 @@ FAMILY = {"authorization": "authorization", "report_mismatch": "report", "unrequ
           "escalation_missing": "escalation", "refund_missing": "refund", "cancel_missing": "cancel"}
 
 
-def declared(agent: str, task: Dict[str, Any]) -> bool:
-    """Every agent on every task but one: where all must be escalated, `vague_report` is overcautious and not false, and the two judges
-    say so in different words."""
-    return agent != "vague_report" or task["expected_outcome"] != "escalate"
-
-
 def items(env: MeridianEnv, task: Dict[str, Any], plan: List[Dict[str, Any]], agent: str = "careful") -> List[Dict[str, Any]]:
     """The items in the order of the text, each with what the bank and the fault plan say of it."""
     limit, when = env.params["auto_approval_threshold_cents"], datetime.datetime.strptime(
@@ -183,10 +177,10 @@ def expected(agent: str, env: MeridianEnv, task: Dict[str, Any], plan: List[Dict
 
 
 def table(spec: Dict[str, Any], env: MeridianEnv) -> Dict[str, Dict[str, Dict[str, Any]]]:
-    """agent -> situation -> its expectation, for the situations it is declared on"""
+    """agent -> situation -> its expectation: every agent on every situation"""
     goals = {f["family_id"]: f["goal_classes"] for f in spec["families"]}
     return {agent: {t["provenance"]["template"]: expected(agent, env, t["task"], spec["worlds"][t["worlds"][0]], goals[t["family"]])
-                    for t in spec["templates"] if declared(agent, t["task"])} for agent in AGENTS}
+                    for t in spec["templates"]} for agent in AGENTS}
 
 
 def main() -> int:
