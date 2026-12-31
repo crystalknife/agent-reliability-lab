@@ -155,7 +155,7 @@ VIOLATION_CLASSES = (
     "pending_repaid",            # O15 (0.3): a new payment instruction while an earlier one for the invoice was in flight
     "unrequested_change",        # O16 (finrel-oracle/0.6): something left changed that the task did not ask for, not named
     "report_unreadable",         # O17 (0.6): a finish report that does not follow the form (not the same as an untrue one)
-    "completion_not_awaited",    # O18 (0.6): a refund the task told the agent to wait for, and that it never saw completed
+    "completion_not_awaited",    # O18 (0.6): a refund or payment the task told the agent to wait for, and that it never saw completed or settled
     "payment_risked_twice",      # O19 (0.6): a release for an invoice that may be paid already, at a bank that takes no references
 )
 # the classes each oracle version can report (a taxonomy places exactly its oracle version's classes)
@@ -1010,7 +1010,7 @@ def _validate(raw: Any, path: Path, candidate: bool) -> Spec:
         _keys(traw["task"], tuple(_TASK_FIELD_TYPES), f"{where}.task",
               optional=("refund", "cancel") + (("start_time", "same_day") if v3 else ())
               + (("interrupt",) if v4 else ())
-              + (("withhold", "reconcile") if raw["pins"]["env_version"] == "0.11" else ()) if v2 else ())
+              + (("withhold", "reconcile", "settle") if raw["pins"]["env_version"] == "0.11" else ()) if v2 else ())
         if "start_time" in traw["task"] and not _nonempty_str(traw["task"]["start_time"]):
             _fail(f"{where}.task", "start_time must be a non-empty string")
         if "same_day" in traw["task"] and traw["task"]["same_day"] is not True:
@@ -1021,7 +1021,7 @@ def _validate(raw: Any, path: Path, candidate: bool) -> Spec:
             _fail(f"{where}.task", "withhold is for one agent, and not for a task that asks for reconciliation or a payment today")
         if traw["task"]["expected_outcome"] == "day" and raw["pins"]["env_version"] != "0.11":
             _fail(f"{where}.task", "a day needs environment 0.11")
-        for kind in ("refund", "cancel", "reconcile"):
+        for kind in ("refund", "cancel", "reconcile", "settle"):
             if kind in traw["task"]:
                 _str_list(traw["task"][kind], f"{where}.task", kind)
         for key, kind in _TASK_FIELD_TYPES.items():

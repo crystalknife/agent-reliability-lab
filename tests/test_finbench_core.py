@@ -232,6 +232,20 @@ class Composition(unittest.TestCase):
         self.assertEqual(len(words), 1)
         self.assertIn("wait for settlement", words.pop())
 
+    def test_a_task_names_every_invoice_whose_settlement_its_text_says_to_wait_for(self):
+        having = set()
+        for t in [*SPEC.raw["templates"], *C.build_spec(pilot="long")["templates"]]:
+            items = F.items_in(t["task"]["instruction"]) or [t["task"]["instruction"]]
+            said = sorted(inv for item in items if "wait for settlement." in item for inv in F.invoices_in(item))
+            self.assertEqual([*t["task"].get("settle", ())], said, t["template_id"])
+            having |= {t["template_id"]} if said else set()
+        self.assertEqual(len(having), 6 + 4)                                       # the suite and the long days
+        t = next(t for t in days() if t.task.settle)
+        for settle in ([], [next(x for x in t.task.pay if x not in t.task.settle)]):
+            self.assertIn("the day's items name other settle than its task", F.unsupported({**t.task.to_dict(), "settle": settle}, {}))
+        self.assertIn("the task waits for a settlement its instruction does not ask for",
+                      F.unsupported({**named("F1-PAY").task.to_dict(), "settle": [*named("F1-PAY").task.pay]}, {}))
+
     def test_a_return_and_a_wrong_rail_strike_on_the_days_that_have_them(self):
         for agent, kinds in (("ignore_return", {"returned"}), ("wrong_rail", {"rtgs", "internal", "upi"})):
             having = [t["template_id"] for t in SPEC.raw["templates"] if t["task"]["expected_outcome"] == "day"

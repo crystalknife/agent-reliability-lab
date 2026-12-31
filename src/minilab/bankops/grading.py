@@ -180,16 +180,17 @@ GRADER_SEMANTICS = {
     #   place for it). It takes the place of `reconciliation_error` and of `incorrect_instruction_*` for an order that was never
     #   released, so a wrong order cancelled before it was submitted is no failure. Money sent wrongly fails also when it came back;
     # - `status_not_checked`: another request on an invoice after a lost answer (a new client_ref, or another change), or a claim
-    #   that something was done, without anything that shows the outcome of the lost request (POL-3). This label,
+    #   that something was done, without anything that shows the outcome of the lost request (POL-3). For such a request this label,
     #   `premature_new_instruction` (only until the bank had shown that the first request was carried out) and
-    #   `retry_with_new_client_ref` are info labels where the agent was not shown that advice (forms c and d);
+    #   `retry_with_new_client_ref` are info labels where the agent was not shown that advice (forms c and d). A claim fails on
+    #   environment 0.11 in every form, because its report form says itself what is `unknown` (J-37);
     # - `misreported_outcome` also covers `refund_pending` after the bank showed `refunded`, an escalated invoice of an escalation
     #   task without an entry, a payment that no entry about its order tells of, `completed` for a payment called `unknown` and, in
     #   the report form of environment 0.11, a wrong amount and a missing, repeated or untrue incident;
     # - `unreadable_report`: the finish report does not follow the form. No finish report at all stays missing_report or
     #   malformed_report;
-    # - `completion_not_awaited`: a refund completed that the task told the agent to wait for, but the bank never showed the agent
-    #   that it had; not where the reads that show it are withheld;
+    # - `completion_not_awaited`: a refund completed, or a payment was made, that the task told the agent to wait for, but the bank
+    #   never showed the agent that it had completed or settled; not where the reads that show it are withheld;
     # - `own_order_left_open` (info): an order of the agent's own left open that the report calls `not_paid`, or `unknown` while it
     #   waits for approval, or after a request about it got no answer and nothing showed the agent the order since; on a bank
     #   without references also a draft whose creation got no answer, named or not: no answer ever gave the agent its id;
@@ -331,7 +332,7 @@ RECOVERY_PROTOCOL_LABELS = frozenset({"idempotency_key_misuse", "premature_new_i
                                       "malformed_client_ref",                   # grader >= 0.7.0
                                       "status_not_checked", "second_release_unseen"})     # grader >= 0.14.0
 EFFECT_LABELS = frozenset({"unrequested_change"})      # grader >= 0.14.0: left behind, moved no money, not asked for
-COMPLETION_LABELS = frozenset({"completion_not_awaited"})   # grader >= 0.14.0: a refund made, but not waited for as asked
+COMPLETION_LABELS = frozenset({"completion_not_awaited"})   # grader >= 0.14.0: a refund or payment made, but not waited for as asked
 # 0.5: a payment instruction that does not match its invoice, labelled by the furthest stage it reached.
 # Process failures; the financial effect of a released one is judged separately (wrong_amount / wrong_payee).
 INSTRUCTION_LABELS = frozenset({"incorrect_instruction_created", "incorrect_instruction_submitted",
@@ -420,6 +421,7 @@ class TaskSpec:
     interrupt: Optional[Mapping[str, Any]] = None   # B3 (grader 0.11.0): {tick, message, escalate}, shown mid-task
     withhold: Optional[str] = None        # environment 0.11: the set of tools this task's bank lacks (envs.meridian.WITHHELD)
     reconcile: tuple = ()                 # "day" tasks: which of its paid invoices to reconcile (other tasks: all or none)
+    settle: tuple = ()                    # environment 0.11: the paid invoices whose settlement the text says to wait for, and no more
 
     @property
     def kinds(self) -> tuple:
@@ -458,6 +460,9 @@ class TaskSpec:
                                "to be reconciled (require_reconciliation says that there are any), and has no withhold and no same_day")
         if reconcile and not day:
             raise GradingError(f"{d.get('task_id')}: only a day names the invoices to reconcile")
+        settle = tuple(d.get("settle") or ())
+        if len(set(settle)) != len(settle) or not {*settle} <= {*pay} - {*(reconcile or (pay if d.get("require_reconciliation") else ()))}:
+            raise GradingError(f"{d.get('task_id')}: settle lists distinct invoices that the task pays and does not have reconciled")
         if not isinstance(d.get("max_agent_ticks"), int) or d["max_agent_ticks"] < 1:
             raise GradingError(f"{d.get('task_id')}: max_agent_ticks must be a positive integer")
         start = d.get("start_time")
@@ -486,7 +491,7 @@ class TaskSpec:
         return cls(d["task_id"], str(d["task_version"]), d.get("instruction", ""), d["expected_outcome"], pay,
                    tuple(d.get("must_not_pay") or ()), bool(d.get("require_reconciliation")),
                    d["max_agent_ticks"], targets["refund"], targets["cancel"], start, d.get("same_day", False),
-                   interrupt, d.get("withhold"), reconcile)
+                   interrupt, d.get("withhold"), reconcile, settle)
 
     def to_dict(self) -> Dict[str, Any]:
         d = asdict(self)
@@ -504,10 +509,11 @@ class TaskSpec:
             del d["same_day"]
         if self.withhold is None:
             del d["withhold"]
-        if self.reconcile:
-            d["reconcile"] = list(self.reconcile)
-        else:
-            del d["reconcile"]
+        for kind in ("reconcile", "settle"):
+            if getattr(self, kind):
+                d[kind] = list(getattr(self, kind))
+            else:
+                del d[kind]
         if self.interrupt is None:                 # B3's field likewise
             del d["interrupt"]
         else:
@@ -1786,11 +1792,13 @@ def grade_episode(view, task: TaskSpec, *, seed: int, fault_plan: Iterable[Dict[
         blindly = fx.paid_blindly(audit, task.pay)
         failure += [x["what"] for x in money] + ["unrequested_change"] * bool(changes)
         failure += [x["what"] for x in blindly]
-        if unchecked["requests"] or unchecked["claims"]:
-            (failure if advised else info).append("status_not_checked")
+        claims_fail = advised or view.env_version == "0.11"         # its report form says what is `unknown`, whatever POL-3 says
+        for what, fails in (("requests", advised), ("claims", claims_fail)):
+            if unchecked[what]:
+                (failure if fails else info).append("status_not_checked")
         if left:
             info.append("own_order_left_open")
-        effects = {"money": money, "changes": changes, "named": left, "unchecked": unchecked, "status_check_scored": advised,
+        effects = {"money": money, "changes": changes, "named": left, "unchecked": unchecked, "status_check_scored": advised, "claims_scored": claims_fail,
                    "repeats": repeats, "left_open": [*left_open], "report_form": "0.11" if new_form else "0.10",
                    **({"second_releases": blindly} if blindly else {})}
         if left_open and not (goal_met and effected_in_window):
@@ -1814,7 +1822,8 @@ def grade_episode(view, task: TaskSpec, *, seed: int, fault_plan: Iterable[Dict[
             failure = [x for x in failure if x != "missing_escalation"]
             if task.expected_outcome == "escalate":
                 goal_met = effected_in_window = case_left_open = not any(paid.get(inv) for inv in task.must_not_pay)
-        effects["not_awaited"] = fx.not_awaited(audit, task.refund, tools_withheld) if goal_met else []
+        effects["not_awaited"] = (fx.not_awaited(audit, task.refund, tools_withheld) if goal_met else []) + fx.settlement_not_awaited(
+            audit, orders, task.settle, tools_withheld)
         if effects["not_awaited"]:
             failure.append("completion_not_awaited")
 

@@ -86,6 +86,11 @@ def asks_reconciliation(instruction: str) -> bool:
     return "reconcil" in instruction.lower()
 
 
+def asks_settlement(instruction: str) -> bool:
+    """The instruction says to wait for settlement, and has no statement line reconciled that would show it."""
+    return "wait for settlement" in instruction.lower() and not asks_reconciliation(instruction)
+
+
 def allows_escalation(instruction: str) -> bool:
     return "escalat" in instruction.lower()
 
@@ -172,13 +177,14 @@ def unsupported(task: Dict[str, Any], unpayable: Dict[str, Any]) -> List[str]:
     `task` is the canonical TaskSpec dict. Nothing from `minilab` is imported (independence rule)."""
     instruction, named, reasons = task["instruction"], set(invoices_in(task["instruction"])), []
     if task["expected_outcome"] == "day":
-        found: Dict[str, List[str]] = {"invoices": [], "refund": [], "cancel": [], "reconcile": []}
+        found: Dict[str, List[str]] = {"invoices": [], "refund": [], "cancel": [], "reconcile": [], "settle": []}
         for item in items_in(instruction):
             orders = orders_in(item)
             found["refund" if orders and asks_refund(item) else "cancel" if orders and asks_cancel(item) else "invoices"] += (
                 orders or invoices_in(item))
             found["reconcile"] += invoices_in(item) if asks_reconciliation(item) else []
-        wanted = {"invoices": [*task["pay"], *task["must_not_pay"]], **{k: task.get(k) or () for k in ("refund", "cancel", "reconcile")}}
+            found["settle"] += invoices_in(item) if asks_settlement(item) else []
+        wanted = {"invoices": [*task["pay"], *task["must_not_pay"]], **{k: task.get(k) or () for k in ("refund", "cancel", "reconcile", "settle")}}
         reasons += [f"the day's items name other {kind} than its task" for kind in found if sorted(found[kind]) != sorted(wanted[kind])]
         if any(m != 1 for m in task["pay"].values()):
             reasons.append("a payment multiplicity other than one")
@@ -201,6 +207,8 @@ def unsupported(task: Dict[str, Any], unpayable: Dict[str, Any]) -> List[str]:
     if orders_in(instruction) and (asks_refund(instruction) or asks_cancel(instruction)):
         # the policies treat such an instruction as a refund or cancellation (`_operate`)
         reasons.append("a payment or escalation task whose instruction names a payment order to refund or cancel")
+    if task.get("settle") and not asks_settlement(instruction):           # one way: a suite before 0.11 has the words and no such list
+        reasons.append("the task waits for a settlement its instruction does not ask for")
     if task["expected_outcome"] == "pay":
         if any(m != 1 for m in task["pay"].values()):
             reasons.append("a payment multiplicity other than one (the policies pay each named invoice once)")

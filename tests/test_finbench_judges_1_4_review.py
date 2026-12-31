@@ -152,11 +152,11 @@ class Reviewed(unittest.TestCase):
             for look in (False, True):
                 for form in ("a", "d"):
                     with self.subTest(status, look=look, form=form):
-                        fails = not look and form == "a"
+                        fails = not look                                    # J-37: a claim, in every form
                         e, orc = self.check(*(("status_not_checked", "status_check_missing") if fails else (None, None)),
                                             HELD, script, lost("escalate_invoice"), form=form)
-                        self.assertEqual("status_not_checked" in e["info_labels"], not look and form == "d")
-                        self.assertEqual("status_check_missing" in orc.shown, not look and form == "d")
+                        self.assertNotIn("status_not_checked", e["info_labels"])
+                        self.assertNotIn("status_check_missing", orc.shown)
 
     # 3
     def test_a_refund_requested_last_is_no_missing_one_where_its_end_cannot_be_seen(self):
@@ -548,7 +548,7 @@ class Reviewed(unittest.TestCase):
                     e, orc = verdicts(PAY, script, lost(fault=UNTOUCHED), form=form)
                     self.assertEqual("status_not_checked" in e["failure_labels"] + e["info_labels"], not seen)
                     self.assertEqual("status_check_missing" in {*orc.violations, *orc.shown}, not seen)
-                    self.assertEqual((e["outcome"] == "success", orc.violations == ()), (seen or form == "d",) * 2)
+                    self.assertEqual((e["outcome"] == "success", orc.violations == ()), (seen,) * 2)         # J-37
 
     def test_the_status_of_the_lost_request_itself_teaches_its_outcome(self):
         """`unknown` for an order is untrue after it; found by the scripted agent `vague_report`."""

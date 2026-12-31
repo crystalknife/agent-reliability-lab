@@ -1091,7 +1091,7 @@ MISTAKES_1_4 = {
     ("grader", "does not look at what else changed"): [('["unrequested_change"] * bool(changes)', "[]")],
     ("grader", "does not look at money that came back"): [('[x["what"] for x in money] + ', "")],
     ("grader", "does not ask for a status check"): [
-        ('if unchecked["requests"] or unchecked["claims"]:', "if False:")],
+        ('if unchecked[what]:', "if False:")],
     ("grader", "does not look at the amounts and incidents of the report"): [
         ('untrue += fx.wrong_amounts(rep, at_report["orders"], invoices) + fx.false_incidents(rep, audit, end_tick, tools_withheld)', "pass")],
     ("oracle", "does not look at what else changed"): [('add("unrequested_change",', "(lambda *a: 0)(0,")],

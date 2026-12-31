@@ -225,7 +225,7 @@ def _task(task_id: str, instruction: str, asked: Dict[str, Sequence[str]], **mor
                                                                           ("cancel", of("cancel"))) if items),
             "pay": {inv: 1 for inv in pay}, "must_not_pay": of("hold"), "require_reconciliation": bool(of("reconcile")),
             "refund": of("refund"), "cancel": of("cancel"), "max_agent_ticks": 1, **more,
-            **({"reconcile": of("reconcile")} if day else {})}
+            **({"reconcile": of("reconcile")} if day else {}), **({"settle": of("settle")} if asked.get("settle") else {})}
     draft = g.TaskSpec.from_dict(task)
     benchmark = {"id": "finrel", "version": VERSION}
     budget = S.task_budget(S.budget_rule(benchmark), S.task_depth(draft, S.depth_rule(benchmark)), draft)

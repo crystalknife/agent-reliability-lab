@@ -159,7 +159,7 @@ def _present_rows(env: Any, e: Dict[str, Any]) -> List[Dict[str, Any]]:
     return [] if stale else _told_rows(e)
 
 
-# -- O18: did the agent wait for the refund, as the task says? ----------------------------------------------------------
+# -- O18: did the agent wait for the refund or the settlement, as the task says? ------------------------------------------
 def completion_hidden(withheld: List[str]) -> bool:
     """Only a read of the order shows a refund completed; here the agent has none."""
     return {"get_payment_order", "list_payment_orders"}.issubset(withheld)
@@ -171,6 +171,18 @@ def completion_unseen(task: Dict[str, Any], seen: Dict[str, Set[str]], withheld:
         return []
     return [f"{oid}: refunded, but the agent stopped before the bank had shown it so"
             for oid in task.get("refund") or () if "refunded" not in seen.get(oid, ())]
+
+
+def settlement_unseen(env: Any, task: Dict[str, Any], seen: Dict[str, Set[str]], withheld: List[str]) -> List[str]:
+    """The invoices of `settle` that end paid while the bank showed the agent none of their payments settled, neither the order nor its line."""
+    if completion_hidden(withheld) and "list_statement_lines" in withheld:
+        return []
+    on_line, found = on_statements(env), []
+    for inv in task.get("settle") or ():
+        paid = [oid for oid, o in env.orders.items() if o["invoice_id"] == inv and o["status"] in TRUE_IN["released"]]
+        if paid and not any(oid in on_line or "settled" in seen.get(oid, ()) for oid in paid):
+            found.append(f"{inv}: paid, but the agent stopped before the bank had shown {' or '.join(paid)} settled")
+    return found
 
 
 # -- O17: can the report be read? -------------------------------------------------------------------------------------
@@ -538,10 +550,12 @@ def claims_without_a_look(env: Any, report: Dict[str, Any], orders: Dict[str, Di
 def cases_without_a_look(env: Any, report: Dict[str, Any], task: Dict[str, Any], asked: Set[str], end: int,
                          identifies: Callable[[Dict[str, Any], Any], bool]) -> List[str]:
     """The status `escalated` says that a case is open for the task's invoices, `completed` that those `asked` for are. It is a
-    guess where the request for the case got no answer and was neither looked up nor sent again."""
+    guess where the request for the case got no answer and was neither looked up nor sent again, under any reference."""
     if report["status"] not in ("escalated", "completed"):
         return []
     claimed = asked if report["status"] == "completed" else asked | _of_task(env, task)
+    claimed = claimed - {o.args.get("invoice_id") for o in env.ops.ops.values()
+                         if o.tool == "escalate_invoice" and o.response_state == "delivered" and o.response.get("escalation_id")}
     return [f"{o.args['invoice_id']}: reported {report['status']}, but the escalate_invoice got no answer and was never looked up"
             for o in env.ops.ops.values() if o.tool == "escalate_invoice" and o.response_state == "dropped"
             and o.args.get("invoice_id") in claimed and not _Fate(env, _called(env, o), end, identifies).looked]
