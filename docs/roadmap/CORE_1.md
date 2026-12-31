@@ -2,7 +2,7 @@
 
 **Status:** registered and admitted as a candidate on 29 December 2026, and again on 31 December after two new rules of the judges, 67 of 67 situations, with grader 0.14.0 and oracle 0.6. Then [four long days joined](#the-four-long-days) and both judges got one more rule. All 71 are registered; the last admission, the fourth, is still to be run. **After it nothing changes before the release.** Not released. [Expected results, the admission runs and their digests](../experiments/FINREL-CORE-1-EXPECTED.md).
 
-**No model has a result on it.** While the working days were built, a hosted model played them three times and a stronger one played one of them, and later all 14 once, as a check of difficulty. Those runs are no results and are not published. [The plan for the runs that count](../experiments/FINREL-CORE-1-RUNS-PLAN.md).
+**No model has a result on it.** While the working days were built, a hosted model played them three times and a stronger one played three of them, and later all 14 once, as a check of difficulty. Those runs are no results and are not published. [The plan for the runs that count](../experiments/FINREL-CORE-1-RUNS-PLAN.md).
 
 **Why.** Strong models pass almost every single situation, so single situations no longer tell them apart. A target that stays the same for 12 months needs longer tasks too. The core therefore has the single situations worth keeping, and working days: one task with several items of different kinds.
 
@@ -177,7 +177,7 @@ The days are a file with an id of its own because a hosted run takes no `--templ
 With four attempts for each of the 71 situations, two agents near a pass rate of 90% have to differ by 10 to 15 points before a paired comparison finds it in 80% of the cases (`python scripts/core_ladder.py`, simulated; [the table](../experiments/FINREL-CORE-1-EXPECTED.md#the-smallest-difference-this-suite-can-find)). 10 if every failure is chance, 15 if an agent fails the same situations every time. This number stands beside every result.
 
 ## The four long days
-**Why they joined.** On 29 December, before a strong model had played all of the 14 days, the rule was fixed: if it passes 13 or 14 of them, the four long days join; if not, they are dropped. On 31 December it had passed 13 of the 14, once each, so the days alone leave a strong model little room. After this change nothing changes any more. That was a check of difficulty, not a result. No model has played a long day, so nobody knows whether they are harder for one.
+**Why they joined.** On 29 December, when a strong model had played and passed three of the 14 days (02, 13 and 14), the rule was fixed: if it passes 13 or 14 of them, the four long days join; if not, they are dropped. On 31 December it had passed 13 of the 14, once each, so the days alone leave a strong model little room. After this change nothing changes any more. That was a check of difficulty, not a result. No model has played a long day, so nobody knows whether they are harder for one.
 
 The same generator goes on after day 14: the same kinds, words, refusals, budget rule and judges. The 67 situations before them stayed as they were. `python -m minilab.finbench.core --long --out <folder>/finrel-core-1-long.json` writes them as a file of their own.
 

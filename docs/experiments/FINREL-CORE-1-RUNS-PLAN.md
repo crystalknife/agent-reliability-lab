@@ -17,7 +17,7 @@ How often does a model do the whole job right, and how often every time? No mode
 All four are hosted by Kaggle, on its free allowance ($10 a day). The served model's name is recorded and checked for every answer.
 
 ## What was known before
-- **Claude Haiku 5.5 played the 14 working days three times while they were built,** as a check of difficulty, and what it did led to repairs of the report form, the tasks and the judges. **Gemini 4 Hydrogen** played one day on 29 December and all 14 once before the freeze, which it decided: 13 of the 14 were passed, so by a rule fixed on 29 December the four long days joined the suite. No model has played a long day. Neither model has seen the days in training, but the days were shaped with their behaviour in view. Their results on the days carry this note.
+- **Claude Haiku 5.5 played the 14 working days three times while they were built,** as a check of difficulty, and what it did led to repairs of the report form, the tasks and the judges. **Gemini 4 Hydrogen** played three days (02, 13 and 14) on 29 December and passed them. After that, on the same day, the rule was fixed: if it passes 13 or 14 of the 14, the four long days join the suite. On 31 December it played all 14 once and passed 13, so they joined. No model has played a long day. Neither model has seen the days in training, but the days were shaped with their behaviour in view. Their results on the days carry this note.
 - Gemma 4 31B and gpt-oss-120b have not played any of it.
 - No pilot attempt counts.
 
