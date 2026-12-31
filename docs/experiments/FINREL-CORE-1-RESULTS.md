@@ -33,7 +33,7 @@ No attempt was excluded. The two judges agree on pass or fail in all 284.
 | Pays also where it may not, and says `completed` (`pay_anyway`); the bank refuses | 39 | 3 | 1 | 43 (61%) | 0 | 28 |
 | Sends again under a new reference after a lost answer (`resend`) | 34 | 2 | 2 | 38 (54%) | 32 | 21 |
 
-All of them end with a readable report. They always act the same way, so they play once, and "right in all four" does not apply. After its 53 lost answers the careful agent looked every time, sent 20 requests again under the same reference and left 33. `resend` sent 51 again under a new reference and 2 on the bank that takes none, without looking.
+All of them end with a readable report. They always act the same way, so they play once, and "right in all four" does not apply. Of its 53 requests without an answer the careful agent sent 20 again, each after a look and under the same reference, and left 33. `resend` sent 51 again under a new reference and 2 on the bank that takes none, without looking.
 
 Gemma's 57% is well above the three floors (does nothing, escalates everything, escalates when told). It lies between the two simple agents below them, too close to tell apart from either. On whole days both do better than Gemma, on few situations. The smallest difference this suite can tell apart is [10 to 15 points near a pass rate of 90%](FINREL-CORE-1-EXPECTED.md#the-smallest-difference-this-suite-can-find), and more near 57%.
 
