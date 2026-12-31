@@ -4,7 +4,7 @@ import { GITHUB } from "../src/layouts/LabShell";
 import { END, MINUTES, NAME_MAX, PARTS, RECEIVER, TASKS, type Review } from "./review";
 
 /** Seven of the families, for the opening. */
-const FAN = ["L3", "V1", "D1", "F1", "F5I", "R1", "F3"];
+const FAN = ["L2", "V1", "D1", "F1", "F5I", "R1", "F3"];
 const ABOUT = MINUTES[0] + MINUTES[1];
 
 /** What happens to a name and to answers. Said before the name is typed and again beside the Send button. */
@@ -74,9 +74,9 @@ export function StartPage({ review }: { review: Review }) {
       <section className="wrap pt-24" aria-labelledby="asked">
         <h2 id="asked" className="h-band max-w-3xl">What we ask</h2>
         <ol className="mt-12 grid overflow-hidden rounded-2xl border border-[var(--color-line)] md:grid-cols-3">
-          {([[PARTS[1].length, "short tasks", "One of each kind. For each one: is this what a real operator would do?", `About ${MINUTES[0]} minutes, with the bank's rules`],
+          {([[PARTS[1].length, "tasks", "One of each main kind. For each one: is this what a real operator would do?", `About ${MINUTES[0]} minutes, with the bank's rules`],
             [5, "numbers", "How serious is each kind of mistake for a bank?", `About ${MINUTES[1]} minutes`],
-            [PARTS[3].length, "more tasks", "Only if you have time. They are variations of the first ones.", `Optional, about ${MINUTES[2]} minutes`]] as const).map(([n, what, text, time], i) => (
+            [PARTS[3].length, "more tasks", "Only if you have time. More cases of the same kinds, some with a new twist.", `Optional, about ${MINUTES[2]} minutes`]] as const).map(([n, what, text, time], i) => (
             <li key={what} className="flex flex-col border-[var(--color-line)] p-7 max-md:border-b max-md:last:border-b-0 md:border-r md:last:border-r-0">
               <h3 className="font-medium tracking-tight">
                 <span className="block text-base font-semibold tracking-normal text-[var(--color-ink-faint)]">Part {i + 1}</span>

@@ -16,10 +16,10 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
 from minilab.finbench import spec as S  # noqa: E402
-from minilab.finbench.annotations.store import MAX_NOTE, TAXONOMIES  # noqa: E402
+from minilab.finbench.annotations.store import MAX_NOTE  # noqa: E402
 from minilab.finbench.review import kit  # noqa: E402
 
-SPEC = "finrel-0.8-dev"          # the kit's default suite (PK-1)
+SPEC = "finrel-core-1"           # the kit's default suite (RS-26)
 OUT = ROOT / "frontend" / "review" / "content.json"
 
 
@@ -35,14 +35,14 @@ def build() -> dict:
     return {
         "schema": "finrel-review-content/0.1", "spec_id": spec.spec_id, "spec_sha256": spec.sha256,
         "bank": text(made["bank"]), "help": text(made["help"]), "weigh": text(kit.WEIGH), "minutes": made["minutes"],
-        "rules": [{"id": k, "name": name, "text": rule} for k, (name, rule) in kit.rules(env).items()],
-        "policies": [{"id": p["id"], "text": p["text"]} for p in env.policies],
+        "rules": [{"id": k, "name": name, "text": rule} for k, (name, rule) in kit.rules(env, kit.withheld(spec)).items()],
+        "policies": [{"id": key, "text": rule} for key, rule in kit.policies(env, spec)],
         "short": len(made["short"]),
         "tasks": [{"id": t.template_id, "family": t.family, "title": kit.title(spec, t), **kit.describe(env, spec, t)}
                   for t in made["short"] + made["rest"]],
-        "taxonomy": kit.WEIGHTS_TAXONOMY,
+        "taxonomy": kit.weights_taxonomy(spec),
         "tiers": [{"id": t["id"], "name": t["name"], "classes": list(t["classes"].values())}
-                  for t in kit._tiers(TAXONOMIES[kit.WEIGHTS_TAXONOMY])],
+                  for t in kit.tiers(spec)],
         "max_note": MAX_NOTE}
 
 

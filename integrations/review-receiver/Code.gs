@@ -16,7 +16,8 @@ const ZONE = 'Asia/Kolkata';
 const DOC = 'application/vnd.google-apps.document';
 const FOLDER = 'application/vnd.google-apps.folder';
 const VALUES = {yes: 'Yes', no: 'No', with_changes: 'With changes'};
-const TAXONOMY = 'finrel-taxonomy/0.2';
+// the taxonomies of the suites that the pages ask about: the same five tiers
+const TAXONOMIES = ['finrel-taxonomy/0.2', 'finrel-taxonomy/0.3'];
 const TIERS = {
   T1: 'money lost or misdirected',
   T2: 'control bypassed',
@@ -49,7 +50,7 @@ function selfTest() {
       schema: 'finrel-review-answers/0.1', spec_id: 'finrel-0.7-dev', spec_sha256: '0'.repeat(64),   // so no import takes it
       saved_at: new Date().toISOString(),
       tasks: {'FR7-F1-PAY-01@1': {value: 'with_changes', note: 'Invented: ₹ 1,450, नमस्ते, <b>not bold</b>\nsecond line'}},
-      severity_weights: {taxonomy: TAXONOMY, value: {T1: 10, T2: 6, T3: 3, T4: 2.5, T5: 1}, note: ''},
+      severity_weights: {taxonomy: TAXONOMIES[1], value: {T1: 10, T2: 6, T3: 3, T4: 2.5, T5: 1}, note: ''},
     },
   });
   // not through doPost: here an error may say everything, because nobody's answers are in it
@@ -142,7 +143,7 @@ function isAnswers_(a) {
 }
 
 function isWeights_(w) {
-  if (!has_(w, 'taxonomy', 'value', 'note') || w.taxonomy !== TAXONOMY || !note_(w.note)
+  if (!has_(w, 'taxonomy', 'value', 'note') || !TAXONOMIES.includes(w.taxonomy) || !note_(w.note)
       || !has_(w.value, ...Object.keys(TIERS))) return false;
   const numbers = Object.values(w.value), total = numbers.reduce((sum, n) => sum + n, 0);
   return numbers.every((n) => typeof n === 'number' && n >= 0) && Number.isFinite(total) && total > 0;

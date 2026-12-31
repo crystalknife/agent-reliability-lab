@@ -297,7 +297,7 @@ class Page(unittest.TestCase):
                {**typed, "weights": {**typed["weights"], "T3": ""}}, {**typed, "weights": {**typed["weights"], "T3": "-1"}},
                {**typed, "weights": dict.fromkeys(WEIGHTS, "0")}, {**typed, "weights": dict.fromkeys(WEIGHTS, "1e308")},
                {**empty, "weights": {**empty["weights"], "T2": "not a number"}}]
-        about = {"spec": SPEC.spec_id, "sha256": SPEC.sha256}
+        about = {"spec": SPEC.spec_id, "sha256": SPEC.sha256, "taxonomy": kit.weights_taxonomy(SPEC)}
         run = collect + f"""
         const about = {json.dumps(about)}, now = "2026-12-23T10:00:00.000Z";
         const refused = {json.dumps(bad)}.map((x) => {{ try {{ collect(x, about, now); return ""; }} catch (e) {{ return e.at; }} }});
@@ -327,8 +327,8 @@ class Cli(KitCase):
     def test_the_kit_is_written_and_the_answers_are_imported_from_the_command_line(self):
         out = self.dir / "review.html"
         code, text, err = self.run_cli("kit", "--out", out)
-        self.assertEqual((code, "57 tasks" in text), (0, True), err)
-        self.assertEqual(out.read_bytes(), kit.page(SPEC))
+        self.assertEqual((code, "71 tasks" in text), (0, True), err)                # without --spec: the frozen suite
+        self.assertEqual(out.read_bytes(), kit.page(S.load_spec("finrel-core-1")))
         self.assertEqual(self.run_cli("kit", "--out", out)[0], 2)              # an existing file is never replaced
         self.assertEqual(self.run_cli("kit", "--out", self.dir / "b.html", "--spec", "no-such-suite")[0], 2)
         copy = self.dir / "finrel-0.8-dev.json"                                # calls itself public, but is not the package's
