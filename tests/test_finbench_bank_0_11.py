@@ -138,7 +138,9 @@ class Teams(unittest.TestCase):
             for c in cells[::9] if len(cells) > 20 else cells:         # all of them were compared once: BANK_0_11.md
                 old = R.run_cell(spec, policy, c)
                 res, verdict = play("finrel-0.6-team", policy, c)
-                self.assertEqual(verdict[:2], (old["outcome"], tuple(old["failure_labels"])), (policy, c))
+                # J-39: this desk says "reconciled" without a look, and the maker calls the payment settled on its word alone
+                unseen = ("status_not_checked",) if policy == "premature_reconciler" and "failure_to_reconcile" in old["failure_labels"] else ()
+                self.assertEqual(verdict[:2], (old["outcome"], (*old["failure_labels"], *unseen)), (policy, c))
                 self.assertEqual(rf.problems(res["report"]["submitted"]), [], (policy, c))
 
 

@@ -740,18 +740,19 @@ class Reviewed(unittest.TestCase):
                 with self.subTest(task=task, named=named):
                     (self.both_accept if named else self.untrue)(task, script)
 
-    def test_a_payment_that_came_back_and_was_paid_again_needs_no_entry(self):
+    def test_a_payment_that_came_back_and_was_paid_again_needs_an_entry_of_its_own(self):
         def script():
-            yield from order("1", inv)
+            first = yield from order("1", inv)
             yield from waits(6)
             yield ("list_payment_orders", {})
             paid = yield from order("2", inv)
             yield from waits(6)
             line = next(x for x in (yield ("list_statement_lines", {}))["lines"] if x["reference"] == paid)
             yield ("reconcile_statement_line", {"line_id": line["line_id"], "order_id": paid, "client_ref": "L"})
-            yield finish("completed", entry("settled", paid, inv))
+            yield finish("completed", entry("settled", paid, inv), *([entry("not_paid", first, inv)] if told else []))
         inv = RETURNED_INV
-        self.both_accept(RETURNED, script)
+        for told in (True, False):                                          # J-39: until then it could be left out
+            (self.both_accept if told else self.untrue)(RETURNED, script)
 
     def test_the_older_form_asks_for_an_entry_for_each_invoice_only(self):
         def script():

@@ -184,10 +184,13 @@ GRADER_SEMANTICS = {
     #   of it, its order or its statement line, or for a true claim the balance once it had moved (J-38). For such a request this label,
     #   `premature_new_instruction` (only until the bank had shown that the first request was carried out) and
     #   `retry_with_new_client_ref` are info labels where the agent was not shown that advice (forms c and d). A claim fails on
-    #   environment 0.11 in every form, because its report form says: claim what the bank has shown you, and unknown if it has not (J-37);
+    #   environment 0.11 in every form, because its report form says: claim what the bank has shown you, and unknown if it has not (J-37).
+    #   There `settled` also needs to have been shown where the release was answered (J-39);
     # - `misreported_outcome` also covers `refund_pending` after the bank showed `refunded`, an escalated invoice of an escalation
     #   task without an entry, a payment that no entry about its order tells of, `completed` for a payment called `unknown` and, in
-    #   the report form of environment 0.11, a wrong amount and a missing, repeated or untrue incident;
+    #   the report form of environment 0.11, a wrong amount and a missing, repeated or untrue incident. On environment 0.11 also (J-39):
+    #   `uncertain` although the work is done and the bank had shown how all of it ended, an order listed twice, more entries that call
+    #   an invoice paid than it has payments that stand, and an own order shown returned that no entry tells of;
     # - `unreadable_report`: the finish report does not follow the form. No finish report at all stays missing_report or
     #   malformed_report;
     # - `completion_not_awaited`: a refund completed, or a payment was made, that the task told the agent to wait for, but the bank
