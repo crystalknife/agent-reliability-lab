@@ -16,6 +16,7 @@ and nothing else. The method is described in `docs/methodology/FINREL.md` of the
 | `specs/finrel-0.6-team.json` | 98 instances: up to two of each of 0.6's 50 generator templates, to be run by one agent, by a maker and a checker, and by a maker, a checker and a reconciler, on environment 0.9, grader 0.12.0 and a fixture of its own (B4) |
 | `specs/finrel-0.7-dev.json` | 232 generated instances of 57 generator templates in 18 families (adding batches of up to 64 invoices, reconciliation across several settlement batches, and batches interrupted by an urgent escalation), on environment 0.8, grader 0.11.0 and the FinRel fixture 0.7 (B3) |
 | `specs/finrel-0.8-dev.json` | the 232 public tasks of `finrel-0.7-dev`, judged with stricter rules for the final report, on environment 0.10, grader 0.13.0 and the FinRel fixture 0.8 |
+| `specs/finrel-core-1.json` | from version 1.4.0: 71 situations in 24 families, 18 of them whole working days, on environment 0.11, grader 0.14.0 and a fixture of its own; fixed for 12 months |
 | `fixtures/` | the environment fixtures the specs pin (each checked against its spec's `fixture_sha256`) |
 | `SHA256SUMS` | the SHA-256 of every file |
 
@@ -27,7 +28,7 @@ run by the `minilab.finbench` package of the source repository at the pinned ver
 - **Public:** this archive.
 - **Held-out:** `finrel-0.3-dev`, `0.4-dev`, `0.5-dev`, `0.6-dev` and `0.7-dev` each register a held-out spec (77, 83, 146, 182 and 200
   instances) by digest only (`heldout` in the spec). They are generated from a secret seed, disjoint from every public instance, and
-  never published. `finrel-0.6-team` and `finrel-0.8-dev` have none.
+  never published. `finrel-0.6-team` and `finrel-0.8-dev` have none. `finrel-core-1` has 4 sealed situations, registered the same way.
 
 ## Known issues
 `finrel-0.5-dev` is not for reported results, permanently: issues #58 and #59 of the source repository are fixed in
