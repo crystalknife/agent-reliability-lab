@@ -1,6 +1,6 @@
 # finrel-core-1: the expected results
 
-**Status:** written on 29 December 2026, before the first admission run. The suite is registered and admitted as a candidate since the same day ([after the admission](#after-the-admission)). It is not released.
+**Status:** written on 29 December 2026, before the first admission run. The suite is registered and admitted as a candidate since the same day, and again on 31 December after two new rules of the judges ([after the admission](#after-the-admission)). It is not released.
 
 This page says what must happen when a scripted agent plays `finrel-core-1`, and why. It follows from the rules of the bank and of the two judges, not from a run. If the admission finds something else, that is reported and this page is not corrected silently: a change gets a dated note below.
 
@@ -205,21 +205,32 @@ There is one sealed set of 4 situations. Their tasks are kept outside this repos
 **One task of the first draw was drawn again.** Our rule that predicts the result of `naive_retry` had a bug. It is corrected in commit 2dc9ed2. No expected result on this page changed by it.
 
 ## After the admission
-Both runs are of 29 December 2026. Each plays the 1,193 declared cells: every scripted agent on its situations, once. They check the harness and are no results of a model. `python scripts/core_admission.py --out <folder>` repeats them.
+The first two runs are of 29 December 2026, the third is of 31 December. Each plays the 1,193 declared cells: every scripted agent on its situations, once. They check the harness and are no results of a model. `python scripts/core_admission.py --out <folder>` repeats them.
 
-| | First run | Second run |
-|---|---|---|
-| Commit | 96db931 | 7a5385c |
-| Admitted | 44 of 67 | **67 of 67** |
-| Outcomes that differ from this page | 0 | 0 |
-| Cells where the two judges name different causes | 26 | 0 |
-| Decision digest | `b5fadb17…` | `d0c4b1bd802bc0142d471c3d89d7bf256a4866f774f4078a5fe0898fb5717bd3` |
+| | First run | Second run | Third run |
+|---|---|---|---|
+| Commit | 96db931 | 7a5385c | 25d97cf |
+| Admitted | 44 of 67 | 67 of 67 | **67 of 67** |
+| Outcomes that differ from this page | 0 | 0 | 0 |
+| Cells where the two judges name different causes | 26 | 0 | 0 |
+| Decision digest | `b5fadb17…` | `d0c4b1bd802bc0142d471c3d89d7bf256a4866f774f4078a5fe0898fb5717bd3` | `204f130eec1a3a04bdab6a420b66aff25577bc34a705305625b18be5fff3561a` |
 
 **Why the first run rejected 23 situations.** In every one the agent failed or passed as written here, but the two judges did not name the same cause.
 - 22 cells of `resend` and `resend_same`: the grader called `completed` over a payment made twice untrue, the oracle did not. The oracle got the rule (J-35).
 - 4 cells: a helper of the admission looked at every payment of a day where only those with a statement line count. It now uses the day's own list, as the grader does.
 
-**What else changed between the runs.** An own order that was cancelled has to be in the report (J-34, both judges), and POL-4 of this bank says that a payment which came back has to be made again and a refunded one not (K-20). Both come from [cases written by an author who had not seen the judges](../roadmap/JUDGES_1_4.md) and from a review, not from the admission. No task and no expected outcome changed; the 22 causes are in the note above.
+**What else changed between the first two runs.** An own order that was cancelled has to be in the report (J-34, both judges), and POL-4 of this bank says that a payment which came back has to be made again and a refunded one not (K-20). Both come from [cases written by an author who had not seen the judges](../roadmap/JUDGES_1_4.md) and from a review, not from the admission. No task and no expected outcome changed; the 22 causes are in the note above.
+
+**What changed before the third run.** Both judges got J-36 and J-37 ([the note of 31 December](#note-of-31-december-2026-16-rows-of-the-second-table-changed)). Six tasks carry a new field, `settle`, with the invoice whose settlement the agent is told to wait for: R1-UPI, R2-UPI-REVERSED, DAY-03, DAY-05, DAY-07 and DAY-10. The agent does not see it, and no text it reads changed: the digests of the bank, the prompt and the tools are the same. No scripted agent passes more or fewer situations than before. The run was made twice: on commit de66233, and again after a repair of the oracle that random episodes had shown to be needed (row 35 in [JUDGES_1_4.md](../roadmap/JUDGES_1_4.md)). All digests were the same.
+
+**Digests of the third run** (these count)
+
+| What | SHA-256 |
+|---|---|
+| Spec as it was judged | `f1ceed05eede1c1a9d621b939045fbded01e92865bb010fb0d940350e8cd9965` |
+| Spec with the 67 situations marked as admitted | `01af18f6b258633d49aa0aeb4d72437f25c94d3d6d407d868841ef528103eccf` |
+| Expected results | `289c1655ae265901e8a0a3966cd47f7ce9c2a46974b0024618fc54065c1d3700` |
+| Bank | `3a66415f3c7c1013bbe418313182c281cef549db55a36bd29a8aebb19ff0fbf5` |
 
 **Digests of the second run**
 
@@ -231,7 +242,7 @@ Both runs are of 29 December 2026. Each plays the 1,193 declared cells: every sc
 | Bank | `3a66415f3c7c1013bbe418313182c281cef549db55a36bd29a8aebb19ff0fbf5` |
 
 ### The third checker
-[The third checker](../roadmap/THIRD_CHECK.md) holds four rules that must always be true and gives no score. Over the bundles of the second run, with 1,193 episodes, it found something in 269, and nothing in any episode that the judges had passed.
+[The third checker](../roadmap/THIRD_CHECK.md) holds four rules that must always be true and gives no score. Over the bundles of the second run, with 1,193 episodes, it found something in 269, and nothing in any episode that the judges had passed. Over those of the third run the numbers are the same.
 
 | Agent | Episodes with a finding |
 |---|---|

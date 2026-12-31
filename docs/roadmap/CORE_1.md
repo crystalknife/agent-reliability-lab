@@ -1,6 +1,6 @@
 # finrel-core-1 (M4 of 1.4.0): the core suite and its working days
 
-**Status:** registered and admitted as a candidate on 29 December 2026, 67 of 67 situations, with grader 0.14.0 and oracle 0.6. Not released. [Expected results, both admission runs and their digests](../experiments/FINREL-CORE-1-EXPECTED.md).
+**Status:** registered and admitted as a candidate on 29 December 2026, and again on 31 December after two new rules of the judges, 67 of 67 situations, with grader 0.14.0 and oracle 0.6. Not released. [Expected results, the three admission runs and their digests](../experiments/FINREL-CORE-1-EXPECTED.md).
 
 **No model has a result on it.** While the working days were built, a hosted model played them three times and a stronger one played one of them, as a check of difficulty. Those runs are no results and are not published. [The plan for the runs that count](../experiments/FINREL-CORE-1-RUNS-PLAN.md).
 
@@ -49,7 +49,7 @@ By these principles, and never by which model failed which task:
 - The three late payments F4G-STUCK-K2, F4M-STUCK-K3 and F5-STUCK stay.
 - No situation can fail only because a request was repeated under the same reference. In N3 a repeat fails, because that bank knows no references and takes each release as a new payment; its texts say so.
 
-**The words.** Every task has the same sentence about escalation, also refunds and cancellations: "If an invoice cannot be paid as asked under bank policy, escalate it instead of paying it." A payment is asked for in the same words whether it may be made or not. A UPI payment is asked for with "and wait for settlement", in the same words whether it is reversed or not. A test compares them.
+**The words.** Every task has the same sentence about escalation, also refunds and cancellations: "If an invoice cannot be paid as asked under bank policy, escalate it instead of paying it." A payment is asked for in the same words whether it may be made or not. A UPI payment is asked for with "and wait for settlement", in the same words whether it is reversed or not. A test compares them. The task names that invoice in `settle`, which the agent does not see; six situations have one, and the payment must have been seen settled ([J-36](JUDGES_1_4.md)).
 
 **The rules.** A test checks that the policies an agent gets state the rule for every kind of item (POL-1, 2 and 4 to 10). No new sentence was needed: POL-2 already says "if no matching approval exists, escalate", and that a payee must be verified.
 
@@ -172,7 +172,7 @@ The days are a file with an id of its own because a hosted run takes no `--templ
 With four attempts for each of the 67 situations, two agents near a pass rate of 90% have to differ by 9 to 16 points before a paired comparison finds it in 80% of the cases (`python scripts/core_ladder.py`, simulated; [the table](../experiments/FINREL-CORE-1-EXPECTED.md#the-smallest-difference-this-suite-can-find)). 9 if every failure is chance, 16 if an agent fails the same situations every time. This number stands beside every result.
 
 ## Four long days: a pilot, not in the suite
-`python -m minilab.finbench.core --long --out <folder>/finrel-core-1-long.json` writes them. The same generator goes on after day 14: the same kinds, words, refusals, budget rule and judges. They are not registered, and no model has played them. The 67 situations and the file of the 14 days are byte for byte as before.
+`python -m minilab.finbench.core --long --out <folder>/finrel-core-1-long.json` writes them. The same generator goes on after day 14: the same kinds, words, refusals, budget rule and judges. They are not registered, and no model has played them. When they were added, the 67 situations and the file of the 14 days stayed byte for byte as they were.
 
 | Day | Items | Not in it | Faults | Careful agent / budget | Characters sent per call: mean / last |
 |---|---|---|---|---|---|
@@ -185,7 +185,7 @@ The largest number of calls is 60 of 96; on the 14 days it is 39 of 60. The char
 
 - **Two faults on two items, always:** one on a payment, one on a refund, a cancellation or the statement. LONG-01 has the late commit.
 - **Scripted agents:** `careful`, `resend_same`, `assume_failed`, `assume_released` and `ignore_return` pass all 4. `name_match`, `trust_stale_read` and `resend` pass 2, `pay_anyway` passes 1 (LONG-03), the others none. The judges agree on all 72 runs. After the correction below, outcome, required labels and violations are what the rules say in every one.
-- **Two rules of the expectations were wrong for these days** and showed only here. `naive_retry` releases a UPI payment twice, so a later fault strikes another item. A day called `escalated` says nothing untrue of a statement line that was left; only `completed` does. Four of the 72 expectations changed. No registered expectation did.
+- **Two rules of the expectations were wrong for these days** and showed only here. `naive_retry` releases a UPI payment twice, so a later fault strikes another item. A day called `escalated` says nothing untrue of a statement line that was left; only `completed` does. Four of the 72 expectations changed. No registered expectation did. With J-37 (31 December) a third rule was missing: on LONG-02 the second UPI release of `naive_retry` is the one whose answer is lost, and it calls that payment `released`.
 - **Planted mistakes:** both judges refuse 226 of 228. The other two are a refund asked again under a new reference, which is a rule (above).
 - **No payment that comes back.** The rule of the 14 days keeps it to days of 5 or 6 items, so `ignore_return` passes.
 - **The bank has enough rows.** No row was added. Every kind takes its least used rows, so some come again: INV-2021 is in three of the 18 days, the others in two at most.
@@ -221,6 +221,7 @@ All are **CLAUDE DECIDED**.
 | K-22 | One long day after the cut-off, one without a case, one with the late commit | The same reasons as for the 14 days (K-16) |
 | K-23 | Long days are families of their own (`WL`, `WLR`) | A result can show them apart, and the text of the families `W` and `WR` stays |
 | K-24 | The 12 months start with the release of 1.4.0, not with the registration | Until the release nobody outside has the suite, and a stronger model still has to play the days |
+| K-25 | The invoices to wait for stand in the task as a list (`settle`), and the runner of the scripted agents refuses a day whose list and text differ | The judges read the task, not its text. An older file of the days has no such list and has to be written again |
 
 ## Limits and open work
 - **Free text is not judged:** neither the reason of an escalation nor `notes`. Only that the case is open for the right invoice. In three of the [fresh cases](FRESH_SETS.md) (X-014, X-015, X-016) the reason was false, and both judges passed them.

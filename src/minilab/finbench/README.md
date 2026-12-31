@@ -195,7 +195,7 @@ admitted. Four sealed situations are registered by digest in `heldout`.
 
 **Fixed for 12 months from the release of 1.4.0:** tasks, bank and texts. If a judge turns out to be wrong, it gets a new version, all stored
 runs are judged again, and both numbers are shown. What is not promised, the limits and every decision: `docs/roadmap/CORE_1.md`. Expected
-results and both admission runs: `docs/experiments/FINREL-CORE-1-EXPECTED.md`.
+results and the three admission runs: `docs/experiments/FINREL-CORE-1-EXPECTED.md`.
 
 ```text
 python scripts/core_admission.py --out <folder> --jobs 4      # plays and judges the 1,193 cells again

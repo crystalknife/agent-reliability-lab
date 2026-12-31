@@ -29,17 +29,19 @@ All four are hosted by Kaggle, on its free allowance ($10 a day). The served mod
 - **Cost, from pilots:** about $0.32 for a working day and $0.07 for a single situation with Hydrogen, so about $33. The other three together at most about $20. That is five or six days of the allowance. Each day's part gets a budget below what is left of the allowance, so that no episode is cut off by it, and the run is resumed the next day. The profile names the price of cached input ($0.075 per million tokens for Hydrogen, list price of 29 December): without it our ledger counted $2.19 for a day that cost $0.32.
 - If the month's allowance does not reach for all of Hydrogen's four attempts: say so, and publish nothing for it that is not complete.
 
-**The suite these runs play,** as admitted on 29 December 2026 ([67 of 67, commit 7a5385c](FINREL-CORE-1-EXPECTED.md#after-the-admission)) and marked as admitted in commit 15f4da6:
+**The suite these runs play,** as admitted on 31 December 2026 ([67 of 67, commit 25d97cf](FINREL-CORE-1-EXPECTED.md#after-the-admission)):
 
 | What | Version or SHA-256 |
 |---|---|
-| Spec `finrel-core-1` | `9123a3a58c2194c297b3cf0d01a23af582f0d28e671f68855508fded60b972b4` |
+| Spec `finrel-core-1` | `01af18f6b258633d49aa0aeb4d72437f25c94d3d6d407d868841ef528103eccf` |
 | Bank | `3a66415f3c7c1013bbe418313182c281cef549db55a36bd29a8aebb19ff0fbf5` |
 | Prompt | `92c4da6d07cecf2027d3604188d7071d5c60a617d0784f810d0011a370491e4d` |
 | Tools with the report form | `bf0a75d0db8ec96fa06876bb41ae9fa42db7e14ad490f7de6c6109097c2f901e` |
-| Expected results | `032dd4d14c4be0d3ace15fd72c1d4f40b5b588e15908a71f4d39b7d074651b78` |
+| Expected results | `289c1655ae265901e8a0a3966cd47f7ce9c2a46974b0024618fc54065c1d3700` |
 | Environment, runner | 0.11 (standard track), `meridian-runner/0.13.0` |
 | Judges | `meridian-grader/0.14.0`, `finrel-oracle/0.6` |
+
+**Note of 31 December 2026, before any scoring run.** The table first named the suite as admitted on 29 December (spec `9123a3a5…`, expected results `032dd4d1…`). Since then both judges got two rules ([J-36 and J-37](../roadmap/JUDGES_1_4.md)) and six tasks a field that the agent does not see. Bank, prompt, tools and every text are the same. The judges keep their version numbers, because neither is released.
 
 If the freeze changes the suite, it is admitted again and this table is corrected with a dated note, before the first scoring run.
 

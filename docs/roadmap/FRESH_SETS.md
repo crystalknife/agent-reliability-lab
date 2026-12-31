@@ -66,4 +66,4 @@ by the grader and the oracle of commit `7a5385c`, after the whole test suite had
 **A second gap, among the unclear cases.** In U-012 a release got no answer, and the agent wrote `released` and `went_through` without a look. It happened to be true, and both judges passed it. The report form tells every agent to
 claim `unknown` if the bank has not shown the outcome. Where nothing can be looked up, our judges already refuse a guess that happens to be right; where one look would do, they did not. The third checker names this case.
 
-**What follows.** Both gaps are being closed (31 December). The next set is new again, by an author who has seen neither the judges nor the first two sets.
+**What follows.** Both gaps are closed since 31 December, in both judges, by the rules J-36 (R-123) and J-37 (U-012) in [JUDGES_1_4.md](JUDGES_1_4.md). The next set is new again, by an author who has seen neither the judges nor the first two sets.
