@@ -7049,7 +7049,7 @@
    "templates": 232
   },
   "finrel-core-1": {
-   "admitted": 0,
+   "admitted": 71,
    "benchmark_version": "finrel/1.0-core",
    "families": [
     "F1",
@@ -7078,7 +7078,7 @@
     "WL"
    ],
    "heldout_registered": 4,
-   "sha256": "3b80e431b140dd703347692a08ebf963ec2ce05279f85a016526138b34a42121",
+   "sha256": "ec9ca7fcb619d586a4c54669a48cb597ef165b0d0356addc51aa334e44ed6a7c",
    "status": "development",
    "templates": 71
   }

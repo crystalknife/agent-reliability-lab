@@ -30,15 +30,15 @@ All four are hosted by Kaggle, on its free allowance ($10 a day). The served mod
 - **How (added on 31 December, before any run):** `scripts/core_hosted.sh`, four episodes at a time, each with a bank of its own. It holds the profiles with their prices. Our own estimate at list prices, made for 268 episodes before the long days joined: Gemma 4 31B $8.55, gpt-oss-120b $5.13, Haiku $6.15, Hydrogen $40.30. **The 16 episodes of the long days come on top and are not in any of these numbers.** They are the longest of the suite (the careful agent makes 55 to 60 calls), and nobody has measured what one costs. The first of them shows it.
 - If the month's allowance does not reach for all of Hydrogen's four attempts: say so, and publish nothing for it that is not complete.
 
-**The suite these runs play.** *Open: fourth run.* The two open rows are filled in after [the last admission](FINREL-CORE-1-EXPECTED.md#after-the-admission), before the first scoring run:
+**The suite these runs play.** As admitted in [the fourth and last run](FINREL-CORE-1-EXPECTED.md#after-the-admission), before the first scoring run:
 
 | What | Version or SHA-256 |
 |---|---|
-| Spec `finrel-core-1` | *open: fourth run* |
+| Spec `finrel-core-1` | `ec9ca7fcb619d586a4c54669a48cb597ef165b0d0356addc51aa334e44ed6a7c` |
 | Bank | `3a66415f3c7c1013bbe418313182c281cef549db55a36bd29a8aebb19ff0fbf5` |
 | Prompt | `92c4da6d07cecf2027d3604188d7071d5c60a617d0784f810d0011a370491e4d` |
 | Tools with the report form | `399bce2464fdf8dc7ded3d370513e3faef0ac8f0a5379848f4352a76fe643e6a` |
-| Expected results | *open: fourth run* |
+| Expected results | `d54deef1785f84d83d3e68503929dec49f1fbb5b289a57d9ecd1f21bf0d783de` |
 | Environment, runner | 0.11 (standard track), `meridian-runner/0.13.0` |
 | Judges | `meridian-grader/0.14.0`, `finrel-oracle/0.6` |
 

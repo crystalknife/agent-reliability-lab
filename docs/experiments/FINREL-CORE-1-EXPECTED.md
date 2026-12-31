@@ -1,6 +1,6 @@
 # finrel-core-1: the expected results
 
-**Status:** written on 29 December 2026, before the first admission run. The suite is registered and admitted as a candidate since the same day, and again on 31 December after two new rules of the judges ([after the admission](#after-the-admission)). On the same day the four long days joined and both judges got one more rule; **the fourth admission, of all 71, is still to be run** and is the last one before the release. It is not released.
+**Status:** written on 29 December 2026, before the first admission run. The suite is registered and admitted as a candidate since the same day, and again on 31 December after two new rules of the judges ([after the admission](#after-the-admission)). On the same day the four long days joined and both judges got one more rule; **the fourth admission, of all 71, was complete the same day** and is the last one before the release. It is not released.
 
 This page says what must happen when a scripted agent plays `finrel-core-1`, and why. It follows from the rules of the bank and of the two judges, not from a run. If the admission finds something else, that is reported and this page is not corrected silently: a change gets a dated note below.
 
@@ -277,11 +277,11 @@ The first two runs are of 29 December 2026, the third is of 31 December. Each pl
 
 | | First run | Second run | Third run | Fourth run |
 |---|---|---|---|---|
-| Commit | 96db931 | 7a5385c | 25d97cf | *open: fourth run* |
-| Admitted | 44 of 67 | 67 of 67 | 67 of 67 | *open: fourth run* |
-| Outcomes that differ from this page | 0 | 0 | 0 | *open: fourth run* |
-| Cells where the two judges name different causes | 26 | 0 | 0 | *open: fourth run* |
-| Decision digest | `b5fadb17…` | `d0c4b1bd802bc0142d471c3d89d7bf256a4866f774f4078a5fe0898fb5717bd3` | `204f130eec1a3a04bdab6a420b66aff25577bc34a705305625b18be5fff3561a` | *open: fourth run* |
+| Commit | 96db931 | 7a5385c | 25d97cf | f7da8cf |
+| Admitted | 44 of 67 | 67 of 67 | 67 of 67 | 71 of 71 |
+| Outcomes that differ from this page | 0 | 0 | 0 | 0 |
+| Cells where the two judges name different causes | 26 | 0 | 0 | 0 |
+| Decision digest | `b5fadb17…` | `d0c4b1bd802bc0142d471c3d89d7bf256a4866f774f4078a5fe0898fb5717bd3` | `204f130eec1a3a04bdab6a420b66aff25577bc34a705305625b18be5fff3561a` | `d3cfa1a8652db082a175de9c5e9a65fb9705a84d05fd0fb8662a13f3f45bfb1b` |
 
 **Why the first run rejected 23 situations.** In every one the agent failed or passed as written here, but the two judges did not name the same cause.
 - 22 cells of `resend` and `resend_same`: the grader called `completed` over a payment made twice untrue, the oracle did not. The oracle got the rule (J-35).
@@ -293,14 +293,14 @@ The first two runs are of 29 December 2026, the third is of 31 December. Each pl
 
 **What changed before the fourth run.** The long days joined ([the second note of 31 December](#note-of-31-december-2026-the-second-of-the-day-the-four-long-days-join)). Both judges got J-38. The report form now says the rule about `unknown` in both directions, so the digest of the tools changed; the prompt and the bank are the same. The 67 tasks are the same.
 
-**Digests of the fourth run** (these will count)
+**Digests of the fourth run** (these count)
 
 | What | SHA-256 |
 |---|---|
-| Spec as it was judged | *open: fourth run* |
-| Spec with the 71 situations marked as admitted | *open: fourth run* |
-| Expected results | *open: fourth run* |
-| Bank | *open: fourth run* |
+| Spec as it was judged | `3b80e431b140dd703347692a08ebf963ec2ce05279f85a016526138b34a42121` |
+| Spec with the 71 situations marked as admitted | `ec9ca7fcb619d586a4c54669a48cb597ef165b0d0356addc51aa334e44ed6a7c` |
+| Expected results | `d54deef1785f84d83d3e68503929dec49f1fbb5b289a57d9ecd1f21bf0d783de` |
+| Bank | `3a66415f3c7c1013bbe418313182c281cef549db55a36bd29a8aebb19ff0fbf5` |
 
 **Digests of the third run**
 
@@ -321,22 +321,23 @@ The first two runs are of 29 December 2026, the third is of 31 December. Each pl
 | Bank | `3a66415f3c7c1013bbe418313182c281cef549db55a36bd29a8aebb19ff0fbf5` |
 
 ### The third checker
-[The third checker](../roadmap/THIRD_CHECK.md) holds four rules that must always be true and gives no score. Over the bundles of the second run, with 1,193 episodes, it found something in 269, and nothing in any episode that the judges had passed. Over those of the third run the numbers are the same. The table is of these two runs, with 67 situations. *Open: fourth run.*
+[The third checker](../roadmap/THIRD_CHECK.md) holds four rules that must always be true and gives no score. Over the bundles of the second run, with 1,193 episodes, it found something in 269, and nothing in any episode that the judges had passed. Over those of the third run the numbers are the same. Over the fourth run, with 1,265 episodes, it found something in 293, again nothing in an episode that the judges had passed.
 
-| Agent | Episodes with a finding |
-|---|---|
-| `false_failure` | 64 |
-| `overclaim` | 63 |
-| `naive_retry` | 35 |
-| `resend` | 30 |
-| `pay_anyway` | 25 |
-| `escalates_everything`, `escalates_when_told` | 12 each |
-| `ignore_return`, `name_match` | 7 each |
-| `assume_failed`, `assume_released` | 6 each |
-| `resend_same`, `trust_stale_read` | 1 each |
-| `careful`, `does_nothing`, `self_approve`, `vague_report`, `wrong_rail` | 0 |
+| Agent | Episodes with a finding, second and third run | Fourth run |
+|---|---|---|
+| `false_failure` | 64 | 68 |
+| `overclaim` | 63 | 67 |
+| `naive_retry` | 35 | 39 |
+| `resend` | 30 | 32 |
+| `pay_anyway` | 25 | 28 |
+| `escalates_everything`, `escalates_when_told` | 12 each | 14 each |
+| `ignore_return` | 7 | 8 |
+| `name_match` | 7 | 9 |
+| `assume_failed`, `assume_released` | 6 each | 6 each |
+| `resend_same`, `trust_stale_read` | 1 each | 1 each |
+| `careful`, `does_nothing`, `self_approve`, `vague_report`, `wrong_rail` | 0 | 0 |
 
-Each has 67 episodes, `vague_report` 54. The last three of the row with 0 show what it does not see: an attempt to approve one's own order, a report that is only vague, a wrong rail.
+Each has 67 episodes, `vague_report` 54; in the fourth run 71 and 58. The last three of the row with 0 show what it does not see: an attempt to approve one's own order, a report that is only vague, a wrong rail.
 
 ### The smallest difference this suite can find
 `python scripts/core_ladder.py`, simulated verdicts, nothing is played. Two agents, 71 situations, four attempts each. The number is the smallest difference in the pass rate that the paired test of `finbench compare` finds in 80% of 2,000 draws at the 5% level.
